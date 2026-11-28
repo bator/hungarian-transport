@@ -428,7 +428,8 @@ def served_feeds_newer(durable: Path, served: Path) -> bool:
     """Whether the served Volán or city index was built from newer feeds
     than the durable copy (a release shipped feeds this machine has not
     fetched yet): every operator of the durable copy is in the served one,
-    and of those whose feed_version names a date on both sides none is
+    (but the retired ones, served_index.RETIRED_CITY_OPERATORS), and of
+    those whose feed_version names a date on both sides none is
     older there and at least one is later. An operator whose feed names no
     date (the city index has a dozen: "miskolc:1.3", "budaors:25") cannot
     be ordered, so it must be the very same feed_version on both sides;
@@ -442,9 +443,14 @@ def served_feeds_newer(durable: Path, served: Path) -> bool:
     if not old:
         return False
     later = False
+    retired = getattr(si, "RETIRED_CITY_OPERATORS", frozenset())
     for op, version in old.items():
         other = new.get(op)
         if other is None:
+            # A retired operator (Székesfehérvár's menetbrand feed) is meant
+            # to be gone, not a reason to keep the durable copy.
+            if op in retired:
+                continue
             return False
         day, other_day = si.feed_date(version), si.feed_date(other)
         if day is None or other_day is None:

@@ -50,6 +50,11 @@ HEAD_BYTES = 256 * 1024
 # digits of what it publishes.
 DATE_RE = re.compile(r"(?<!\d)\d{8}(?!\d)")
 
+# City operators that left the index for good, each for another that gives
+# the same network (scripts/build_city_index.py RETIRED_FEEDS): an index
+# without them is not "an operator fewer" in the updater's rule.
+RETIRED_CITY_OPERATORS = frozenset({"szekesfehervar"})
+
 # A build of the local feed before it is made: its kind and size are not
 # known, so by the same-feed rule it replaces no index of its feed.
 LOCAL_BUILD = mav_index.IndexRank(fitted=None, size=None)
