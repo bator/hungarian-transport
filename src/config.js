@@ -76,13 +76,34 @@ function retiredNameKey(name) {
   return (at >= 0 ? t.slice(at + 2) : t).replace(/\s*\/\s*/g, '/').replace(/\.$/, '');
 }
 
+/* The stop of `stops` ([id, name, lat, lon]) nearest to lat, lon within
+   RETIRED_NEAR_M (scripts/retired_city_map.py NEAR_M), or null. */
+const RETIRED_NEAR_M = 100;
+function retiredNearest(stops, lat, lon) {
+  const la = Number(lat);
+  const lo = Number(lon);
+  if (!Number.isFinite(la) || !Number.isFinite(lo) || (la === 0 && lo === 0)) return null;
+  let best = null;
+  let bestM = RETIRED_NEAR_M;
+  stops.forEach((s) => {
+    const dy = (s[2] - la) * 111195;
+    const dx = (s[3] - lo) * 111195 * Math.cos((la * Math.PI) / 180);
+    const m = Math.hypot(dx, dy);
+    if (m <= bestM) {
+      best = s;
+      bestM = m;
+    }
+  });
+  return best;
+}
+
 /* A card saved with a city feed the index no longer carries
    (retired-cities.js: Székesfehérvár's menetbrand zip, whose network the
    Volán feed gives as volan-szekesfehervar) takes the feed that took its
    place, and its boarding and alighting stops the stops that took theirs:
    id, name and place, and the destination key the editor saves for that
-   stop. A destination saved without its stop id is found by its name. A
-   stop the table does not know keeps what it has. */
+   stop. A destination saved without its stop id is found by its name, else
+   by its saved place. A stop the table does not know keeps what it has. */
 export function migrateRetiredCity(cfg) {
   const city = String((cfg && cfg.city) || '');
   if (!city || !Object.prototype.hasOwnProperty.call(RETIRED_CITIES, city)) return cfg;
@@ -111,8 +132,9 @@ export function migrateRetiredCity(cfg) {
     const want = retiredNameKey(cfg.destName || cfg.destKey);
     const hits = ret.to.filter((s) => retiredNameKey(s[1]) === want);
     /* Two poles of one name are one destination (gtfs.js volanDestHit
-       matches by name): either gives it. */
-    if (hits.length) to = hits[0];
+       matches by name): either gives it. A name the new feed spells
+       otherwise ("Tóvárosi lakóngyed") is found by the saved place. */
+    to = hits.length ? hits[0] : retiredNearest(ret.to, cfg.destLat, cfg.destLon);
   }
   if (to) {
     if (cfg.destStopId) cfg.destStopId = newPre + to[0];

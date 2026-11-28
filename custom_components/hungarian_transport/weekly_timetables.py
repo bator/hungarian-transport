@@ -504,7 +504,7 @@ def city_newer(pages: str, installed: str | None, today: date | None = None) -> 
 def updater_newer(pages: str, durable: str | None, today: date | None = None) -> bool:
     """Whether pages beats the local updater's durable copy of feed durable
     by the updater's own rule (scripts/update_volan_index.served_feeds_newer):
-    every operator of the copy is in pages, of those dated on both sides
+    every operator of the copy (but a retired one) is in pages, of those dated on both sides
     none is older and one later, and an undated one is the same feed. With
     today (decide's strict rule for a served index), a date of durable more
     than MAX_FEED_AHEAD ahead is older than any (_day), as the operator rule
@@ -516,6 +516,8 @@ def updater_newer(pages: str, durable: str | None, today: date | None = None) ->
     for op, version in old.items():
         other = new.get(op)
         if other is None:
+            if op in served_index.RETIRED_CITY_OPERATORS:
+                continue
             return False
         if today is None:
             day, other_day = served_index.feed_date(version), served_index.feed_date(other)
