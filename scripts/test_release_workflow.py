@@ -519,6 +519,82 @@ check("the release runs from a v* tag push or from main",
       re.search(r"^  push:\n    tags:\n      - \"v\*\"$", _wf_text, re.M) is not None
       and '[ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${GITHUB_REF}" != "refs/heads/main" ]' in _wf_text)
 
+# The city index to bridge a feed whose new timetable starts after today
+# from (build_city_index.py BRIDGE_ENV): the previous release's, with its
+# shapes folder, or bridge_from's. A release without a shapes folder
+# (unzip exits 11) must not stop the run; a bridge_from without one must.
+GH_STUB = """#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "$STUB_GH_LOG"
+dir=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = --dir ]; then dir="$2"; shift; fi
+  shift
+done
+mkdir -p "$dir"
+cp "$STUB_ZIP" "$dir/hungarian-transport-frontend.zip"
+"""
+PREV_STEP = step_script("Previous release indexes")
+BRIDGE_STEP = step_script("City index to bridge from")
+_wf_bridge = WORKFLOW.read_text(encoding="utf-8")
+check("bridge_from is a dispatch input, empty by default, read only through the environment",
+      "      bridge_from:\n" in _wf_bridge and _wf_bridge.count("inputs.bridge_from") == 2
+      and "BRIDGE_FROM: ${{ github.event.inputs.bridge_from }}" in _wf_bridge
+      and "if: github.event.inputs.bridge_from != ''" in _wf_bridge)
+
+
+def frontend_zip(path: Path, *, shapes: bool) -> Path:
+    with zipfile.ZipFile(path, "w") as z:
+        for name in ("volan-index.json.gz", "city-index.json.gz", "hungarian-transport.js"):
+            z.writestr(name, gzip.compress(b"{}", mtime=0))
+        if shapes:
+            z.writestr("city-shapes-0123456789/0.json.gz", gzip.compress(b"[]", mtime=0))
+    return path
+
+
+with tempfile.TemporaryDirectory() as tmp_name:
+    tmp = Path(tmp_name)
+    stub_bin = tmp / "bin"
+    stub_bin.mkdir()
+    (stub_bin / "gh").write_text(GH_STUB)
+    (stub_bin / "gh").chmod(0o755)
+
+    def run_step(script: str, name: str, *, shapes: bool, **env: str) -> tuple[subprocess.CompletedProcess, str, str]:
+        ws = tmp / name
+        ws.mkdir()
+        genv, log = ws / "github_env", ws / "gh.log"
+        genv.write_text("")
+        log.write_text("")
+        done, _out = bash(script, ws, PATH=f"{stub_bin}:{os.environ['PATH']}", GITHUB_ENV=str(genv),
+                          GITHUB_REPOSITORY="o/r", STUB_GH_LOG=str(log),
+                          STUB_ZIP=str(frontend_zip(tmp / f"{name}.zip", shapes=shapes)), **env)
+        return done, genv.read_text(), log.read_text()
+
+    done, genv, _log = run_step(PREV_STEP, "prev-shapes", shapes=True, BASELINE="v1.10.25")
+    check("the previous release's city index with its shapes is the one to bridge from",
+          done.returncode == 0 and genv == "HUNGARIAN_TRANSPORT_BRIDGE_INDEX=.baseline/city/city-index.json.gz\n"
+          and (tmp / "prev-shapes" / ".baseline" / "city" / "city-shapes-0123456789" / "0.json.gz").is_file(),
+          repr((done.returncode, done.stderr[-400:], genv)))
+    done, genv, _log = run_step(PREV_STEP, "prev-no-shapes", shapes=False, BASELINE="v1.10.25")
+    check("a previous release without a city shapes folder does not stop the run and bridges nothing",
+          done.returncode == 0 and genv == "" and (tmp / "prev-no-shapes" / "city-index.json.gz").is_file(),
+          repr((done.returncode, done.stderr[-400:], genv)))
+    done, genv, log = run_step(BRIDGE_STEP, "bridge-ok", shapes=True, BRIDGE_FROM="v1.10.24")
+    check("bridge_from: that release's city index with its shapes is the one to bridge from",
+          done.returncode == 0 and genv == "HUNGARIAN_TRANSPORT_BRIDGE_INDEX=.bridge/city-index.json.gz\n"
+          and "release download v1.10.24 --repo o/r" in log
+          and (tmp / "bridge-ok" / ".bridge" / "city-shapes-0123456789" / "0.json.gz").is_file()
+          and not (tmp / "bridge-ok" / "bridge").exists(),
+          repr((done.returncode, done.stderr[-400:], genv, log)))
+    done, genv, _log = run_step(BRIDGE_STEP, "bridge-no-shapes", shapes=False, BRIDGE_FROM="v1.10.24")
+    check("bridge_from without a city shapes folder stops the run",
+          done.returncode == 1 and genv == "" and "No city index to bridge from" in done.stdout,
+          repr((done.returncode, done.stdout[-400:], genv)))
+    done, genv, log = run_step(BRIDGE_STEP, "bridge-bad", shapes=True, BRIDGE_FROM="v1.10.24; touch pwned")
+    check("a bridge_from that is not a release tag stops the run before any download",
+          done.returncode == 1 and genv == "" and log == "" and not (tmp / "bridge-bad" / "pwned").exists(),
+          repr((done.returncode, done.stdout[-400:], log)))
+
 if failed:
     print(f"{failed} failed")
     sys.exit(1)
