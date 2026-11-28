@@ -863,8 +863,9 @@ def _group_end(prev: dict[str, tuple[int, str]], group: str) -> str:
 
 
 # Feeds that left CITY_FEEDS for good, each for the feed that gives the
-# same network: feed id -> that feed's operator id. guard_feeds does not
-# refuse a rebuild without them. Székesfehérvár's menetbrand zip
+# same network: feed id -> that feed's operator id. guard_feeds lets one
+# leave (a feed no longer configured has no group, _feed_group) only when
+# the rebuild has that operator's trips. Székesfehérvár's menetbrand zip
 # ("szekesfehervar", September 2026) is the Volánbusz town network the
 # Volán feed gives as volan-szekesfehervar (November 2026), the same lines
 # and trips, and only the latter has the trip ids the realtime feeds know.
@@ -1079,12 +1080,19 @@ def guard_feeds(
             print(f"warn {group}: calendar ended {ymd(_group_end(prev, group))} in the previous index"
                   f" as well; its {had} trips leave the index", file=sys.stderr)
     problems = []
+    # A retired feed (no longer configured, so no group of its own) leaves
+    # only with the operator that took its place: the cards saved with it
+    # move there.
+    for old, into in sorted(RETIRED_FEEDS.items()):
+        if old not in prev or old in allow or "all" in allow:
+            continue
+        if any(p["op_id"] == into and p.get("t") for p in parts):
+            print(f"warn {old}: retired, {into} gives its network; its {prev[old][0]} trips leave the index",
+                  file=sys.stderr)
+        else:
+            problems.append(f"{old} retired, but {into}, which gives its network, is missing")
     for group in sorted(before):
         if group in allow or "all" in allow:
-            continue
-        if group in RETIRED_FEEDS and not after_all.get(group):
-            print(f"warn {group}: retired, {RETIRED_FEEDS[group]} gives its network;"
-                  f" its {before[group]} running trips leave the index", file=sys.stderr)
             continue
         why = _group_problem(group, previous, after_running, after_all, expired, warn=True)
         if why:

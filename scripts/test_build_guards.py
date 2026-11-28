@@ -145,6 +145,10 @@ with tempfile.TemporaryDirectory() as tmp:
     err = raises(lambda: bci.guard_feeds(out, [part("szekesfehervar", 80), part("volan-szekesfehervar", 70)], set()))
     check("a missing feed beside a retired one is still refused",
           isinstance(err, IndexGuardError) and "miskolc missing" in str(err), repr(err))
+    err = raises(lambda: bci.guard_feeds(out, [part("miskolc", 100), part("volan-eger", 70)], set()))
+    check("a retired feed may not leave without the operator that took its place",
+          isinstance(err, IndexGuardError) and "volan-szekesfehervar, which gives its network, is missing" in str(err),
+          repr(err))
 
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp)

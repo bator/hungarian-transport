@@ -1399,6 +1399,24 @@ function retiredNameKey(name) {
   const at = t2.indexOf(", ");
   return (at >= 0 ? t2.slice(at + 2) : t2).replace(/\s*\/\s*/g, "/").replace(/\.$/, "");
 }
+var RETIRED_NEAR_M = 100;
+function retiredNearest(stops, lat, lon) {
+  const la = Number(lat);
+  const lo = Number(lon);
+  if (!Number.isFinite(la) || !Number.isFinite(lo) || la === 0 && lo === 0) return null;
+  let best = null;
+  let bestM = RETIRED_NEAR_M;
+  stops.forEach((s) => {
+    const dy = (s[2] - la) * 111195;
+    const dx = (s[3] - lo) * 111195 * Math.cos(la * Math.PI / 180);
+    const m = Math.hypot(dx, dy);
+    if (m <= bestM) {
+      best = s;
+      bestM = m;
+    }
+  });
+  return best;
+}
 function migrateRetiredCity(cfg) {
   const city = String(cfg && cfg.city || "");
   if (!city || !Object.prototype.hasOwnProperty.call(RETIRED_CITIES, city)) return cfg;
@@ -1426,7 +1444,7 @@ function migrateRetiredCity(cfg) {
   if (!to && !cfg.destStopId && (cfg.destKey || cfg.destName)) {
     const want = retiredNameKey(cfg.destName || cfg.destKey);
     const hits = ret.to.filter((s) => retiredNameKey(s[1]) === want);
-    if (hits.length) to = hits[0];
+    to = hits.length ? hits[0] : retiredNearest(ret.to, cfg.destLat, cfg.destLon);
   }
   if (to) {
     if (cfg.destStopId) cfg.destStopId = newPre + to[0];

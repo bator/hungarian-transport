@@ -437,12 +437,34 @@ def test_the_updater_rule_is_the_update_script_s(tmp_path) -> None:
         (CITY_OLD, CITY_NEW), (CITY_NEW, CITY_OLD), (CITY_OLD, CITY_OLD), (CITY_OLD, CITY_OLD + ";pecs:20261101"),
         (CITY_OLD, "bkk:20261110;miskolc:1.4;szeged:20261020"), (CITY_OLD, "bkk:20261110;szeged:20261020"),
         (VOLAN_OLD, VOLAN_NEW), (VOLAN_NEW, VOLAN_OLD), ("volan:x", "volan:20261102"),
+        (CITY_OLD + ";szekesfehervar:20260930", CITY_NEW), (CITY_OLD + ";pecs:20261101", CITY_NEW),
     ]
     for old, new in cases:
         durable, served = tmp_path / "d.json.gz", tmp_path / "s.json.gz"
         durable.write_bytes(_index("city", old, None))
         served.write_bytes(_index("city", new, None))
         assert wt.updater_newer(new, old) is uvi.served_feeds_newer(durable, served), (old, new)
+
+
+def test_a_retired_city_operator_does_not_keep_the_updater_copy() -> None:
+    """Székesfehérvár's menetbrand feed left the city index (1.10.26): a
+    newer index without it beats the updater's copy that still has it, while
+    any other missing operator still keeps the copy."""
+    assert "szekesfehervar" in served_index.RETIRED_CITY_OPERATORS
+    assert wt.updater_newer(CITY_NEW, CITY_OLD + ";szekesfehervar:20260930")
+    assert not wt.updater_newer(CITY_NEW, CITY_OLD + ";pecs:20261101")
+
+
+def test_retired_city_operators_match_the_builder() -> None:
+    """The integration's list is the index builder's RETIRED_FEEDS."""
+    import importlib.util
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_file_location("bci", ROOT / "scripts" / "build_city_index.py")
+    bci = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bci)
+    assert served_index.RETIRED_CITY_OPERATORS == frozenset(bci.RETIRED_FEEDS)
 
 
 async def test_a_broken_served_index_is_replaced(hass: HomeAssistant, aioclient_mock, card_assets, mav_source) -> None:

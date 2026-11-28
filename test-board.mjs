@@ -1455,6 +1455,14 @@ test('a retired-feed destination saved without its stop id is found by its name'
   assert.equal(cfg.destKey, 'székesfehérvár, autóbusz-állomás');
   const slash = normalizeCardConfig({ city: 'szekesfehervar', destKey: 'kassai utca / nagyszombati utca' });
   assert.equal(slash.destName, 'Székesfehérvár, Kassai utca/Nagyszombati utca');
+  /* The Volán feed spells it "lakóngyed": the saved place finds it. */
+  const typo = normalizeCardConfig({ city: 'szekesfehervar', destKey: 'tóvárosi lakónegyed',
+    destName: 'Tóvárosi lakónegyed', destLat: 47.1825, destLon: 18.4105 });
+  assert.equal(typo.destName, 'Székesfehérvár, Tóvárosi lakóngyed');
+  assert.equal(typo.destKey, 'székesfehérvár, tóvárosi lakóngyed');
+  /* Nothing of that name and no place within 100 m: the destination stays. */
+  const far = normalizeCardConfig({ city: 'szekesfehervar', destKey: 'sehol', destName: 'Sehol', destLat: 47.3, destLon: 18.6 });
+  assert.equal(far.destName, 'Sehol');
 });
 
 test('a stop the retired-feed table does not know keeps its id; other cities are untouched', () => {
