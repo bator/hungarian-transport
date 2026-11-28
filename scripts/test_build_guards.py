@@ -1986,6 +1986,15 @@ def dated_feed(first: str, last: str, trips: int = 60, extra: str = "") -> dict[
     return files
 
 
+_cs = {"c": [["1111111", "20261001", "20261031"], ["0000000", "20261201", "20261230"], ["0000011", "20261201", "20261230"]],
+       "a": [["20261020"], ["20261124", "20261203"], []]}
+check("calendar_start: the first day from today of the services still running, not of an ended one",
+      gc.calendar_start(_cs, "20261128") == "20261201"
+      and gc.calendar_start(_cs, "20261120") == "20261124"
+      and gc.calendar_start(_cs, "20261015") == "20261001"
+      and gc.calendar_start({"c": [["1111111", "20261001", "20261031"]], "a": [[]]}, "20261128") == "",
+      repr([gc.calendar_start(_cs, d) for d in ("20261128", "20261120", "20261015")]))
+
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp) / "work"
     prev_dir = Path(tmp) / "baseline"
@@ -1997,8 +2006,17 @@ with tempfile.TemporaryDirectory() as tmp:
     gtfs_zip(base / "w.zip", city_feed("7", trips=60))
 
     def build(today: str = "20261127", **kw) -> tuple[dict, dict]:
-        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as buf:
-            info = bci.build_city_index(base, out, today=today, **kw)
+        """As on GitHub Actions: the bridge's notes are ::warning:: lines."""
+        env = os.environ.get("GITHUB_ACTIONS")
+        os.environ["GITHUB_ACTIONS"] = "true"
+        try:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as buf:
+                info = bci.build_city_index(base, out, today=today, **kw)
+        finally:
+            if env is None:
+                os.environ.pop("GITHUB_ACTIONS", None)
+            else:
+                os.environ["GITHUB_ACTIONS"] = env
         info["stdout"] = buf.getvalue()
         return info, json.loads(gzip.decompress(out.read_bytes()))
 
@@ -2034,6 +2052,33 @@ with tempfile.TemporaryDirectory() as tmp:
         info, _idx = build(bridge=prev_dir / out.name)
         check("a rebuild on the bridged index bridges the same days, byte for byte",
               out.read_bytes() == bridged_bytes and info["bridged"]["v"]["trips"] == 60, repr(info.get("bridged")))
+        # The guard sees the new zip on its own: the old trips it bridges
+        # must not hide a broken new zip (20 trips of 60, refused unbridged),
+        # neither before nor from the day it begins.
+        gtfs_zip(base / "v.zip", dated_feed("20261201", "20261230", trips=20))
+        for day in ("20261127", "20261201"):
+            out.write_bytes(previous_bytes)
+            err = raises(lambda day=day: build(today=day, bridge=prev_dir / out.name))
+            check(f"a broken new zip that starts later is refused, bridged or not (today {day})",
+                  isinstance(err, IndexGuardError) and "v 20 trips vs 60" in str(err), repr(err))
+        # The next build has the bridged index as its previous one: its
+        # bridged November trips are not the yardstick of December's zip
+        # (50 trips against December's 90 pass, against 60 + 90 they would
+        # not), and November is bridged again.
+        out.write_bytes(bridged_bytes)
+        shutil.copy(out, prev_dir / out.name)
+        gtfs_zip(base / "v.zip", dated_feed("20261201", "20261230", trips=50))
+        info, idx = build(bridge=prev_dir / out.name)
+        check("on a bridged previous index the new zip is guarded against the trips from its first day",
+              info["bridged"].get("v", {}).get("trips") == 60
+              and [runs_on(idx, "v", d) for d in ("20261128", "20261201")] == [60, 50],
+              repr((info.get("bridged"), [runs_on(idx, "v", d) for d in ("20261128", "20261201")])))
+        gtfs_zip(base / "v.zip", dated_feed("20261201", "20261230", trips=40))
+        out.write_bytes(bridged_bytes)
+        err = raises(lambda: build(bridge=prev_dir / out.name))
+        check("on a bridged previous index a shrunk new zip is still refused",
+              isinstance(err, IndexGuardError) and "v 40 trips vs 90" in str(err), repr(err))
+        gtfs_zip(base / "v.zip", dated_feed("20261201", "20261230", trips=90))
         # Without a bridge given, the index in place (its shapes next to it).
         out.write_bytes(previous_bytes)
         info, idx = build()

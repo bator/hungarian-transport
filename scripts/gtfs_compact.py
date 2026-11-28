@@ -1761,14 +1761,22 @@ def calendar_end(part: dict) -> str:
     return end
 
 
-def calendar_start(part: dict) -> str:
-    """First service day (YYYYMMDD) a part can run on: the earliest
-    calendar.txt start_date of a service with any weekday set, or the
-    earliest added calendar_dates.txt date. "" when the feed carries no
-    calendar at all."""
-    days = [str(row[1]) for row in part.get("c") or []
-            if len(row) >= 3 and set(str(row[0])) != {"0"} and _YMD.fullmatch(str(row[1]))]
-    days += [str(d) for dates in part.get("a") or [] for d in dates or [] if _YMD.fullmatch(str(d))]
+def calendar_start(part: dict, today: str | None = None) -> str:
+    """First service day (YYYYMMDD) a part still runs on from today
+    (default: the date today): the earliest calendar.txt start_date of a
+    service with any weekday set, or the earliest added calendar_dates.txt
+    date from today on, among the services whose calendar_end is today or
+    later; a service that already ended does not count. "" when none."""
+    today = today or date.today().strftime("%Y%m%d")
+    cal, added = part.get("c") or [], part.get("a") or []
+    days: list[str] = []
+    for sv, row in enumerate(cal):
+        plus = (added[sv] if sv < len(added) else []) or []
+        if calendar_end({"c": [row], "a": [plus]}) < today:
+            continue
+        if len(row) >= 3 and set(str(row[0])) != {"0"} and _YMD.fullmatch(str(row[1])):
+            days.append(str(row[1]))
+        days += [str(d) for d in plus if _YMD.fullmatch(str(d)) and str(d) >= today]
     return min(days) if days else ""
 
 
