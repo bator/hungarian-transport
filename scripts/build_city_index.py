@@ -440,12 +440,6 @@ CITY_FEEDS = [
         "file": "kiskunhalas.zip",
     },
     {
-        "id": "szekesfehervar",
-        "name": "Székesfehérvár — helyi",
-        "url": "https://gtfs.menetbrand.com/download/szekesfehervar/",
-        "file": "szekesfehervar.zip",
-    },
-    {
         "id": "tatabanya",
         "name": "Tatabánya — T-Busz",
         "url": "https://gtfs.menetbrand.com/download/tatabanya/",
@@ -868,6 +862,18 @@ def _group_end(prev: dict[str, tuple[int, str]], group: str) -> str:
     return "" if not ends or "" in ends else max(ends)
 
 
+# Feeds that left CITY_FEEDS for good, each for the feed that gives the
+# same network: feed id -> that feed's operator id. guard_feeds lets one
+# leave (a feed no longer configured has no group, _feed_group) only when
+# the rebuild has that operator's trips. Székesfehérvár's menetbrand zip
+# ("szekesfehervar", September 2026) is the Volánbusz town network the
+# Volán feed gives as volan-szekesfehervar (November 2026), the same lines
+# and trips, and only the latter has the trip ids the realtime feeds know.
+# The cards saved with it move over by src/retired-cities.js
+# (scripts/retired_city_map.py).
+RETIRED_FEEDS = {"szekesfehervar": "volan-szekesfehervar"}
+
+
 def allowed_missing() -> set[str]:
     load_env_files()
     raw = os.environ.get(ALLOW_MISSING_ENV) or ""
@@ -1074,6 +1080,17 @@ def guard_feeds(
             print(f"warn {group}: calendar ended {ymd(_group_end(prev, group))} in the previous index"
                   f" as well; its {had} trips leave the index", file=sys.stderr)
     problems = []
+    # A retired feed (no longer configured, so no group of its own) leaves
+    # only with the operator that took its place: the cards saved with it
+    # move there.
+    for old, into in sorted(RETIRED_FEEDS.items()):
+        if old not in prev or old in allow or "all" in allow:
+            continue
+        if any(p["op_id"] == into and p.get("t") for p in parts):
+            print(f"warn {old}: retired, {into} gives its network; its {prev[old][0]} trips leave the index",
+                  file=sys.stderr)
+        else:
+            problems.append(f"{old} retired, but {into}, which gives its network, is missing")
     for group in sorted(before):
         if group in allow or "all" in allow:
             continue
