@@ -1,5 +1,6 @@
-/* Operator looks for the cards, taken from each operator's own passenger
-   site (header, buttons, footer) on 2026-10-31. A theme tints the card's
+/* Operator looks for the cards, measured on each operator's own passenger
+   site (CSS custom properties, header, buttons, footer, logo) on
+   2026-12-03. A theme tints the card's
    title band and colours the card's accents (buttons, focus rings, the open
    itinerary, the badge fallback); the card background, text and status
    colours stay Home Assistant's. --primary-color is left alone: an accent
@@ -12,19 +13,28 @@
 export const THEMES = {
   bkk: { name: 'BKK', brand: '#4C0E5F', accent: '#005FA8' },
   mav: { name: 'MÁV', brand: '#0057BE', stripe: '#FFD400', accent: '#0057BE' },
-  /* volanbusz.hu now redirects to mavcsoport.hu: the coach yellow is the
-     Volán route colour of the GTFS boards (gtfs.js), the accent MÁV's blue. */
-  volan: { name: 'Volán', brand: '#F9AB13', accent: '#0057BE' },
-  mvk: { name: 'MVK Miskolc', brand: '#22365A', accent: '#0071B3' },
-  szkt: { name: 'SZKT Szeged', brand: '#08203C', stripe: '#2199E8', accent: '#1F5B93' },
+  /* volanbusz.hu now redirects to mavcsoport.hu; the Volán look lives on in
+     MÁV's town-network pages (helyimenetrend.mavcsoport.hu): coach yellow
+     (buttons too, with a dark label). */
+  volan: { name: 'Volán', brand: '#F6AC00', accent: '#F6AC00' },
+  mvk: { name: 'MVK Miskolc', brand: '#22365A', stripe: '#76B72A', accent: '#548E26' },
+  szkt: { name: 'SZKT Szeged', brand: '#062048', stripe: '#006EB6', accent: '#1F5B93' },
   tuke: { name: 'Tüke Busz Pécs', brand: '#2A785B', stripe: '#7EB526', accent: '#2A785B' },
   vbusz: { name: 'V-Busz Veszprém', brand: '#781D7D', accent: '#9D3293' },
-  blaguss: { name: 'Blaguss Szombathely', brand: '#B31415', accent: '#0A7DC1' },
-  bahart: { name: 'Bahart', brand: '#003399', accent: '#003399' },
+  blaguss: { name: 'Blaguss Szombathely', brand: '#B31414', accent: '#087DC2' },
+  bahart: { name: 'Bahart', brand: '#20395B', stripe: '#1BA0C6', accent: '#20395B' },
   kisvasut: { name: 'Kecskeméti Kisvasút', brand: '#002060', stripe: '#D5AA00', accent: '#9F0000' },
   thury: { name: 'Thury-Busz Várpalota', brand: '#971A1A', accent: '#971A1A' },
   homm: { name: 'HOMM Budaörs', brand: '#03935A', accent: '#03935A' },
   paksbusz: { name: 'Paksbusz', brand: '#647A27', stripe: '#9BC31C', accent: '#647A27' },
+  tbusz: { name: 'T-Busz Tatabánya', brand: '#1887B0', accent: '#B91D48' },
+  dkv: { name: 'DKV Debrecen', brand: '#7CB74E', accent: '#7CB74E' },
+  kaposbusz: { name: 'Kaposbusz Kaposvár', brand: '#6E0A11', accent: '#A10000' },
+  /* Székesfehérvár's town network has no site of its own: the colour is
+     the city's own journey planner (szekesfehervar.realcity.io). */
+  fehervar: { name: 'Székesfehérvár', brand: '#1D326B', accent: '#1D326B' },
+  bkv: { name: 'BKV', brand: '#00316F', accent: '#0C8280' },
+  dunakomp: { name: 'Dunakomp', brand: '#092F57', stripe: '#00BAB4', accent: '#092F57' },
 };
 
 /* `ha` keeps the Home Assistant theme, `operator` picks the theme of the
@@ -39,10 +49,11 @@ const CITY_THEMES = {
   miskolc: 'mvk', szeged: 'szkt', pecs: 'tuke', veszprem: 'vbusz',
   szombathely: 'blaguss', bahart: 'bahart', 'kecskemet-kisvasut': 'kisvasut',
   varpalota: 'thury', budaors: 'homm', paks: 'paksbusz',
-  /* Székesfehérvár's buses are not the Volán coach yellow: the town keeps
-     the look its cards had with the menetbrand feed it replaced
-     (retired-cities.js), Home Assistant's own. */
-  'volan-szekesfehervar': '',
+  tatabanya: 'tbusz', debrecen: 'dkv', kaposvar: 'kaposbusz',
+  'budapest-siklo': 'bkv', 'budapest-libego': 'bkv', 'dunakeszi-komp': 'dunakomp',
+  /* Székesfehérvár's buses are not the Volán coach yellow but the city's
+     blue, also for the menetbrand feed key it replaced (retired-cities.js). */
+  'volan-szekesfehervar': 'fehervar', szekesfehervar: 'fehervar',
 };
 
 export function operatorTheme(mode, city) {
