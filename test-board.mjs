@@ -1480,9 +1480,9 @@ test('a stop the retired-feed table does not know keeps its id; other cities are
   });
 });
 
-test('Székesfehérvár keeps its look after the move: blue lines, no Volán yellow theme', () => {
-  assert.equal(operatorTheme('helyi', 'volan-szekesfehervar'), '');
-  assert.equal(operatorTheme('helyi', 'szekesfehervar'), '');
+test('Székesfehérvár keeps its look after the move: the city blue, no Volán yellow theme', () => {
+  assert.equal(operatorTheme('helyi', 'volan-szekesfehervar'), 'fehervar');
+  assert.equal(operatorTheme('helyi', 'szekesfehervar'), 'fehervar');
   /* The other Volánbusz town networks keep the Volán theme. */
   assert.equal(operatorTheme('helyi', 'volan-gyor'), 'volan');
   assert.equal(operatorTheme('helyi', 'miskolc'), 'mvk');
