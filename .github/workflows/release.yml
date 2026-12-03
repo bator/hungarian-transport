@@ -402,8 +402,9 @@ jobs:
           persist-credentials: false
 
       # The builders compare against the index already in place: a city feed
-      # that vanished, most of a feed's trips gone or a near-empty Volán index
-      # fails the run, and the published assets stay as they are.
+      # that vanished (beyond what is carried over from the previous release,
+      # below), most of a feed's trips gone or a near-empty Volán index fails
+      # the run, and the published assets stay as they are.
       - name: Previous release indexes
         if: needs.resolve.outputs.baseline != ''
         env:
@@ -429,8 +430,14 @@ jobs:
           rc=0
           unzip -q -o baseline/hungarian-transport-frontend.zip city-index.json.gz 'city-shapes-*' -d .baseline/city || rc=$?
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 11 ]; then exit "$rc"; fi
+          # The same index is what a city feed that fails to download or
+          # load keeps (build_city_index.py, CARRY_ENV): a publisher's broken
+          # zip (menetbrand's empty Debrecen zip of 2 December 2026) ships
+          # the previous release's timetable again with a warning instead of
+          # failing the release, at most three feeds at once.
           if [ -f .baseline/city/city-index.json.gz ] && compgen -G '.baseline/city/city-shapes-*/' > /dev/null; then
             echo "HUNGARIAN_TRANSPORT_BRIDGE_INDEX=.baseline/city/city-index.json.gz" >> "$GITHUB_ENV"
+            echo "HUNGARIAN_TRANSPORT_CARRY_INDEX=.baseline/city/city-index.json.gz" >> "$GITHUB_ENV"
           fi
           rm -rf baseline
           ls -l volan-index.json.gz city-index.json.gz .baseline/mav-index.json.gz 2>/dev/null || true
