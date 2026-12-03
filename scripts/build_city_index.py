@@ -656,7 +656,7 @@ def collect_parts(
     agencies) is neither failed nor ended.
 
     carry: the previous release's city index (CARRY_ENV). A feed whose zip
-    fails to download or load takes its part from there, unless allow
+    fails to download or load, or has no trips, takes its part from there, unless allow
     names it (it is meant to go), the index lacks it or its calendar ended
     there too; with more than MAX_CARRIED such feeds, none is carried.
 
@@ -739,8 +739,12 @@ def collect_parts(
                 unloaded[fid] = (why, len(parts))
                 continue
         if not got:
+            # A zip with no trips at all is the publisher's mistake, not a
+            # timetable (menetbrand's Debrecen zip of 2 December 2026, every
+            # file 0 bytes): carried like one that does not load.
             failed.append(fid)
             print(f"warn {fid}: no trips", file=sys.stderr)
+            unloaded[fid] = (f"{fid}: no trips", len(parts))
         else:
             got, end = _fresh(got, fid, today)
             if not got:

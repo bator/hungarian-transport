@@ -91,8 +91,9 @@ check("the MÁV index artifact is kept when a step failed, the second build incl
 
 build_step = step(release, "- name: Build GTFS indexes")
 baseline_step = step(release, "- name: Previous release indexes")
-check("a code release builds every city feed afresh against the previous release's indexes (no carried part)",
-      "HUNGARIAN_TRANSPORT_CARRY_INDEX" not in release
+check("a code release builds every city feed afresh against the previous release's indexes,"
+      " a failed feed carried from the previous release's city index",
+      "HUNGARIAN_TRANSPORT_CARRY_INDEX=.baseline/city/city-index.json.gz" in baseline_step
       and "python3 scripts/build_city_index.py" in build_step
       and "unzip -o -j baseline/hungarian-transport-frontend.zip volan-index.json.gz city-index.json.gz -d ."
       in baseline_step, build_step)
