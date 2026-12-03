@@ -906,8 +906,9 @@ own service has ended (a summer timetable in October) do not count as lost:
 the comparison is on the trips that still run, and when those are under a
 quarter of the old index, the new one has to keep 90% of them (under 50
 still running: all trips). A failed run makes no release (see [When an
-update fails](#when-an-update-fails)); a city feed whose download fails
-fails a release too, where the weekly Pages rebuild carries it over.
+update fails](#when-an-update-fails)). A city feed whose download fails or
+whose zip does not load keeps the previous release's timetable, with a
+warning (up to three feeds at once), as on the weekly Pages rebuild.
 To accept a feed that is gone for good, list its id in the `allow_missing`
 input of a manual release run, or in the `HUNGARIAN_TRANSPORT_ALLOW_MISSING`
 repository variable for every run, the weekly Pages rebuild included (the
@@ -1147,14 +1148,15 @@ single feed, compared the same way: it is refused with fewer than half the
 trips of the one in place. The message names the feed:
 
 - `<id> missing (had N trips)` — the feed did not download or parse.
-  On the weekly Pages rebuild such a feed keeps its timetable from the
-  previous index (the site's, else the latest release's) instead, with a
+  On the weekly Pages rebuild and in a release run such a feed keeps its
+  timetable from the previous index (the Pages rebuild: the site's, else the
+  latest release's; a release run: the previous release's) instead, with a
   *City feed carried over* warning that names the error, as long as no more
   than three feeds failed at once (more is the network, not one publisher)
   and the previous index has a running timetable of it; a feed listed in
   `HUNGARIAN_TRANSPORT_ALLOW_MISSING` is left out as before. A release run
-  carries nothing over: such a feed fails it, unless `allow_missing` names
-  it.
+  carries since 1.10.27: menetbrand's empty Debrecen zip of 2 December 2026
+  (every file 0 bytes) failed the release before.
 - `<id> calendar ended YYYY-MM-DD (had N trips, the previous index runs until
   YYYY-MM-DD)` — the publisher's new zip ends before the timetable already
   in the index.
