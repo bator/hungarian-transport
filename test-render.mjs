@@ -6478,6 +6478,16 @@ const settle = async (el) => {
   const mvk = themed.style.getPropertyValue('--ht-brand');
   themed.setConfig({ name: 'T', language: 'hu', theme: 'operator', helyi: true, city: 'volan-gyor' });
   const town = themed.style.getPropertyValue('--ht-brand');
+  /* Feeds with a look of their own since 2026-12: Székesfehérvár (also by
+     its retired menetbrand key), the BKV lifts, DKV, T-Busz, Kaposbusz and
+     the Dunakeszi ferry. */
+  const cityBrand = (city) => {
+    themed.setConfig({ name: 'T', language: 'hu', theme: 'operator', helyi: true, city });
+    return themed.style.getPropertyValue('--ht-brand');
+  };
+  const cities = {};
+  ['volan-szekesfehervar', 'szekesfehervar', 'budapest-siklo', 'budapest-libego', 'debrecen',
+    'tatabanya', 'kaposvar', 'dunakeszi-komp', 'dombovar'].forEach((c) => { cities[c] = cityBrand(c); });
   themed.setConfig({ name: 'T', language: 'hu', theme: 'nincs-ilyen' });
   const none = vars();
   themed.setConfig({ name: 'T', language: 'hu', theme: 'BKK' });
@@ -6487,9 +6497,13 @@ const settle = async (el) => {
   themed.remove();
   check('a theme paints the band; operator follows the source; an unknown id keeps HA',
     bkk.band && bkk.brand === '#4C0E5F' && bkk.accent === '#005FA8' && !bkk.primary
-      && volan === '#F9AB13' && mvk === '#22365A' && town === '#F9AB13'
+      && volan === '#F6AC00' && mvk === '#22365A' && town === '#F6AC00'
+      && cities['volan-szekesfehervar'] === '#1D326B' && cities.szekesfehervar === '#1D326B'
+      && cities['budapest-siklo'] === '#00316F' && cities['budapest-libego'] === '#00316F'
+      && cities.debrecen === '#7CB74E' && cities.tatabanya === '#1887B0'
+      && cities.kaposvar === '#6E0A11' && cities['dunakeszi-komp'] === '#092F57' && !cities.dombovar
       && !none.band && !none.brand && !none.accent,
-    JSON.stringify({ bkk, volan, mvk, town, none }));
+    JSON.stringify({ bkk, volan, mvk, town, cities, none }));
   const { resolveTheme, THEMES, THEME_CSS: themeCss } = await import('./src/themes.js');
   check('a theme id is matched in any case, and Object.prototype keys are no themes',
     upper.band && upper.brand === '#4C0E5F' && !proto.band && !proto.accent

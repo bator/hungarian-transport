@@ -593,9 +593,11 @@ A **Téma** mező a kártya fejlécsávját egy szolgáltató utasoldalának sz�
 alatta vékony vonal a márkaszínben. BKK lila, MÁV kék a sárga vonallal, Volán
 sárga, és a városi
 szolgáltatók (MVK, SZKT, Tüke Busz, V-Busz, Blaguss, Bahart, Kecskeméti
-Kisvasút, Thury-Busz, HOMM, Paksbusz). A *Szolgáltató szerint* a kártya saját
-forrását követi; a Volánbusz városi hálózatai a Volán színeit kapják, a saját
-téma nélküli városok a Home Assistant kinézetét. A kártya törzse a Home
+Kisvasút, Thury-Busz, HOMM, Paksbusz, T-Busz, DKV, Kaposbusz, Székesfehérvár,
+a Sikló és a Libegő BKV-színben, Dunakomp). A *Szolgáltató szerint* a kártya
+saját forrását követi; a Volánbusz városi hálózatai a Volán színeit kapják
+(Székesfehérvár a saját kékjét), a saját téma nélküli városok a Home
+Assistant kinézetét. A kártya törzse a Home
 Assistant témádat követi, világosban és sötétben is.
 
 ---
@@ -712,7 +714,7 @@ refresh: 45               # másodperc, legalább 20
 | --- | --- | --- |
 | `language` | `auto` | `auto`, `hu` vagy `en`. |
 | `headerBadges` | `false` | A cím mellett a táblán szereplő járatok jelvényei, a saját színükben (négy, utána „+N”). |
-| `theme` | `ha` | Fejlécszínek: `ha`, `operator` vagy `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`, `kisvasut`, `thury`, `homm`, `paksbusz`. |
+| `theme` | `ha` | Fejlécszínek: `ha`, `operator` vagy `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`, `kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`, `bkv`, `dunakomp`. |
 | `name` | forrás → cél | A kártya címe. |
 | `apiKey` | — | A kártya saját BKK kulcsa. Elavult, a 2.0-s verzióban megszűnik: a kulcs helye az integráció. |
 | `mav` / `volan` / `helyi` | `false` | Üzemmód. Legfeljebb egy lehet bekapcsolva; ha egyik sem, BKK. |

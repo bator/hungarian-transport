@@ -90,7 +90,8 @@ on the card background with a thin brand rule under it), taken from its
 passenger site: `ha` (default, Home Assistant's own look), `operator`
 (follows the card's source: BKK, MÁV, Volán or the city feed), or one of
 `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`,
-`kisvasut`, `thury`, `homm`, `paksbusz`. Background, text and status colours
+`kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`,
+`bkv`, `dunakomp`. Background, text and status colours
 stay with the Home Assistant theme, so light and dark mode both work. The
 planner card keeps Home Assistant's look under `operator`.
 
