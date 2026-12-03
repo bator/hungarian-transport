@@ -640,6 +640,37 @@ with tempfile.TemporaryDirectory() as tmp:
           info["carried"] == {} and "b" in info["skipped"] and "b" not in operator_trips(out), repr(info))
     shutil.copy(carry, out)
 
+    # A zip that downloads and loads but has no trips at all: menetbrand put
+    # up Debrecen's zip with every file 0 bytes on 2 December 2026, and the
+    # release failed on "debrecen missing". It is carried like a failed one.
+    was_down = set(down)
+    down.clear()
+    real_feed_b = feeds["b"]
+    feeds["b"] = {name: "" for name in ("agency.txt", "calendar.txt", "calendar_dates.txt", "routes.txt",
+                                        "shapes.txt", "stops.txt", "stop_times.txt", "trips.txt")}
+    feeds["b"]["feed_info.txt"] = ("feed_publisher_name,feed_start_date,feed_end_date,feed_version\n"
+                                   "B,20270101,20270210,20270101-1\n")
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            info = release_build(carry=carry)
+    finally:
+        feeds["b"] = real_feed_b
+    check("a feed whose zip has no trips (every file empty) is carried from the previous release, in place",
+          set(info["carried"]) == {"b"} and "no trips" in info["carried"]["b"]
+          and out.read_bytes() == previous_bytes
+          and buf.getvalue().count("::warning title=City feed carried over::") == 1,
+          repr((info, buf.getvalue())))
+    feeds["b"] = {name: "" for name in ("agency.txt", "routes.txt", "stops.txt", "stop_times.txt", "trips.txt")}
+    try:
+        err = raises(release_build)
+    finally:
+        feeds["b"] = real_feed_b
+    check("without a previous index to carry from, a feed with no trips still refuses the rebuild",
+          isinstance(err, IndexGuardError) and "b missing" in str(err), repr(err))
+    shutil.copy(carry, out)
+    down |= was_down
+
     # A previous index without b has nothing to carry: the guard decides
     # against the index in place, as without a carry.
     no_b = Path(tmp) / "no-b"

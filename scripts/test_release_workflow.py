@@ -337,7 +337,8 @@ for _where, _text in {"release.yml": _wf_text,
           "refs/tags/<tag>" in _text[_at:_at + 900], _text[_at:_at + 900])
 # A code release always publishes: no step decides that the indexes did not
 # change (that was the weekly timetable release's), and nothing in the
-# workflow runs on a schedule or carries a city feed over.
+# workflow runs on a schedule. A city feed that fails keeps the previous
+# release's timetable (checked with the previous-release step below).
 _publish = _wf_text[_wf_text.index("\n  publish:\n"):]
 _publish_if = re.search(r"^    if: (.*)$", _publish, re.M)
 check("every resolved release is published: the publish job waits on no change check",
@@ -346,7 +347,7 @@ check("every resolved release is published: the publish job waits on no change c
       repr(_publish_if.group(0) if _publish_if else None))
 check("release.yml has no schedule trigger and no timetable refresh path",
       "schedule:" not in _wf_text and "refresh" not in _wf_text.replace("REFRESH_TOKEN", "")
-      and "HUNGARIAN_TRANSPORT_CARRY_INDEX" not in _wf_text and "\n  beta:\n" not in _wf_text)
+      and "\n  beta:\n" not in _wf_text)
 # A stable release starts the daily Pages workflow, which rebuilds the Volán
 # and city indexes with the new release's builders and against its indexes
 # (timetables.json's release_feed and release_version): only after the
@@ -571,12 +572,13 @@ with tempfile.TemporaryDirectory() as tmp_name:
         return done, genv.read_text(), log.read_text()
 
     done, genv, _log = run_step(PREV_STEP, "prev-shapes", shapes=True, BASELINE="v1.10.25")
-    check("the previous release's city index with its shapes is the one to bridge from",
+    check("the previous release's city index with its shapes is the one to bridge from and to carry a failed feed from",
           done.returncode == 0 and genv == "HUNGARIAN_TRANSPORT_BRIDGE_INDEX=.baseline/city/city-index.json.gz\n"
+          "HUNGARIAN_TRANSPORT_CARRY_INDEX=.baseline/city/city-index.json.gz\n"
           and (tmp / "prev-shapes" / ".baseline" / "city" / "city-shapes-0123456789" / "0.json.gz").is_file(),
           repr((done.returncode, done.stderr[-400:], genv)))
     done, genv, _log = run_step(PREV_STEP, "prev-no-shapes", shapes=False, BASELINE="v1.10.25")
-    check("a previous release without a city shapes folder does not stop the run and bridges nothing",
+    check("a previous release without a city shapes folder does not stop the run, bridges and carries nothing",
           done.returncode == 0 and genv == "" and (tmp / "prev-no-shapes" / "city-index.json.gz").is_file(),
           repr((done.returncode, done.stderr[-400:], genv)))
     done, genv, log = run_step(BRIDGE_STEP, "bridge-ok", shapes=True, BRIDGE_FROM="v1.10.24")
