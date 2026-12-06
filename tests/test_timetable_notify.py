@@ -279,6 +279,37 @@ async def test_changed_shipped_indexes_notify_once(
     assert hass_storage[timetable_notify.STORAGE_KEY]["data"]["shipped"]["feeds"]["volan"] == VOLAN
 
 
+async def test_timetable_news_comes_at_most_once_a_day(
+    hass: HomeAssistant, tmp_path, freezer, budapest, notes, script_calls, hass_storage
+) -> None:
+    """Several updates in one day (each one restart): one notification, one
+    service call that day; the record still follows every update. The next
+    day notifies again."""
+    await budapest
+    _seen(hass_storage, "1.10.1", {"volan": "volan:01662.20260914", "city": CITY, "mav": OLD})
+    notifier = timetable_notify.UpdateNotifier(hass, {**ON, CONF_NOTIFY_SERVICE: "script.ertesit"})
+
+    async def release(version: str, volan: str) -> list[str]:
+        _ship(tmp_path, volan=volan)
+        changed = await notifier.async_check_shipped(tmp_path, version)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return changed
+
+    created, _ = notes
+    assert await release("1.10.2", "volan:01663.20261020") == ["volan"]
+    assert len(created) == 1 and len(script_calls) == 1
+    # A second release the same day: news, but no notification.
+    assert await release("1.10.3", "volan:01664.20261027") == ["volan"]
+    assert len(created) == 1 and len(script_calls) == 1
+    shipped = hass_storage[timetable_notify.STORAGE_KEY]["data"]["shipped"]
+    assert shipped["version"] == "1.10.3" and shipped["feeds"]["volan"] == "volan:01664.20261027"
+    # The next local day: news notifies again.
+    freezer.move_to("2026-11-02 00:30:00+01:00")
+    assert await release("1.10.4", "volan:01665.20261103") == ["volan"]
+    assert len(created) == 2 and len(script_calls) == 2
+    assert hass_storage[timetable_notify.STORAGE_KEY]["data"][timetable_notify.NEWS_DAY] == "2026-11-02"
+
+
 async def test_changes_within_a_version_do_not_notify(hass: HomeAssistant, card_assets, notes) -> None:
     """The daily index or a local build replaced the MÁV index: not shipped."""
     _ship(card_assets)

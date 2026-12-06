@@ -37,6 +37,10 @@ What notifies, only with the option on:
   while its streak is open. With the daily index turned off no round can
   close a streak: setup ends it, and dismisses its notice.
 
+Timetable news (the shipped indexes and the weekly timetables) comes at
+most once a local day (NEWS_DAY): Home Assistant restarting after several
+updates in a day, or a Pages round after an update, notifies once.
+
 Each creates a persistent notification with a stable id per kind (a new one
 replaces the old) and, when CONF_NOTIFY_SERVICE names one, calls that
 service with {"title", "message"} as well (notify.* services and scripts
@@ -81,6 +85,11 @@ STORAGE_KEY = storage.STORAGE_KEY
 STORAGE_VERSION = storage.STORAGE_VERSION
 NOTIFICATION_MAV_DAILY = f"{DOMAIN}_mav_daily"
 NOTIFICATION_SHIPPED = f"{DOMAIN}_shipped_indexes"
+# The local day (ISO date) of the last timetable news (shipped indexes or
+# the weekly Pages timetables). Timetable news is at most once a day: a
+# second one that day (several updates, a Pages round after an update) is
+# recorded as seen and logged, neither a notification nor a service call.
+NEWS_DAY = "timetable_news_day"
 NOTIFICATION_DAILY_FAILED = f"{DOMAIN}_mav_daily_failed"
 NOTIFICATION_PAGES = f"{DOMAIN}_pages_timetables"
 FAILED_DAYS = 3
@@ -317,7 +326,7 @@ class UpdateNotifier:
         if state.get("shipped") != new:
             state["shipped"] = new
             await _save(hass, state)
-        if changed and self.enabled:
+        if changed and self.enabled and await self._take_news_day(state, "shipped indexes"):
             text = _text(hass)
             names = ", ".join(
                 text[key].format(date=_feed_day(feeds.get(key), text)) for key in changed
@@ -326,6 +335,17 @@ class UpdateNotifier:
                 NOTIFICATION_SHIPPED, text["shipped_title"], text["shipped_message"].format(names=names)
             )
         return changed
+
+    async def _take_news_day(self, state: dict[str, Any], what: str) -> bool:
+        """Whether today may still have its timetable news (NEWS_DAY); if
+        so, today is recorded as its day."""
+        today = dt_util.now().date().isoformat()
+        if state.get(NEWS_DAY) == today:
+            _LOGGER.info("New %s: no notification, timetable news was already sent today", what)
+            return False
+        state[NEWS_DAY] = today
+        await _save(self._hass, state)
+        return True
 
     async def async_pages_result(self, done: weekly_timetables.TimetablesRound) -> None:
         """After a round of the weekly timetables (weekly_timetables.py): the
@@ -343,7 +363,7 @@ class UpdateNotifier:
                 state["shipped"] = {**seen, "feeds": feeds}
                 await _save(hass, state)
         news = done.news
-        if not self.enabled or not news:
+        if not self.enabled or not news or not await self._take_news_day(state, "timetables from GitHub Pages"):
             return
         text = _text(hass)
         names = ", ".join(_pages_name(name, done.results[name].feed, text) for name in SHIPPED if name in news)
