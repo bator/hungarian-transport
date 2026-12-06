@@ -4,7 +4,7 @@
 [![release][release-badge]][release-url]
 
 Home Assistant integration and dashboard cards for Hungarian public
-transport: **BKK**, **MÁV**, **Volán**, 24 city operators and the Volánbusz
+transport: **BKK**, **MÁV**, **Volán**, some 20 city operators and the Volánbusz
 local networks of some 60 towns. See the next
 departures between two stops, follow a vehicle on the map, and plan a trip
 across every network. In Hungarian and English.
@@ -27,8 +27,8 @@ every screen, step by step, with screenshots.
   and bike icons, and the travel time to your stop.
 - **Four modes:** Budapest (BKK FUTÁR, live), MÁV trains, Volán coaches, and
   city networks (Debrecen, Miskolc, Pécs, Szeged, Kecskemét, Szombathely,
-  Veszprém, the Budavári Sikló and the Zugliget Libegő, Balaton and Danube
-  ferries and more).
+  Veszprém, the Budavári Sikló and the Zugligeti Libegő, the Balaton ferries in
+  season, the Danube ferries and more).
 - **Route map:** the trip's own route, where you get on and off, and the
   vehicle's live or estimated position.
 - **Planner:** search any stop, street or town; live board, or itineraries
