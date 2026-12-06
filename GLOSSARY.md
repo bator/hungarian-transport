@@ -8,10 +8,17 @@ departure board, journey plan and ride map answers for one stop pair.
 
 **Departure row**: one departure from the origin towards the destination, as
 the cards show it: line label, headsign, scheduled and live departure, ride
-time, and where it came from (`source`: FUTÁR, GTFS, ELVIRA or MOTIS). Rows
-from different sources are merged into one list; a row's trip id keeps its
-source prefix (`gtfs:`, `elvira:`, `motis:`) as a key, but decisions read
-`source`.
+time, and where it came from (`source`: FUTÁR, GTFS, ELVIRA, MAVPLUSZ or
+MOTIS). Rows from different sources are merged into one list; a row's trip
+id keeps its source prefix (`gtfs:`, `elvira:`, `mavplusz:`, `motis:`) as a
+key, but decisions read `source` (`rowRole`: a planner row counts as an
+ELVIRA train or a GTFS coach or bus).
+
+**Planner row**: a departure row of a Volán, city or MÁV card's board from
+mavplusz.hu (`planner_board`), asked before the GTFS indexes and ELVIRA and
+authoritative for the list and its times; joined to the timetable row of
+its trip (keeping that row's `gtfs:` trip id) or to ELVIRA's train of its
+number, which add data but no rows.
 
 **ELVIRA row**: a departure row built from MÁV's ELVIRA station boards by the
 integration. `destHit` says the destination's arrival board confirmed the

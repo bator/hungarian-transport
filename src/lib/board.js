@@ -2,6 +2,7 @@ import { DEFAULT_MINUTES_AFTER, clampMinutesAfter, departureStillDue, maxDepartu
 import { codedError } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
+import '../lib/planner-board.js';
 
 /* The departure board (GLOSSARY.md): which sources a stop pair's board
    reads, how their rows merge, what a failed source leaves on screen, and
@@ -223,7 +224,7 @@ async function runBoard(poll, src, knownElvira) {
       if (row.travel == null && old.travel != null) {
         row.travel = old.travelSched != null ? old.travelSched : old.travel;
       }
-      if (['gtfs', 'motis'].includes(BkkLib.rowSource(row)) && !BkkLib.mapGpsLatLon(row.lat, row.lon)) {
+      if (['gtfs', 'motis'].includes(BkkLib.rowRole(row)) && !BkkLib.mapGpsLatLon(row.lat, row.lon)) {
         const gps = BkkLib.mapGpsLatLon(old.lat, old.lon);
         if (gps) {
           row.lat = gps[0];
@@ -256,7 +257,7 @@ async function runBoard(poll, src, knownElvira) {
     const have = new Set(fresh.map((row) => String(row.tripId || '')));
     const now = nowSec();
     const kept = (cur.rows || [])
-      .filter((row) => BkkLib.rowSource(row) === 'elvira' && !have.has(String(row.tripId))
+      .filter((row) => BkkLib.rowRole(row) === 'elvira' && !have.has(String(row.tripId))
         && departureStillDue(row.dep, now))
       .map((row) => Object.assign({}, row));
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));
@@ -291,6 +292,18 @@ async function runBoard(poll, src, knownElvira) {
         { apiKey: apiKey(), originName: cfg.stopName || '' },
       ).catch((err) => ({ rows: [], error: 'elvira_call_failed', detail: BkkLib.elviraErrText(err) }))
       : Promise.resolve({ rows: [], error: '', detail: '' });
+    /* A MÁV board reads mavplusz.hu's trains first (planner-board.js),
+       asked beside ELVIRA: ELVIRA then only fills their platforms and
+       booking, and is the board itself when the planner cannot answer. */
+    const plannerP = mavBoard && src.planner && BkkLib.hasPlannerBoard(hass())
+      ? Promise.resolve().then(() => src.planner(
+        hass(),
+        cfg.stopId,
+        cfg.destStopId || '',
+        clampMinutesAfter(cfg.minutesAfter),
+        { apiKey: apiKey(), originName: cfg.stopName || '', destName: cfg.destName || '' },
+      )).catch(() => null)
+      : Promise.resolve(null);
     const cap = maxDepartureRows(cfg.minutesAfter);
     let earlyRows = [];
     let futarFull = null;
@@ -377,7 +390,18 @@ async function runBoard(poll, src, knownElvira) {
     if (!live()) return;
     show('listed', { quiet: true });
     earlyRows = rows || [];
-    if (mavBoard) {
+    const planned = mavBoard ? await plannerP : null;
+    if (!live()) return;
+    if (planned && planned.length) {
+      /* The planner's trains are the board: listed now, ELVIRA's
+         platforms and booking on them once it answers. Its failure is no
+         banner over them. */
+      elviraRows = planned.slice(0, cap);
+      publish();
+      const answer = await elviraP;
+      if (!live()) return;
+      if (!answer.error) elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+    } else if (mavBoard) {
       const answer = await elviraP;
       if (!live()) return;
       if (answer.error === 'not_loaded' && hasFutar()) {
@@ -532,6 +556,10 @@ register({
       timetables: (key, stopId, routeIds, dest, opts) => BkkLib.departures(ix, key, stopId, routeIds, dest, opts),
       elvira: (hass, originId, destId, minutesAfter, destName, opts) => (
         BkkLib.elviraBoard(ix, hass, originId, destId, minutesAfter, destName, opts)),
+      /* A MÁV board's trains from mavplusz.hu (planner-board.js), null for
+         none: the stations' codes as ELVIRA's, the card's window and cap. */
+      planner: (hass, originId, destId, minutesAfter, opts) => (
+        BkkLib.plannerMavBoard(ix, hass, originId, destId, minutesAfter, opts, Math.floor(ctx.now() / 1000))),
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
          one not in the index (a destination by name) the board's town: by

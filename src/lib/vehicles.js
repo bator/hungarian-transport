@@ -175,7 +175,7 @@ register({
     };
     const groups = new Map();
     list.forEach((row, idx) => {
-      const source = BkkLib.rowSource(row);
+      const source = BkkLib.rowRole(row);
       if (source !== 'gtfs' && source !== 'motis') return;
       if (BkkLib.mapGpsLatLon(row.lat, row.lon) && !row.gpsCarried) return;
       let key = '';
@@ -242,7 +242,7 @@ register({
   async attachCoachGps(hass, rows) {
     const list = Array.isArray(rows) ? rows : [];
     const needs = list.some((row) => row
-      && ['gtfs', 'motis'].includes(BkkLib.rowSource(row))
+      && ['gtfs', 'motis'].includes(BkkLib.rowRole(row))
       && (row.gpsCarried || !BkkLib.mapGpsLatLon(row.lat, row.lon)));
     if (!hass || !needs) return list;
     return BkkLib.applyCoachGps(list, await BkkLib.coachPositions(hass));

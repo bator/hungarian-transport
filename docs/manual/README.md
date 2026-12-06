@@ -40,9 +40,9 @@ Where the data comes from:
 | Service | Source | Live? |
 | --- | --- | --- |
 | Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR | Yes, real-time positions and delays |
-| MÁV trains | MÁV ELVIRA: departures, platforms and seat reservations (BKK FUTÁR only without the integration) | Delays and platforms |
-| Volán coaches | National Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Delays and positions from the GTFS-Realtime feed, else the timetable |
-| City networks (Szeged, Pécs, Miskolc, …) | Each operator's GTFS, shipped with the card and updated weekly from GitHub | Timetable (Szombathely real-time with the companion services) |
+| MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures and live times; MÁV ELVIRA adds platforms and seat reservations, and is the board when the planner cannot answer (BKK FUTÁR only without the integration) | Delays and platforms |
+| Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
+| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló and the Dunakeszi and Szentendre ferries) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
 | Stop search and transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback | — |
 
 Volán coaches, the Volánbusz town networks, Veszprém, Miskolc, Paks,
@@ -128,14 +128,18 @@ key** checkbox.
 - The field hides the key while you type.
 - **Ask mavplusz.hu (MÁV's journey planner)** (on by default): while a
   card is shown, the integration asks MÁV's journey planner at
-  `mavplusz.hu` for the live delays and vehicle positions of the trips it
-  shows: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses,
-  Paks, Debrecen, Veszprém and Miskolc. It sends trip ids, route ids and
-  service dates, no personal data and no key; with a BKK key, and only
+  `mavplusz.hu` for the departure board of a Volán, city or MÁV card
+  first (only the card's stops, its look-ahead and its row count; the
+  timetables and ELVIRA when it cannot answer), and for the live delays
+  and vehicle positions of the trips it shows: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses,
+  Paks, Debrecen, Veszprém and Miskolc. It sends stop ids with their
+  coordinates and names, trip ids, route ids and service dates, no
+  personal data and no key; with a BKK key, and only
   while BKK FUTÁR does not answer, also the ids of the Budapest stops and
   trips the cards show, so their boards still come with live times.
   Untick it and Home Assistant sends nothing more to `mavplusz.hu`:
-  trains and buses read only the GTFS-Realtime feeds, and a Budapest
+  the boards come from the timetables and ELVIRA, trains and buses read
+  only the GTFS-Realtime feeds, and a Budapest
   board FUTÁR cannot answer is filled from Transitous. A request still
   waiting to go when you save (one queued behind another card's) is not
   sent either; one already sent gets its answer. See
@@ -208,6 +212,7 @@ You can try these under **Developer tools → Actions**.
 | `hungarian_transport.elvira_between` | MÁV departures between two stations, with platforms and seat-reservation flags. Takes two nine-digit MÁV station codes and a look-ahead in minutes (15–480), optionally from a later start (`at`, Unix time) instead of now. |
 | `hungarian_transport.futar` | A BKK FUTÁR request with the integration's key. The cards use it; it exists only while a key is set. |
 | `hungarian_transport.rebuild_mav_index` | Builds the train route index from `/config/hungarian-transport/mav-gtfs.zip` and checks every trip against it. |
+| `hungarian_transport.planner_board` | **Get a departure board from mavplusz.hu**: the departures of a Volán, city or MÁV card's stop (to its destination) from MÁV's journey planner, with live times. The cards use it first; see [Departure boards from mavplusz.hu](../realtime.md#departure-boards-from-mavpluszhu). |
 | `hungarian_transport.realtime` | **Get live delays and positions**: the delay at given stops and the vehicle's position for up to 40 trips of one operator, from its GTFS-Realtime feed. The cards use it; see [Live delays and positions](../realtime.md). |
 
 ### 3.4 Train routes on the map (optional)

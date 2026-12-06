@@ -1,0 +1,432 @@
+import { departureStillDue, maxDepartureRows } from '../config.js';
+import { BkkLib, register } from '../lib/core.js';
+
+/* The Volán, city and MÁV cards' departure boards from MÁV's journey
+   planner (mavplusz.hu), through the integration's planner_board service
+   (planner_board.py; docs/realtime.md "Departure boards from mavplusz.hu").
+   Asked first; the timetables (GTFS) and ELVIRA are what a card reads when
+   it cannot answer. Only what the card shows is asked: its own stops (the
+   index stops it boards at, the destination's when they are few enough to
+   name), its look-ahead and its row cap; only while a card polls, never in
+   the background.
+
+   A planner row is authoritative for the list, the times and the delays.
+   A Volán or city row takes the matching timetable row's map geometry and
+   realtime descriptor (its trip id, so caches and the realtime lookup keep
+   their keys), a MÁV row ELVIRA's platform, booking and pass flags by
+   train number; neither adds or removes a row. Every row is source
+   'mavplusz'. */
+
+/* The integration waits PLANNER_TIMEOUT for each of its requests (a stop
+   lookup, then the board): the card a little longer. */
+const PLANNER_CALL_TIMEOUT_MS = 20000;
+/* One answer per request for every card asking the same within this long
+   (the integration keeps its own for 30 s). */
+const PLANNER_CACHE_MS = 25000;
+const PLANNER_CACHE_MAX = 32;
+/* Answers that will not change soon: an operator the planner lacks, the
+   option off, a stop it does not have. */
+const PLANNER_NO_FEED_MS = 6 * 3600 * 1000;
+const PLANNER_OFF_MS = 5 * 60 * 1000;
+const PLANNER_NO_STOP_MS = 10 * 60 * 1000;
+/* Calls that throw (the websocket, an old integration) pause the planner
+   for PLANNER_RETRY_MS after PLANNER_FAIL_LIMIT of them. */
+const PLANNER_FAIL_LIMIT = 3;
+const PLANNER_RETRY_MS = 2 * 60 * 1000;
+/* A card's stop or destination: so many index stops at most (the service's
+   MAX_CARD_STOPS). A destination matching more (a whole town) is not asked
+   for: the card stays on its timetable. */
+const PLANNER_MAX_STOPS = 8;
+/* A planner row and a timetable row of one departure: the same trip, else
+   the same line within this many seconds. */
+const PLANNER_JOIN_SEC = 60;
+/* A planner train and an ELVIRA train of one number within this long. */
+const PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
+/* MÁV's train kinds as the planner writes them after the number
+   ("746 BÉKÉS InterCity", "3316 személyvonat"), to ELVIRA's railKind. */
+const RAIL_KINDS = [
+  ['railjet xpress', 'RJX'],
+  ['railjet', 'RJ'],
+  ['eurocity', 'EC'],
+  ['euronight', 'EN'],
+  ['intercity', 'IC'],
+  ['interregio', 'IR'],
+  ['gyorsvonat', 'Gy'],
+  ['sebesvonat', 'S'],
+  ['szemelyvonat', 'Sz'],
+];
+
+const foldKind = (text) => String(text || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/\s+/g, ' ').trim();
+
+register({
+  PLANNER_CALL_TIMEOUT_MS,
+  _plannerCache: new Map(),
+  _plannerInflight: new Map(),
+  /* feed -> until (ms) it is not asked: planner_no_feed, planner_off. */
+  _plannerSkip: new Map(),
+  _plannerNoStop: new Map(),
+  _plannerFails: { count: 0, downUntil: 0, warned: false },
+  hasPlannerBoard(hass) {
+    const domain = hass && hass.services && hass.services.hungarian_transport;
+    return !!(domain && typeof domain === 'object' && domain.planner_board);
+  },
+  _plannerReset() {
+    BkkLib._plannerCache.clear();
+    BkkLib._plannerInflight.clear();
+    BkkLib._plannerSkip.clear();
+    BkkLib._plannerNoStop.clear();
+    BkkLib._plannerFails = { count: 0, downUntil: 0, warned: false };
+  },
+  _plannerCall(hass, data) {
+    let timer = null;
+    const timeout = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('planner_board did not answer in time')), PLANNER_CALL_TIMEOUT_MS);
+    });
+    const call = Promise.resolve(BkkLib.callServiceResponse(hass, 'hungarian_transport', 'planner_board', data));
+    return Promise.race([call, timeout]).finally(() => clearTimeout(timer));
+  },
+  /* The planner's rows for one service request, or null when there are
+     none to show (the integration lacks the service, the operator is not
+     in the planner, the option is off, a stop it lacks, an outage, its
+     rate limit): the card reads its timetable then. */
+  async plannerBoard(hass, data) {
+    if (!BkkLib.hasPlannerBoard(hass) || !data || !data.feed || !data.origin) return null;
+    const now = Date.now();
+    const skip = BkkLib._plannerSkip.get(data.feed);
+    if (skip && now < skip) return null;
+    const fails = BkkLib._plannerFails;
+    if (now < fails.downUntil) return null;
+    const sig = JSON.stringify(data);
+    const noStop = BkkLib._plannerNoStop.get(sig);
+    if (noStop && now < noStop) return null;
+    const hit = BkkLib._plannerCache.get(sig);
+    if (hit && now - hit.at < PLANNER_CACHE_MS) return hit.rows;
+    const running = BkkLib._plannerInflight.get(sig);
+    if (running) return running;
+    const run = (async () => {
+      try {
+        const payload = BkkLib.servicePayload(await BkkLib._plannerCall(hass, data));
+        fails.count = 0;
+        fails.warned = false;
+        if (!payload || typeof payload !== 'object') return null;
+        const error = String(payload.error || '');
+        if (error === 'planner_no_feed') BkkLib._plannerSkip.set(data.feed, Date.now() + PLANNER_NO_FEED_MS);
+        if (error === 'planner_off') BkkLib._plannerSkip.set(data.feed, Date.now() + PLANNER_OFF_MS);
+        if (error === 'planner_no_stop') {
+          BkkLib._plannerNoStop.set(sig, Date.now() + PLANNER_NO_STOP_MS);
+          while (BkkLib._plannerNoStop.size > PLANNER_CACHE_MAX) {
+            BkkLib._plannerNoStop.delete(BkkLib._plannerNoStop.keys().next().value);
+          }
+        }
+        if (error) return null;
+        const rows = Array.isArray(payload.departures) ? payload.departures.filter((r) => r && typeof r === 'object') : [];
+        BkkLib._plannerCache.set(sig, { at: Date.now(), rows });
+        while (BkkLib._plannerCache.size > PLANNER_CACHE_MAX) {
+          BkkLib._plannerCache.delete(BkkLib._plannerCache.keys().next().value);
+        }
+        return rows;
+      } catch (err) {
+        fails.count += 1;
+        if (fails.count >= PLANNER_FAIL_LIMIT) fails.downUntil = Date.now() + PLANNER_RETRY_MS;
+        if (!fails.warned) {
+          fails.warned = true;
+          console.warn('Departure boards from mavplusz.hu (hungarian_transport.planner_board) unavailable; the cards read their timetables:', err);
+        }
+        return null;
+      } finally {
+        BkkLib._plannerInflight.delete(sig);
+      }
+    })();
+    BkkLib._plannerInflight.set(sig, run);
+    return run;
+  },
+  /* The service's origin or destination of index stops: their ids (as the
+     realtime feed names them), coordinates and name. */
+  _plannerEndpoint(idx, indexes, name) {
+    const stops = [];
+    const points = [];
+    indexes.slice(0, PLANNER_MAX_STOPS).forEach((i) => {
+      const st = idx.stops[i];
+      if (!st) return;
+      const id = String(st.fid || st.id || '');
+      if (id && id.length <= 64 && stops.indexOf(id) < 0) stops.push(id);
+      const lat = Number(st.lat);
+      const lon = Number(st.lon);
+      if (st.lat != null && Number.isFinite(lat) && Number.isFinite(lon)
+          && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) points.push({ lat, lon });
+    });
+    const out = { stops };
+    if (points.length) out.points = points;
+    const text = String(name || '').slice(0, 100);
+    if (text) out.name = text;
+    return out;
+  },
+  _plannerDestCache: new Map(),
+  /* The index stops that are the card's destination, null when more than
+     the service takes (a town) or none. */
+  _plannerDestStops(idx, dest, opIx) {
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
+    if (!destKey && !destFold) return null;
+    const key = [idx.url || '', opIx == null ? '' : opIx, destKey || '', destFold, dest.lat || '', dest.lon || ''].join('|');
+    if (BkkLib._plannerDestCache.has(key)) return BkkLib._plannerDestCache.get(key);
+    const out = [];
+    let over = false;
+    for (let i = 0; i < idx.stops.length && !over; i++) {
+      const st = idx.stops[i];
+      if (!st || (opIx != null && st.op !== opIx)) continue;
+      if (!BkkLib.volanDestHit(st, destKey, destFold, destOpts)) continue;
+      out.push(i);
+      over = out.length > PLANNER_MAX_STOPS;
+    }
+    const hit = over || !out.length ? null : out;
+    BkkLib._plannerDestCache.set(key, hit);
+    while (BkkLib._plannerDestCache.size > 64) {
+      BkkLib._plannerDestCache.delete(BkkLib._plannerDestCache.keys().next().value);
+    }
+    return hit;
+  },
+  /* The planner_board request of a Volán (opIx null) or city card, or null
+     when it cannot be named (the stop not in the index, a destination of
+     too many stops). routes: the card's route filter, short names. */
+  plannerGtfsRequest(idx, stopId, originName, opIx, dest, minutesAfter, routes) {
+    const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx);
+    if (!origin) return null;
+    const indexes = opIx == null
+      ? [origin.i]
+      : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || '' }, opIx);
+    const feed = opIx == null ? 'volan' : String(((idx.ops || [])[opIx] || {}).id || '');
+    if (!feed) return null;
+    const data = {
+      feed,
+      origin: BkkLib._plannerEndpoint(idx, indexes, origin.name || originName),
+      minutes_after: minutesAfter,
+      limit: maxDepartureRows(minutesAfter),
+    };
+    if (!data.origin.stops.length) return null;
+    if (dest && (dest.key || dest.name)) {
+      const destStops = BkkLib._plannerDestStops(idx, dest, opIx);
+      if (!destStops) return null;
+      data.dest = BkkLib._plannerEndpoint(idx, destStops, dest.name || dest.key);
+    }
+    const names = (routes || []).map((r) => String(r || '').trim()).filter((r) => r && r.length <= 32).slice(0, 32);
+    if (names.length) data.routes = names;
+    return data;
+  },
+  /* Planner rows over a Volán or city card's timetable rows (gtfsDepartures):
+     the planner's list, times and delays; each joined to the timetable row
+     of its trip (else of its line within PLANNER_JOIN_SEC) for that row's
+     trip id, map geometry and realtime descriptor. look: the card's colours
+     and vehicle kind ({color, text, vehicle, rawType}). */
+  mergePlannerGtfs(plannerRows, gtfsRows, look, dest, limit, nowSec) {
+    const free = (gtfsRows || []).slice();
+    const used = new Set();
+    const byTrip = new Map();
+    free.forEach((row, i) => {
+      const rt = row && row.rt;
+      if (rt && rt.trip) byTrip.set(String(rt.trip) + '@' + String(rt.date || ''), i);
+    });
+    const tail = (id) => {
+      const s = String(id || '');
+      const at = s.indexOf(':');
+      return at >= 0 ? s.slice(at + 1) : s;
+    };
+    const label = (text) => String(text || '').trim().toUpperCase();
+    const out = [];
+    (plannerRows || []).forEach((p) => {
+      const sched = Number(p.sched);
+      const dep = Number(p.dep);
+      if (!Number.isFinite(sched) || !Number.isFinite(dep) || !departureStillDue(dep, nowSec)) return;
+      let at = byTrip.get(tail(p.trip_id) + '@' + String(p.date || ''));
+      if (at === undefined) at = byTrip.get(String(p.trip_id) + '@' + String(p.date || ''));
+      if (at !== undefined && used.has(at)) at = undefined;
+      if (at === undefined) {
+        let best = -1;
+        let gap = PLANNER_JOIN_SEC + 1;
+        free.forEach((g, i) => {
+          if (used.has(i) || !g || label(g.label) !== label(p.route)) return;
+          const d = Math.abs(Number(g.sched) - sched);
+          if (d < gap) {
+            gap = d;
+            best = i;
+          }
+        });
+        if (best >= 0) at = best;
+      }
+      const live = { source: 'mavplusz', dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime };
+      const travel = p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null;
+      if (at !== undefined) {
+        used.add(at);
+        const g = free[at];
+        out.push(Object.assign({}, g, live, {
+          head: (dest && dest.name) ? g.head : (p.headsign || g.head),
+          platform: String(p.platform || g.platform || ''),
+          travel: travel != null ? travel : g.travel,
+        }));
+        return;
+      }
+      const kind = BkkLib.gtfsRouteKind(p.route_type, look.vehicle, look.rawType);
+      out.push(Object.assign({
+        tripId: 'mavplusz:' + String(p.trip_id || '') + ':' + String(p.date || ''),
+        label: String(p.route || p.train || '?'),
+        color: look.color,
+        text: look.text,
+        vehicle: kind.vehicle,
+        rawType: kind.rawType,
+        head: (dest && dest.name) || String(p.headsign || ''),
+        platform: String(p.platform || ''),
+        wheelchair: false,
+        bikesAllowed: false,
+        trainNumber: '',
+        travel,
+      }, live));
+    });
+    out.sort((a, b) => a.dep - b.dep);
+    return out.slice(0, limit);
+  },
+  /* A Volán (city null) or city card's rows from the planner over its
+     timetable rows, or null for the timetable's own (gtfsRows). */
+  async plannerGtfsRows(hass, idx, gtfsRows, opts) {
+    if (!BkkLib.hasPlannerBoard(hass) || !idx) return null;
+    const opIx = opts.city ? BkkLib.opIx(idx, opts.city) : null;
+    if (opIx != null && opIx < 0) return null;
+    const data = BkkLib.plannerGtfsRequest(idx, opts.stopId, opts.originName, opIx, opts.dest,
+      opts.minutesAfter, opts.routes);
+    if (!data) return null;
+    const rows = await BkkLib.plannerBoard(hass, data);
+    if (!rows || !rows.length) return null;
+    const look = opts.city
+      ? { color: '#0F6FC6', text: '#ffffff', vehicle: 'bus', rawType: 'BUS' }
+      : { color: '#F9AB13', text: '#000000', vehicle: 'coach', rawType: 'COACH' };
+    const merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec);
+    return merged.length ? merged : null;
+  },
+  /* A planner train's kind (ELVIRA's railKind), name and number from its
+     text ("746 BÉKÉS InterCity" -> IC, BÉKÉS, 746). */
+  plannerTrain(text) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    const number = words.length && /^\d{1,6}$/.test(words[0]) ? words.shift() : '';
+    let rest = words.join(' ');
+    let kind = '';
+    const folded = foldKind(rest);
+    for (let i = 0; i < RAIL_KINDS.length; i++) {
+      const [word, short] = RAIL_KINDS[i];
+      if (folded === word || folded.endsWith(' ' + word)) {
+        kind = short;
+        rest = rest.slice(0, Math.max(0, rest.length - word.length)).trim();
+        break;
+      }
+    }
+    return { number, kind, name: rest.replace(/[\s-]+$/, '').trim() };
+  },
+  /* The planner's trains as a MÁV card's rows (as ELVIRA's: label the
+     train's name, else its kind, headed by its terminus). */
+  plannerMavRows(plannerRows, nowSec, limit) {
+    const out = [];
+    (plannerRows || []).forEach((p) => {
+      const sched = Number(p.sched);
+      const dep = Number(p.dep);
+      if (!Number.isFinite(sched) || !Number.isFinite(dep) || !departureStillDue(dep, nowSec)) return;
+      const train = BkkLib.plannerTrain(p.train);
+      const end = String(p.trip_headsign || p.headsign || '');
+      const kindLabel = train.kind === 'S' ? 'SV' : train.kind;
+      out.push({
+        tripId: 'mavplusz:' + String(p.trip_id || '') + ':' + String(p.date || ''),
+        source: 'mavplusz',
+        label: train.name || kindLabel || String(p.route || '') || train.number || '?',
+        railKind: train.kind,
+        head: end,
+        end,
+        dep,
+        sched,
+        delay: dep - sched,
+        plannerLive: !!p.realtime,
+        platform: String(p.platform || ''),
+        vehicle: 'rail',
+        rawType: 'RAIL',
+        trainNumber: train.number,
+        travel: p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null,
+        booking: false,
+        bikesAllowed: false,
+        wheelchair: false,
+        nationalPass: false,
+        reservationFreeSection: false,
+        color: '#4477aa',
+        text: '#ffffff',
+      });
+    });
+    out.sort((a, b) => a.dep - b.dep);
+    return out.slice(0, limit);
+  },
+  /* ELVIRA's answer onto the planner's trains, by number within
+     PLANNER_ELVIRA_JOIN_SEC: its line or name for a label, its platform
+     where the planner gave none, its booking, pass and bike flags. No row
+     is added or removed. */
+  enrichPlannerFromElvira(rows, elviraRows) {
+    const byNum = new Map();
+    (elviraRows || []).forEach((e) => {
+      const num = String((e && e.trainNumber) || '').replace(/^0+/, '');
+      if (!num) return;
+      if (!byNum.has(num)) byNum.set(num, []);
+      byNum.get(num).push(e);
+    });
+    return (rows || []).map((row) => {
+      const num = String(row.trainNumber || '').replace(/^0+/, '');
+      const cands = byNum.get(num) || [];
+      let best = null;
+      let gap = PLANNER_ELVIRA_JOIN_SEC + 1;
+      cands.forEach((e) => {
+        const d = Math.abs(Number(e.sched || e.dep || 0) - Number(row.sched || 0));
+        if (d < gap) {
+          gap = d;
+          best = e;
+        }
+      });
+      if (!best) return row;
+      const out = Object.assign({}, row);
+      const lab = String(best.label || '').trim();
+      if (lab && !/^\d+$/.test(lab)) out.label = lab;
+      if (best.railKind) out.railKind = String(best.railKind);
+      if (!out.platform && best.platform) out.platform = String(best.platform);
+      ['booking', 'nationalPass', 'reservationFreeSection', 'bikesAllowed', 'wheelchair'].forEach((k) => {
+        if (best[k]) out[k] = true;
+      });
+      return out;
+    });
+  },
+  /* A MÁV card's trains from the planner, or null: the stations' codes
+     as ELVIRA's (names.js elviraResolveCode, memoised), its window, its
+     row cap. */
+  async plannerMavBoard(ix, hass, originId, destId, minutesAfter, opts, nowSec) {
+    if (!BkkLib.hasPlannerBoard(hass)) return null;
+    opts = opts || {};
+    const origin = BkkLib.elviraStationCode(originId)
+      || await BkkLib.elviraResolveCode(ix, opts.apiKey, originId, opts.originName || '');
+    const wantsDest = !!(destId || opts.destName);
+    const dest = !wantsDest ? '' : (BkkLib.elviraStationCode(destId)
+      || await BkkLib.elviraResolveCode(ix, opts.apiKey, destId, opts.destName || ''));
+    if (!origin || (wantsDest && !dest)) return null;
+    const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter);
+    if (!data) return null;
+    const rows = await BkkLib.plannerBoard(hass, data);
+    if (!rows || !rows.length) return null;
+    const out = BkkLib.plannerMavRows(rows, nowSec, data.limit);
+    return out.length ? out : null;
+  },
+  /* A MÁV card's planner request: its stations' codes. */
+  plannerMavRequest(originCode, destCode, minutesAfter, at) {
+    if (!/^\d{9}$/.test(String(originCode || ''))) return null;
+    const data = {
+      feed: 'mav',
+      origin: { code: String(originCode) },
+      minutes_after: minutesAfter,
+      limit: maxDepartureRows(minutesAfter),
+    };
+    if (destCode) {
+      if (!/^\d{9}$/.test(String(destCode)) || destCode === originCode) return null;
+      data.dest = { code: String(destCode) };
+    }
+    if (at != null) data.at = at;
+    return data;
+  },
+});
