@@ -6776,7 +6776,11 @@ register({
       if (!best) return row;
       const out = Object.assign({}, row);
       const lab = String(best.label || "").trim();
-      if (lab && !/^\d+$/.test(lab)) out.label = lab;
+      if (lab && !/^\d+$/.test(lab) && lab !== out.label) {
+        out.label = lab;
+        out.color = "#4477aa";
+        out.text = "#ffffff";
+      }
       if (best.railKind) out.railKind = String(best.railKind);
       if (!out.platform && best.platform) out.platform = String(best.platform);
       ["booking", "nationalPass", "reservationFreeSection", "bikesAllowed", "wheelchair"].forEach((k) => {

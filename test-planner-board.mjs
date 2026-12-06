@@ -331,6 +331,42 @@ test('a MÁV board lists the planner’s trains first, with ELVIRA’s data on t
   }
 });
 
+test('a planner train ELVIRA names a line (G43, Z30, S30) takes that line’s colour, not the Sz grey it was first painted', async () => {
+  /* The planner gives only the kind ("személyvonat"): the row is listed as
+     Sz and painted Sz grey, then ELVIRA names its line. 1.10.28 kept the
+     grey: G43 lost its green, Z30 its yellow. */
+  const planned = [
+    { trip_id: '1:36103510', date: '20261206', train: '3536 személyvonat', headsign: 'Székesfehérvár',
+      trip_headsign: 'Székesfehérvár', sched: T0 + 600, dep: T0 + 600, delay: 0, realtime: true, platform: '', travel: 54 },
+    { trip_id: '1:36103520', date: '20261206', train: '4528 személyvonat', headsign: 'Székesfehérvár',
+      trip_headsign: 'Székesfehérvár', sched: T0 + 900, dep: T0 + 900, delay: 0, realtime: true, platform: '', travel: 52 },
+    { trip_id: '1:36103530', date: '20261206', train: '4636 személyvonat', headsign: 'Tárnok',
+      trip_headsign: 'Tárnok', sched: T0 + 1200, dep: T0 + 1200, delay: 0, realtime: true, platform: '', travel: 30 },
+    { trip_id: '1:36103540', date: '20261206', train: '3399 személyvonat', headsign: 'Pusztaszabolcs',
+      trip_headsign: 'Pusztaszabolcs', sched: T0 + 1500, dep: T0 + 1500, delay: 0, realtime: true, platform: '', travel: 40 },
+  ];
+  const card = mavScreen({
+    planner: async () => BkkLib.plannerMavRows(planned, T0, 40),
+    elvira: async () => ({ rows: [
+      elviraTrain('g', '3536', 'G43', 10, { railKind: 'Sz' }),
+      elviraTrain('z', '4528', 'Z30', 15, { railKind: 'Sz' }),
+      elviraTrain('s', '4636', 'S30', 20, { railKind: 'Sz' }),
+      elviraTrain('n', '3399', '3399', 25, { railKind: 'Sz' }),
+    ], error: '', detail: '' }),
+  });
+  await card.poll();
+  /* First painted as the planner gave them: Sz, grey. */
+  const first = card.shown.find((b) => b.phase === 'board');
+  assert.ok(first.rows.length >= 1);
+  assert.deepEqual(card.board.rows.map((r) => [r.label, r.color.toUpperCase(), r.text.toUpperCase()]), [
+    ['G43', '#AACD46', '#FFFFFF'],
+    ['Z30', '#FFCD28', '#3C3C3C'],
+    ['S30', '#00AFF0', '#FFFFFF'],
+    /* No line from ELVIRA either: it stays a személyvonat, grey. */
+    ['Sz', '#5C6B7A', '#FFFFFF'],
+  ]);
+});
+
 test('a MÁV board is ELVIRA’s as today when the planner has nothing, and without the planner service', async () => {
   const elvira = { rows: [elviraTrain('x', '746', 'BÉKÉS', 10), elviraTrain('z', '3316', '3316', 15, { railKind: 'Sz' })],
     error: '', detail: '' };
