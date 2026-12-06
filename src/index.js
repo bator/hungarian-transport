@@ -14,6 +14,7 @@ import './lib/realtime.js';
 import './lib/stop-history.js';
 import './lib/rows.js';
 import './lib/elvira-rows.js';
+import './lib/planner-board.js';
 import './lib/board.js';
 import './lib/journey-plan.js';
 import './lib/ride-map.js';

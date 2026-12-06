@@ -1,6 +1,7 @@
 import { DEPART_MINUTES_AFTER, clampMinutesAfter, departureStillDue, maxDepartureRows } from '../config.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
+import '../lib/planner-board.js';
 import { routePatternStore } from '../lib/route-patterns.js';
 
 /* FUTÁR cuts a busy board off at about 60 rows; a few under that, ending
@@ -609,7 +610,16 @@ register({
          board (board.js), as every other board is: there a failed fill
          keeps the fill-ins still due, which this one could not tell from
          the city's own rows. */
-      const cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon);
+      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon);
+      /* mavplusz.hu's board first (planner-board.js), the city timetable's
+         rows painted while it answers and kept when it cannot. */
+      if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
+        if (cityRows.length && typeof opts.onPartial === 'function') opts.onPartial(cityRows);
+        const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.city(), cityRows, {
+          stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon,
+        }).catch(() => null);
+        if (planned) cityRows = planned;
+      }
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
     }
@@ -891,6 +901,18 @@ register({
           extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon);
           if (mode === 'all' && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has('gtfs:' + row.label));
+          }
+          /* A Volán card reads mavplusz.hu's board first (planner-board.js):
+             the timetable's rows are painted while it answers, and kept
+             when it cannot. */
+          if (mode === 'volan' && BkkLib.hasPlannerBoard(opts.hass)) {
+            if (extraVolan.length && typeof opts.onPartial === 'function') {
+              opts.onPartial(BkkLib.mergeRows(rows, extraVolan, maxRows));
+            }
+            const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.volan(), extraVolan, {
+              stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon,
+            }).catch(() => null);
+            if (planned) extraVolan = planned;
           }
         } catch (err) {
           if (mode !== 'all') throw err;

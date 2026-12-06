@@ -4,11 +4,13 @@ import { BkkLib, register } from '../lib/core.js';
 /* A departure row is one departure towards the destination, whichever
    source listed it (GLOSSARY.md). Its `source` says whose trip it is:
    'futar', 'gtfs' (a Volán or city timetable), 'elvira' (MÁV's boards,
-   elvira-rows.js) or 'motis' (Transitous). A trip id keeps its source's
-   prefix (FUTÁR's has none): it is a cache, route pattern and realtime
-   key, and decisions read `source` instead. */
-const SOURCES = new Set(['futar', 'gtfs', 'elvira', 'motis']);
-const SOURCE_PREFIX = /^(gtfs|elvira|motis):/;
+   elvira-rows.js), 'mavplusz' (MÁV's journey planner, planner-board.js)
+   or 'motis' (Transitous). A trip id keeps its source's prefix (FUTÁR's
+   has none; a planner row joined to its timetable trip keeps that trip's
+   'gtfs:' id): it is a cache, route pattern and realtime key, and
+   decisions read `source` (rowRole) instead. */
+const SOURCES = new Set(['futar', 'gtfs', 'elvira', 'mavplusz', 'motis']);
+const SOURCE_PREFIX = /^(gtfs|elvira|mavplusz|motis):/;
 
 /* Lists hosts, then pairs each extra row with the host it is the same
    departure as (overlay) or lists it too. overlayOnly: an extra row that
@@ -46,7 +48,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     const prevHasGps = !!BkkLib.mapGpsLatLon(prev.lat, prev.lon);
     const rowHasGps = !!BkkLib.mapGpsLatLon(row.lat, row.lon);
     const rowSource = BkkLib.rowSource(row);
-    const rowElvira = rowSource === 'elvira';
+    const rowElvira = BkkLib.rowRole(row) === 'elvira';
     if (rowHasGps && (!prevHasGps || rowElvira)) {
       prev.lat = Number(row.lat);
       prev.lon = Number(row.lon);
@@ -145,12 +147,12 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
      bare S is a személyvonat and ELVIRA's S a sebesvonat, so S, Sz, SV
      and Gy are one kind here; a number for a label is no kind at all. */
   const railKindOf = (row) => {
-    const elvira = BkkLib.rowSource(row) === 'elvira';
+    const elvira = BkkLib.rowRole(row) === 'elvira';
     const k = String((elvira && row.railKind) || (row && row.label) || '').trim().toUpperCase().normalize('NFC');
     if (!k || /^\d+$/.test(k)) return '';
     return /^(S|SZ|SV|GY)$/.test(k) ? 'S' : k;
   };
-  const terminusOf = (row) => String((BkkLib.rowSource(row) === 'elvira' ? row.end : row.head) || '').trim();
+  const terminusOf = (row) => String((BkkLib.rowRole(row) === 'elvira' ? row.end || row.head : row.head) || '').trim();
   /* An ELVIRA train the card would add stands for a host row with no
      number to pair by (an ad-hoc FUTÁR trip) only when both leave in the
      same minute, of the same kind, for the same terminus. */
@@ -278,6 +280,15 @@ register({
   rowSource(row) {
     if (!row) return '';
     return SOURCES.has(row.source) ? row.source : BkkLib.tripIdSource(row.tripId);
+  },
+  /* What a row stands for in the decisions that ask what kind of trip it
+     is (coach GPS, the vehicle bucket, the shape, the rail pairing): a
+     planner row (mavplusz) is a train as ELVIRA's are, and a coach or a
+     city bus as the timetables' are; every other source is its own. */
+  rowRole(row) {
+    const source = BkkLib.rowSource(row);
+    if (source !== 'mavplusz') return source;
+    return String((row && row.vehicle) || '') === 'rail' ? 'elvira' : 'gtfs';
   },
   rowTrainNumber(row) {
     const direct = String((row && row.trainNumber) || '').trim();

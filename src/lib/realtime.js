@@ -217,6 +217,8 @@ register({
      data, which the feed does not replace. A delay the feed gave on an
      earlier poll (rtDelay) is its own to update. */
   _rtMayDelay(row) {
+    /* The planner's live time (planner-board.js) is the board's own. */
+    if (row.plannerLive) return false;
     if (row.rtDelay) return true;
     if (Number(row.delay || 0) !== 0) return false;
     /* A Transitous row with real-time data already has the live time. */

@@ -40,9 +40,9 @@ Honnan jönnek az adatok:
 | Szolgáltatás | Forrás | Élő? |
 | --- | --- | --- |
 | Budapesti busz, villamos, troli, metró, HÉV, elővárosi vonat | BKK FUTÁR | Igen, valós idejű pozíció és késés |
-| MÁV vonatok | MÁV ELVIRA: indulások, vágány és helyjegy (BKK FUTÁR csak az integráció nélkül) | Késés és vágány |
-| Volán buszok | Országos Volán GTFS (opendata.utas.hu, tartalékként KTI), a kártyával együtt települ, és hetente frissül a GitHubról | Késés és pozíció a GTFS-Realtime adatból, egyébként menetrend |
-| Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Az üzemeltetők saját GTFS-e, a kártyával együtt települ, és hetente frissül a GitHubról | Menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
+| MÁV vonatok | Elsőként a MÁV útvonaltervezője (mavplusz.hu): indulások és élő idők; a MÁV ELVIRA adja a vágányt és a helyjegyet, és ő a tábla, ha az útvonaltervező nem válaszol (BKK FUTÁR csak az integráció nélkül) | Késés és vágány |
+| Volán buszok | Elsőként a MÁV útvonaltervezője (mavplusz.hu); ha nem válaszol, az országos Volán GTFS (opendata.utas.hu, tartalékként KTI), a kártyával együtt települ, és hetente frissül a GitHubról | Élő idő az útvonaltervezőből, késés és pozíció a GTFS-Realtime adatból, egyébként menetrend |
+| Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, Kiskunhalas, Várpalota, Orosháza, Üröm, a kecskeméti kisvasút, a Sikló, valamint a dunakeszi és a szentendrei komp) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
 | Megállókeresés és átszállás | [Transitous](https://transitous.org/), tartalékként a BKK FUTÁR | — |
 
 A Volán buszok, a Volánbusz városi hálózatai, Veszprém, Miskolc, Paks,
@@ -131,16 +131,21 @@ beállításait és a menetrend-értesítéseket nyitja meg.
   A **Tárolt kulcs törlése** jelölőnégyzettel és mentéssel törölheted.
 - A mező gépelés közben is elrejti a kulcsot.
 - **mavplusz.hu (a MÁV útvonaltervezője) használata** (alapból
-  bekapcsolva): amíg egy kártya látszik, az integráció a rajta lévő
-  járatok élő késését és járműpozícióját a MÁV útvonaltervezőjétől
-  (`mavplusz.hu`) kérdezi le: MÁV- és GYSEV-vonatok, a Volán helyközi és
+  bekapcsolva): amíg egy kártya látszik, az integráció a Volán-, helyi
+  és MÁV-kártyák indulási tábláját elsőként a MÁV útvonaltervezőjétől
+  (`mavplusz.hu`) kéri (csak a kártya megállóit, előretekintését és
+  sorszámát; ha nem válaszol, a menetrendekből és az ELVIRA-ból olvas),
+  a rajta lévő járatok élő késését és járműpozícióját pedig szintén
+  tőle kérdezi le: MÁV- és GYSEV-vonatok, a Volán helyközi és
   a Volánbusz helyi járatai, Paks, Debrecen, Veszprém és Miskolc buszai.
-  Járat- és vonalazonosítókat meg üzemnapokat küld, személyes adatot és
-  kulcsot nem. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a
+  Megállóazonosítókat a koordinátáikkal és nevükkel, járat- és
+  vonalazonosítókat meg üzemnapokat küld, személyes adatot és kulcsot
+  nem. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a
   kártyákon lévő budapesti megállók és járatok azonosítóit is, hogy a
   tábláikon akkor is élő idők legyenek. Kikapcsolva a Home Assistant
-  többé semmit nem küld a `mavplusz.hu`-ra: a vonatok és a buszok csak a
-  GTFS-Realtime feedeket olvassák, a FUTÁR által meg nem válaszolt
+  többé semmit nem küld a `mavplusz.hu`-ra: a táblák a menetrendekből és
+  az ELVIRA-ból jönnek, a vonatok és a buszok csak a GTFS-Realtime
+  feedeket olvassák, a FUTÁR által meg nem válaszolt
   budapesti táblát pedig a Transitous tölti ki. A mentéskor még
   indulásra váró kérés (egy másik kártyáé mögött sorban álló) sem megy
   el; a már elküldött megkapja a válaszát. Részletek:
@@ -214,6 +219,7 @@ Ezeket a **Fejlesztői eszközök → Műveletek** alatt próbálhatod ki.
 | `hungarian_transport.elvira_between` | **MÁV indulások lekérése** két állomás között, vágánnyal és helyjegyjelzéssel. Két kilencjegyű MÁV állomáskódot és egy előretekintést vár percben (15–480), igény szerint egy későbbi kezdőidőtől (`at`, Unix-idő) a mostani helyett. |
 | `hungarian_transport.futar` | **BKK FUTÁR lekérdezés** az integráció kulcsával. A kártyák használják; csak akkor létezik, ha van beállított kulcs. |
 | `hungarian_transport.rebuild_mav_index` | **MÁV útvonalindex újraépítése** a `/config/hungarian-transport/mav-gtfs.zip` fájlból, minden járat ellenőrzésével. |
+| `hungarian_transport.planner_board` | **Indulási tábla a mavplusz.hu-ról**: egy Volán-, helyi vagy MÁV-kártya megállójának indulásai (a céljáig) a MÁV útvonaltervezőjéből, élő időkkel. A kártyák elsőként ezt kérdezik; lásd: [Departure boards from mavplusz.hu](../realtime.md#departure-boards-from-mavpluszhu). |
 | `hungarian_transport.realtime` | **Élő késések és járműpozíciók**: egy üzemeltető legfeljebb 40 járatának késése a megadott megállóknál és a jármű helyzete, a GTFS-Realtime adatából. A kártyák használják; lásd: [Live delays and positions](../realtime.md). |
 
 ### 3.4 Vonatútvonalak a térképen (opcionális)
