@@ -103,6 +103,13 @@ FALLBACK_BURST = 15
 # the trips have no vehicle that round, nothing else.
 VEHICLE_RATE = 0.1
 VEHICLE_BURST = 6
+# Of those, the departure boards of the Volán, city and MÁV cards
+# (planner_board.py: their stop lookups and boards), asked first for those
+# cards, every card's board shared for its own TTL: one every five seconds
+# with a burst of 12. Refused, the card reads its board from the shipped
+# timetables or ELVIRA as before; never a token the delays need.
+BOARD_RATE = 0.2
+BOARD_BURST = 12
 # A trip whose first call is further ahead than this (seconds) has no
 # vehicle to ask its route for: the MÁV trains on a realtime pattern not
 # yet departed had none on any pattern (2026-11-19).
@@ -259,9 +266,10 @@ class PlannerLimiter:
     and hands it to both; each takes its tokens through a client().
 
     A request takes a token of the total; one of the BKK fallback also one
-    of its share (FALLBACK_RATE), first, and the hub's vehicle requests one
-    of theirs (VEHICLE_RATE), so a refused fallback or vehicle request
-    never spends a token the delays need; every bucket is checked before
+    of its share (FALLBACK_RATE), first, the hub's vehicle requests one
+    of theirs (VEHICLE_RATE) and the cards' departure boards one of theirs
+    (BOARD_RATE), so a refused fallback, vehicle or board request never
+    spends a token the delays need; every bucket is checked before
     any is taken from, so a request the total refuses spends no token of
     its share either. A token may be reserved ahead (PlannerClient.reserve)
     and refunded when its request never goes. After a failure nobody asks for
@@ -284,6 +292,8 @@ class PlannerLimiter:
         fallback_burst: int = FALLBACK_BURST,
         vehicle_rate: float = VEHICLE_RATE,
         vehicle_burst: int = VEHICLE_BURST,
+        board_rate: float = BOARD_RATE,
+        board_burst: int = BOARD_BURST,
         monotonic: upstream.Monotonic = upstream.monotonic,
         enabled: Callable[[], bool] = lambda: True,
     ) -> None:
@@ -330,6 +340,22 @@ class PlannerLimiter:
             monotonic=monotonic,
         )
 
+        # Refused board requests leave the card on its timetables: logged
+        # like the fallback's, a dashboard of many boards over its share.
+        self._boards = upstream.TokenBucket(
+            board_rate,
+            board_burst,
+            refused=_Refused,
+            log_refused=lambda count: _LOGGER.warning(
+                "mavplusz.hu requests for departure boards over the integration's rate limit "
+                "(%.2f/s, burst %d): %d refused since the last such line",
+                board_rate,
+                board_burst,
+                count,
+            ),
+            monotonic=monotonic,
+        )
+
     def backing_off(self) -> bool:
         """Nobody asks now: a request failed within the backoff it set, or
         the planner may not be asked at all (enabled)."""
@@ -339,14 +365,17 @@ class PlannerLimiter:
         """A request failed: no request for seconds (or the backoff already set, if longer)."""
         self._retry_at = max(self._retry_at, self._monotonic() + seconds)
 
-    def _buckets(self, fallback: bool, vehicles: bool) -> list[upstream.TokenBucket]:
-        return [b for b, on in ((self._fallback, fallback), (self._vehicles, vehicles), (self._total, True)) if on]
+    def _buckets(self, fallback: bool, vehicles: bool, boards: bool = False) -> list[upstream.TokenBucket]:
+        shares = ((self._fallback, fallback), (self._vehicles, vehicles), (self._boards, boards), (self._total, True))
+        return [b for b, on in shares if on]
 
-    def available(self, *, fallback: bool = False, vehicles: bool = False) -> bool:
+    def available(self, *, fallback: bool = False, vehicles: bool = False, boards: bool = False) -> bool:
         """Whether take() would let a request go now; takes nothing."""
-        return not self.backing_off() and all(b.available() for b in self._buckets(fallback, vehicles))
+        return not self.backing_off() and all(b.available() for b in self._buckets(fallback, vehicles, boards))
 
-    def take(self, *, fallback: bool = False, vehicles: bool = False, quiet: bool = False) -> bool:
+    def take(
+        self, *, fallback: bool = False, vehicles: bool = False, boards: bool = False, quiet: bool = False
+    ) -> bool:
         """Whether a request may go now; it then has its token(s). False
         while backing off or turned off (not counted as refused) or over a
         limit (logged,
@@ -356,7 +385,7 @@ class PlannerLimiter:
         since it was checked, it would hand one out to a request refused)."""
         if self.backing_off():
             return False
-        buckets = self._buckets(fallback, vehicles)
+        buckets = self._buckets(fallback, vehicles, boards)
         for bucket in buckets:
             if not bucket.available():
                 if not quiet:
@@ -369,47 +398,56 @@ class PlannerLimiter:
             bucket.take()
         return True
 
-    def refund(self, *, fallback: bool = False, vehicles: bool = False) -> None:
+    def refund(self, *, fallback: bool = False, vehicles: bool = False, boards: bool = False) -> None:
         """The token(s) of a take() whose request was not sent go back."""
-        for bucket in self._buckets(fallback, vehicles):
+        for bucket in self._buckets(fallback, vehicles, boards):
             bucket.refund()
 
     def client(
-        self, refused: Callable[[], BaseException], *, fallback: bool = False, vehicles: bool = False
+        self,
+        refused: Callable[[], BaseException],
+        *,
+        fallback: bool = False,
+        vehicles: bool = False,
+        boards: bool = False,
     ) -> PlannerClient:
         """The limiter as one requester sees it: take() raises refused()."""
-        return PlannerClient(self, refused, fallback, vehicles)
+        return PlannerClient(self, refused, fallback, vehicles, boards)
 
 
 class PlannerClient:
     """One requester's handle on the shared PlannerLimiter (its client())."""
 
     def __init__(
-        self, limiter: PlannerLimiter, refused: Callable[[], BaseException], fallback: bool, vehicles: bool = False
+        self,
+        limiter: PlannerLimiter,
+        refused: Callable[[], BaseException],
+        fallback: bool,
+        vehicles: bool = False,
+        boards: bool = False,
     ) -> None:
         self.limiter = limiter
         self._refused = refused
-        self._fallback = fallback
-        self._vehicles = vehicles
+        self._shares = {"fallback": fallback, "vehicles": vehicles, "boards": boards}
 
     def take(self) -> None:
         """A token for one request now, or refused() at once."""
-        if not self.limiter.take(fallback=self._fallback, vehicles=self._vehicles):
+        if not self.limiter.take(**self._shares):
             raise self._refused()
 
     def available(self) -> bool:
         """Whether take() would get a token now (not backing off, every
         bucket of this requester's with one); takes none."""
-        return self.limiter.available(fallback=self._fallback, vehicles=self._vehicles)
+        return self.limiter.available(**self._shares)
 
     def reserve(self) -> bool:
         """take() for a request that may follow (FUTÁR's fallback, asked
         for before FUTÁR is cut short): a refusal is no error and not
         logged. refund() gives the token(s) back if the request never goes."""
-        return self.limiter.take(fallback=self._fallback, vehicles=self._vehicles, quiet=True)
+        return self.limiter.take(**self._shares, quiet=True)
 
     def refund(self) -> None:
-        self.limiter.refund(fallback=self._fallback, vehicles=self._vehicles)
+        self.limiter.refund(**self._shares)
 
     def backing_off(self) -> bool:
         return self.limiter.backing_off()

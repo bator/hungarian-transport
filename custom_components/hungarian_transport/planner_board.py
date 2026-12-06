@@ -1,0 +1,860 @@
+"""Departure boards of the Volán, city and MÁV cards from mavplusz.hu.
+
+mavplusz.hu, MÁV's OpenTripPlanner 2 (mavplusz.py), carries the Volán
+coaches and the Volánbusz town networks (feed "hkir"), MÁV and GYSEV ("1")
+and the city networks of Pécs, Szeged, Szombathely, Debrecen, Miskolc
+("mvkzrt"), Veszprém ("VBUSZ"), Paks, Kaposvár, Tatabánya, Kecskemét, the
+Bahart ferries and the Zugligeti Libegő ("BKK"), with their realtime
+updates. The cards ask it first for their departure board
+(services: planner_board); the shipped GTFS indexes and ELVIRA are what a
+card reads when this cannot answer (docs/realtime.md "Departure boards from
+mavplusz.hu"). The operators FEEDS does not name (Dombóvár, Budaörs, the
+Kecskemét narrow-gauge railway, the Sikló and the small ferries among them)
+are not in the planner: planner_no_feed, and the card stays on its index.
+
+The planner's stop ids are not the index's: Volán stop hkir_665908 is the
+poles hkir:hkir_665908_1 to _22 of station hkir:hkir_665908, Pécs stop pecs:27907 is pecs:27907,
+Veszprém's veszprem:SP1638 is VBUSZ:SP1638, but Miskolc's Népkert
+(miskolc:638644) is mvkzrt:SP283 and Szeged's stops have new numbers. So a
+card's stop is looked up by where it is (stopsByRadius around the index
+stop's coordinates), the planner's stops of the card's feed kept that carry
+the index stop's id (as above) or its name ("Pécs, Árkád" for the city
+index's "Árkád"), and the answer kept for RESOLVE_TTL. A MÁV station is
+"1:" and its nine-digit code, a station to the planner whose board holds its
+platforms' departures. No lookup without coordinates but by id: the name
+alone names a stop in eleven towns.
+
+Only what a card shows is asked: no feed, no stop list and no stop the card
+does not name; a lookup only when a card renders, never in the background.
+One request then asks the board of every stop of the origin (stop(id) with
+stoptimesWithoutPatterns, as mavplusz_board's) for the card's horizon, its
+row cap a pattern, and,
+with a destination, its stops' calls over the horizon and the longest ride
+(arrivals too: a terminus lists them only with omitNonPickups false): a
+departure is kept only when its trip (and service day) calls at the
+destination after it, and the ride time is the timetable's from one to the
+other. The ids go in as variables, never into the query text. Rows past the
+card's cap, gone or not of its route filter are left out of the answer. The
+answer is kept BOARD_TTL for every card asking the same stops, destination,
+horizon and cap.
+
+The planner is asked through the integration's one limiter
+(mavplusz.PlannerLimiter, the boards' share of it, BOARD_RATE) and only
+while the "Ask mavplusz.hu" option is on. Every reason it cannot answer is
+a code (responses.py PLANNER_*), never an exception. No Home Assistant
+imports: tests/test_planner_board.py runs it bare.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Sequence
+from html import unescape
+import json
+import logging
+import math
+import re
+import time
+from typing import Any, NamedTuple
+import unicodedata
+
+import aiohttp
+
+from . import futar, mavplusz, mavplusz_board, upstream
+from .cache import CallLater, SharedTTLCache, TaskFactory
+from .responses import (
+    PLANNER_NO_FEED,
+    PLANNER_NO_STOP,
+    PLANNER_RATE_LIMITED,
+    PLANNER_UNAVAILABLE,
+    error_answer,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+USER_AGENT = (
+    "Hungarian-transport/1.0 (Home Assistant integration; departure boards; "
+    "+https://github.com/bator/hungarian-transport)"
+)
+# The card's operator (the index's feed id: volan, a city index operator,
+# mav) -> the planner's feed. Every Volánbusz town network of the city
+# index (volan-…) is the Volán feed's. Checked against the planner's
+# feeds { feedId agencies } on 2026-12-06.
+FEEDS: dict[str, str] = {
+    "volan": "hkir",
+    "miskolc": "mvkzrt",
+    "pecs": "pecs",
+    "szeged": "szeged",
+    "szombathely": "szombathely",
+    "veszprem": "VBUSZ",
+    "paks": "paks",
+    "kaposvar": "kaposvar",
+    "tatabanya": "tatabanya",
+    "debrecen": "debrecen",
+    "kecskemet": "kecskemet",
+    "bahart": "bahart",
+    "budapest-libego": "BKK",
+    "mav": "1",
+    "gysev": "1",
+}
+VOLAN_TOWN_PREFIX = "volan-"
+# The realtime feeds' aliases (realtime_feeds.json).
+ALIASES = {"dkv": "debrecen", "volan-helykozi": "volan"}
+HKIR = "hkir"
+MAV = "1"
+# A card's stop: so many index stops and coordinates at most (a city stop's
+# same-named poles), the planner's stops found within RESOLVE_RADIUS metres
+# of them, at most MAX_PLANNER_STOPS of those (nearest first; a Volán bus
+# station has 22 poles).
+MAX_CARD_STOPS = 8
+RESOLVE_RADIUS = 150
+RESOLVE_FIRST = 100
+MAX_PLANNER_STOPS = 24
+# A lookup is kept this long (stops move with the timetable only); one that
+# found nothing this long, so a stop the planner lacks is not asked about
+# on every poll.
+RESOLVE_TTL = 12 * 3600
+UNRESOLVED_TTL = 30 * 60
+MAX_RESOLVED = 1024
+# A board is asked at most this often for the same stops, destination and
+# horizon, whatever the number of cards and browsers: a card polls every 45 s
+# by default, 20 s at the earliest (src/config.js).
+BOARD_TTL = 30
+MAX_BOARDS = 256
+# The card's row cap (src/config.js maxDepartureRows: 12 to 40, 80 over
+# eight hours) is the departures asked per pattern (OTP counts them per
+# pattern and per stop): one line alone may fill the card, more than that
+# it never shows.
+MIN_LIMIT = 1
+MAX_LIMIT = 80
+DEFAULT_LIMIT = 40
+# A destination's calls are asked over the horizon and DEST_EXTRA_MIN more
+# (the longest ride a card lists: Keleti to Szolnok by the TOKAJ InterCity's
+# loop through Debrecen is 294 minutes), twice the row cap a pattern (and
+# DEST_CALLS_PER_PATTERN at most): its first calls are trips that left the
+# origin before the board starts. A trip of the origin's board whose call
+# there is not among them is not listed: one of the densest lines' last
+# trips over the widest horizon.
+DEST_EXTRA_MIN = 300
+DEST_CALLS_PER_PATTERN = 100
+# Routes a card lists at most (its saved route filter).
+MAX_ROUTES = 32
+# The board starts this long before now (or the card's start): a departure
+# a minute late still shows on the card (src/config.js DEPARTURE_GRACE_SEC).
+START_BACK = 120
+MIN_MINUTES = 15
+MAX_MINUTES = 480
+# Rows parsed at most (the card shows 80 at its widest; a train or a trip at
+# two poles is in a board twice).
+MAX_ROWS = 200
+# An answer of the planner: a board stop time is some 450 bytes, a
+# destination's call some 150 (Székesfehérvár to Veszprém, both bus
+# stations, 90 minutes and 36 rows, 2026-12-06: some 80 kB).
+BOARD_MAX_BYTES = 2 * 1024 * 1024
+EXECUTOR_BYTES = futar.FUTAR_EXECUTOR_BYTES
+# The planner's share of the card's wait: the card gives the call
+# PLANNER_CALL_TIMEOUT_MS (src/lib/planner-board.js), more than the lookup
+# and the board together.
+PLANNER_TIMEOUT = aiohttp.ClientTimeout(total=8)
+# After the planner failed (no answer, a timeout, HTTP 5xx, 429 or 403, a
+# page that is not JSON) nobody asks it for this long: the realtime hub and
+# the BKK fallback neither (the shared backoff).
+FAIL_BACKOFF = 30
+# A request that failed for its own sake (an answer over the cap, a GraphQL
+# error, one of the wrong shape) is not repeated for this long.
+REQUEST_FAIL_TTL = 600
+MAX_FAILING = 1024
+
+_STOP_TIME_FIELDS = (
+    "scheduledDeparture realtimeDeparture departureDelay realtime realtimeState serviceDay headsign "
+    "stop { gtfsId platformCode } "
+    "trip { gtfsId tripShortName tripHeadsign route { gtfsId shortName color textColor type } }"
+)
+# A destination stop's calls (with omitNonPickups false: a terminus lists
+# its arrivals only so), for the trips that reach it.
+_DEST_FIELDS = "scheduledArrival serviceDay dropoffType realtimeState trip { gtfsId }"
+_RESOLVE_STOP = "gtfsId name parentStation { gtfsId }"
+# MÁV's route short names wrap the line's icon glyph in a span
+# ('<span class="MNR2007">&#542;</span> IR87').
+_TAG_WITH_TEXT = re.compile(r"<([a-zA-Z]+)\b[^>]*>[^<]*</\1\s*>")
+_TAG = re.compile(r"<[^>]*>")
+_HKIR_STOP = re.compile(r"^hkir_(\d+)$")
+_MAV_CODE = re.compile(r"^\d{9}$")
+
+
+class _NotSent(Exception):
+    """No request went: over the boards' share of the rate limit."""
+
+
+class _Backoff(_NotSent):
+    """No request went: the planner failed within FAIL_BACKOFF, the option
+    is off, or this was closed."""
+
+
+class _Failed(Exception):
+    """The planner did not answer (logged once, backoff set by _post)."""
+
+
+class _RequestFailed(_Failed):
+    """This request failed for its own sake (REQUEST_FAIL_TTL)."""
+
+
+class Endpoint(NamedTuple):
+    """A card's origin or destination: its index stop ids, their
+    coordinates (lat, lon), its name and, for MÁV, its station code."""
+
+    stops: tuple[str, ...] = ()
+    points: tuple[tuple[float, float], ...] = ()
+    name: str = ""
+    code: str = ""
+
+
+def planner_feed(feed: Any) -> str | None:
+    """The planner's feed of a card's operator, None for one it lacks."""
+    text = str(feed or "")
+    text = ALIASES.get(text, text)
+    if text.startswith(VOLAN_TOWN_PREFIX):
+        return HKIR
+    return FEEDS.get(text)
+
+
+def endpoint(data: Any) -> Endpoint | None:
+    """The Endpoint of a service call's origin or destination (validated by
+    the service schema), None for none."""
+    if not isinstance(data, dict):
+        return None
+    points = []
+    for point in data.get("points") or ():
+        lat, lon = point.get("lat"), point.get("lon")
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+            points.append((round(float(lat), 6), round(float(lon), 6)))
+    return Endpoint(
+        tuple(dict.fromkeys(str(s) for s in data.get("stops") or ()))[:MAX_CARD_STOPS],
+        tuple(dict.fromkeys(points))[:MAX_CARD_STOPS],
+        str(data.get("name") or ""),
+        str(data.get("code") or ""),
+    )
+
+
+def fold(text: Any) -> str:
+    """A name compared without case, accents and punctuation."""
+    norm = unicodedata.normalize("NFKD", str(text or "").lower())
+    plain = "".join(c for c in norm if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", plain).split())
+
+
+def _tail(name: str) -> str:
+    """The name without its town ("Pécs, Árkád" -> "Árkád")."""
+    head, sep, tail = name.partition(", ")
+    return tail if sep and head else name
+
+
+def same_name(planner_name: Any, card_name: Any) -> bool:
+    """Whether the planner's stop name is the card's: the same, or one of
+    them with its "Town, " before it (the planner names "Pécs, Árkád" what
+    the city index names "Árkád")."""
+    a, b = str(planner_name or ""), str(card_name or "")
+    fa, fb = fold(a), fold(b)
+    if not fa or not fb:
+        return False
+    return fa == fb or fold(_tail(a)) == fb or fa == fold(_tail(b))
+
+
+def candidates(prefix: str, ep: Endpoint) -> tuple[frozenset[str], tuple[str, ...]]:
+    """The planner ids an index stop may have: its own id in the planner's
+    feed (pecs:27907, VBUSZ:SP1638), and for a Volán stop the prefix of its
+    poles (hkir_665908 -> hkir:hkir_665908_…)."""
+    direct: set[str] = set()
+    poles: list[str] = []
+    for stop in ep.stops:
+        raw = stop.split(":", 1)[1] if ":" in stop else stop
+        if not raw or len(raw) > 64:
+            continue
+        direct.add(f"{prefix}:{raw}")
+        hkir = _HKIR_STOP.match(raw)
+        if prefix == HKIR and hkir:
+            poles.append(f"{HKIR}:hkir_{hkir.group(1)}_")
+    return frozenset(direct), tuple(dict.fromkeys(poles))
+
+
+def _id_hit(gid: str, direct: frozenset[str], poles: Sequence[str]) -> bool:
+    return gid in direct or any(gid.startswith(p) for p in poles)
+
+
+def mav_ids(ep: Endpoint) -> tuple[str, ...]:
+    """A MÁV station's planner id: "1:" and its nine-digit code."""
+    code = ep.code.strip()
+    return (f"{MAV}:{code}",) if _MAV_CODE.match(code) else ()
+
+
+def build_resolve_query(prefix: str, endpoints: Sequence[Endpoint]) -> dict[str, Any] | None:
+    """One request looking up each endpoint's stops (alias e{N}r{M}: the
+    stops within RESOLVE_RADIUS of its point M; e{N}s{M}: its index stop
+    M's own id in the planner's feed, for an endpoint without coordinates;
+    e{N}n: the planner's stops of its name, for a Volán stop without
+    coordinates, whose poles carry its id). None when there is nothing to
+    ask."""
+    decl: list[str] = []
+    parts: list[str] = []
+    variables: dict[str, Any] = {}
+    for n, ep in enumerate(endpoints):
+        direct, poles = candidates(prefix, ep)
+        if ep.points:
+            for m, (lat, lon) in enumerate(ep.points):
+                la, lo = f"e{n}la{m}", f"e{n}lo{m}"
+                decl += [f"${la}: Float!", f"${lo}: Float!"]
+                variables[la], variables[lo] = lat, lon
+                parts.append(
+                    f"e{n}r{m}: stopsByRadius(lat: ${la}, lon: ${lo}, radius: {RESOLVE_RADIUS}, "
+                    f"first: {RESOLVE_FIRST}) {{ edges {{ node {{ distance stop {{ {_RESOLVE_STOP} }} }} }} }}"
+                )
+        elif poles and ep.name:
+            decl.append(f"$e{n}name: String!")
+            variables[f"e{n}name"] = ep.name
+            parts.append(f"e{n}n: stops(name: $e{n}name) {{ {_RESOLVE_STOP} }}")
+        else:
+            for m, gid in enumerate(sorted(direct)):
+                decl.append(f"$e{n}id{m}: String!")
+                variables[f"e{n}id{m}"] = gid
+                parts.append(f"e{n}s{m}: stop(id: $e{n}id{m}) {{ {_RESOLVE_STOP} }}")
+    if not parts:
+        return None
+    return {"query": f"query({', '.join(decl)}) {{ {' '.join(parts)} }}", "variables": variables}
+
+
+def _num(value: Any) -> float | None:
+    return mavplusz._num(value)
+
+
+def parse_resolve(doc: Any, prefix: str, endpoints: Sequence[Endpoint]) -> list[tuple[str, ...]]:
+    """Per endpoint of build_resolve_query(prefix, endpoints): the planner
+    stops of the card's feed that are its stop, nearest first, a pole of a
+    station as its station. Near one of its points: one carrying the index
+    stop's id (candidates) or its name (same_name). Asked by id, one of
+    that name; by name, a Volán pole of the stop. A GraphQL error naming an alias leaves that alias out; any
+    other error or an answer of the wrong shape is a ValueError."""
+    data = mavplusz._data(doc) if not (isinstance(doc, dict) and doc.get("errors")) else _partial(doc)
+    out: list[tuple[str, ...]] = []
+    feed = prefix + ":"
+    for n, ep in enumerate(endpoints):
+        direct, poles = candidates(prefix, ep)
+        found: dict[str, float] = {}
+
+        def keep(
+            stop: Any,
+            distance: float,
+            by_id: bool,
+            by_name: bool,
+            found: dict[str, float] = found,
+            direct: frozenset[str] = direct,
+            poles: tuple[str, ...] = poles,
+            ep: Endpoint = ep,
+        ) -> None:
+            if not isinstance(stop, dict):
+                return
+            gid = mavplusz._str(stop.get("gtfsId"))
+            if not gid.startswith(feed):
+                return
+            hit = (by_id and _id_hit(gid, direct, poles)) or (by_name and same_name(stop.get("name"), ep.name))
+            if not hit:
+                return
+            # A pole's board is its station's (every Volán pole of a bus
+            # station answers the station's 70 departures): the station is
+            # asked once instead.
+            parent = stop.get("parentStation")
+            station = mavplusz._str(parent.get("gtfsId")) if isinstance(parent, dict) else ""
+            if station.startswith(feed):
+                gid = station
+            if distance < found.get(gid, math.inf):
+                found[gid] = distance
+
+        if ep.points:
+            for m in range(len(ep.points)):
+                node = data.get(f"e{n}r{m}")
+                edges = node.get("edges") if isinstance(node, dict) else None
+                if node is not None and not isinstance(edges, list):
+                    raise ValueError(f"e{n}r{m} is not a stop list")
+                for edge in edges or ():
+                    inner = edge.get("node") if isinstance(edge, dict) else None
+                    if not isinstance(inner, dict):
+                        continue
+                    distance = _num(inner.get("distance"))
+                    keep(inner.get("stop"), distance if distance is not None else RESOLVE_RADIUS, True, True)
+        elif poles and ep.name:
+            stops = data.get(f"e{n}n")
+            if stops is not None and not isinstance(stops, list):
+                raise ValueError(f"e{n}n is not a stop list")
+            for stop in stops or ():
+                keep(stop, 0.0, True, False)
+        else:
+            for m in range(len(direct)):
+                keep(data.get(f"e{n}s{m}"), 0.0, False, True)
+        ranked = sorted(found, key=lambda gid: (found[gid], gid))
+        out.append(tuple(ranked[:MAX_PLANNER_STOPS]))
+    return out
+
+
+def _partial(doc: dict[str, Any]) -> dict[str, Any]:
+    """The data of an answer whose GraphQL errors each name one alias
+    (those aliases are null then); an error naming none is a ValueError."""
+    data = doc.get("data")
+    if not isinstance(data, dict):
+        raise ValueError("answer without data")
+    errors = doc.get("errors")
+    for err in errors if isinstance(errors, list) else [errors]:
+        path = err.get("path") if isinstance(err, dict) else None
+        if not (isinstance(path, list) and path and isinstance(path[0], str) and path[0] in data):
+            msg = err.get("message") if isinstance(err, dict) else err
+            raise ValueError(f"GraphQL error: {str(msg)[:200]}")
+        data[path[0]] = None
+    return data
+
+
+def build_board_query(
+    origin: Sequence[str], dest: Sequence[str], start: int, minutes: int, limit: int = DEFAULT_LIMIT
+) -> dict[str, Any]:
+    """The request for the origin stops' departures from start (epoch
+    seconds) for minutes, limit a pattern (alias o{N} is origin[N]) and,
+    with a destination, its stops' calls from start for DEST_EXTRA_MIN
+    more (alias d{N} is dest[N]). Only these stops, only this window, only
+    the fields a row needs; the ids go in as variables."""
+    limit = max(MIN_LIMIT, min(MAX_LIMIT, int(limit)))
+    decl = ["$start: Long!", "$range: Int!", "$n: Int!"]
+    variables: dict[str, Any] = {"start": int(start), "range": int(minutes) * 60, "n": limit}
+    parts = []
+    for i, stop in enumerate(origin):
+        decl.append(f"$o{i}: String!")
+        variables[f"o{i}"] = stop
+        parts.append(
+            f"o{i}: stop(id: $o{i}) {{ gtfsId stoptimesWithoutPatterns(startTime: $start, timeRange: $range, "
+            f"numberOfDepartures: $n, omitNonPickups: true) {{ {_STOP_TIME_FIELDS} }} }}"
+        )
+    if dest:
+        decl += ["$drange: Int!", "$dn: Int!"]
+        variables["drange"] = (int(minutes) + DEST_EXTRA_MIN) * 60
+        variables["dn"] = min(DEST_CALLS_PER_PATTERN, 2 * limit)
+    for i, stop in enumerate(dest):
+        decl.append(f"$d{i}: String!")
+        variables[f"d{i}"] = stop
+        parts.append(
+            f"d{i}: stop(id: $d{i}) {{ gtfsId stoptimesWithoutPatterns(startTime: $start, timeRange: $drange, "
+            f"numberOfDepartures: $dn, omitNonPickups: false) {{ {_DEST_FIELDS} }} }}"
+        )
+    return {"query": f"query({', '.join(decl)}) {{ {' '.join(parts)} }}", "variables": variables}
+
+
+def route_filter(routes: Sequence[str]) -> frozenset[str]:
+    """The card's route filter (its routes' short names) as folded names;
+    empty for none."""
+    return frozenset(f for f in (fold(r) for r in list(routes)[:MAX_ROUTES]) if f)
+
+
+def route_name(value: Any) -> str:
+    """A route's short name as text: MÁV's icon span and HTML entities out."""
+    text = mavplusz._str(value)
+    if "<" in text or "&" in text:
+        text = unescape(_TAG.sub("", _TAG_WITH_TEXT.sub("", text)))
+    return " ".join(text.split())
+
+
+class Board(NamedTuple):
+    """One planner answer: the departures (rows, in time order) and whether
+    the planner knew any of the origin's stops."""
+
+    rows: tuple[dict[str, Any], ...]
+    known: bool
+
+
+def _dest_calls(data: dict[str, Any], dest: Sequence[str]) -> dict[str, list[int]]:
+    """Per trip (its id and service day, "id@day"): the epochs it arrives at
+    the destination's stops, in order; none of a cancelled call, nor of one
+    where it may not be left."""
+    calls: dict[str, list[int]] = {}
+    for i in range(len(dest)):
+        node = data.get(f"d{i}")
+        if node is None:
+            continue
+        if not isinstance(node, dict):
+            raise ValueError(f"d{i} is not a stop")
+        times = node.get("stoptimesWithoutPatterns")
+        if times is not None and not isinstance(times, list):
+            raise ValueError(f"d{i} has no stop time list")
+        for st in times or ():
+            if not isinstance(st, dict) or st.get("realtimeState") == "CANCELED" or st.get("dropoffType") == "NONE":
+                continue
+            trip = st.get("trip")
+            tid = mavplusz._str(trip.get("gtfsId")) if isinstance(trip, dict) else ""
+            day = mavplusz._day(st.get("serviceDay"))
+            arr = mavplusz._seconds(st.get("scheduledArrival"))
+            if tid and day is not None and arr is not None:
+                calls.setdefault(f"{tid}@{day}", []).append(day + arr)
+    for times in calls.values():
+        times.sort()
+    return calls
+
+
+def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
+    """The rows of build_board_query(origin, dest, …)'s answer: one per
+    departure (a trip at two of the origin's poles once), cancelled ones
+    left out, a train listed twice (a through coach's own trip: one number,
+    one time) once, and with a destination only the trips that call there
+    after the origin, with the timetable's ride time. A stop a GraphQL
+    error names counts as unknown; any other error or an answer of the
+    wrong shape is a ValueError."""
+    data = _partial(doc) if isinstance(doc, dict) and doc.get("errors") else mavplusz._data(doc)
+    arrivals = _dest_calls(data, dest) if dest else None
+    rows: list[dict[str, Any]] = []
+    known = False
+    seen: set[tuple[str, int]] = set()
+    trains: set[tuple[str, int]] = set()
+    for i in range(len(origin)):
+        node = data.get(f"o{i}")
+        if node is None:
+            continue
+        if not isinstance(node, dict):
+            raise ValueError(f"o{i} is not a stop")
+        known = True
+        times = node.get("stoptimesWithoutPatterns")
+        if times is not None and not isinstance(times, list):
+            raise ValueError(f"o{i} has no stop time list")
+        for st in times or ():
+            row = _row(st, arrivals)
+            if row is None:
+                continue
+            key = (row["trip_id"], row["sched"])
+            if key in seen:
+                continue
+            seen.add(key)
+            number = row["train"].split(" ", 1)[0]
+            if number.isdigit():
+                if (number, row["sched"]) in trains:
+                    continue
+                trains.add((number, row["sched"]))
+            rows.append(row)
+    rows.sort(key=lambda r: (r["dep"], r["sched"], r["trip_id"]))
+    return Board(tuple(rows[:MAX_ROWS]), known)
+
+
+def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | None:
+    """One departure of a board, None for one to leave out (with arrivals,
+    the destination's calls, one whose trip arrives there after it never)."""
+    if not isinstance(st, dict) or st.get("realtimeState") == "CANCELED":
+        return None
+    trip = st.get("trip")
+    if not isinstance(trip, dict):
+        return None
+    tid = mavplusz._str(trip.get("gtfsId"))
+    day = mavplusz._day(st.get("serviceDay"))
+    sched_s = mavplusz._seconds(st.get("scheduledDeparture"))
+    if not tid or day is None or sched_s is None:
+        return None
+    sched = day + sched_s
+    arrival = travel = None
+    if arrivals is not None:
+        arrival = next((t for t in arrivals.get(f"{tid}@{day}", ()) if t > sched), None)
+        if arrival is None:
+            return None
+        travel = round((arrival - sched) / 60)
+    live = st.get("realtime") is True
+    rt_s = mavplusz._seconds(st.get("realtimeDeparture")) if live else None
+    dep_s = rt_s if rt_s is not None else sched_s
+    stop = st.get("stop") if isinstance(st.get("stop"), dict) else {}
+    route = trip.get("route") if isinstance(trip.get("route"), dict) else {}
+    route_type = mavplusz._int(route.get("type"))
+    return {
+        "trip_id": tid,
+        "date": mavplusz_board._date(day),
+        "route": route_name(route.get("shortName")),
+        "route_type": route_type if route_type is not None and 0 <= route_type <= 9999 else None,
+        "color": mavplusz_board._color(route.get("color")),
+        "text_color": mavplusz_board._color(route.get("textColor")),
+        "headsign": mavplusz._str(st.get("headsign")) or mavplusz._str(trip.get("tripHeadsign")),
+        "trip_headsign": mavplusz._str(trip.get("tripHeadsign")),
+        "train": " ".join(mavplusz._str(trip.get("tripShortName")).split()),
+        "stop": mavplusz._str(stop.get("gtfsId")),
+        "platform": mavplusz._str(stop.get("platformCode")),
+        "sched": sched,
+        "dep": day + dep_s,
+        "delay": dep_s - sched_s,
+        "realtime": live,
+        "arrival": arrival,
+        "travel": travel,
+    }
+
+
+def _decode_parse(parse: Callable[[Any], Any], body: bytearray) -> Any:
+    try:
+        return mavplusz_board._decode_parse(parse, body)
+    except mavplusz_board._Unparsed as err:
+        raise _RequestFailed(str(err)) from None
+
+
+class PlannerDepartures:
+    """The cards' departure boards from the planner (services:
+    planner_board): query(feed, origin, dest, minutes, at) is the
+    service's answer, {"feed", "departures"} or the same with an "error"
+    code (responses.py) and its "detail". It never raises but for
+    cancellation.
+
+    `limiter` is the integration's one planner limit
+    (mavplusz.PlannerLimiter, its boards' share), also its "Ask
+    mavplusz.hu" option (read at every request). `executor` decodes and
+    parses the answers of EXECUTOR_BYTES or more. `monotonic` is the clock
+    of the caches, `wall` the epoch clock of the boards' start."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        *,
+        limiter: mavplusz.PlannerLimiter | None = None,
+        executor: futar.Executor | None = None,
+        task_factory: TaskFactory | None = None,
+        call_later: CallLater | None = None,
+        monotonic: upstream.Monotonic = upstream.monotonic,
+        wall: Callable[[], float] | None = None,
+    ) -> None:
+        self._session = session
+        self._executor = executor
+        self._monotonic = monotonic
+        self._wall = wall or time.time
+        self._task_factory: TaskFactory = task_factory or asyncio.ensure_future
+        self._rate = (limiter or mavplusz.PlannerLimiter(monotonic=monotonic)).client(
+            lambda: _NotSent("over the boards' share of the rate limit"), boards=True
+        )
+        self._boards = SharedTTLCache(BOARD_TTL, MAX_BOARDS, task_factory, call_later, monotonic)
+        # (feed, Endpoint) -> (monotonic expiry, the planner's stop ids).
+        self._resolved: dict[tuple[str, Endpoint], tuple[float, tuple[str, ...]]] = {}
+        self._resolving: dict[tuple[str, Endpoint], asyncio.Future[tuple[str, ...]]] = {}
+        # A board key or a lookup -> monotonic when its request failed for
+        # its own sake (REQUEST_FAIL_TTL).
+        self._failing: dict[Any, float] = {}
+        self._outages = upstream.OutageLog(_LOGGER, monotonic=monotonic)
+        self._parse_bugs = mavplusz.ParseBugLog(_LOGGER, monotonic=monotonic)
+        self._closed = False
+
+    def close(self) -> None:
+        """The board cache's timer goes; nothing is asked after this."""
+        self._closed = True
+        self._boards.close()
+        for fut in self._resolving.values():
+            if not fut.done():
+                fut.cancel()
+        self._resolving.clear()
+
+    async def query(
+        self,
+        feed: str,
+        origin: Endpoint,
+        dest: Endpoint | None,
+        minutes: int,
+        at: int | None = None,
+        limit: int = DEFAULT_LIMIT,
+        routes: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """The departures of the card's stops (origin, and dest when the card
+        has one) over its window (minutes from now or at), at most limit of
+        them, of its routes only when it names some."""
+        empty = {"feed": feed, "departures": []}
+        prefix = planner_feed(feed)
+        if prefix is None:
+            return error_answer(empty, PLANNER_NO_FEED, f"{feed} is not in mavplusz.hu's journey planner")
+        if self._closed:
+            return error_answer(empty, PLANNER_UNAVAILABLE, "closed")
+        try:
+            origin_ids, dest_ids = await self._stops(prefix, origin, dest)
+            if not origin_ids or (dest is not None and not dest_ids):
+                which = "origin" if not origin_ids else "destination"
+                return error_answer(empty, PLANNER_NO_STOP, f"the {which} is not a stop of mavplusz.hu")
+            now = self._wall()
+            start = int(max(now, at or 0)) - START_BACK
+            minutes = max(MIN_MINUTES, min(MAX_MINUTES, int(minutes)))
+            limit = max(MIN_LIMIT, min(MAX_LIMIT, int(limit)))
+            # Asked for now: one board for every card within BOARD_TTL. Asked
+            # for a later start: that start's minute.
+            when = None if at is None or at <= now else int(at) // 60
+            key = (origin_ids, dest_ids, minutes, limit, when)
+            if self._is_failing(key):
+                return error_answer(empty, PLANNER_UNAVAILABLE, "the last such request failed")
+            board = await self._boards.get(key, lambda: self._fetch_board(key, origin_ids, dest_ids, start, minutes, limit))
+        except _Backoff as err:
+            return error_answer(empty, PLANNER_UNAVAILABLE, str(err))
+        except _NotSent as err:
+            return error_answer(empty, PLANNER_RATE_LIMITED, str(err))
+        except _Failed as err:
+            return error_answer(empty, PLANNER_UNAVAILABLE, str(err) or type(err).__name__)
+        if not board.known:
+            # The planner no longer has the stops looked up: looked up again.
+            self._forget(prefix, origin)
+            return error_answer(empty, PLANNER_NO_STOP, "the origin is not a stop of mavplusz.hu")
+        cut = self._wall() - START_BACK
+        wanted = route_filter(routes)
+        rows = [
+            dict(row) for row in board.rows
+            if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)
+        ]
+        return {"feed": feed, "departures": rows[:limit]}
+
+    # Stop lookup
+
+    async def _stops(
+        self, prefix: str, origin: Endpoint, dest: Endpoint | None
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        if prefix == MAV:
+            return mav_ids(origin), mav_ids(dest) if dest is not None else ()
+        wanted = [origin] + ([dest] if dest is not None else [])
+        now = self._monotonic()
+        found: dict[Endpoint, tuple[str, ...]] = {}
+        ask: list[Endpoint] = []
+        waits: dict[Endpoint, asyncio.Future[tuple[str, ...]]] = {}
+        for ep in wanted:
+            hit = self._resolved.get((prefix, ep))
+            if hit is not None and hit[0] > now:
+                found[ep] = hit[1]
+            elif (prefix, ep) in self._resolving:
+                waits[ep] = self._resolving[(prefix, ep)]
+            elif ep not in ask:
+                ask.append(ep)
+        if ask:
+            await self._resolve(prefix, ask)
+            for ep in ask:
+                found[ep] = self._resolved[(prefix, ep)][1]
+        for ep, fut in waits.items():
+            found[ep] = await asyncio.shield(fut)
+        return found[origin], found[dest] if dest is not None else ()
+
+    async def _resolve(self, prefix: str, endpoints: list[Endpoint]) -> None:
+        """Looks the endpoints up in one request, into _resolved."""
+        loop = asyncio.get_running_loop()
+        futures = {ep: loop.create_future() for ep in endpoints}
+        for ep, fut in futures.items():
+            self._resolving[(prefix, ep)] = fut
+        try:
+            body = build_resolve_query(prefix, endpoints)
+            fail_key = ("resolve", prefix, tuple(endpoints))
+            if body is None:
+                results: list[tuple[str, ...]] = [() for _ep in endpoints]
+            elif self._is_failing(fail_key):
+                raise _Failed("the last such lookup failed")
+            else:
+                try:
+                    results = await self._post(
+                        body, lambda doc: parse_resolve(doc, prefix, endpoints), "stop lookup"
+                    )
+                except _RequestFailed:
+                    self._fail(fail_key)
+                    raise
+            now = self._monotonic()
+            for ep, ids in zip(endpoints, results):
+                ttl = RESOLVE_TTL if ids else UNRESOLVED_TTL
+                self._resolved.pop((prefix, ep), None)
+                self._resolved[(prefix, ep)] = (now + ttl, ids)
+                futures[ep].set_result(ids)
+            while len(self._resolved) > MAX_RESOLVED:
+                del self._resolved[next(iter(self._resolved))]
+        except BaseException as err:
+            for fut in futures.values():
+                if not fut.done():
+                    if isinstance(err, Exception):
+                        fut.set_exception(err)
+                    else:
+                        fut.cancel()
+                # Retrieved here: a lookup nobody else waited for is no
+                # "exception never retrieved".
+                if fut.done() and not fut.cancelled():
+                    fut.exception()
+            raise
+        finally:
+            for ep in endpoints:
+                if self._resolving.get((prefix, ep)) is futures[ep]:
+                    del self._resolving[(prefix, ep)]
+
+    def _forget(self, prefix: str, ep: Endpoint) -> None:
+        self._resolved.pop((prefix, ep), None)
+
+    # Boards
+
+    async def _fetch_board(
+        self, key: Any, origin: tuple[str, ...], dest: tuple[str, ...], start: int, minutes: int, limit: int
+    ) -> Board:
+        body = build_board_query(origin, dest, start, minutes, limit)
+        try:
+            return await self._post(body, lambda doc: parse_board(doc, origin, dest), "board")
+        except _RequestFailed:
+            self._fail(key)
+            raise
+
+    def _is_failing(self, key: Any) -> bool:
+        at = self._failing.get(key)
+        if at is None:
+            return False
+        if self._monotonic() - at >= REQUEST_FAIL_TTL:
+            del self._failing[key]
+            return False
+        return True
+
+    def _fail(self, key: Any) -> None:
+        self._failing.pop(key, None)
+        self._failing[key] = self._monotonic()
+        while len(self._failing) > MAX_FAILING:
+            del self._failing[next(iter(self._failing))]
+
+    async def _post(self, body: dict[str, Any], parse: Callable[[Any], Any], scope: str) -> Any:
+        """One planner request: parse of its decoded answer. _NotSent when
+        it is not made (backoff, the option off, the boards' share),
+        raised before anything is awaited. The planner failing (no answer,
+        a timeout, HTTP 5xx, 429 or 403, an answer that is not JSON) backs
+        every planner request off (FAIL_BACKOFF) and is logged once per
+        outage: _Failed. A failure of this request alone (an answer over
+        the cap, another HTTP status, one parse cannot read, a bug of the
+        reading code: warned about once an hour) is _RequestFailed, with
+        no backoff; one not decoded in time is _Failed, with none either."""
+        if self._closed:
+            raise _Backoff("closed")
+        if self._rate.backing_off():
+            raise _Backoff("mavplusz.hu is not asked now (it failed just now, or the option is off)")
+        self._rate.take()
+
+        async def decode(data: bytearray) -> Any:
+            if len(data) < EXECUTOR_BYTES:
+                return _decode_parse(parse, data)
+            return await futar._in_executor(self._executor, _decode_parse, parse, data)
+
+        try:
+            out = await mavplusz.fetch(
+                self._session, body, user_agent=USER_AGENT, timeout=PLANNER_TIMEOUT, cap=BOARD_MAX_BYTES,
+                decode=decode,
+            )
+        except _RequestFailed:
+            raise
+        except mavplusz.PARSE_BUGS as err:
+            self._parse_bugs.warn(
+                scope, err,
+                "mavplusz.hu answer for a departure %s not read (%s), a bug of this integration; "
+                "not logged again for an hour",
+                scope, str(err)[:200] or type(err).__name__,
+            )
+            raise _RequestFailed(str(err)[:200] or type(err).__name__) from None
+        except mavplusz.DecodeTimeout as err:
+            raise _Failed(str(err)) from None
+        except mavplusz.TooLarge as err:
+            raise _RequestFailed(str(err)) from None
+        except (json.JSONDecodeError, UnicodeDecodeError) as err:
+            raise self._down(ValueError(f"an answer that is not JSON ({err})")) from None
+        except ValueError as err:
+            if mavplusz.planner_down(err):
+                raise self._down(err) from None
+            raise _RequestFailed(str(err)[:200]) from None
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
+            raise self._down(err) from None
+        self._outages.answered(None, "mavplusz.hu answers for departure boards again")
+        return out
+
+    def _down(self, err: BaseException) -> _Failed:
+        self._rate.failed(FAIL_BACKOFF)
+        detail = str(err) or type(err).__name__
+        self._outages.failed(
+            None,
+            "mavplusz.hu unavailable for departure boards (%s); the cards read their timetables; "
+            "not logged again until it answers",
+            detail,
+        )
+        return _Failed(detail)

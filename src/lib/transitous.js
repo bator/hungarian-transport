@@ -600,7 +600,7 @@ register({
     const v = String(row.vehicle || '').toLowerCase();
     const typ = String(row.rawType || row.type || row.mode || '').toUpperCase();
     if (v === 'rail' || v === 'train' || BkkLib.motisRailMode(typ)) return 'rail';
-    const source = BkkLib.rowSource(row);
+    const source = BkkLib.rowRole(row);
     if (source === 'elvira') return 'rail';
     if (v === 'tram' || typ.indexOf('TRAM') >= 0) return 'tram';
     if (v === 'subway' || v === 'metro' || /SUBWAY|METRO/.test(typ)) return 'subway';

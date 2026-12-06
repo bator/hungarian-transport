@@ -172,7 +172,7 @@ export async function rideGeometry(ride, src) {
     board = BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
   }
   /* coachShape is there only with Home Assistant. */
-  if (!published && shape.length < 2 && BkkLib.rowSource(row) === 'gtfs' && src.coachShape) {
+  if (!published && shape.length < 2 && BkkLib.rowRole(row) === 'gtfs' && src.coachShape) {
     try {
       const points = await src.coachShape(row.label, row.headsign || '');
       shape = BkkLib.validMapShape(BkkLib.decodePolyline(points));

@@ -4,6 +4,7 @@ DOMAIN = "hungarian_transport"
 SERVICE_ELVIRA_BETWEEN = "elvira_between"
 SERVICE_FUTAR = "futar"
 SERVICE_REALTIME = "realtime"
+SERVICE_PLANNER_BOARD = "planner_board"
 SERVICE_REBUILD_MAV = "rebuild_mav_index"
 CONF_API_KEY = "api_key"
 CONF_DAILY_MAV = "daily_mav_index"
@@ -22,8 +23,10 @@ DEFAULT_NOTIFY_DAILY = False
 CONF_PAGES_TIMETABLES = "pages_timetables"
 DEFAULT_PAGES_TIMETABLES = True
 # MÁV's journey planner, mavplusz.hu (mavplusz.py, mavplusz_board.py): the
-# realtime hub's first source for the feeds marked "mavplusz" and the BKK
-# boards' fallback while FUTÁR fails. Off: no request goes to it at all.
+# realtime hub's first source for the feeds marked "mavplusz", the first
+# source of the Volán, city and MÁV cards' departure boards (planner_board.py)
+# and the BKK boards' fallback while FUTÁR fails. Off: no request goes to it
+# at all.
 CONF_MAVPLUSZ = "mavplusz"
 DEFAULT_MAVPLUSZ = True
 # The Volán and city index schema this version's cards read: src/tags.js
