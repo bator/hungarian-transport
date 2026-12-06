@@ -385,7 +385,15 @@ register({
       if (!best) return row;
       const out = Object.assign({}, row);
       const lab = String(best.label || '').trim();
-      if (lab && !/^\d+$/.test(lab)) out.label = lab;
+      if (lab && !/^\d+$/.test(lab) && lab !== out.label) {
+        out.label = lab;
+        /* The row was listed (and painted, applyRailBadge) before ELVIRA
+           answered, by the planner's kind: a személyvonat as Sz, grey. The
+           line ELVIRA names (G43, Z30, S30) has a colour of its own: back to
+           the unpainted one, so the next paint gives the line's. */
+        out.color = '#4477aa';
+        out.text = '#ffffff';
+      }
       if (best.railKind) out.railKind = String(best.railKind);
       if (!out.platform && best.platform) out.platform = String(best.platform);
       ['booking', 'nationalPass', 'reservationFreeSection', 'bikesAllowed', 'wheelchair'].forEach((k) => {
