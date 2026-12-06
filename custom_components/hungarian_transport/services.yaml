@@ -52,3 +52,41 @@ realtime:
       example: '[{"key": "1", "trip_id": "hkir_1010_10-5", "stops": ["hkir_109755"], "from": 0}]'
       selector:
         object:
+planner_board:
+  fields:
+    feed:
+      required: true
+      example: volan
+      selector:
+        text:
+    origin:
+      required: true
+      example: '{"stops": ["hkir_665908"], "points": [{"lat": 47.1863, "lon": 18.4141}], "name": "Székesfehérvár, autóbusz-állomás"}'
+      selector:
+        object:
+    dest:
+      example: '{"stops": ["hkir_662046"], "points": [{"lat": 47.0937, "lon": 17.9093}], "name": "Veszprém, autóbusz-állomás"}'
+      selector:
+        object:
+    minutes_after:
+      example: 180
+      selector:
+        number:
+          min: 15
+          max: 480
+          unit_of_measurement: min
+    limit:
+      example: 40
+      selector:
+        number:
+          min: 1
+          max: 80
+    routes:
+      example: '["10", "26"]'
+      selector:
+        object:
+    at:
+      selector:
+        number:
+          min: 0
+          max: 4102444800

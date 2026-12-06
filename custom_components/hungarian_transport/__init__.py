@@ -34,6 +34,7 @@ from . import (
     mav_daily,
     mavplusz,
     mavplusz_board,
+    planner_board,
     realtime,
     storage,
     timetable_notify,
@@ -54,6 +55,7 @@ from .const import (
     DOMAIN,
     SERVICE_ELVIRA_BETWEEN,
     SERVICE_FUTAR,
+    SERVICE_PLANNER_BOARD,
     SERVICE_REALTIME,
     SERVICE_REBUILD_MAV,
 )
@@ -79,6 +81,8 @@ from .responses import (
     FUTAR_BAD_REQUEST,
     FUTAR_RATE_LIMITED,
     FUTAR_UNAVAILABLE,
+    PLANNER_OFF,
+    PLANNER_UNAVAILABLE,
     RT_UNAVAILABLE,
     error_answer,
 )
@@ -187,6 +191,53 @@ REALTIME_SERVICE_SCHEMA = vol.Schema(
         vol.Required("trips"): vol.All(
             cv.ensure_list, vol.Length(max=realtime.MAX_TRIPS), [REALTIME_TRIP_SCHEMA]
         ),
+    }
+)
+# A card's origin or destination for planner_board: its index stops (ids as
+# the cards' indexes name them), their coordinates, its name, and for MÁV
+# its station code.
+PLANNER_ENDPOINT_SCHEMA = vol.Schema(
+    {
+        vol.Optional("stops", default=list): vol.All(
+            cv.ensure_list,
+            vol.Length(max=planner_board.MAX_CARD_STOPS),
+            [vol.All(cv.string, vol.Length(min=1, max=64))],
+        ),
+        vol.Optional("points", default=list): vol.All(
+            cv.ensure_list,
+            vol.Length(max=planner_board.MAX_CARD_STOPS),
+            [
+                vol.Schema(
+                    {
+                        vol.Required("lat"): vol.All(vol.Coerce(float), vol.Range(min=-90, max=90)),
+                        vol.Required("lon"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
+                    }
+                )
+            ],
+        ),
+        vol.Optional("name", default=""): vol.All(cv.string, vol.Length(max=100)),
+        vol.Optional("code", default=""): vol.All(cv.string, vol.Match(r"^(\d{9})?$")),
+    }
+)
+PLANNER_SERVICE_SCHEMA = vol.Schema(
+    {
+        vol.Required("feed"): vol.All(cv.string, vol.Match(realtime.FEED_ID_RE)),
+        vol.Required("origin"): PLANNER_ENDPOINT_SCHEMA,
+        vol.Optional("dest"): PLANNER_ENDPOINT_SCHEMA,
+        vol.Optional("minutes_after", default=180): vol.All(
+            _finite_int, vol.Range(min=planner_board.MIN_MINUTES, max=planner_board.MAX_MINUTES)
+        ),
+        # The card's row cap (src/config.js maxDepartureRows).
+        vol.Optional("limit", default=planner_board.DEFAULT_LIMIT): vol.All(
+            _finite_int, vol.Range(min=planner_board.MIN_LIMIT, max=planner_board.MAX_LIMIT)
+        ),
+        # The card's route filter: its routes' short names.
+        vol.Optional("routes", default=list): vol.All(
+            cv.ensure_list,
+            vol.Length(max=planner_board.MAX_ROUTES),
+            [vol.All(cv.string, vol.Length(min=1, max=32))],
+        ),
+        vol.Optional("at"): _elvira_at,
     }
 )
 CARD_URL = "/hungarian-transport/hungarian-transport.js"
@@ -407,6 +458,52 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_REALTIME,
         handle_realtime,
         schema=REALTIME_SERVICE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    # The Volán, city and MÁV cards' departure boards from mavplusz.hu
+    # (planner_board.py): asked only for a card that renders, only its
+    # stops, window and row cap; through the same limiter and option as
+    # the hub. Every refusal is an answer, so the card reads its timetable.
+    planner = planner_board.PlannerDepartures(
+        session,
+        limiter=_planner_limiter(hass),
+        executor=hass.async_add_executor_job,
+        task_factory=lambda coro: hass.async_create_background_task(
+            coro, "hungarian_transport_planner_board", eager_start=False
+        ),
+        call_later=hass_call_later(hass),
+    )
+    close_on_stop(hass, planner.close)
+
+    @_card_service(
+        hass,
+        lambda call: {"feed": call.data["feed"], "departures": []},
+        starting=PLANNER_UNAVAILABLE,
+        starting_detail=NOT_READY,
+    )
+    async def handle_planner_board(call: ServiceCall) -> dict[str, Any]:
+        feed = call.data["feed"]
+        if not _mavplusz_enabled(hass):
+            return error_answer(
+                {"feed": feed, "departures": []}, PLANNER_OFF, "the Ask mavplusz.hu option is off"
+            )
+        origin = planner_board.endpoint(call.data["origin"]) or planner_board.Endpoint()
+        dest = planner_board.endpoint(call.data["dest"]) if "dest" in call.data else None
+        return await planner.query(
+            feed,
+            origin,
+            dest,
+            call.data["minutes_after"],
+            call.data.get("at"),
+            limit=call.data["limit"],
+            routes=call.data["routes"],
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_PLANNER_BOARD,
+        handle_planner_board,
+        schema=PLANNER_SERVICE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     # MÁV GTFS is registration-only, so the rail index is built here from the

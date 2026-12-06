@@ -1024,12 +1024,9 @@ register({
       return '';
     }
   },
-  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter) {
-    const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx == null ? null : opIx);
-    if (!origin) return [];
-    const indexes = opIx == null
-      ? [origin.i]
-      : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || '' }, opIx);
+  /* How a timetable's stop is the card's destination (volanDestHit's
+     arguments): its key, its folded name and the options. */
+  gtfsDestMatch(idx, dest) {
     const destKey = dest && dest.key;
     const destFold = BkkLib.fold((dest && dest.name) || destKey || '');
     const destName = destKey || destFold;
@@ -1041,6 +1038,15 @@ register({
       place: BkkLib.placeNameKey({ name: destName }),
       townOf: BkkLib._townOf(destName),
     };
+    return { destKey, destFold, destOpts };
+  },
+  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter) {
+    const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx == null ? null : opIx);
+    if (!origin) return [];
+    const indexes = opIx == null
+      ? [origin.i]
+      : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || '' }, opIx);
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
     const horizon = clampMinutesAfter(minutesAfter);
     const rowCap = maxDepartureRows(horizon);
     const rows = [];

@@ -375,9 +375,70 @@ which failed the whole action's response.
 ### Precedence
 
 Live data the card already has stays: BKK FUTÁR's own predictions and
-vehicles, ELVIRA's delays, the `bkk_stop` companion's coach positions and
-the EMMA train positions from its sensors. The feed fills in rows that have
-none.
+vehicles, ELVIRA's delays, the planner board's live times (below), the
+`bkk_stop` companion's coach positions and the EMMA train positions from
+its sensors. The feed fills in rows that have none.
+
+## Departure boards from mavplusz.hu
+
+The departure board of a **Volán**, **city** (`helyi`) or **MÁV** card is
+read from mavplusz.hu first, through the `hungarian_transport.planner_board`
+action (`planner_board.py`, `src/lib/planner-board.js`); the shipped GTFS
+indexes (Volán, city) and ELVIRA (MÁV) are the fallback. **BKK cards are
+not affected**: FUTÁR stays their source, with the mavplusz.hu and
+Transitous fallbacks of [BKK boards when FUTÁR fails](#bkk-boards-when-futár-fails)
+exactly as before.
+
+**Coverage.** The planner carries the Volán coaches and the Volánbusz town
+networks (its feed `hkir`), MÁV and GYSEV (`1`), and the city networks of
+Pécs, Szeged, Szombathely, Debrecen, Miskolc (`mvkzrt`), Veszprém
+(`VBUSZ`), Paks, Kaposvár, Tatabánya, Kecskemét, the Bahart ferries and
+the Zugligeti Libegő (`BKK`). It lacks Dombóvár, Budaörs, Hódmezővásárhely,
+Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway,
+the Sikló and the Dunakeszi and Szentendre ferries: those cards read only
+their GTFS index (the action answers `planner_no_feed`, and the card does
+not ask again for six hours).
+
+**Stops.** The planner's stop ids are not the index's. A card's stop (the
+index stops it boards at, at most eight: a city stop's same-named poles)
+is looked up once by where it is (`stopsByRadius`, 150 m around each of
+its coordinates; a Volán stop without coordinates by its own name), and
+the planner's stops of the card's feed kept that carry the index stop's id
+or its name; a pole of a station is asked as its station (every Volán pole
+of a bus station answers the station's board). MÁV stations are the
+planner's `1:` and their nine-digit code. The lookup is kept 12 hours (one
+that found nothing 30 minutes). A destination is named the same way, when
+it is at most eight index stops; a destination of a whole town is not
+asked for, and the card stays on its timetable.
+
+**The board.** One request asks the origin's departures over the card's
+look-ahead, its row cap a pattern, and the destination's calls over the
+look-ahead and five hours more (arrivals too): a departure is listed only
+when its trip calls at the destination after it, with the timetable's ride
+time. Cancelled departures are left out, a train listed twice (a through
+coach's own trip) once. The answer is kept 30 seconds for every card
+asking the same.
+
+**Precedence.** The planner's rows are the board: its list, times and
+delays (its live time is not replaced by the GTFS-Realtime feed; that
+still gives positions). A Volán or city row is joined to the timetable
+row of its trip (else of its line within a minute) and takes that row's
+trip id, map geometry and realtime descriptor; a MÁV row takes ELVIRA's
+line or name, platform (where the planner gave none), seat-reservation,
+pass and bike marks by train number. The joins add and remove no row, and
+an ELVIRA failure is no banner over the planner's trains. Every planner
+row is `source: 'mavplusz'`.
+
+**Fallback.** The card reads its GTFS index (Volán, city) or ELVIRA (MÁV)
+as without the planner when the action is not there (an older or unloaded
+integration), when it answers no departures, or answers `planner_off` (the
+option is off; not asked again for five minutes), `planner_no_feed`,
+`planner_no_stop` (not asked again for ten minutes), `planner_rate_limited`
+or `planner_unavailable` (mavplusz.hu down, backing off, Home Assistant
+starting), when the destination is more than eight stops or the stop not in
+the index, and when the call throws or takes over 20 seconds (three in a row
+pause it for two minutes). The timetable's rows are painted while the
+planner answers.
 
 ## BKK boards when FUTÁR fails
 
@@ -683,6 +744,21 @@ Should either side object, removing the operator from `realtime_feeds.json`
   the delays) and the vehicle requests of realtime-pattern trips 6 and one
   every ten seconds. A request one of these refuses spends no token of the
   others (every one is checked before any is taken from).
+- **Departure boards.** Only what a card shows is asked, and only while a
+  card polls (no prefetch, nothing in the background, no request when no
+  card asks): its own stops and destination, never a feed, a route list or
+  a stop list; a stop lookup only for those stops (`stopsByRadius` around
+  each, or one name), kept 12 hours; a board for the card's look-ahead
+  (`timeRange`) and its row cap (`numberOfDepartures`), with only the
+  fields a row shows, answered at most the card's row cap (and with the
+  action's `routes`, only those routes; the cards send none, since their
+  Volán and city timetables list every route at the stop too). No vehicle or position request: those
+  stay the realtime hub's. These share the planner's rate limit, with a
+  share of their own (12 in a burst and one every five seconds), so the
+  boards never take a token the delays need; a refused board leaves the
+  card on its timetable. A board is asked at most every 30 seconds for the
+  same stops, window and cap, whatever the number of cards; an 8-second
+  timeout per request, 2 MB per answer at most.
 - **Outages.** A failing feed is not asked again for a minute (a static zip
   for 15 minutes), is logged once when it starts failing and once when it
   answers again, and the cards keep the timetable meanwhile (a static zip's
@@ -782,6 +858,13 @@ The other fixtures (`tests/fixtures/realtime/`) are real feeds of
 2026-11-02 trimmed to a few trips, with the vehicle descriptors and entity
 ids (plates) removed.
 
+- **Departure boards.** For a Volán, city or MÁV card the planner is asked
+  the card's stops (their ids, coordinates and name, or a MÁV station's
+  code), its destination's the same way, its look-ahead and row cap,
+  nothing else: mavplusz.hu can tell which stops
+  some Home Assistant displays, as it can for anyone using its own site.
+  `tests/fixtures/realtime/planner_board.json` holds real answers of
+  2026-12-06 to these requests (four cards, unedited).
 - **BKK boards while FUTÁR fails.** The planner is asked for the BKK stop,
   station and pole ids a card shows (and the poles FUTÁR named for a
   station) and the BKK trip ids of its rows with their service date,

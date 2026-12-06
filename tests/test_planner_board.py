@@ -1,0 +1,430 @@
+"""The Volán, city and MÁV cards' departure boards from mavplusz.hu.
+
+fixtures/realtime/planner_board.json holds real planner answers of
+2026-12-06 ~14:10 CET to the module's own requests (each case's "wall" is
+when its board was asked): Pécs, Árkád (three poles, found by their
+coordinates) to Petőfi-akna (found by id), Miskolc, Népkert (index ids
+miskolc:638643/4, the planner's mvkzrt:SP282/3) without a destination,
+Székesfehérvár to Veszprém bus stations (Volán poles found by name, asked
+as their stations) and Budapest-Keleti to Szolnok (MÁV codes).
+"""
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import voluptuous as vol
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
+
+from homeassistant.setup import async_setup_component
+
+import custom_components.hungarian_transport as integration
+from custom_components.hungarian_transport import mavplusz, planner_board as pb
+from custom_components.hungarian_transport.const import CONF_MAVPLUSZ, DOMAIN, SERVICE_PLANNER_BOARD
+from custom_components.hungarian_transport.responses import (
+    PLANNER_NO_FEED,
+    PLANNER_NO_STOP,
+    PLANNER_OFF,
+    PLANNER_RATE_LIMITED,
+    PLANNER_UNAVAILABLE,
+)
+
+from .test_upstream import FakeClock
+
+FIX = json.loads((Path(__file__).parent / "fixtures" / "realtime" / "planner_board.json").read_text(encoding="utf-8"))
+CASES = FIX["cases"]
+
+
+def _case(name: str) -> dict:
+    return copy.deepcopy(CASES[name])
+
+
+def _endpoints(case: dict) -> tuple[pb.Endpoint, pb.Endpoint | None]:
+    return pb.endpoint(case["case"]["origin"]), pb.endpoint(case["case"].get("dest"))
+
+
+class Planner:
+    """A fake mavplusz.hu answering one fixture case: its stop lookup to a
+    lookup (a request with e0… aliases), its board to a board. Records every
+    request body. down: every request fails with HTTP 502."""
+
+    def __init__(self, case: dict) -> None:
+        self.case = case
+        self.asked: list[dict] = []
+        self.down = False
+
+    async def __call__(self, method, url, data):
+        body = json.loads(data)
+        self.asked.append(body)
+        if self.down:
+            return AiohttpClientMockResponse(method, url, status=502)
+        if re.search(r"\be0[rsn]", body["query"]):
+            return AiohttpClientMockResponse(method, url, json=copy.deepcopy(self.case["resolve"]))
+        return AiohttpClientMockResponse(method, url, json=copy.deepcopy(self.case["board"]))
+
+
+@pytest.fixture
+async def make_departures(aioclient_mock):
+    """make_departures(case, clock=None, **kwargs) -> (PlannerDepartures,
+    Planner, clock), on a session closed after the test."""
+    sessions = []
+
+    def make(name: str, clock: FakeClock | None = None, **kwargs):
+        case = _case(name)
+        fake = Planner(case)
+        aioclient_mock.post(mavplusz.URL, side_effect=fake)
+        clock = clock or FakeClock()
+        session = aioclient_mock.create_session(asyncio.get_running_loop())
+        sessions.append(session)
+        kwargs.setdefault("limiter", mavplusz.PlannerLimiter(monotonic=clock.monotonic))
+        deps = pb.PlannerDepartures(session, monotonic=clock.monotonic, wall=lambda: case["wall"], **kwargs)
+        return deps, fake, clock
+
+    yield make
+    for session in sessions:
+        await session.close()
+
+
+async def _query(deps: pb.PlannerDepartures, name: str, **kwargs) -> dict:
+    case = CASES[name]["case"]
+    origin, dest = pb.endpoint(case["origin"]), pb.endpoint(case.get("dest"))
+    kwargs.setdefault("limit", case.get("limit", pb.DEFAULT_LIMIT))
+    return await deps.query(case["feed"], origin, dest, case.get("minutes", 60), **kwargs)
+
+
+# Feeds and names
+
+
+def test_feeds_of_the_cards_operators() -> None:
+    assert pb.planner_feed("volan") == "hkir"
+    assert pb.planner_feed("volan-szekesfehervar") == "hkir"
+    assert pb.planner_feed("volan-helykozi") == "hkir"
+    assert pb.planner_feed("miskolc") == "mvkzrt"
+    assert pb.planner_feed("veszprem") == "VBUSZ"
+    assert pb.planner_feed("dkv") == "debrecen"
+    assert pb.planner_feed("budapest-libego") == "BKK"
+    assert pb.planner_feed("mav") == "1"
+    assert pb.planner_feed("gysev") == "1"
+    for gtfs_only in ("dombovar", "budaors", "kecskemet-kisvasut", "budapest-siklo", "szentendre-rev", ""):
+        assert pb.planner_feed(gtfs_only) is None
+
+
+def test_names_and_routes_as_text() -> None:
+    assert pb.same_name("Pécs, Árkád", "Árkád")
+    assert pb.same_name("Miskolc, Népkert", "Népkert")
+    assert pb.same_name("Árkád", "Pécs, Árkád")
+    assert not pb.same_name("Pécs, Árkád", "Árkád bevásárlóközpont")
+    assert pb.route_name('<span class="MNR2007">&#542;</span> IR87') == "IR87"
+    assert pb.route_name("44BA") == "44BA"
+    assert pb.route_filter(["44ba", " ", "IR87"]) == frozenset({"44ba", "ir87"})
+
+
+# What is asked: only the card's stops, window and row cap
+
+
+def test_the_lookup_names_only_the_cards_stops() -> None:
+    """Coordinates: a stopsByRadius around each of the card's points, no
+    name search and no stop list; ids and coordinates as variables only."""
+    origin, dest = _endpoints(CASES["pecs"])
+    body = pb.build_resolve_query("pecs", [origin, dest])
+    query, variables = body["query"], body["variables"]
+    assert query.count("stopsByRadius(") == len(origin.points)
+    assert f"radius: {pb.RESOLVE_RADIUS}" in query
+    assert "stops(" not in query and "feeds" not in query and "routes" not in query
+    # The destination has no coordinates: asked by its own id in the feed.
+    assert variables["e1id0"] == "pecs:9201"
+    assert sorted(v for k, v in variables.items() if k.startswith("e0la")) == sorted(p[0] for p in origin.points)
+    assert "9201" not in query and "46.07" not in query
+    # A Volán stop without coordinates: a name search of that one name.
+    v_origin, _ = _endpoints(CASES["volan"])
+    body = pb.build_resolve_query("hkir", [v_origin])
+    assert body["query"].count("stops(name: $e0name)") == 1
+    assert body["variables"] == {"e0name": "Székesfehérvár, autóbusz-állomás"}
+
+
+def test_the_board_names_only_the_cards_stops_and_window() -> None:
+    origin = ("hkir:hkir_665908",)
+    dest = ("hkir:hkir_558455",)
+    body = pb.build_board_query(origin, dest, 1_765_000_000, 90, 36)
+    variables = body["variables"]
+    stops = {k: v for k, v in variables.items() if re.fullmatch(r"[od]\d+", k)}
+    assert stops == {"o0": "hkir:hkir_665908", "d0": "hkir:hkir_558455"}
+    assert variables["start"] == 1_765_000_000
+    assert variables["range"] == 90 * 60
+    assert variables["n"] == 36
+    assert variables["drange"] == (90 + pb.DEST_EXTRA_MIN) * 60
+    assert variables["dn"] == 72
+    query = body["query"]
+    assert "hkir_" not in query
+    for wide in ("feeds", "routes", "patterns", "vehicle", "stops {", "stopsByRadius", "trip(id"):
+        assert wide not in query
+    # The row cap bounds what a pattern answers; no destination, no d….
+    body = pb.build_board_query(("pecs:1",), (), 0, 15, 500)
+    assert body["variables"]["n"] == pb.MAX_LIMIT
+    assert "d0" not in body["query"] and "drange" not in body["variables"]
+
+
+async def test_a_card_asks_its_stops_once_and_its_board(make_departures) -> None:
+    """Two requests for a card's first board (the lookup, the board), none
+    for the next poll within BOARD_TTL, one (the board) after it; neither
+    names a stop the card does not."""
+    deps, fake, clock = make_departures("volan")
+    answer = await _query(deps, "volan")
+    assert len(answer["departures"]) == 2
+    assert len(fake.asked) == 2
+    lookup, board = fake.asked
+    assert lookup["variables"] == {"e0name": "Székesfehérvár, autóbusz-állomás", "e1name": "Veszprém, autóbusz-állomás"}
+    assert {k: v for k, v in board["variables"].items() if re.fullmatch(r"[od]\d+", k)} == {
+        "o0": "hkir:hkir_665908", "d0": "hkir:hkir_558455"}
+    assert board["variables"]["range"] == 90 * 60 and board["variables"]["n"] == 36
+    await _query(deps, "volan")
+    assert len(fake.asked) == 2
+    clock.now += pb.BOARD_TTL + 1
+    await _query(deps, "volan")
+    assert len(fake.asked) == 3
+    deps.close()
+
+
+# Reading the answers
+
+
+def test_stops_found_by_place_id_and_name() -> None:
+    for name, prefix, want in (
+        ("pecs", "pecs", [("pecs:27904", "pecs:27905", "pecs:27907"), ("pecs:9201",)]),
+        ("miskolc", "mvkzrt", [("mvkzrt:SP282", "mvkzrt:SP283")]),
+        # Every pole of a Volán bus station answers the station's board:
+        # the station is asked once.
+        ("volan", "hkir", [("hkir:hkir_665908",), ("hkir:hkir_558455",)]),
+    ):
+        case = CASES[name]
+        origin, dest = _endpoints(case)
+        eps = [origin] + ([dest] if dest else [])
+        assert pb.parse_resolve(case["resolve"], prefix, eps) == want
+        assert [list(ids) for ids in want] == case["ids"]
+
+
+def test_mav_board_rows() -> None:
+    case = CASES["mav"]
+    board = pb.parse_board(case["board"], *case["ids"])
+    assert board.known
+    rows = board.rows
+    assert [r["train"].split(" ")[0] for r in rows] == ["746", "3316", "79", "3336", "568"]
+    first = rows[0]
+    assert first["trip_id"] == "1:36322592"
+    assert first["platform"] == "3" and first["stop"] == "1:005510017_3"
+    assert first["travel"] == 81 and first["arrival"] - first["sched"] == 81 * 60
+    assert first["headsign"] == "Lőkösháza"
+    assert first["train"] == "746 BÉKÉS InterCity"
+    assert "<" not in first["route"]
+    assert first["date"] == "20261206"
+    # The TOKAJ InterCity reaches Szolnok by Debrecen: listed, with its ride.
+    assert rows[-1]["travel"] == 294
+    assert [r["dep"] for r in rows] == sorted(r["dep"] for r in rows)
+
+
+def test_volan_and_city_board_rows() -> None:
+    volan = pb.parse_board(CASES["volan"]["board"], *CASES["volan"]["ids"]).rows
+    assert [(r["route"], r["travel"], r["platform"]) for r in volan] == [("7315", 55, "12"), ("1626", 55, "12")]
+    assert all(r["trip_id"].startswith("hkir:") for r in volan)
+    pecs = pb.parse_board(CASES["pecs"]["board"], *CASES["pecs"]["ids"]).rows
+    assert [(r["route"], r["travel"]) for r in pecs] == [("14", 31)]
+    # Without a destination every departure, no ride time.
+    miskolc = pb.parse_board(CASES["miskolc"]["board"], CASES["miskolc"]["ids"][0], ()).rows
+    assert len(miskolc) == 13
+    assert all(r["travel"] is None for r in miskolc)
+    assert any(r["realtime"] and r["delay"] for r in miskolc)
+    for row in miskolc:
+        assert row["dep"] - row["sched"] == row["delay"]
+
+
+def test_a_trip_not_reaching_the_destination_is_left_out() -> None:
+    case = _case("mav")
+    origin, dest = case["ids"]
+    data = case["board"]["data"]
+    gone = pb.parse_board(case["board"], origin, dest).rows[-1]["trip_id"]
+    data["d0"]["stoptimesWithoutPatterns"] = [
+        st for st in data["d0"]["stoptimesWithoutPatterns"] if st["trip"]["gtfsId"] != gone
+    ]
+    rows = pb.parse_board(case["board"], origin, dest).rows
+    assert gone not in {r["trip_id"] for r in rows}
+    assert len(rows) == 4
+
+
+def test_a_cancelled_departure_and_a_duplicate_train_are_left_out() -> None:
+    case = _case("mav")
+    times = case["board"]["data"]["o0"]["stoptimesWithoutPatterns"]
+    rows = pb.parse_board(case["board"], *case["ids"]).rows
+
+    def stop_time(trip_id: str) -> dict:
+        return next(st for st in times if st["trip"]["gtfsId"] == trip_id)
+
+    # A through coach's own trip: the same number at the same time.
+    twin = copy.deepcopy(stop_time(rows[0]["trip_id"]))
+    twin["trip"]["gtfsId"] = "1:twin"
+    times.append(twin)
+    calls = case["board"]["data"]["d0"]["stoptimesWithoutPatterns"]
+    twin_call = copy.deepcopy(next(st for st in calls if st["trip"]["gtfsId"] == rows[0]["trip_id"]))
+    twin_call["trip"]["gtfsId"] = "1:twin"
+    calls.append(twin_call)
+    stop_time(rows[1]["trip_id"])["realtimeState"] = "CANCELED"
+    rows = pb.parse_board(case["board"], *case["ids"]).rows
+    assert [r["train"].split(" ")[0] for r in rows] == ["746", "79", "3336", "568"]
+
+
+def test_an_answer_of_the_wrong_shape_is_a_value_error() -> None:
+    with pytest.raises(ValueError):
+        pb.parse_board({"data": {"o0": []}}, ("x:1",), ())
+    with pytest.raises(ValueError):
+        pb.parse_board({"errors": [{"message": "boom"}], "data": {}}, ("x:1",), ())
+    # An error naming a stop: that stop is unknown.
+    board = pb.parse_board({"errors": [{"message": "no", "path": ["o0"]}], "data": {"o0": {}}}, ("x:1",), ())
+    assert board == pb.Board((), False)
+
+
+# The service's answers
+
+
+async def test_row_cap_and_route_filter(make_departures) -> None:
+    deps, fake, _clock = make_departures("miskolc")
+    answer = await _query(deps, "miskolc", limit=5)
+    assert len(answer["departures"]) == 5
+    assert fake.asked[-1]["variables"]["n"] == 5
+    answer = await _query(deps, "miskolc", limit=5, routes=["20"])
+    assert answer["departures"] and {r["route"] for r in answer["departures"]} == {"20"}
+    deps.close()
+
+
+async def test_departures_gone_are_not_answered(make_departures) -> None:
+    case = CASES["miskolc"]
+    deps, _fake, _clock = make_departures("miskolc")
+    deps._wall = lambda: case["wall"] + 3600
+    answer = await _query(deps, "miskolc")
+    assert answer["departures"] == []
+    assert "error" not in answer
+    deps.close()
+
+
+async def test_an_operator_not_in_the_planner_asks_nothing(make_departures) -> None:
+    deps, fake, _clock = make_departures("pecs")
+    answer = await deps.query("dombovar", pb.Endpoint(("dombovar:1",)), None, 60)
+    assert answer == {"feed": "dombovar", "departures": [], "error": PLANNER_NO_FEED,
+                      "detail": answer["detail"]}
+    assert fake.asked == []
+    deps.close()
+
+
+async def test_a_stop_the_planner_lacks(make_departures) -> None:
+    deps, fake, clock = make_departures("pecs")
+    fake.case["resolve"] = {"data": {k: {"edges": []} if "r" in k else None
+                                     for k in fake.case["resolve"]["data"]}}
+    answer = await _query(deps, "pecs")
+    assert answer["error"] == PLANNER_NO_STOP
+    asked = len(fake.asked)
+    # Not looked up again on every poll.
+    clock.now += pb.BOARD_TTL * 4
+    assert (await _query(deps, "pecs"))["error"] == PLANNER_NO_STOP
+    assert len(fake.asked) == asked
+    clock.now += pb.UNRESOLVED_TTL
+    await _query(deps, "pecs")
+    assert len(fake.asked) > asked
+    deps.close()
+
+
+async def test_over_the_boards_share(make_departures) -> None:
+    clock = FakeClock(stopped=True)
+    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.01, board_burst=2)
+    deps, fake, _clock = make_departures("mav", clock=clock, limiter=limiter)
+    assert "error" not in await _query(deps, "mav")
+    assert "error" not in await _query(deps, "mav", limit=10)
+    answer = await _query(deps, "mav", limit=20)
+    assert answer["error"] == PLANNER_RATE_LIMITED
+    assert len(fake.asked) == 2
+    # The delays' share is untouched: the total still has tokens.
+    assert limiter.available()
+    deps.close()
+
+
+async def test_an_outage_backs_off(make_departures) -> None:
+    deps, fake, clock = make_departures("mav")
+    fake.down = True
+    answer = await _query(deps, "mav")
+    assert answer["error"] == PLANNER_UNAVAILABLE
+    assert len(fake.asked) == 1
+    answer = await _query(deps, "mav", limit=10)
+    assert answer["error"] == PLANNER_UNAVAILABLE
+    assert len(fake.asked) == 1
+    fake.down = False
+    clock.now += pb.FAIL_BACKOFF + 1
+    assert "error" not in await _query(deps, "mav", limit=10)
+    deps.close()
+
+
+async def test_the_option_off_sends_nothing(make_departures) -> None:
+    clock = FakeClock()
+    on = [True]
+    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, enabled=lambda: on[0])
+    deps, fake, _clock = make_departures("mav", clock=clock, limiter=limiter)
+    on[0] = False
+    assert (await _query(deps, "mav"))["error"] == PLANNER_UNAVAILABLE
+    assert fake.asked == []
+    deps.close()
+
+
+# The Home Assistant service
+
+
+async def _setup(hass, mavplusz_on: bool = True) -> MockConfigEntry:
+    assert await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_MAVPLUSZ: mavplusz_on})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def _call(hass, data: dict):
+    return hass.services.async_call(DOMAIN, SERVICE_PLANNER_BOARD, data, blocking=True, return_response=True)
+
+
+async def test_service_answers_the_board(hass, aioclient_mock, monkeypatch) -> None:
+    case = _case("mav")
+    monkeypatch.setattr(pb, "time", SimpleNamespace(time=lambda: case["wall"]))
+    fake = Planner(case)
+    aioclient_mock.post(mavplusz.URL, side_effect=fake)
+    await _setup(hass)
+    answer = await _call(hass, {"feed": "mav", "origin": {"code": "005510017"}, "dest": {"code": "005513748"},
+                                "minutes_after": 120, "limit": 40})
+    assert answer["feed"] == "mav"
+    assert [r["trip_id"] for r in answer["departures"]][:2] == ["1:36322592", "1:36322760"]
+    assert len(fake.asked) == 1
+    assert fake.asked[0]["variables"]["o0"] == "1:005510017"
+
+
+async def test_service_with_the_option_off(hass, aioclient_mock) -> None:
+    await _setup(hass, mavplusz_on=False)
+    answer = await _call(hass, {"feed": "volan", "origin": {"stops": ["hkir_665908"], "name": "X"}})
+    assert answer["error"] == PLANNER_OFF
+    assert answer["departures"] == []
+    assert aioclient_mock.call_count == 0
+
+
+def test_service_schema_bounds() -> None:
+    schema = integration.PLANNER_SERVICE_SCHEMA
+    ok = schema({"feed": "pecs", "origin": {"stops": ["pecs:1"], "points": [{"lat": 46.0, "lon": 18.2}]}})
+    assert ok["minutes_after"] == 180 and ok["limit"] == pb.DEFAULT_LIMIT and ok["routes"] == []
+    for bad in (
+        {"feed": "pecs", "origin": {"stops": [f"pecs:{i}" for i in range(pb.MAX_CARD_STOPS + 1)]}},
+        {"feed": "pecs", "origin": {"points": [{"lat": 91, "lon": 0}]}},
+        {"feed": "mav", "origin": {"code": "12345"}},
+        {"feed": "pecs", "origin": {}, "limit": 0},
+        {"feed": "pecs", "origin": {}, "minutes_after": 5},
+        {"feed": "../x", "origin": {}},
+    ):
+        with pytest.raises(vol.Invalid):
+            schema(bad)

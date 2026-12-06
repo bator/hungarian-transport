@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .const import SERVICE_ELVIRA_BETWEEN, SERVICE_FUTAR, SERVICE_REALTIME
+from .const import SERVICE_ELVIRA_BETWEEN, SERVICE_FUTAR, SERVICE_PLANNER_BOARD, SERVICE_REALTIME
 
 ELVIRA_UNAVAILABLE = "elvira_unavailable"
 # The integration's own request limit, not MÁV being down.
@@ -22,11 +22,27 @@ FUTAR_AUTH = "futar_auth"
 FUTAR_RATE_LIMITED = "futar_rate_limited"
 FUTAR_BAD_REQUEST = "futar_bad_request"
 FUTAR_UNAVAILABLE = "futar_unavailable"
+# planner_board: the "Ask mavplusz.hu" option is off, the card's operator is
+# not in the planner, its stop (or destination) was not found there, the
+# integration's own limit or backoff held the request back, or the planner
+# did not answer (an outage, a timeout, an answer not to trust).
+PLANNER_OFF = "planner_off"
+PLANNER_NO_FEED = "planner_no_feed"
+PLANNER_NO_STOP = "planner_no_stop"
+PLANNER_RATE_LIMITED = "planner_rate_limited"
+PLANNER_UNAVAILABLE = "planner_unavailable"
 
 CODES: dict[str, tuple[str, ...]] = {
     SERVICE_ELVIRA_BETWEEN: (ELVIRA_UNAVAILABLE, ELVIRA_RATE_LIMITED),
     SERVICE_REALTIME: (RT_UNAVAILABLE, RT_NO_FEED),
     SERVICE_FUTAR: (FUTAR_AUTH, FUTAR_RATE_LIMITED, FUTAR_BAD_REQUEST, FUTAR_UNAVAILABLE),
+    SERVICE_PLANNER_BOARD: (
+        PLANNER_OFF,
+        PLANNER_NO_FEED,
+        PLANNER_NO_STOP,
+        PLANNER_RATE_LIMITED,
+        PLANNER_UNAVAILABLE,
+    ),
 }
 
 
