@@ -354,7 +354,7 @@ The **Look-ahead** chips set how far ahead the card lists departures. Here
 The available cities include Debrecen, Miskolc, Pécs, Szeged, Kecskemét,
 Szombathely, Veszprém, Paks, Dombóvár, Budaörs, Hódmezővásárhely, Kaposvár,
 Kiskunhalas, Orosháza, Székesfehérvár, Tatabánya, Várpalota, Üröm, the
-Kecskemét narrow-gauge railway, the Budavári Sikló and the Zugliget Libegő
+Kecskemét narrow-gauge railway, the Budavári Sikló and the Zugligeti Libegő
 (under Budapest), the Bahart Balaton ferries, the Dunakeszi–Horány and the
 Pásztor (Szentendre–Szigetmonostor) ferries, and Volánbusz local networks such
 as Sopron or Eger.
