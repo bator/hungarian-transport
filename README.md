@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/banner/banner-en-dark.png">
+  <img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/banner/banner-en-light.png" alt="Hungarian transport: departures, live vehicles and trip planning for Home Assistant. A map of Hungary with every MÁV line, Volán stop and city stop; 400 BKK lines, 1,150 MÁV stations, 18,681 Volán stops, 80 city and town networks." width="100%">
+</picture>
+
 # Hungarian transport
 
 [![hacs][hacs-badge]][hacs-url]
