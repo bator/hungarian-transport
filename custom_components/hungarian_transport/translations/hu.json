@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Magyar közlekedés",
+        "title": "Hungarian transport",
         "description": "A magyar közlekedési kártya és a MÁV ELVIRA szolgáltatás bekapcsolása. Megadhatod a BKK Open Data kulcsodat is ({url}): a kártyák így a Home Assistanton át érik el a BKK FUTÁR-t, és a kulcs nem kerül az irányítópultok konfigurációjába.",
         "data": {
           "api_key": "BKK API kulcs"
@@ -17,8 +17,8 @@
       }
     },
     "abort": {
-      "single_instance_allowed": "A Magyar közlekedés integráció már be van állítva.",
-      "already_configured": "A Magyar közlekedés integráció már be van állítva.",
+      "single_instance_allowed": "A Hungarian transport integráció már be van állítva.",
+      "already_configured": "A Hungarian transport integráció már be van állítva.",
       "reauth_successful": "A BKK kulcs frissült.",
       "key_accepted_again": "A BKK FUTÁR ismét elfogadja a tárolt kulcsot, ezért az marad; az itt megadott kulcs nem lett elmentve."
     },
@@ -89,7 +89,7 @@
     },
     "planner_board": {
       "name": "Indulási tábla a mavplusz.hu-ról",
-      "description": "Egy Volán-, helyi vagy MÁV-kártya megállójának indulásai a MÁV útvonaltervezőjéből (mavplusz.hu), élő időkkel, célállomással csak az oda eljutó járatok és a menetidejük. Az irányítópult-kártya a saját menetrendjei előtt kérdezi; csak a kártya megállóit, időablakát és sorlimitjét kéri le. Ha nincs tábla, a válaszban nincs indulás, csak hiba: planner_off (a mavplusz.hu használata ki van kapcsolva), planner_no_feed (az üzemeltető nincs az útvonaltervezőben), planner_no_stop (az indulási vagy célmegálló nem megállója az útvonaltervezőnek), planner_rate_limited (túl sok kérés ebből a Home Assistantből; a következő frissítés újra próbálja) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Magyar közlekedés éppen indul; a kártya a menetrendjeit olvassa).",
+      "description": "Egy Volán-, helyi vagy MÁV-kártya megállójának indulásai a MÁV útvonaltervezőjéből (mavplusz.hu), élő időkkel, célállomással csak az oda eljutó járatok és a menetidejük. Az irányítópult-kártya a saját menetrendjei előtt kérdezi; csak a kártya megállóit, időablakát és sorlimitjét kéri le. Ha nincs tábla, a válaszban nincs indulás, csak hiba: planner_off (a mavplusz.hu használata ki van kapcsolva), planner_no_feed (az üzemeltető nincs az útvonaltervezőben), planner_no_stop (az indulási vagy célmegálló nem megállója az útvonaltervezőnek), planner_rate_limited (túl sok kérés ebből a Home Assistantből; a következő frissítés újra próbálja) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Hungarian transport éppen indul; a kártya a menetrendjeit olvassa).",
       "fields": {
         "feed": {
           "name": "Üzemeltető",
@@ -136,13 +136,13 @@
       "message": "A MÁV útvonalindex nem készült el: {error}"
     },
     "not_loaded": {
-      "message": "A Magyar közlekedés integráció le van tiltva vagy nincs betöltve. Előbb engedélyezd az integráció bejegyzését."
+      "message": "A Hungarian transport integráció le van tiltva vagy nincs betöltve. Előbb engedélyezd az integráció bejegyzését."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Magyar közlekedés beállításai",
+        "title": "Hungarian transport beállításai",
         "description": "BKK Open Data kulcs: a saját kulcs nélküli kártyák ezt használják a Home Assistanton keresztül. A tárolt kulcs nem jelenik meg: üresen hagyva megmarad, a jelölőnégyzettel törölhető. Ingyenes kulcs: {url}",
         "data": {
           "api_key": "BKK API kulcs",
@@ -156,7 +156,7 @@
           "notify_daily_installs": "Napi MÁV index telepítéséről is értesítsen"
         },
         "data_description": {
-          "mavplusz": "Amíg egy kártya látszik, a MÁV útvonaltervezőjétől (mavplusz.hu) kérdezi le, amit mutat. A Volán-, helyi és MÁV-kártyák indulási táblája elsőként innen jön (csak a kártya megállói, időablaka és sorlimitje; ha nem válaszol, a menetrendek és az ELVIRA), a látható járatokat pedig az élő késésekhez és járműpozíciókhoz kérdezi: MÁV- és GYSEV-vonatok, a Volán helyközi és a Volánbusz helyi járatai, Pécs, Szeged, Szombathely, Paks, Kaposvár, Tatabánya, Kecskemét, Debrecen, Veszprém és Miskolc buszai. Amit elküld: megállóazonosítók, koordinátáik és nevük, járat- és vonalazonosítók, üzemnapok, személyes adat és kulcs nélkül. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a kártyák budapesti megállóinak és járatainak azonosítóit is. Kikapcsolva több kérés nem megy a mavplusz.hu-ra (a már elküldött megkapja a válaszát): a táblák a menetrendekből és az ELVIRA-ból jönnek, a vonatok és buszok csak a GTFS-Realtime feedeket olvassák (jbb.ghsq.de, Orosháza: gpspositions.net), a FUTÁR által meg nem válaszolt budapesti táblát pedig a Transitous tölti ki.",
+          "mavplusz": "Amíg egy kártya látszik, a MÁV útvonaltervezőjétől (mavplusz.hu) kérdezi le, amit mutat. A Volán-, helyi és MÁV-kártyák indulási táblája elsőként innen jön (csak a kártya megállói, időablaka és sorlimitje; ha nem válaszol, a menetrendek és az ELVIRA), a látható járatokat pedig az élő késésekhez és járműpozíciókhoz kérdezi: MÁV- és GYSEV-vonatok, a Volán helyközi és a Volánbusz helyi járatai, Paks, Debrecen, Veszprém és Miskolc buszai; a többi helyi hálózat táblája az útvonaltervező élő idejét hozza, ahol az van. Amit elküld: megállóazonosítók, koordinátáik és nevük, járat- és vonalazonosítók, üzemnapok, személyes adat és kulcs nélkül. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a kártyák budapesti megállóinak és járatainak azonosítóit is. Kikapcsolva több kérés nem megy a mavplusz.hu-ra (a már elküldött megkapja a válaszát): a táblák a menetrendekből és az ELVIRA-ból jönnek, a vonatok és buszok csak a GTFS-Realtime feedeket olvassák (jbb.ghsq.de, Orosháza: gpspositions.net), a FUTÁR által meg nem válaszolt budapesti táblát pedig a Transitous tölti ki.",
           "daily_mav_index": "Naponta letölti a projekt által a MÁV legfrissebb menetrendjéből épített vonatútvonal-indexet (a bator.github.io-ról), ha újabb a használtnál. Egy újabb helyi MÁV feed továbbra is elsőbbséget kap. Kikapcsolva a telepített kiadással érkezett (vagy helyben épített) index marad, és ilyen kérés nem megy ki.",
           "pages_timetables": "A napi ellenőrzéskor, a MÁV index után letölti a projekt által hetente újraépített Volán és városi menetrend-indexeket (a bator.github.io-ról), ha a feedjeik újabbak a használtaknál; csak aláírt manifestből telepít, és egy újabb kiadás városi indexét megtartja, amíg az oldal arra nem épül újra. A helyi frissítő script újabb indexei megmaradnak. Kikapcsolva a kiadás indexei maradnak, és ilyen kérés nem megy ki.",
           "daily_time": "Helyi idő, amikor naponta megnézi, van-e új MÁV útvonal-index (legfeljebb 5 perccel később, a kérések szétszórására). Home Assistant indulása vagy a beállítások mentése után 10–20 perccel egyszer szintén lefut; egy sikertelen ellenőrzést 20 percenként, legfeljebb 6-szor újrapróbál. Ugyanekkor nézi meg a heti Volán és városi menetrendeket is.",
@@ -178,11 +178,11 @@
   "issues": {
     "card_api_key": {
       "title": "BKK kulcs egy dashboard kártyáján",
-      "description": "Ezeken a dashboardokon egy Magyar közlekedés kártya még saját BKK kulcsot tárol (`apiKey`): {dashboards}.\n\nEzt minden bejelentkezett Home Assistant felhasználó kiolvashatja a dashboard konfigurációjából, admin jog nélkül is, és a kártya a kérés URL-jében küldi el a BKK-nak. A kártyaszintű kulcs elavult, a 2.0-s verzióban megszűnik. Add meg a kulcsot az integrációban (Beállítások → Eszközök és szolgáltatások → Magyar közlekedés → Konfigurálás), és töröld az `apiKey` sort ezekből a kártyákból; ez a jelzés ezután magától eltűnik."
+      "description": "Ezeken a dashboardokon egy Hungarian transport kártya még saját BKK kulcsot tárol (`apiKey`): {dashboards}.\n\nEzt minden bejelentkezett Home Assistant felhasználó kiolvashatja a dashboard konfigurációjából, admin jog nélkül is, és a kártya a kérés URL-jében küldi el a BKK-nak. A kártyaszintű kulcs elavult, a 2.0-s verzióban megszűnik. Add meg a kulcsot az integrációban (Beállítások → Eszközök és szolgáltatások → Hungarian transport → Konfigurálás), és töröld az `apiKey` sort ezekből a kártyákból; ez a jelzés ezután magától eltűnik."
     },
     "missing_assets": {
       "title": "Hiányoznak a kártya fájljai",
-      "description": "A Magyar közlekedés integráció nem találta a kártya fájljait itt: `{path}`. A forráskódban nincsenek benne; telepítsd a kiadás zipjét (HACS vagy a GitHub-kiadás hungarian-transport.zip fájlja), majd indítsd újra a Home Assistantot."
+      "description": "A Hungarian transport integráció nem találta a kártya fájljait itt: `{path}`. A forráskódban nincsenek benne; telepítsd a kiadás zipjét (HACS vagy a GitHub-kiadás hungarian-transport.zip fájlja), majd indítsd újra a Home Assistantot."
     },
     "mav_build_failed": {
       "title": "Nem készült el a MÁV útvonalindex",

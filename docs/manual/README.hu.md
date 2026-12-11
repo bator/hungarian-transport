@@ -7,9 +7,8 @@
 
 [English](README.md) · **Magyar**
 
-Ez a kézikönyv végigveszi a Hungarian transport integráció (a magyar
-beállítóablakokban: Magyar közlekedés) és a két dashboard-kártya minden
-képernyőjét. Az **indulási kártya** két megálló között listázza a
+Ez a kézikönyv végigveszi a Hungarian transport integráció és a két
+dashboard-kártya minden képernyőjét. Az **indulási kártya** két megálló között listázza a
 következő indulásokat, a **tervező** pedig útvonalat keres Magyarország
 bármely két pontja között.
 
@@ -75,7 +74,7 @@ A leggyorsabb út két gomb. Mindkettő a saját Home Assistantodat nyitja meg
 2. Indítsd újra a Home Assistantot.
 3. Indítsd el az integráció beállítását:
 
-   [![A Magyar közlekedés beállításának indítása a saját Home Assistantodban.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
+   [![A Hungarian transport beállításának indítása a saját Home Assistantodban.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
 
 Gombok nélkül:
 
@@ -146,6 +145,9 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   a rajta lévő járatok élő késését és járműpozícióját pedig szintén
   tőle kérdezi le: MÁV- és GYSEV-vonatok, a Volán helyközi és
   a Volánbusz helyi járatai, Paks, Debrecen, Veszprém és Miskolc buszai.
+  A többi helyi hálózat táblája az útvonaltervező élő idejét hozza, ahol
+  az van (e sorok írásakor Szegeden és Szombathelyen; Pécsen,
+  Kaposváron, Tatabányán és Kecskeméten nem volt).
   Megállóazonosítókat a koordinátáikkal és nevükkel, járat- és
   vonalazonosítókat meg üzemnapokat küld, személyes adatot és kulcsot
   nem. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a
@@ -697,7 +699,7 @@ Az összes attribútum leírása:
 
 | Ezt látod | Ok | Megoldás |
 | --- | --- | --- |
-| *Nincs BKK API kulcs: add meg a Magyar közlekedés integrációban vagy a kártyában.* | Egy BKK kártyának vagy a szerkesztő MÁV-állomáskeresőjének nincs kulcsa. | Add meg a kulcsot az integráció **Konfigurálás** pontjában vagy a kártyaszerkesztőben. |
+| *Nincs BKK API kulcs: add meg a Hungarian transport integrációban vagy a kártyában.* | Egy BKK kártyának vagy a szerkesztő MÁV-állomáskeresőjének nincs kulcsa. | Add meg a kulcsot az integráció **Konfigurálás** pontjában vagy a kártyaszerkesztőben. |
 | *A BKK API kulcs érvénytelen (401/403).* | A BKK elutasítja a kulcsot. | Kérj új kulcsot, és add meg **A BKK kulcsot elutasították** ablakban vagy a **Konfigurálás** alatt. |
 | *Nincs közelgő indulás.* | Az előretekintési időben nem indul semmi (gyakran éjjel). | Növeld az **Előretekintés** értékét, vagy ellenőrizd a megállókat. |
 | *Nincs közvetlen járat erre a célra. Elérhető célok: …* | A célba nem megy közvetlen járat a forrásból. | Válassz a felsorolt célok közül, vagy használd a tervezőt. |

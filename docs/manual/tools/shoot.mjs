@@ -16,7 +16,7 @@ const HOP = 'hungarian-transport-card';
 const HOP_ED = 'hungarian-transport-card-editor';
 const PLAN = 'hungarian-transit-stop-card-plan';
 const PLAN_ED = 'hungarian-transit-stop-card-plan-editor';
-const TITLE = L('Hungarian transport card configuration', 'Magyar közlekedés kártya beállításai');
+const TITLE = L('Hungarian transport card configuration', 'Hungarian transport kártya beállításai');
 const PTITLE = L('Hungarian transit stop planner card configuration', 'Tervezőkártya beállításai');
 
 const browser = await launch(lang);
