@@ -3,7 +3,7 @@
   <img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/banner/banner-hu-light.png" alt="Hungarian transport: indulások, élő járművek és útvonaltervezés Home Assistantban. Magyarország térképe az összes MÁV-vonallal, Volán- és városi megállóval; 400 BKK-járat, 1 150 MÁV-állomás, 18 681 Volán-megálló, 80 városi és helyi hálózat." width="100%">
 </picture>
 
-# Hungarian transport: felhasználói kézikönyv
+# Felhasználói kézikönyv
 
 [English](README.md) · **Magyar**
 

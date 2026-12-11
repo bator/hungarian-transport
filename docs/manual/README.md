@@ -1,4 +1,4 @@
-# Hungarian transport: user manual
+# User manual
 
 **English** · [Magyar](README.hu.md)
 
