@@ -21,7 +21,7 @@ Releases ship a MÁV index matched to the OSM rails with pfaedle when the
 repository that builds them has a MÁV login (see
 [Releases with the MÁV index](#releases-with-the-máv-index)); such an
 install needs nothing more. Between releases the integration fetches the
-same index built every morning from MÁV's newest feed
+same index built twice a day (04:45 and 14:20 UTC) from MÁV's newest feed
 ([The daily MÁV index](#the-daily-máv-index)), so the routes are at most a
 day behind MÁV, however long ago the release was cut. Without an index a train's map relies on a live
 Transitous lookup, which sometimes finds no trip, and on BKK FUTÁR, which
@@ -828,6 +828,11 @@ new one replaces the old) when:
   3 days ago counts as a failure: the site is no longer rebuilt. The
   notification is shown again after a restart while its streak is open.
 
+Timetable news (the shipped indexes and the Volán and city indexes from
+Pages) comes at most once a local day: Home Assistant restarting after
+several updates in a day, or a Pages round after an update, notifies
+once; the rest is only logged, with no service call.
+
 *Also call this service* (`domain.service`, for example `script.ertesit` or
 `notify.mobile_app_iphone`) is called with `title` and `message` along with
 each notification (a daily install only with the option above). The call
@@ -851,7 +856,11 @@ GitHub Actions* first, or its deploy job stops with an error saying so.
 
 Live positions come from BKK FUTÁR for Budapest city and rail, from MÁV EMMA
 for trains, from utas.hu for Volán coaches, and from Szombathely GTFS-RT for
-that city's buses. Other municipal operators stay on the official static GTFS.
+that city's buses. Volán, the Volánbusz town networks, Paks, Debrecen,
+Orosháza, Veszprém, Miskolc and MÁV trains also get delays and positions
+from GTFS-Realtime and mavplusz.hu, no companion needed
+([realtime.md](realtime.md)). Other municipal operators stay on the
+official static GTFS.
 Train, coach, and Szombathely dots need the companion `bkk_stop` services
 `coach_positions` and `coach_shape` on the Home Assistant host. The MÁV
 seat-reservation marker is provided by this integration's
@@ -913,6 +922,13 @@ To accept a feed that is gone for good, list its id in the `allow_missing`
 input of a manual release run, or in the `HUNGARIAN_TRANSPORT_ALLOW_MISSING`
 repository variable for every run, the weekly Pages rebuild included (the
 input adds to the variable), and drop it from `CITY_FEEDS`.
+A city feed whose new zip starts after today (V-Busz put Veszprém's
+December timetable up on 26 November, valid from 1 December) keeps the
+previous index's trips of that operator for the days before it, with a
+warning naming the days bridged; every city build does this, from the
+previous index. The `bridge_from` input of a manual release run (a release
+tag such as `v1.10.24`) takes those trips from that release's city index
+instead of the previous release's.
 The local rebuild below keeps an install current every day, ahead of the
 weekly indexes on Pages.
 Every release also publishes `SHA256SUMS`, `hungarian-transport-build.json`
@@ -979,9 +995,10 @@ To rebuild them yourself on Home Assistant OS:
    scripts do not rebuild that index either: the run skips it, keeps the
    shipped one and says *… kihagyva: … has index schema N, these scripts
    build M* until you copy the new `scripts/` over. For
-   `mav-index.json.gz`, of two builds of the same feed the larger
-   (pfaedle-based) one wins, otherwise the later build, so an index the
-   integration built from an uploaded zip is kept. A local `mav-gtfs.zip` or
+   `mav-index.json.gz`, of two builds of the same feed the [same-feed
+   rule](#which-index-wins-for-the-same-feed) decides, of different feeds
+   the later build wins, so an index the integration built from an
+   uploaded zip is kept. A local `mav-gtfs.zip` or
    pfaedle directory also rebuilds `mav-index.json.gz`, unless the served
    index is of the same `feed_version` and the [same-feed
    rule](#which-index-wins-for-the-same-feed) keeps it; with `MAV_GTFS_URL`
@@ -1188,8 +1205,8 @@ reflects the official GTFS, so it will not invent a connection.
 
 Where the publisher has no fixed zip URL, or one behind a login, the city
 index uses the public menetbrand `/download/<slug>` proxy (Debrecen DKV,
-Kecskemét KeKo, Kaposvár, Hódmezővásárhely, Kiskunhalas, Tatabánya,
-Várpalota). The [menetbrand catalog](https://gtfs.menetbrand.com/letoltes/)
+Kecskemét KeKo, Kaposvár, Dombóvár, Hódmezővásárhely, Kiskunhalas,
+Tatabánya, Várpalota). The [menetbrand catalog](https://gtfs.menetbrand.com/letoltes/)
 lists DKV as *Nem publikus* and KeKo as *Igénylés* (on request), and neither
 feed states a licence; KeKo's own address
 (<https://timetable.keko.hu/Kecskemet_GTFS.zip>) answers 401. Orosháza's
@@ -1305,10 +1322,9 @@ What Szeged users have to change themselves:
 - A stop that is not found (one of the three above) is picked again.
 
 Pécs (Tüke Busz) is fetched from <https://mobilitas.biokom.hu/gtfs/> over
-https. Hódmezővásárhely's zip (HVSZ, via menetbrand) runs until 30 November
-2026; when no newer one is published by then, the feed leaves the index with
-a *calendar ended* warning and comes back with the next zip, as Bahart does
-out of season.
+https. Hódmezővásárhely's zip (HVSZ, via menetbrand) ran until 30 November
+2026; the operator is out of the index until menetbrand publishes a newer
+one.
 
 The Budavári Sikló, the Zugligeti Libegő, the Dunakeszi–Horány ferry, the
 Pásztor ferry (Szentendre–Szigetmonostor) and the Üröm minibus come from

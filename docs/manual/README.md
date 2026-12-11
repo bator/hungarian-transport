@@ -1,4 +1,4 @@
-# Hungarian transport: user manual
+# User manual
 
 **English** · [Magyar](README.hu.md)
 
@@ -31,7 +31,7 @@ of course differ.
 
 | Part | What it does |
 | --- | --- |
-| **Hungarian transport integration** | Loads the cards into Home Assistant, keeps the BKK key out of your dashboards, and provides the MÁV timetable service (platforms, seat reservations). |
+| **Hungarian transport integration** | Loads the cards into Home Assistant, keeps the BKK key out of your dashboards, asks MÁV's journey planner (mavplusz.hu) for the Volán, city and MÁV boards and live times, adds MÁV platforms and seat reservations (ELVIRA), and keeps the timetables current. |
 | **Departure card** (`custom:hungarian-transport-card`) | The next departures between an origin and a destination: BKK, MÁV, Volán coaches or a city's local network. |
 | **Planner** (`custom:hungarian-transit-stop-card-plan`) | Search any stop, street or town in Hungary, then see the live board between them, or itineraries with transfers for a chosen time. |
 
@@ -39,10 +39,10 @@ Where the data comes from:
 
 | Service | Source | Live? |
 | --- | --- | --- |
-| Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR | Yes, real-time positions and delays |
-| MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures and live times; MÁV ELVIRA adds platforms and seat reservations, and is the board when the planner cannot answer (BKK FUTÁR only without the integration) | Delays and platforms |
+| Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR; when FUTÁR fails, MÁV's journey planner (mavplusz.hu, with the mavplusz option on) | Yes, real-time positions and delays |
+| MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration) | Delays and platforms |
 | Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
-| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló and the Dunakeszi and Szentendre ferries) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
+| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló and the Dunakeszi and Szentendre ferries) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
 | Stop search and transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback | — |
 
 Volán coaches, the Volánbusz town networks, Veszprém, Miskolc, Paks,
@@ -88,8 +88,9 @@ Lovelace resource by hand.
 
 ### 2.2 The BKK API key
 
-BKK (Budapest) and MÁV cards need a free BKK Open Data key. Volán and city
-cards work without one.
+BKK (Budapest) cards need a free BKK Open Data key. MÁV cards need it only
+for the station search in the editor. Volán and city cards and the planner
+work without one.
 
 1. Sign up at <https://opendata.bkk.hu/data-sources> and copy your key.
 2. Enter it when you add the integration, or later under
@@ -109,8 +110,9 @@ Unzip `hungarian-transport-frontend.zip` from a
 [GitHub release](https://github.com/bator/hungarian-transport/releases) into
 `/config/www/hungarian-transport/`, then add the resource
 `/local/hungarian-transport/hungarian-transport.js` with type **JavaScript
-module**. This installs the cards and timetables only, without the MÁV
-platform and seat-reservation service.
+module**. This installs the cards and timetables only, without the integration's
+services (mavplusz.hu boards, MÁV platforms and seat reservations, live
+delays).
 
 ---
 
@@ -132,7 +134,10 @@ key** checkbox.
   first (only the card's stops, its look-ahead and its row count; the
   timetables and ELVIRA when it cannot answer), and for the live delays
   and vehicle positions of the trips it shows: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses,
-  Paks, Debrecen, Veszprém and Miskolc. It sends stop ids with their
+  Paks, Debrecen, Veszprém and Miskolc. The boards of the other city
+  networks carry the planner's live times where it has them (Szeged and
+  Szombathely when this was written; Pécs, Kaposvár, Tatabánya and
+  Kecskemét had none). It sends stop ids with their
   coordinates and names, trip ids, route ids and service dates, no
   personal data and no key; with a BKK key, and only
   while BKK FUTÁR does not answer, also the ids of the Budapest stops and
@@ -160,9 +165,10 @@ key** checkbox.
   [The Volán and city indexes](../timetables.md#the-volán-and-city-indexes).
 - **Daily check time** (06:00 by default): the local time of that check
   (up to 5 minutes later); it also runs once 10–20 minutes after Home
-  Assistant starts and after you save these options. A check that fails
-  (GitHub unreachable, a build of your own feed running) is tried again
-  every 20 minutes, up to 6 times. The day's index is usually on GitHub
+  Assistant starts and after you save these options. A MÁV check that
+  fails (GitHub unreachable, a build of your own feed running) is tried
+  again every 20 minutes, up to 6 times; the Volán and city part every 30
+  minutes, up to 3 times. The day's index is usually on GitHub
   around midday, so while the one there is still of an earlier day the
   check looks again every 2–3 hours, up to 4 times, until midnight.
 - **Notify about timetable updates** (off by default): a persistent
@@ -173,7 +179,8 @@ key** checkbox.
   for 3 days counts as failing).
 - **Also call this service** (optional): a service such as `script.ertesit`
   or `notify.mobile_app_iphone`, called with `title` and `message` next to
-  the notifications about shipped timetables and failures. Pick it from the
+  the notifications about shipped timetables, timetables installed from
+  GitHub and failures. Pick it from the
   list of scripts and notify services, or type another one; only
   **— none —** means persistent notifications only. The form refuses a name
   that is not `domain.service` (a typed `None` too) or a service Home
@@ -259,15 +266,15 @@ The editor fields, from top to bottom:
 | Field | What it does |
 | --- | --- |
 | **Language** | *Automatic* follows your Home Assistant language. You can pin Hungarian or English. |
-| **Line badges beside the title** | Shows the board's lines as badges next to the card title. Off by default. |
 | **Theme** | *Home Assistant theme* keeps the card as it is. *By operator* colours the title like the source's passenger site (BKK, MÁV, Volán, city operator); or pick one operator. |
 | BKK API key line | Shows where the key comes from. *Change* opens the key field. |
 | **Name (optional)** | The card title. Empty means "origin → destination". The editor fills it in when you pick stops, and keeps a title you typed yourself. |
+| **Line badges beside the title** | A switch under the name: shows the board's lines as badges next to the card title. Off by default. |
 | **MÁV / Volán / Local** | The mode. None ticked means Budapest BKK. Only one can be on. |
 | **City** | Only in Local mode: which city's network. |
 | **Origin stop** | Search box, with shortcut chips for the main hubs. |
 | **Destination stop** | Only stops that a vehicle from the origin actually reaches. |
-| **Look-ahead (minutes)** | How far ahead to list departures. Pick a preset chip from 30 to 480 minutes. |
+| **Look-ahead (minutes)** | How far ahead to list departures: pick a value in the drop-down or a preset chip (30 to 480). 15–480 minutes, default 180. |
 
 ### 4.2 The BKK key in the editor
 
@@ -291,7 +298,7 @@ the editor shows a note while the card's YAML holds one, in every mode, and
 | Mode | Shows | Needs the BKK key |
 | --- | --- | --- |
 | *(none ticked)* BKK | Budapest buses, trams, trolleybuses, metro, HÉV | Yes |
-| **MÁV** | Trains between two stations | Yes |
+| **MÁV** | Trains between two stations | Only for the station search in the editor |
 | **Volán** | Long-distance and regional coaches | No |
 | **Local** | One city's own network | No |
 
@@ -351,13 +358,15 @@ Tick **Local**, choose the city, then the two stops.
 
 ![Local mode with Szeged selected, searching for the origin stop](images/en/editor-city-search.webp)
 
-The **Look-ahead** chips set how far ahead the card lists departures. Here
+The **Look-ahead** drop-down and chips set how far ahead the card lists
+departures. Here
 *60* keeps the frequent tram to one screen:
 
 ![Local card in the editor: tram 2 in Szeged, 60-minute look-ahead](images/en/editor-city-done.webp)
 
 The available cities include Debrecen, Miskolc, Pécs, Szeged, Kecskemét,
-Szombathely, Veszprém, Paks, Dombóvár, Budaörs, Hódmezővásárhely, Kaposvár,
+Szombathely, Veszprém, Paks, Dombóvár, Budaörs, Hódmezővásárhely (when its operator has a current
+timetable), Kaposvár,
 Kiskunhalas, Orosháza, Székesfehérvár, Tatabánya, Várpalota, Üröm, the
 Kecskemét narrow-gauge railway, the Budavári Sikló and the Zugligeti Libegő
 (under Budapest), the Bahart Balaton ferries, the Dunakeszi–Horány and the
@@ -379,12 +388,12 @@ From left to right:
 | Vehicle icon | Bus, tram, trolleybus, metro, train, ferry or aerial lift (the Libegő; the Sikló shows the tram). |
 | Line badge | The line in its own colours (Budapest suburban train colours for S, G and Z lines). |
 | Headsign | Where the vehicle goes. MÁV rows add the train number in grey. |
-| Blue box | The platform (MÁV, from ELVIRA). |
+| Blue box | The platform (MÁV: from mavplusz.hu, else from ELVIRA). |
 | Outlined code | On a tram, bus or metro row, the stop's stand code from FUTÁR (B1, say). |
 | ♿ | Wheelchair accessible, low-floor vehicle. |
 | 🚲 | Bikes allowed. |
 | **H** | Seat reservation required. The tooltip says when 2nd class needs none on a domestic section. |
-| **OB** | Valid with the national pass (Országbérlet). |
+| **OB** | Next to **H**: the train is valid with the national pass (Országbérlet). |
 | Map pin | Opens the route map (see [section 6](#6-the-route-map)). Clicking anywhere on the row does the same. |
 | Time | Departure time. **Red** when late, with the scheduled time struck through; **green** when early. |
 | Countdown | Minutes until departure, or *now*. |
@@ -441,12 +450,14 @@ Close the map with **×** or the **Escape** key. Zoom with the **+** and
 ## 7. The planner
 
 The planner searches every operator at once: BKK, MÁV, Volán and the city
-networks. It needs no mode.
+networks. It needs no mode and no BKK key; with a key it also finds BKK
+stops by name.
 
 ### 7.1 Adding the planner
 
 Add the card **Hungarian transit stop planner**. Its editor has the same
-fields as the departure card, without the mode switches and the City field.
+fields as the departure card, without the mode switches, the City field and
+the line-badges switch; its Theme list has no *By operator*.
 You can leave the
 stops empty and pick them on the card itself.
 
@@ -498,8 +509,8 @@ sets how far ahead it looks. **Map** draws the first departure's route.
 ![The planner's live board from Kelenföld to Székesfehérvár](images/en/planner-now.webp)
 
 When there is no direct service, or a route with a transfer arrives
-earlier, the planner shows that itinerary under **With a transfer**, with a
-small map and every leg on a timeline:
+earlier, the planner shows that itinerary (titled **With a transfer**,
+**Direct** or **On foot**), with a small map and every leg on a timeline:
 
 ![A transfer itinerary from Budapest-Keleti to Szeged](images/en/planner-transfer.webp)
 
@@ -539,9 +550,9 @@ the dashboard configuration; after a reload the planner starts on **Now**.
 
 The planner combines every network in one itinerary. From Kossuth tér in
 Pécs to Budapest-Keleti, the first itinerary walks to the Pécs coach
-station, takes the Volán coach to Budapest, then bus 107 and the M4 metro.
-The next ones take city bus 104 to the railway station and the MECSEK
-InterCity:
+station, takes coach 1135 to Budapest, then bus 107 and the M4 metro.
+The next one takes city bus 73 to the railway station, InterCity 803 to
+Budapest and the M4 metro:
 
 ![From Kossuth tér in Pécs to Budapest-Keleti: coach, bus and metro](images/en/planner-cityrail.webp)
 
@@ -657,15 +668,15 @@ Every attribute is listed in
 
 | You see | Cause | Fix |
 | --- | --- | --- |
-| *No BKK API key: set it in the Hungarian transport integration or in the card.* | A BKK or MÁV card has no key. | Add the key under the integration's **Configure**, or in the card editor. |
+| *No BKK API key: set it in the Hungarian transport integration or in the card.* | A BKK card, or the MÁV station search in the editor, has no key. | Add the key under the integration's **Configure**, or in the card editor. |
 | *The BKK API key is invalid (401/403).* | BKK rejects the key. | Get a new key and enter it in the **BKK key rejected** prompt or under **Configure**. |
 | *No upcoming departures.* | Nothing runs in the look-ahead window (often at night). | Raise **Look-ahead**, or check the stops. |
 | *No direct service to that destination. Reachable destinations: …* | The destination has no direct service from the origin. | Pick one of the listed destinations, or use the planner. |
 | *Could not download the timetable index (timeout or network error).* | The browser could not load the Volán or city timetable. | Reload the page. If it persists, reinstall the release (HACS → Redownload) and restart Home Assistant. |
 | *The timetable index is newer (vN) than this card understands.* | The browser still runs an old card. | Reload the page with the cache cleared, or update the integration. |
-| *MÁV ELVIRA did not answer (…). The card tries again on the next refresh.* | MÁV's server was slow or down, the integration held back a request, or Home Assistant was restarting. | Nothing to do: the trains still due stay on the card, and the line goes with the next good answer. |
+| *MÁV ELVIRA did not answer (…). The card tries again on the next refresh.* | MÁV's server was slow or down, the integration held back a request, or Home Assistant was restarting, and MÁV's journey planner (mavplusz.hu) had no answer either. | Nothing to do: the trains still due stay on the card, and the line goes with the next good answer. |
 | *Győr: no MÁV station code. Pick the station in the card editor.* | A card written in YAML names a station without its id, and with no BKK key the card cannot look it up. | Pick the station in the card editor, or add its id (`destStopId: BKK_005…`). |
-| No platform, **H** or **OB** marks on MÁV rows | MÁV ELVIRA did not answer, and the card had no trains of its own yet. | Nothing to do: the trains come from Transitous meanwhile, and the marks come back on their own. |
+| No **H** or **OB** marks on MÁV rows | MÁV ELVIRA did not answer; the trains and platforms come from mavplusz.hu. | Nothing to do: the marks come back with ELVIRA's next answer. |
 | A train's map is a straight line between stations | No route data for that train. | Add the MÁV timetable ([3.4](#34-train-routes-on-the-map-optional)). |
 | "Custom element doesn't exist" after an update | The browser loaded the page before the new card. | Restart Home Assistant after updating, then reload the page. |
 | "Configuration error" on every card after a Home Assistant restart | The page was loaded while Home Assistant was still starting, before the integration had added the cards. | The integration also keeps the cards as a Lovelace resource (Settings → Dashboards → Resources, a `/hungarian-transport/` entry), which such a page still loads; it is set after every start. With resources in YAML mode, add `/hungarian-transport/hungarian-transport-loader.js` as a module yourself, or reload the page. |

@@ -4,11 +4,11 @@ Every mark on the map is real data:
   - orange dots: every Volán coach stop (volan-index `g`), which traces the country;
   - blue lines: every MÁV rail shape (mav-index `p`, Google-encoded polylines);
   - green dots: every city-network stop (city-index `g`);
-  - yellow ring: Budapest, for BKK (FUTÁR is live-only, so it has no index).
+  - yellow dots: every BKK stop (stops.txt of the BKK public GTFS).
 
-The indexes come from the published GitHub Pages site, the BKK line count from
-routes.txt of the BKK public GTFS (read with HTTP Range requests, so the 70 MB
-zip is not downloaded).
+The indexes come from the published GitHub Pages site. BKK has no index (FUTÁR
+is live-only), so its stops come from stops.txt of the BKK public GTFS, read
+with HTTP Range requests so the 70 MB zip is not downloaded.
 
 Usage: python3 docs/banner/make_banner.py
 Writes docs/banner/banner-{en,hu}-{dark,light}.png (needs google-chrome).
@@ -46,8 +46,8 @@ def load_index(name):
     return json.loads(gzip.decompress(fetch(PAGES + name).read()))
 
 
-def bkk_routes():
-    """Count the routes in the BKK GTFS by reading only routes.txt."""
+def bkk_table(name):
+    """Read one file of the BKK GTFS with HTTP Range requests (no full download)."""
     def rng(a, b):
         return fetch(BKK_GTFS, {"Range": f"bytes={a}-{b}"}).read()
 
@@ -60,17 +60,23 @@ def bkk_routes():
     while i < len(cd):
         fields = struct.unpack("<IHHHHHHIIIHHHHHII", cd[i:i + 46])
         method, csize, nlen, xlen, clen, lho = fields[4], fields[8], fields[10], fields[11], fields[12], fields[16]
-        if cd[i + 46:i + 46 + nlen] == b"routes.txt":
+        if cd[i + 46:i + 46 + nlen] == name.encode():
             entry = (method, csize, lho)
         i += 46 + nlen + xlen + clen
     if entry is None:
-        raise SystemExit("routes.txt not found in the BKK GTFS")
+        raise SystemExit(f"{name} not found in the BKK GTFS")
     method, csize, lho = entry
     nlen, xlen = struct.unpack("<HH", rng(lho, lho + 29)[26:30])
     start = lho + 30 + nlen + xlen
     data = rng(start, start + csize - 1)
     raw = zlib.decompress(data, -15) if method == 8 else data
-    return len(list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))))
+    return list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+
+
+def bkk_stops():
+    """BKK stop points (location_type 0), as (lat, lon)."""
+    return [(float(r["stop_lat"]), float(r["stop_lon"])) for r in bkk_table("stops.txt")
+            if r.get("location_type", "") in ("", "0")]
 
 
 def pairs(g):
@@ -101,20 +107,20 @@ def decode(poly):
 THEMES = {
     "dark": dict(bg="#0E1116", title="#F2F4F7", sub="#A7B0BE", muted="#8A94A3",
                  volan="#F9AB13", volan_op=0.40, volan_w=2.2, rail="#4D9BEF", rail_op=0.75, rail_w=1.6,
-                 city="#2FD3A3", city_op=0.85, bkk="#FFD800", bkk_edge=""),
+                 city="#2FD3A3", city_op=0.85, bkk="#FFD800", bkk_op=0.9),
     "light": dict(bg="#F6F8FA", title="#0E1116", sub="#3D4653", muted="#5B6573",
                   volan="#F08A00", volan_op=0.85, volan_w=2.5, rail="#0050E0", rail_op=1.0, rail_w=2.0,
-                  city="#00B074", city_op=1.0, bkk="#E6B800", bkk_edge="#3D2E00"),
+                  city="#00B074", city_op=1.0, bkk="#E0B000", bkk_op=1.0),
 }
 
 TEXT = {
     "en": dict(sub1="Departures, live vehicles and trip planning",
                sub2="for Home Assistant, in Hungarian and English.",
-               kpi=("BKK lines", "MÁV stations", "Volán stops", "city & town networks"),
+               kpi=("BKK stops", "MÁV stops", "Volán stops", "city & town networks"),
                sep=","),
     "hu": dict(sub1="Indulások, élő járművek és útvonaltervezés",
                sub2="Home Assistantban, magyarul és angolul.",
-               kpi=("BKK-járat", "MÁV-állomás", "Volán-megálló", "városi és helyi hálózat"),
+               kpi=("BKK-megálló", "MÁV-megálló", "Volán-megálló", "városi és helyi hálózat"),
                sep=" "),
 }
 TITLE = "Hungarian transport"  # the product name; never translated
@@ -125,7 +131,8 @@ def fmt(n, sep):
 
 
 class Map:
-    def __init__(self, volan, city, mav):
+    def __init__(self, volan, city, mav, bkk):
+        self.bstops = bkk
         self.vstops = [p for p in pairs(volan["g"]) if 45.6 < p[0] < 48.7 and 16.0 < p[1] < 23.0]
         self.cstops = pairs(city["g"])
         self.rails = [decode(p) for p in mav["p"]]
@@ -161,7 +168,6 @@ class Map:
         return "M" + "L".join(out) if len(out) > 1 else ""
 
     def svg(self, c):
-        bx, by = self.xy(47.4979, 19.0402)
         rails = "".join(self.line(r) for r in self.rails if len(r) > 1)
         parts = [
             f'<path d="{self.dots(self.vstops, 1.2)}" stroke="{c["volan"]}" stroke-opacity="{c["volan_op"]}" '
@@ -170,13 +176,9 @@ class Map:
             f'fill="none" stroke-linejoin="round" stroke-linecap="round"/>',
             f'<path d="{self.dots(self.cstops, 2)}" stroke="{c["city"]}" stroke-opacity="{c["city_op"]}" '
             f'stroke-width="3" stroke-linecap="round" fill="none"/>',
-            f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="14" fill="{c["bg"]}" fill-opacity="0.85"/>',
+            f'<path d="{self.dots(self.bstops, 2)}" stroke="{c["bkk"]}" stroke-opacity="{c["bkk_op"]}" '
+            f'stroke-width="2.4" stroke-linecap="round" fill="none"/>',
         ]
-        if c["bkk_edge"]:
-            parts.append(f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="13" fill="none" '
-                         f'stroke="{c["bkk_edge"]}" stroke-width="1.5"/>')
-        parts.append(f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="11" fill="none" stroke="{c["bkk"]}" stroke-width="3"/>'
-                     f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="4.5" fill="{c["bkk"]}"/>')
         return parts
 
 
@@ -213,10 +215,11 @@ def main():
         raise SystemExit("google-chrome or chromium is needed to render the PNGs")
     volan, city, mav = (load_index(f"{n}-index.json.gz") for n in ("volan", "city", "mav"))
     towns = sum(1 for o in city["o"] if o[0].startswith("volan-"))
-    counts = (bkk_routes(), len(mav["st"]), len(volan["s"]), len(city["o"]))
-    print(f"BKK lines {counts[0]}, MÁV stations {counts[1]}, Volán stops {counts[2]}, "
+    bkk = bkk_stops()
+    counts = (len(bkk), len(mav["st"]), len(volan["s"]), len(city["o"]))
+    print(f"BKK stops {counts[0]}, MÁV stops {counts[1]}, Volán stops {counts[2]}, "
           f"networks {counts[3]} ({counts[3] - towns} city, {towns} town)", file=sys.stderr)
-    m = Map(volan, city, mav)
+    m = Map(volan, city, mav, bkk)
     with tempfile.TemporaryDirectory() as tmp:
         for lang in TEXT:
             for theme in THEMES:

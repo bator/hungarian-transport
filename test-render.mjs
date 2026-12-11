@@ -4829,8 +4829,8 @@ const deferred = () => {
   const hopBefore = hop.shadowRoot.querySelector('.head').textContent;
   hop.hass = { states: {}, language: 'hu' };
   const hopAfter = hop.shadowRoot.querySelector('.head').textContent;
-  check('the hop card title without stops is translated and follows the hass language',
-    hopBefore === 'Hungarian transport' && hopAfter === 'Magyar közlekedés',
+  check('the hop card title without stops is the product name in every language',
+    hopBefore === 'Hungarian transport' && hopAfter === 'Hungarian transport',
     JSON.stringify({ hopBefore, hopAfter }));
   hop.remove();
 }
