@@ -29,7 +29,7 @@ every screen, step by step, with screenshots.
 
 - **Departure card:** the next departures between two stops, with live
   delays, platforms, seat-reservation and national-pass marks, accessibility
-  and bike icons, and the travel time to your stop.
+  and bike icons, and the ride time to the destination.
 - **Four modes:** Budapest (BKK FUTÁR, live), MÁV trains, Volán coaches, and
   city networks (Debrecen, Miskolc, Pécs, Szeged, Kecskemét, Szombathely,
   Veszprém, the Budavári Sikló and the Zugligeti Libegő, the Balaton ferries in
@@ -39,10 +39,14 @@ every screen, step by step, with screenshots.
 - **Planner:** search any stop, street or town; live board, or itineraries
   with transfers for a time you pick, with a map and a timeline. It suggests
   the stops you use most.
-- **Integration:** keeps your BKK key out of dashboards, and gives MÁV cards
-  their departures, platforms and seat reservations (ELVIRA).
+- **Integration:** keeps your BKK key out of dashboards; asks mavplusz.hu
+  for the Volán, city and MÁV boards and for live delays and positions
+  (ELVIRA adds MÁV platforms and seat reservations); keeps the timetables
+  current, with sensors and optional notifications.
 
 ## Install
+
+Needs Home Assistant 2024.10.0 or newer.
 
 1. Open the repository in HACS and click **Download**:
 
@@ -50,8 +54,9 @@ every screen, step by step, with screenshots.
 
 2. Restart Home Assistant.
 3. Add the integration, and enter your free
-   [BKK Open Data key](https://opendata.bkk.hu/data-sources) there (BKK and
-   MÁV cards need it; Volán and city cards do not):
+   [BKK Open Data key](https://opendata.bkk.hu/data-sources) there (BKK
+   cards need it, MÁV cards for the station search in the editor; Volán and
+   city cards do not):
 
    [![Open your Home Assistant instance and start setting up Hungarian transport.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
 
@@ -90,15 +95,17 @@ headerBadges: true         # optional: the board's line badges beside the title
 type: custom:hungarian-transit-stop-card-plan
 ```
 
-`theme` tints the card's title band with an operator's colour (a soft tint
-on the card background with a thin brand rule under it), taken from its
-passenger site: `ha` (default, Home Assistant's own look), `operator`
+`theme` tints the card's title band (a soft tint on the card background
+with a thin brand rule under it) and its accents (buttons, focus rings)
+with an operator's colour, taken from its passenger site or journey
+planner: `ha` (default, Home Assistant's own look), `operator`
 (follows the card's source: BKK, MÁV, Volán or the city feed), or one of
 `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`,
 `kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`,
 `bkv`, `dunakomp`. Background, text and status colours
 stay with the Home Assistant theme, so light and dark mode both work. The
-planner card keeps Home Assistant's look under `operator`.
+planner card keeps Home Assistant's look under `operator`. In the editor,
+these are the **Theme** list and the **Line badges beside the title** switch.
 
 Every option: [configuration reference][manual-config]. A key on the card
 (`apiKey`) still works but is deprecated and will be removed in 2.0: every
@@ -112,9 +119,10 @@ dashboards that still hold one. Keep it in the integration.
 | Budapest buses, trams, metro, HÉV, suburban trains | [BKK FUTÁR](https://opendata.bkk.hu/), live; while FUTÁR does not answer (with a BKK key), the boards and trip details from [mavplusz.hu](https://mavplusz.hu/), MÁV's journey planner ([opt out][manual-settings] in the integration's options), else Transitous. See [BKK boards when FUTÁR fails](docs/realtime.md#bkk-boards-when-futár-fails) |
 | MÁV trains | [mavplusz.hu](https://mavplusz.hu/), MÁV's journey planner, first (departures, live times; [opt out][manual-settings]); MÁV ELVIRA adds platforms and seat reservations and is the board when the planner cannot answer; BKK FUTÁR only without the integration. See [Departure boards from mavplusz.hu](docs/realtime.md#departure-boards-from-mavpluszhu) |
 | Volán coaches | [mavplusz.hu](https://mavplusz.hu/) first, for the card's stops only; when it cannot answer, the national Volán GTFS ([opendata.utas.hu](https://opendata.utas.hu/), [KTI](https://gtfs.kti.hu/) as fallback), shipped with each release; between releases the index rebuilt weekly, fetched from GitHub Pages when it is newer ([opt out][timetables-pages] in the integration's options) |
-| Live delays and positions outside Budapest (Volán, the Volánbusz towns, Veszprém, Miskolc, Paks, Debrecen, Orosháza, MÁV trains) | [mavplusz.hu](https://mavplusz.hu/), MÁV's journey planner, first, asked for the trips a card shows (every operator here but Orosháza; [opt out][manual-settings] in the integration's options); as its backup, and for Orosháza, the public GTFS-Realtime feeds [Transitous](https://github.com/public-transport/transitous/blob/main/feeds/hu.json) lists, most of them from [jbb.ghsq.de](https://jbb.ghsq.de/gtfs-feeds), Orosháza's from gpspositions.net. Fetched by the integration only while a card shows them, at most once a minute. See [Live delays and positions](docs/realtime.md) |
-| City networks | [mavplusz.hu](https://mavplusz.hu/) first for Pécs, Szeged, Szombathely, Debrecen, Miskolc, Veszprém, Paks, Kaposvár, Tatabánya, Kecskemét, the Volánbusz towns, the Bahart ferries and the Libegő; when it cannot answer, and always for Dombóvár, Budaörs, Hódmezővásárhely, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló and the Dunakeszi and Szentendre ferries, each operator's GTFS, shipped with each release; between releases the index rebuilt weekly, like Volán's |
-| Stop search, transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback |
+| Live delays and positions outside Budapest (Volán, the Volánbusz towns, Veszprém, Miskolc, Paks, Debrecen, Orosháza, MÁV and GYSEV trains) | [mavplusz.hu](https://mavplusz.hu/), MÁV's journey planner, first, asked for the trips a card shows (every operator here but Orosháza; [opt out][manual-settings] in the integration's options); as its backup, and for Orosháza, the public GTFS-Realtime feeds [Transitous](https://github.com/public-transport/transitous/blob/main/feeds/hu.json) lists, most of them from [jbb.ghsq.de](https://jbb.ghsq.de/gtfs-feeds), Orosháza's from gpspositions.net. Fetched by the integration only while a card shows them, at most once a minute. Boards from mavplusz.hu also show its live times for the other networks it carries. See [Live delays and positions](docs/realtime.md) |
+| City networks | [mavplusz.hu](https://mavplusz.hu/) first for Pécs, Szeged, Szombathely, Debrecen, Miskolc, Veszprém, Paks, Kaposvár, Tatabánya, Kecskemét, the Volánbusz towns, the Bahart ferries and the Libegő; when it cannot answer, and always for Dombóvár, Budaörs, Hódmezővásárhely (when its operator has a current timetable), Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló and the Dunakeszi and Szentendre ferries, each operator's GTFS, shipped with each release; between releases the index rebuilt weekly, like Volán's |
+| Stop search | Planner: [Transitous](https://transitous.org/) with the Volán and city indexes and BKK FUTÁR. Card editor: the Volán and city indexes, BKK FUTÁR for BKK and MÁV stops |
+| Transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback |
 | MÁV train routes on the map | [MÁV GTFS][timetables-mav] matched to the OSM rails with pfaedle, shipped with each release built with the MÁV secrets; or add the feed yourself |
 | MÁV train routes, daily | The same index built every morning from MÁV's newest feed, fetched from GitHub Pages (`bator.github.io`) when it is newer; [opt out][timetables-pages] in the integration's options. The same site serves the day's MÁV GTFS and its pfaedle-matched shapes for other uses |
 
@@ -138,16 +146,20 @@ for t in scripts/test_*.py; do python3 "$t"; done
 pip install -r requirements_test.txt && python -m pytest   # Python 3.13
 ```
 
-A release is published by the Release workflow (`bump: patch` from main).
-Its notes are `docs/releases/<version>.md` when that file exists on the
-commit being released (write it before running the workflow); a `-rev`
-prerelease gets a one-line description.
+A release is published by the Release workflow from main: `bump: patch`
+for a stable release; the default `rev` makes a `-rev.N` prerelease with a
+one-line description. A stable release needs `docs/releases/<version>.md`
+on the commit being released, with the version in its first line, or the
+run stops (write it before running the workflow).
 
 ## Credits
 
 Timetables and live data: [BKK Open Data](https://opendata.bkk.hu/),
+[mavplusz.hu](https://mavplusz.hu/) (MÁV's journey planner), the Volán GTFS
+of [opendata.utas.hu](https://opendata.utas.hu/) and
 [KTI](https://gtfs.kti.hu/), [MÁV-csoport](https://www.mavcsoport.hu/gtfs-igenybejelento)
-(CC0), [Transitous](https://transitous.org/), and the city operators MVK,
+(CC0), [Transitous](https://transitous.org/), the GTFS-Realtime exports of
+[jbb.ghsq.de](https://jbb.ghsq.de/gtfs-feeds), and the city operators MVK,
 Tüke Busz, SZKT, Blaguss, V-Busz, Paksbusz, PTKE, Kecskeméti Kisvasút, HOMM,
 Bahart, HVSZ, KKZRT, Halasbusz, T-Busz, THURY-BUSZ,
 DKV (Debrecen), KeKo (Kecskemét) and Orosháza Önkormányzat (its

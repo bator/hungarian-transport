@@ -27,8 +27,8 @@ Jonah Brüchert and served from his server at `jbb.ghsq.de`:
 
 | Operator in the card | Feed | Matched by | Live match rate, 2026-11-02 09:23 |
 | --- | --- | --- | --- |
-| Volán coaches (`volan`) | `jbb.ghsq.de/gtfs/hu/hkir/` | trip_id | 835 of 857 running trips (97 %), all with a vehicle |
-| Volánbusz local networks (59, `volan-*`) | `jbb.ghsq.de/gtfs/hu/hkir_hkir_V-<KSH code>/` | trip_id | every feed trip and stop id is in the Volán GTFS (Székesfehérvár, Szeged, Győr checked) |
+| Volán coaches (`volan`, alias `volan-helykozi`) | `jbb.ghsq.de/gtfs/hu/hkir/` | trip_id, else route name + start (mavplusz.hu only) | 835 of 857 running trips (97 %), all with a vehicle |
+| Volánbusz local networks (59, `volan-*`) | `jbb.ghsq.de/gtfs/hu/hkir_hkir_V-<KSH code>/` | trip_id, else route name + start (mavplusz.hu only) | every feed trip and stop id is in the Volán GTFS (Székesfehérvár, Szeged, Győr checked) |
 | Paks (`paks`) | `jbb.ghsq.de/gtfs/hu/paks/` | trip_id | 4 of 4 |
 | Debrecen, DKV (`debrecen`, alias `dkv`) | `jbb.ghsq.de/gtfs/hu/debrecen/` | trip_id, else route + start | 56 of 56 trip ids are in menetbrand's `debrecen` GTFS |
 | Orosháza (`oroshaza`) | `gtfs.gpspositions.net/storage/realtime/OROSH_V_ONK/` | trip_id | 1 of 1 (its own GTFS) |
@@ -52,9 +52,9 @@ it, so its ids are the feeds' ids with their prefix kept (feed trip
 its stops likewise; MÁV trip `1:36166415` of the `1:` feeds is the
 planner's `1:36166415`, Budapest-Keleti `1:005510017` with its platforms
 `1:005510017_9`). Sources marked `"mavplusz": true` in
-`realtime_feeds.json` (all 67 with the prefixes `hkir:`, `paks:`,
-`debrecen:`, `VBUSZ:` and `mvkzrt:`, and MÁV's two and GYSEV's own with
-`1:`) are read this way:
+`realtime_feeds.json` (all 67: the 64 with the prefixes `hkir:`, `paks:`,
+`debrecen:`, `VBUSZ:` and `mvkzrt:`, and the three with `1:`, MÁV's two
+and GYSEV's own) are read this way:
 
 - **What is asked.** Requests with a `trip_id` on a feed matched by
   trip_id, requests with a `route` and `start` on a feed matched by
@@ -268,7 +268,8 @@ planner's `1:36166415`, Budapest-Keleti `1:005510017` with its platforms
   the feeds without a word, or warning again after every other answer
   read. It is never part of the six (the planner answered): a release
   whose reading code fails on every answer is that warning, not "Realtime
-  source unavailable" and a backoff of the BKK boards too. When the call's planner round,
+  source unavailable" and a backoff of the BKK boards too. The feeds are
+  also read when the call's planner round,
   waiting for other cards' requests and, after a restart, the static train
   numbers' download included, takes over 20 s (a request is begun only
   with at least 10 s of that left, so waiting alone is no outage; numbers
@@ -423,11 +424,12 @@ asking the same.
 delays (its live time is not replaced by the GTFS-Realtime feed; that
 still gives positions). A Volán or city row is joined to the timetable
 row of its trip (else of its line within a minute) and takes that row's
-trip id, map geometry and realtime descriptor; a MÁV row takes ELVIRA's
-line or name, platform (where the planner gave none), seat-reservation,
-pass and bike marks by train number. The joins add and remove no row, and
-an ELVIRA failure is no banner over the planner's trains. Every planner
-row is `source: 'mavplusz'`.
+trip id, map geometry and realtime descriptor; a MÁV row takes, by train
+number within five minutes, ELVIRA's line or name (painted in that line's
+colour), train kind, platform (where the planner gave none),
+seat-reservation, reservation-free section, pass, bike and wheelchair
+marks. The joins add and remove no row, and an ELVIRA failure is no banner
+over the planner's trains. Every planner row is `source: 'mavplusz'`.
 
 **Fallback.** The card reads its GTFS index (Volán, city) or ELVIRA (MÁV)
 as without the planner when the action is not there (an older or unloaded
@@ -680,18 +682,23 @@ before, and the card fills the board from Transitous.
   prior written permission for downloading or reusing its content. The
   planner's GraphQL endpoint states no terms of its own and asks for no
   key. The integration asks it, while a card is shown, for the delays of
-  the trips the card shows, at most once a minute per trip, and, only
+  the trips the card shows, at most once a minute per trip; for the
+  Volán, city and MÁV cards shown, for their stops (looked up once per
+  12 hours) and departure boards (once per 30 s per stop set); and, only
   while BKK FUTÁR fails, for the departure boards of the Budapest stops
   the cards show (once per stop per 35 s) and their trips' details (once
   a minute per trip). All of it counts against one limit of one request
-  every two seconds with a burst of 30 per Home Assistant, the BKK boards
-  at most half of that. It keeps the answers in memory only, for those
+  every two seconds with a burst of 30 per Home Assistant, of which the
+  BKK boards may use 15 and one every four seconds, the Volán, city and
+  MÁV boards 12 and one every five seconds, and the vehicle requests 6
+  and one every ten seconds. It keeps the answers in memory only, for those
   intervals, and republishes nothing. **Opting out:** Settings → Devices &
   services → Hungarian transport → Configure → *Ask mavplusz.hu (MÁV's
   journey planner)*, on by default. Off, Home Assistant sends nothing to
-  mavplusz.hu: no delays, no vehicles, no BKK boards. The trains and buses
-  then read only the GTFS-Realtime feeds (`jbb.ghsq.de`; Orosháza:
-  `gtfs.gpspositions.net`), as before 1.10.19, and a
+  mavplusz.hu: no delays, no vehicles, no departure boards. The trains and
+  buses then read only the GTFS-Realtime feeds (`jbb.ghsq.de`; Orosháza:
+  `gtfs.gpspositions.net`), as before 1.10.19, the Volán, city and MÁV
+  cards their boards from their GTFS indexes and ELVIRA, and a
   Budapest board or trip FUTÁR cannot answer gets FUTÁR's error, so the
   card fills it from Transitous. Saving the option reloads the entry; the
   next card poll follows it, and the one rate limit every planner request
@@ -730,8 +737,10 @@ Should either side object, removing the operator from `realtime_feeds.json`
 - **The planner.** One request per action call at most for the trips not
   cached (each kept for the feed's interval), plus one for the route lists
   of route + start requests not cached (each kept three hours, at most
-  2000 route lists, the least recently asked going first) and one for
-  the vehicles of the live realtime-pattern trips' routes; JSON in,
+  2000 route lists, the least recently asked going first), one for the
+  agencies' route lists of rows without a trip id (route name; each kept
+  three hours, at most 100 agencies) and one for the vehicles of the live
+  realtime-pattern trips' routes; JSON in,
   gzip, the same User-Agent, no redirects, a 20-second timeout, 1 MB per
   answer at most. While BKK FUTÁR fails, also the BKK boards (per stop per
   35 s) and trip details (see [BKK boards when FUTÁR
@@ -769,7 +778,14 @@ Should either side object, removing the operator from `realtime_feeds.json`
   [BKK boards when FUTÁR fails](#bkk-boards-when-futár-fails)) holds back
   the delays' requests too, and the other way round (not a delay
   request's own failure either: that holds back its own trips only). The vehicle requests
-  alone back off on their own (3 minutes) and set no shared backoff.
+  alone back off on their own (3 minutes) and set no shared backoff. The
+  planner failing a departure board's request (no answer, a timeout, HTTP
+  5xx, 429 or 403, an answer that is not JSON) sets the shared backoff for
+  30 s too; a board or stop lookup failing for its own sake (an answer
+  over the cap, a GraphQL error, one of the wrong shape) backs nothing
+  off, and that request is not repeated for 10 minutes: the action
+  answers `planner_unavailable` meanwhile, and the card reads its
+  timetable.
 
 ## The action
 
@@ -828,6 +844,36 @@ feed's prefix (`1:`) is never asked of the planner. Up to 40 trips of up to
 When nothing can be looked up the answer has no trips and an `error`:
 `rt_no_feed` (no feed for that operator) or `rt_unavailable` (the feed cannot
 be reached now).
+
+### planner_board
+
+`hungarian_transport.planner_board` (response only) answers a Volán, city
+or MÁV card's [departure board from mavplusz.hu](#departure-boards-from-mavpluszhu):
+
+```yaml
+action: hungarian_transport.planner_board
+data:
+  feed: volan-szekesfehervar   # the card's operator id (dkv, volan-helykozi: aliases)
+  origin:
+    stops: [hkir_666060]       # the card's index stop ids, at most 8
+    points: [{lat: 47.19, lon: 18.41}]   # their coordinates, at most 8
+    name: Székesfehérvár, autóbusz-állomás   # at most 100 characters
+    code: ""                   # MÁV: the station's nine-digit code
+  # dest: optional, the same fields (a departure is listed only when its trip calls there after)
+  minutes_after: 180           # look-ahead, 15–480 minutes
+  limit: 40                    # row cap, 1–80
+  routes: []                   # route short names, at most 32 (the cards send none)
+  at: 1793605797               # optional start (epoch), a day back to eight days ahead
+```
+
+The answer is `feed` and its `departures`, at most `limit`. One that
+cannot be given has no departures, an `error` and a `detail`:
+`planner_off` (the mavplusz.hu option is off), `planner_no_feed` (the
+operator is not in the planner), `planner_no_stop` (the origin or the
+destination is no planner stop), `planner_rate_limited` (over the boards'
+share of the rate limit) or `planner_unavailable` (mavplusz.hu down or
+backing off, the same request failed for its own sake within 10 minutes,
+Home Assistant starting).
 
 ## Privacy
 
@@ -894,13 +940,17 @@ take about 0.3 s on a laptop.
   today's run.
 
 - Cards with an index from before this change (no trip ids) get live data
-  for Veszprém, Miskolc and MÁV only, until they get a newer index.
+  for Veszprém, Miskolc, Debrecen (route + start) and MÁV, and with the
+  mavplusz.hu option on for the Volán coaches and the Volánbusz town
+  networks (route name); Paks and Orosháza keep the timetable until they
+  get a newer index.
 - The weekly index from GitHub Pages (or the release's) can be a few days
   older than the live feed: a trip the operator renamed since has no live
   data until the next weekly index (or the local daily timetable update).
-- Debrecen and GYSEV as city operators depend on the static feed added
-  elsewhere: mapped by the ids `debrecen` (menetbrand's slug; `dkv`, the
-  Transitous name, is an alias) and `gysev`.
+- Debrecen's city operator is `debrecen` (menetbrand's slug; `dkv`, the
+  Transitous name, is an alias, as `volan-helykozi` is of `volan`). The
+  `gysev` feed has no card operator: GYSEV trains are read through the
+  `mav` feed's second source.
 - A trip cancelled in the feed (`canceled`) or a stop it skips (`skipped`) is
   reported, but the card does not yet strike it through: it shows the
   timetable time there.
