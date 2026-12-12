@@ -13,7 +13,7 @@ register({
     if (BkkLib._warnedCardKey || !cfg || typeof cfg.apiKey !== 'string' || !cfg.apiKey.trim()) return false;
     BkkLib._warnedCardKey = true;
     try {
-      console.warn('Hungarian transport: the card-level apiKey is deprecated. Every logged-in Home Assistant '
+      console.warn('Hungarian transport: the card-level apiKey is deprecated and will be removed in 2.0. Every logged-in Home Assistant '
         + 'user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter the key '
         + 'in the Hungarian transport integration instead and remove apiKey from the card.');
     } catch (_e) { /* no console */ }

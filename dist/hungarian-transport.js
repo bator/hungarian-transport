@@ -1647,8 +1647,8 @@ var I18N = {
     apiKeyShow: "Mutat",
     apiKeyHide: "Elrejt",
     apiKeyIntegration: "A BKK API kulcsot a Hungarian transport integráció adja.",
-    apiKeyBorrowed: "A BKK API kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult: tedd át a Hungarian transport integrációba.",
-    apiKeyDeprecated: "A kártyán megadott kulcs elavult: minden bejelentkezett Home Assistant-felhasználó kiolvashatja az irányítópult beállításaiból, és a kérés címében megy a BKK-nak. Add meg inkább a Hungarian transport integrációban, és töröld innen.",
+    apiKeyBorrowed: "A BKK API kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: tedd át a Hungarian transport integrációba.",
+    apiKeyDeprecated: "A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: minden bejelentkezett Home Assistant-felhasználó kiolvashatja az irányítópult beállításaiból, és a kérés címében megy a BKK-nak. Add meg inkább a Hungarian transport integrációban, és töröld innen.",
     nameLabel: "Név (opcionális)",
     namePlaceholder: "Hungarian transport",
     cardTitle: "Hungarian transport",
@@ -1863,8 +1863,8 @@ var I18N = {
     apiKeyShow: "Show",
     apiKeyHide: "Hide",
     apiKeyIntegration: "The BKK API key comes from the Hungarian transport integration.",
-    apiKeyBorrowed: "The BKK API key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated: move it into the Hungarian transport integration.",
-    apiKeyDeprecated: "A key on the card is deprecated: every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter it in the Hungarian transport integration instead and remove it here.",
+    apiKeyBorrowed: "The BKK API key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated and will be removed in 2.0: move it into the Hungarian transport integration.",
+    apiKeyDeprecated: "A key on the card is deprecated and will be removed in 2.0: every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter it in the Hungarian transport integration instead and remove it here.",
     nameLabel: "Name (optional)",
     namePlaceholder: "Hungarian transport",
     cardTitle: "Hungarian transport",
@@ -5405,7 +5405,7 @@ register({
     if (BkkLib._warnedCardKey || !cfg || typeof cfg.apiKey !== "string" || !cfg.apiKey.trim()) return false;
     BkkLib._warnedCardKey = true;
     try {
-      console.warn("Hungarian transport: the card-level apiKey is deprecated. Every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter the key in the Hungarian transport integration instead and remove apiKey from the card.");
+      console.warn("Hungarian transport: the card-level apiKey is deprecated and will be removed in 2.0. Every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter the key in the Hungarian transport integration instead and remove apiKey from the card.");
     } catch (_e) {
     }
     return true;
