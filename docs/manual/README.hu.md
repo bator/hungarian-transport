@@ -282,8 +282,19 @@ következő indulás (élő, ha a tervező tudja a késést), az attribútumai
 Percenként kérdezi a mavplusz.hu-t, a kártyákkal közös korláton át, és
 bekapcsolt **mavplusz.hu használata** beállítás kell hozzá. Amíg a
 mavplusz.hu foglalt vagy nem válaszol, legfeljebb 15 percig a már ismert
-indulásokat mutatja, utána a szenzor nem elérhető. BKK (budapesti)
-megállókhoz egyelőre nincs ilyen szenzor.
+indulásokat mutatja, utána a szenzor nem elérhető.
+
+**BKK (Budapest):** válaszd a **BKK (Budapest, FUTÁR)** szolgáltatót, és add
+meg a megállókat úgy, ahogy a FUTÁR (a BKK alkalmazás) nevezi őket:
+`Móricz Zsigmond körtér M`, `Széll Kálmán tér M`, vagy a FUTÁR-azonosítóval
+(`BKK_F00941`). BKK Open Data kulcs kell hozzá az integráció beállításaiban,
+a **mavplusz.hu használata** beállítás viszont nem. A szenzor a FUTÁR élő
+tábláját olvassa, a kártyákkal közös kulccsal, gyorsítótárral és korláttal;
+célmegállóval csak azokat a járatokat tartja meg, amelyek később ott
+megállnak (egy járat megállóit egyszer kérdezi le, és fél óráig megtartja).
+Amíg a FUTÁR hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak is.
+Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
+előretekintésnél az utolsó sorok hiányozhatnak.
 
 ```yaml
 triggers:

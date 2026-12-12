@@ -266,7 +266,18 @@ are `line`, `train`, `headsign`, `platform`, `scheduled`, `delay` (minutes),
 five. It asks mavplusz.hu once a minute, through the same limit as the
 cards, and needs the **Ask mavplusz.hu** option on. While mavplusz.hu is busy
 or down, the departures already known stand in for up to 15 minutes; then the
-sensor is unavailable. BKK (Budapest) stops have no such sensor yet.
+sensor is unavailable.
+
+**BKK (Budapest):** pick **BKK (Budapest, FUTÁR)** and name the stops as
+FUTÁR (the BKK app) does, `Móricz Zsigmond körtér M`, `Széll Kálmán tér M`,
+or give a FUTÁR stop id (`BKK_F00941`). It needs a BKK Open Data key in the
+integration's options, but not the **Ask mavplusz.hu** option. The sensor
+reads FUTÁR's live board through the same key, cache and limit as the cards,
+and with a destination keeps only the trips that stop there later (each
+trip's stops are read once and kept for half an hour). While FUTÁR fails,
+its mavplusz.hu fallback answers as it does for the cards. A very busy stop's
+board ends after about 60 departures, so with a far look-ahead its last rows
+may be missing.
 
 ```yaml
 triggers:
