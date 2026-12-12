@@ -14,6 +14,9 @@ const SHAPE_PASS_WEIGHT = 4;
 /* A stop this far from the shape is not on it: the timetable position is
    then taken on the straight line between the stops instead. */
 const SHAPE_STOP_OFF_M = 1500;
+/* A vehicle (or stop) this far from the shape is not on it: no distance
+   along the route is given for it. */
+const SHAPE_VEHICLE_OFF_M = 300;
 /* A vehicle due at its first stop within this many seconds waits there on
    the map; earlier than that it is not shown at all. */
 const SHAPE_WAIT_AHEAD_S = 20 * 60;
@@ -523,6 +526,35 @@ register({
       cum.push(cum[i - 1] + Math.hypot(xy.pts[i][0] - xy.pts[i - 1][0], xy.pts[i][1] - xy.pts[i - 1][1]));
     }
     return { xy, cum };
+  },
+  /* Metres along the shape from a vehicle at `from` on to the stop `to`:
+     both projected onto the shape, every pass of each paired in the
+     direction of travel as sliceShapeBetween pairs them (a closed loop runs
+     on over its seam). Null when the vehicle is off the shape (more than
+     SHAPE_VEHICLE_OFF_M from it), the stop is, or the vehicle has passed
+     the stop: no pass of the stop lies ahead of one of the vehicle. */
+  shapeMetersTo(shape, from, to) {
+    const pts = BkkLib.validMapShape(shape);
+    if (pts.length < 2) return null;
+    const a = BkkLib.finiteLatLon(from && from[0], from && from[1]);
+    const b = BkkLib.finiteLatLon(to && to[0], to && to[1]);
+    if (!a || !b) return null;
+    const { xy, cum } = BkkLib._shapeMetric(pts);
+    const total = cum[cum.length - 1];
+    const loop = BkkLib._shapeIsLoop(pts, total);
+    const vehicles = BkkLib._shapePasses(BkkLib._shapeFeet(xy, cum, a))
+      .filter((f) => f.d <= SHAPE_VEHICLE_OFF_M);
+    const stops = BkkLib._shapePasses(BkkLib._shapeFeet(xy, cum, b))
+      .filter((f) => f.d <= SHAPE_VEHICLE_OFF_M);
+    let pick = null;
+    vehicles.forEach((pa) => stops.forEach((pb) => {
+      let span = pb.at - pa.at;
+      if (span < 0 && loop) span += total;
+      if (span < 0) return;
+      const cost = span + SHAPE_PASS_WEIGHT * (pa.d + pb.d);
+      if (!pick || cost < pick.cost) pick = { span, cost };
+    }));
+    return pick ? pick.span : null;
   },
   /* Where a vehicle is by its timetable: between the last stop it has left
      and the next one, as far along that run as the time has gone, measured
