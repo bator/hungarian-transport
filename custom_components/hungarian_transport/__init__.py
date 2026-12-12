@@ -29,6 +29,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import (
+    departure,
     lovelace_resource,
     mav,
     mav_daily,
@@ -474,6 +475,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         call_later=hass_call_later(hass),
     )
     close_on_stop(hass, planner.close)
+    # The next departure sensors (departure.py) ask the same boards: one
+    # cache and one limit for the cards and the sensors.
+    hass.data.setdefault(DOMAIN, {})[departure.PLANNER] = planner
 
     @_card_service(
         hass,

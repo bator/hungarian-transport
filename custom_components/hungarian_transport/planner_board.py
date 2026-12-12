@@ -21,8 +21,11 @@ stop's coordinates), the planner's stops of the card's feed kept that carry
 the index stop's id (as above) or its name ("Pécs, Árkád" for the city
 index's "Árkád"), and the answer kept for RESOLVE_TTL. A MÁV station is
 "1:" and its nine-digit code, a station to the planner whose board holds its
-platforms' departures. No lookup without coordinates but by id: the name
-alone names a stop in eleven towns.
+platforms' departures. No lookup of a card's stop without coordinates but by
+id: the name alone names a stop in eleven towns. A next departure sensor's
+stops (departure.py) are names alone, typed as the planner names them
+(by_name): looked up with stops(name:), only the stops of exactly that name
+kept (a city feed's without its town too), a MÁV station's too.
 
 Only what a card shows is asked: no feed, no stop list and no stop the card
 does not name; a lookup only when a card renders, never in the background.
@@ -206,6 +209,10 @@ class Endpoint(NamedTuple):
     points: tuple[tuple[float, float], ...] = ()
     name: str = ""
     code: str = ""
+    # Known by its name alone (a departure sensor's, by_name): looked up
+    # with stops(name:). Never a card's: its name alone names a stop in
+    # eleven towns.
+    named: bool = False
 
 
 def planner_feed(feed: Any) -> str | None:
@@ -259,6 +266,24 @@ def same_name(planner_name: Any, card_name: Any) -> bool:
     return fa == fb or fold(_tail(a)) == fb or fa == fold(_tail(b))
 
 
+def _named(prefix: str, planner_name: Any, typed: str) -> bool:
+    """Whether a planner stop is the stop a name alone names (by_name): the
+    same name, without case and accents. Volán and MÁV cover the whole
+    country, so their names must match in full ("Pécs, Árkád"); a city
+    feed's may leave its town out ("Árkád")."""
+    if prefix in (HKIR, MAV):
+        fa, fb = fold(planner_name), fold(typed)
+        return bool(fa) and fa == fb
+    return same_name(planner_name, typed)
+
+
+def by_name(name: str) -> Endpoint:
+    """An endpoint known by its name alone (a departure sensor's origin or
+    destination, as mavplusz.hu names the stop): looked up with the
+    planner's stops(name:), the stops of exactly that name kept."""
+    return Endpoint(name=" ".join(str(name or "").split())[:100], named=True)
+
+
 def candidates(prefix: str, ep: Endpoint) -> tuple[frozenset[str], tuple[str, ...]]:
     """The planner ids an index stop may have: its own id in the planner's
     feed (pecs:27907, VBUSZ:SP1638), and for a Volán stop the prefix of its
@@ -307,7 +332,9 @@ def build_resolve_query(prefix: str, endpoints: Sequence[Endpoint]) -> dict[str,
                     f"e{n}r{m}: stopsByRadius(lat: ${la}, lon: ${lo}, radius: {RESOLVE_RADIUS}, "
                     f"first: {RESOLVE_FIRST}) {{ edges {{ node {{ distance stop {{ {_RESOLVE_STOP} }} }} }} }}"
                 )
-        elif poles and ep.name:
+        elif ep.name and (poles or ep.named):
+            # A Volán stop without coordinates (its poles carry its id), or
+            # an endpoint by name alone (a departure sensor's, by_name).
             decl.append(f"$e{n}name: String!")
             variables[f"e{n}name"] = ep.name
             parts.append(f"e{n}n: stops(name: $e{n}name) {{ {_RESOLVE_STOP} }}")
@@ -379,12 +406,15 @@ def parse_resolve(doc: Any, prefix: str, endpoints: Sequence[Endpoint]) -> list[
                         continue
                     distance = _num(inner.get("distance"))
                     keep(inner.get("stop"), distance if distance is not None else RESOLVE_RADIUS, True, True)
-        elif poles and ep.name:
+        elif ep.name and (poles or ep.named):
             stops = data.get(f"e{n}n")
             if stops is not None and not isinstance(stops, list):
                 raise ValueError(f"e{n}n is not a stop list")
             for stop in stops or ():
-                keep(stop, 0.0, True, False)
+                if poles:
+                    keep(stop, 0.0, True, False)
+                elif isinstance(stop, dict) and _named(prefix, stop.get("name"), ep.name):
+                    keep(stop, 0.0, False, True)
         else:
             for m in range(len(direct)):
                 keep(data.get(f"e{n}s{m}"), 0.0, False, True)
@@ -698,14 +728,17 @@ class PlannerDepartures:
     async def _stops(
         self, prefix: str, origin: Endpoint, dest: Endpoint | None
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-        if prefix == MAV:
-            return mav_ids(origin), mav_ids(dest) if dest is not None else ()
         wanted = [origin] + ([dest] if dest is not None else [])
         now = self._monotonic()
         found: dict[Endpoint, tuple[str, ...]] = {}
         ask: list[Endpoint] = []
         waits: dict[Endpoint, asyncio.Future[tuple[str, ...]]] = {}
         for ep in wanted:
+            if prefix == MAV and not ep.named:
+                # A MÁV station by its code; one by name alone (a departure
+                # sensor's) is looked up like any other stop.
+                found[ep] = mav_ids(ep)
+                continue
             hit = self._resolved.get((prefix, ep))
             if hit is not None and hit[0] > now:
                 found[ep] = hit[1]

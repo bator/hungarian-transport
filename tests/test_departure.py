@@ -1,0 +1,307 @@
+"""The next departure sensors (departure.py): their stops by name
+(planner_board.by_name), the subentry flow and the sensor."""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
+from homeassistant import config_entries
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+from custom_components.hungarian_transport import departure, planner_board as pb
+from custom_components.hungarian_transport.const import CONF_MAVPLUSZ, DOMAIN
+from custom_components.hungarian_transport.responses import (
+    PLANNER_NO_STOP,
+    PLANNER_RATE_LIMITED,
+    PLANNER_UNAVAILABLE,
+    error_answer,
+)
+
+from .test_planner_board import CASES, make_departures  # noqa: F401 - the fixture
+
+HAS_SUBENTRIES = hasattr(config_entries, "ConfigSubentryFlow")
+needs_subentries = pytest.mark.skipif(not HAS_SUBENTRIES, reason="config subentries arrived in Home Assistant 2025.3")
+
+NOW = "2026-12-12 10:00:00+00:00"
+DATA = {
+    departure.CONF_FEED: "volan",
+    departure.CONF_ORIGIN: "Székesfehérvár, autóbusz-állomás",
+    departure.CONF_DESTINATION: "Veszprém, autóbusz-állomás",
+    departure.CONF_MINUTES_AFTER: 90,
+}
+ENTITY_ID = "sensor.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_next_departure"
+
+
+def _epoch(offset_min: float) -> int:
+    return int(dt_util.parse_datetime(NOW).timestamp() + offset_min * 60)
+
+
+def _row(offset_min: float, route: str = "7311", delay_s: int = 0, **extra: Any) -> dict[str, Any]:
+    sched = _epoch(offset_min)
+    return {
+        "trip_id": f"hkir:{route}-{offset_min}",
+        "date": "20261212",
+        "route": route,
+        "route_type": 3,
+        "color": None,
+        "text_color": None,
+        "headsign": "Veszprém",
+        "trip_headsign": "Veszprém",
+        "train": "",
+        "stop": "hkir:hkir_665908_8",
+        "platform": "8",
+        "sched": sched,
+        "dep": sched + delay_s,
+        "delay": delay_s,
+        "realtime": bool(delay_s),
+        "arrival": sched + 50 * 60,
+        "travel": 50,
+        **extra,
+    }
+
+
+# Stops by name
+
+
+def test_a_name_alone_is_looked_up_by_name() -> None:
+    body = pb.build_resolve_query("hkir", [pb.by_name("  Veszprém,   autóbusz-állomás ")])
+    assert body["query"].count("stops(name: $e0name)") == 1
+    assert body["variables"] == {"e0name": "Veszprém, autóbusz-állomás"}
+    # A card's endpoint with a name and nothing else still asks nothing:
+    # its name alone names a stop in eleven towns.
+    assert pb.build_resolve_query("pecs", [pb.Endpoint(name="Árkád")]) is None
+
+
+def test_a_name_alone_keeps_only_that_name() -> None:
+    doc = {"data": {"e0n": [
+        {"gtfsId": "hkir:hkir_1_1", "name": "Aba, Fő utca", "parentStation": {"gtfsId": "hkir:hkir_1"}},
+        {"gtfsId": "hkir:hkir_2_1", "name": "Abda, Fő utca", "parentStation": None},
+        {"gtfsId": "VBUSZ:SP1", "name": "Aba, Fő utca", "parentStation": None},
+    ]}}
+    assert pb.parse_resolve(doc, "hkir", [pb.by_name("aba, fo utca")]) == [("hkir:hkir_1",)]
+    # Country-wide feeds want the town too; a city feed's may leave it out.
+    doc = {"data": {"e0n": [{"gtfsId": "hkir:hkir_1_1", "name": "Aba, Fő utca", "parentStation": None}]}}
+    assert pb.parse_resolve(doc, "hkir", [pb.by_name("Fő utca")]) == [()]
+    doc = {"data": {"e0n": [{"gtfsId": "pecs:27904", "name": "Pécs, Árkád", "parentStation": None}]}}
+    assert pb.parse_resolve(doc, "pecs", [pb.by_name("Árkád")]) == [("pecs:27904",)]
+
+
+async def test_the_volan_board_by_name(make_departures) -> None:  # noqa: F811
+    """The planner's own names find the stations the card finds by id."""
+    deps, fake, _clock = make_departures("volan")
+    origin, dest = departure.endpoints(DATA)
+    answer = await deps.query("volan", origin, dest, 90, limit=36)
+    assert "error" not in answer
+    assert answer["departures"]
+    lookup, board = fake.asked
+    assert "stops(name: $e0name)" in lookup["query"]
+    assert board["variables"]["o0"] == "hkir:hkir_665908"
+    deps.close()
+
+
+async def test_a_mav_station_by_name_is_looked_up() -> None:
+    """A MÁV station by code asks nothing; by name it is looked up."""
+
+    class Deps(pb.PlannerDepartures):
+        def __init__(self) -> None:
+            self.resolved: list[Any] = []
+            self._resolved = {}
+            self._resolving = {}
+            self._monotonic = lambda: 0.0
+
+        async def _resolve(self, prefix, endpoints):
+            self.resolved.append((prefix, list(endpoints)))
+            for ep in endpoints:
+                self._resolved[(prefix, ep)] = (1e9, ("1:005510017",))
+
+    deps = Deps()
+    by_code = pb.Endpoint(code="005513748")
+    origin, dest = await deps._stops("1", pb.by_name("Budapest-Keleti"), by_code)
+    assert origin == ("1:005510017",) and dest == ("1:005513748",)
+    assert deps.resolved == [("1", [pb.by_name("Budapest-Keleti")])]
+
+
+# Attributes
+
+
+def test_rows_as_attributes() -> None:
+    row = _row(5, delay_s=120, train="")
+    out = departure.describe(row)
+    assert out["delay"] == 2 and out["realtime"] is True
+    assert out["line"] == "7311" and out["platform"] == "8" and out["travel_time"] == 50
+    assert "train" not in out
+    assert out["departure"] == dt_util.utc_from_timestamp(row["dep"]).isoformat()
+    rows = [_row(10), _row(-1), _row(3)]
+    assert [r["sched"] for r in departure.upcoming(rows, _epoch(0))] == [_epoch(3), _epoch(10)]
+    assert departure.routes_list(" 10, 26 ,,10") == ["10", "26"]
+    assert departure.title(DATA) == "Székesfehérvár, autóbusz-állomás → Veszprém, autóbusz-állomás"
+
+
+# The subentry flow and the sensor
+
+
+async def _setup(hass, subentries: list[dict] | None = None, mavplusz_on: bool = True) -> MockConfigEntry:
+    assert await async_setup_component(hass, "http", {})
+    kwargs: dict[str, Any] = {}
+    if subentries is not None:
+        kwargs["subentries_data"] = subentries
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_MAVPLUSZ: mavplusz_on}, **kwargs)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return entry
+
+
+@pytest.fixture
+def board(monkeypatch):
+    """The planner's answers, in turn (the last one repeats); the calls."""
+    state: dict[str, Any] = {"answers": [], "calls": []}
+
+    async def fake(planner, data):
+        state["calls"].append(dict(data))
+        answers = state["answers"]
+        return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    monkeypatch.setattr(departure, "async_board", fake)
+    return state
+
+
+@needs_subentries
+async def test_flow_adds_a_sensor(hass, freezer, board) -> None:
+    freezer.move_to(NOW)
+    board["answers"] = [
+        error_answer({"feed": "volan", "departures": []}, PLANNER_NO_STOP, "the destination is not a stop of mavplusz.hu"),
+        {"feed": "volan", "departures": [_row(4)]},
+    ]
+    entry = await _setup(hass)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    user_input = {**DATA, departure.CONF_ROUTES: "7311, 7312"}
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {departure.CONF_DESTINATION: "stop_not_found"}
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == departure.title(DATA)
+    (sub,) = entry.subentries.values()
+    assert sub.data == {**DATA, departure.CONF_ROUTES: ["7311", "7312"]}
+    # The new subentry reloads the entry (its update listener).
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    # The same stops and lines again: one sensor is enough.
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**user_input, departure.CONF_ROUTES: "7312,7311"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+@needs_subentries
+async def test_flow_refuses_the_same_stop_and_the_option_off(hass, board) -> None:
+    board["answers"] = [{"feed": "volan", "departures": []}]
+    entry = await _setup(hass)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**DATA, departure.CONF_DESTINATION: "székesfehérvár, AUTÓBUSZ-ÁLLOMÁS"}
+    )
+    assert result["errors"] == {departure.CONF_DESTINATION: "same_stop"}
+    assert board["calls"] == []
+
+    hass.config_entries.async_update_entry(entry, options={CONF_MAVPLUSZ: False})
+    await hass.async_block_till_done()
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "mavplusz_off"
+
+
+def _subentry(data: dict = DATA) -> dict:
+    return {
+        "data": dict(data),
+        "subentry_type": departure.SUBENTRY_DEPARTURE,
+        "title": departure.title(data),
+        "unique_id": "volan|x",
+    }
+
+
+@needs_subentries
+async def test_sensor_shows_the_next_departure(hass, freezer, board) -> None:
+    freezer.move_to(NOW)
+    board["answers"] = [{"feed": "volan", "departures": [_row(-1), _row(4, delay_s=180), _row(20, route="7312")]}]
+    await _setup(hass, [_subentry()])
+    state = hass.states.get(ENTITY_ID)
+    assert state is not None
+    assert state.state == dt_util.utc_from_timestamp(_epoch(7)).isoformat()
+    attrs = state.attributes
+    assert attrs["device_class"] == "timestamp"
+    assert attrs["line"] == "7311" and attrs["delay"] == 3 and attrs["realtime"] is True
+    assert attrs["origin"] == DATA[departure.CONF_ORIGIN]
+    assert attrs["destination"] == DATA[departure.CONF_DESTINATION]
+    assert [d["line"] for d in attrs["departures"]] == ["7311", "7312"]
+
+    # A busy planner: the rows still to come stand in.
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_RATE_LIMITED)]
+    freezer.tick(departure.SCAN_INTERVAL.total_seconds() * 8)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    state = hass.states.get(ENTITY_ID)
+    assert state.state == dt_util.utc_from_timestamp(_epoch(20)).isoformat()
+
+    # Down for longer than STALE_FOR: unavailable.
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_UNAVAILABLE)]
+    freezer.tick(departure.STALE_FOR + 1)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+
+
+@needs_subentries
+async def test_sensor_without_departures_is_unknown(hass, freezer, board) -> None:
+    freezer.move_to(NOW)
+    board["answers"] = [{"feed": "volan", "departures": []}]
+    await _setup(hass, [_subentry()])
+    state = hass.states.get(ENTITY_ID)
+    assert state.state == STATE_UNKNOWN
+    assert state.attributes["departures"] == []
+
+
+@needs_subentries
+async def test_sensor_with_the_option_off_asks_nothing(hass, board) -> None:
+    board["answers"] = [{"feed": "volan", "departures": [_row(4)]}]
+    await _setup(hass, [_subentry()], mavplusz_on=False)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+    assert board["calls"] == []
+
+
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_departure_strings_are_translated(lang) -> None:
+    import json
+    from pathlib import Path
+
+    import custom_components.hungarian_transport as integration
+
+    data = json.loads(
+        (Path(integration.__file__).parent / "translations" / f"{lang}.json").read_text(encoding="utf-8")
+    )
+    sub = data["config_subentries"][departure.SUBENTRY_DEPARTURE]
+    assert sub["initiate_flow"]["user"]
+    for key in (departure.CONF_FEED, departure.CONF_ORIGIN, departure.CONF_DESTINATION,
+                departure.CONF_MINUTES_AFTER, departure.CONF_ROUTES):
+        assert sub["step"]["user"]["data"][key]
+    assert {"stop_not_found", "same_stop", "cannot_connect", "unknown_feed"} <= set(sub["error"])
+    assert {"not_loaded", "mavplusz_off", "already_configured"} <= set(sub["abort"])
+    assert set(data["selector"]["departure_feed"]["options"]) == set(departure.FEED_OPTIONS)
+    assert data["entity"]["sensor"]["next_departure"]["name"]

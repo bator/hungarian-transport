@@ -13,6 +13,9 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -40,8 +43,15 @@ from .const import (
     DEFAULT_PAGES_TIMETABLES,
     DOMAIN,
 )
+from . import departure, planner_board
 from .futar import FutarAuthError, FutarError, FutarUpstreamRateLimited, futar_get
+from .responses import PLANNER_NO_STOP, PLANNER_OFF
 from .timetable_notify import check_service, parse_daily_time
+
+try:
+    from homeassistant.config_entries import ConfigSubentryFlow, SubentryFlowResult
+except ImportError:  # Home Assistant before 2025.3: no next departure sensors
+    ConfigSubentryFlow = None  # type: ignore[assignment,misc]
 
 KEY_URL = "https://opendata.bkk.hu/data-sources"
 # Options flow: an empty key field keeps the stored key, this removes it.
@@ -221,6 +231,16 @@ class HungarianTransportConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Change the BKK key later."""
         return HungarianTransportOptionsFlow()
 
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: config_entries.ConfigEntry
+    ) -> dict[str, Any]:
+        """The next departure sensors (departure.py), from Home Assistant 2025.3."""
+        if ConfigSubentryFlow is None:
+            return {}
+        return {departure.SUBENTRY_DEPARTURE: DepartureSubentryFlow}
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -374,3 +394,127 @@ class HungarianTransportOptionsFlow(config_entries.OptionsFlow):
             errors=errors,
             description_placeholders={"url": KEY_URL},
         )
+
+
+def _departure_schema(values: Mapping[str, Any]) -> vol.Schema:
+    """A next departure sensor's form: the operator, the stops as
+    mavplusz.hu names them, the look-ahead and the lines to keep."""
+    return vol.Schema(
+        {
+            vol.Required(departure.CONF_FEED, default=values.get(departure.CONF_FEED, "volan")): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(departure.FEED_OPTIONS),
+                    mode=SelectSelectorMode.DROPDOWN,
+                    translation_key=departure.FEED_SELECTOR,
+                )
+            ),
+            vol.Required(
+                departure.CONF_ORIGIN, description={"suggested_value": values.get(departure.CONF_ORIGIN)}
+            ): TextSelector(),
+            vol.Optional(
+                departure.CONF_DESTINATION, description={"suggested_value": values.get(departure.CONF_DESTINATION)}
+            ): TextSelector(),
+            vol.Optional(
+                departure.CONF_MINUTES_AFTER,
+                default=values.get(departure.CONF_MINUTES_AFTER, departure.DEFAULT_MINUTES_AFTER),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=planner_board.MIN_MINUTES,
+                    max=planner_board.MAX_MINUTES,
+                    step=1,
+                    mode=NumberSelectorMode.BOX,
+                    unit_of_measurement="min",
+                )
+            ),
+            vol.Optional(
+                departure.CONF_ROUTES, description={"suggested_value": values.get(departure.CONF_ROUTES)}
+            ): TextSelector(),
+        }
+    )
+
+
+def _clean_departure(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """What a sensor keeps of the form: names trimmed, the lines a list."""
+    data: dict[str, Any] = {
+        departure.CONF_FEED: str(user_input.get(departure.CONF_FEED) or ""),
+        departure.CONF_ORIGIN: " ".join(str(user_input.get(departure.CONF_ORIGIN) or "").split()),
+        departure.CONF_MINUTES_AFTER: int(
+            user_input.get(departure.CONF_MINUTES_AFTER) or departure.DEFAULT_MINUTES_AFTER
+        ),
+    }
+    dest = " ".join(str(user_input.get(departure.CONF_DESTINATION) or "").split())
+    if dest:
+        data[departure.CONF_DESTINATION] = dest
+    routes = departure.routes_list(user_input.get(departure.CONF_ROUTES))
+    if routes:
+        data[departure.CONF_ROUTES] = routes
+    return data
+
+
+def _departure_key(data: Mapping[str, Any]) -> str:
+    """Two sensors of the same operator, stops and lines are one."""
+    return "|".join(
+        (
+            str(data.get(departure.CONF_FEED) or ""),
+            planner_board.fold(data.get(departure.CONF_ORIGIN)),
+            planner_board.fold(data.get(departure.CONF_DESTINATION)),
+            ",".join(sorted(planner_board.fold(r) for r in data.get(departure.CONF_ROUTES) or ())),
+        )
+    )
+
+
+if ConfigSubentryFlow is not None:
+
+    class DepartureSubentryFlow(ConfigSubentryFlow):
+        """Add a next departure sensor: its stops are checked with
+        mavplusz.hu before it is saved."""
+
+        async def async_step_user(
+            self, user_input: dict[str, Any] | None = None
+        ) -> SubentryFlowResult:
+            entry = self._get_entry()
+            planner = self.hass.data.get(DOMAIN, {}).get(departure.PLANNER)
+            if planner is None or entry.state is not config_entries.ConfigEntryState.LOADED:
+                return self.async_abort(reason="not_loaded")
+            if not bool(entry.options.get(CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ)):
+                return self.async_abort(reason="mavplusz_off")
+            errors: dict[str, str] = {}
+            values: dict[str, Any] = {}
+            if user_input is not None:
+                data = _clean_departure(user_input)
+                values = {**data, departure.CONF_ROUTES: ", ".join(data.get(departure.CONF_ROUTES, ()))}
+                key = _departure_key(data)
+                if data[departure.CONF_FEED] not in departure.FEED_OPTIONS:
+                    errors[departure.CONF_FEED] = "unknown_feed"
+                elif not data[departure.CONF_ORIGIN]:
+                    errors[departure.CONF_ORIGIN] = "stop_not_found"
+                elif planner_board.fold(data[departure.CONF_ORIGIN]) == planner_board.fold(
+                    data.get(departure.CONF_DESTINATION)
+                ):
+                    errors[departure.CONF_DESTINATION] = "same_stop"
+                elif any(
+                    sub.subentry_type == departure.SUBENTRY_DEPARTURE and _departure_key(sub.data) == key
+                    for sub in entry.subentries.values()
+                ):
+                    return self.async_abort(reason="already_configured")
+                else:
+                    answer = await departure.async_board(planner, data)
+                    error = answer.get("error")
+                    if error == PLANNER_NO_STOP:
+                        field = (
+                            departure.CONF_DESTINATION
+                            if "destination" in str(answer.get("detail") or "")
+                            else departure.CONF_ORIGIN
+                        )
+                        errors[field] = "stop_not_found"
+                    elif error == PLANNER_OFF:
+                        return self.async_abort(reason="mavplusz_off")
+                    elif error:
+                        errors["base"] = "cannot_connect"
+                    else:
+                        return self.async_create_entry(title=departure.title(data), data=data, unique_id=key)
+            return self.async_show_form(
+                step_id="user",
+                data_schema=_departure_schema(values),
+                errors=errors,
+            )

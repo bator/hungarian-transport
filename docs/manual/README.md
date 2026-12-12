@@ -247,6 +247,41 @@ drawn route. If the check fails, the previous index stays in use and a
 notification tells you why. For routes that follow the tracks exactly, see
 [MÁV train routes](../timetables.md#máv-train-routes).
 
+### 3.5 Next departure sensors (automations)
+
+From Home Assistant 2025.3 the integration can keep a sensor with the next
+departure between two stops, for automations and notifications. Go to
+**Settings → Devices & services → Hungarian transport** and click **Add next
+departure sensor**. Pick the operator (Volán, MÁV / GYSEV, or a city network
+that mavplusz.hu carries), then type the stops as mavplusz.hu names them:
+`Székesfehérvár, autóbusz-állomás`, `Budapest-Kelenföld`; for a city network
+the town can be left out (`Árkád`). The destination, the look-ahead
+(15–480 minutes, 180 by default) and the lines (comma-separated) are
+optional. The stops are checked with mavplusz.hu before the sensor is saved.
+
+Each sensor is a device of its own with one timestamp sensor: its state is
+the next departure (live when the planner has the delay), and its attributes
+are `line`, `train`, `headsign`, `platform`, `scheduled`, `delay` (minutes),
+`realtime`, `arrival`, `travel_time` (minutes) and `departures`, the next
+five. It asks mavplusz.hu once a minute, through the same limit as the
+cards, and needs the **Ask mavplusz.hu** option on. While mavplusz.hu is busy
+or down, the departures already known stand in for up to 15 minutes; then the
+sensor is unavailable. BKK (Budapest) stops have no such sensor yet.
+
+```yaml
+triggers:
+  - trigger: template
+    value_template: >-
+      {{ ((as_timestamp(states('sensor.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_next_departure'), 0)
+          - as_timestamp(now())) / 60) | int == 15 }}
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        {{ state_attr('sensor.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_next_departure', 'line') }}
+        leaves in 15 minutes.
+```
+
 ---
 
 ## 4. The departure card

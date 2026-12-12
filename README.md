@@ -43,6 +43,10 @@ every screen, step by step, with screenshots.
   for the Volán, city and MÁV boards and for live delays and positions
   (ELVIRA adds MÁV platforms and seat reservations); keeps the timetables
   current, with sensors and optional notifications.
+- **Next departure sensors:** the next departure between two stops as a
+  timestamp sensor, for automations (Volán, MÁV and the city networks
+  mavplusz.hu carries; Home Assistant 2025.3 or newer). See the
+  [manual][manual-en].
 
 ## Install
 
