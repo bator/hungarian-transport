@@ -2,6 +2,11 @@ import { clampMinutesAfter, pad2, tzDow, tzFields, tzShiftYmd } from '../config.
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
 
+/* The city rides of a timetable journey asked of the realtime feeds: from
+   this long ago (a ride under way) to this far ahead. */
+const LIVE_BEHIND_S = 10 * 60;
+const LIVE_AHEAD_S = 3 * 3600;
+
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
      Each leg duration is milliseconds. */
@@ -592,6 +597,10 @@ register({
           /* The trip's stops and shapes.txt route, so the map draws the ride
              along its streets instead of a line between two names. */
           gtfs: timed.trip ? BkkLib.gtfsTripGeo(idx, timed.trip, timed.o, timed.d) : null,
+          /* The trip as the departure card asks the realtime feeds for it
+             (realtime.js), keyed as gtfsDepartures keys its row, so a
+             delay either one learns is the other's too. */
+          live: timed.trip ? BkkLib.cityLegLive(idx, timed) : null,
           fromI: edge.fromI,
           toI: edge.toI,
         });
@@ -624,6 +633,28 @@ register({
       if (beats(timed, first)) first = timed;
     }
     if (!first) return null;
+    /* Live delays of the city rides (the departure card's GTFS-Realtime
+       source, realtime.js) retime the paths before the trains are asked:
+       a late bus reaches the station later. A path whose live times miss
+       one of its own changes is dropped; when every path would be, the
+       timetable's stay as they were. */
+    const live = await BkkLib.liveCityLegs(hass,
+      [].concat(...Array.from(bestAt.values()).map((timed) => timed.legs)));
+    if (live.size) {
+      const kept = new Map();
+      let liveFirst = null;
+      bestAt.forEach((timed, key) => {
+        const next = BkkLib.withLiveCityLegs(timed, live, startSec);
+        if (!next) return;
+        kept.set(key, next);
+        if (beats(next, liveFirst)) liveFirst = next;
+      });
+      if (liveFirst) {
+        bestAt.clear();
+        kept.forEach((timed, key) => bestAt.set(key, timed));
+        first = liveFirst;
+      }
+    }
     let best = first;
     if (!destIsHub) {
       /* A city feed's stop is a station only in its own town: ELVIRA asked
@@ -712,6 +743,7 @@ register({
       if (b && leg.toLat == null) { leg.toLat = b[0]; leg.toLon = b[1]; }
       delete leg.fromI;
       delete leg.toI;
+      delete leg.live;
     });
     const startMs = (legs[0] && legs[0].startMs) || startSec * 1000;
     const endMs = ready * 1000;
@@ -724,6 +756,114 @@ register({
       endMs,
       legs,
     };
+  },
+  /* A timetable city ride's realtime lookup: its row key as the
+     departure card's (gtfsDepartures: route, service day, minute, boarding
+     stop), the realtime descriptor and its timetable times (s). */
+  cityLegLive(idx, timed) {
+    const t = timed.trip;
+    const ps = t[2] || [];
+    const ms = t[3] || [];
+    const board = idx.stops[ps[timed.o]];
+    const op = board ? (idx.ops || [])[board.op] : null;
+    const feed = (op && op.id) || '';
+    if (!feed || !timed.ymd) return null;
+    return {
+      tripId: 'gtfs:' + t[1] + ':' + timed.ymd + ':' + ms[timed.o] + ':' + ps[timed.o],
+      rt: BkkLib.rtGtfsDescriptor(feed, idx, t, timed.o, timed.d, timed.ymd),
+      sched: timed.dep,
+      schedArr: timed.arr,
+    };
+  },
+  /* The live times of the city rides among `legs`, by leg: {startMs,
+     endMs, delay, arrDelay} (s for the delays), for the rides a feed
+     answered. Only rides from ten minutes ago to three hours ahead are
+     asked: a feed has nothing further out, and a chosen time days ahead
+     costs no request. One call per feed, as a departure board's poll. */
+  async liveCityLegs(hass, legs, nowMs) {
+    const out = new Map();
+    if (!hass || !BkkLib.hasRealtime(hass)) return out;
+    const now = Math.floor((nowMs == null ? Date.now() : nowMs) / 1000);
+    const rows = [];
+    const seen = new Map();
+    (legs || []).forEach((leg) => {
+      const lv = leg && !leg.walk && leg.live;
+      if (!lv || !lv.rt || !(lv.sched > 0)) return;
+      if (lv.sched > now + LIVE_AHEAD_S || lv.schedArr < now - LIVE_BEHIND_S) return;
+      /* The same ride in two paths is one trip asked once. */
+      let row = seen.get(lv.tripId);
+      if (!row) {
+        row = {
+          tripId: lv.tripId,
+          source: 'gtfs',
+          rt: lv.rt,
+          sched: lv.sched,
+          dep: lv.sched,
+          delay: 0,
+          travel: Math.max(1, Math.round((lv.schedArr - lv.sched) / 60)),
+          legs: [],
+        };
+        seen.set(lv.tripId, row);
+        rows.push(row);
+      }
+      row.legs.push(leg);
+    });
+    if (!rows.length) return out;
+    try {
+      await BkkLib.attachRealtime(hass, rows, {});
+    } catch (_e) {
+      return out;
+    }
+    rows.forEach((row) => {
+      if (!row.rtDelay) return;
+      const delay = Number(row.delay) || 0;
+      /* The ride's own arrival when the feed gave the alighting stop's
+         delay (applyRealtimeRow moved travel), else the boarding delay
+         carried down the trip. */
+      const arr = row.travelSched != null
+        ? row.dep + Number(row.travel) * 60
+        : row.legs[0].live.schedArr + delay;
+      const hit = {
+        startMs: row.dep * 1000,
+        endMs: Math.max(row.dep + 60, arr) * 1000,
+        delay,
+        arrDelay: Math.max(row.dep + 60, arr) - row.legs[0].live.schedArr,
+      };
+      row.legs.forEach((leg) => out.set(leg, hit));
+    });
+    return out;
+  },
+  /* A timed city path (cityRailJourney's timeCityPath) again with the live
+     times: new legs, the walks and waits between them timed anew. Null
+     when a live ride leaves before the path can be at its stop. */
+  withLiveCityLegs(timed, live, startSec) {
+    let ready = startSec;
+    const legs = [];
+    for (let i = 0; i < timed.legs.length; i++) {
+      const leg = Object.assign({}, timed.legs[i]);
+      if (leg.walk) {
+        leg.startMs = ready * 1000;
+        ready += leg.minutes * 60;
+        leg.endMs = ready * 1000;
+        legs.push(leg);
+        continue;
+      }
+      const hit = live.get(timed.legs[i]);
+      if (hit) {
+        leg.startMs = hit.startMs;
+        leg.endMs = hit.endMs;
+        leg.minutes = Math.max(1, Math.round((hit.endMs - hit.startMs) / 60000));
+        leg.delay = hit.delay;
+        leg.arrDelay = hit.arrDelay;
+      }
+      const dep = Math.round(leg.startMs / 1000);
+      if (dep < ready - 30) return null;
+      const waitMin = Math.round((dep - ready) / 60);
+      leg.waitMin = waitMin >= 1 ? waitMin : 0;
+      ready = Math.round(leg.endMs / 1000);
+      legs.push(leg);
+    }
+    return { path: timed.path, legs, ready };
   },
   /* The ride that gets there first on any of `routes` (one route or a
      list): a slow line leaving now beats a fast one leaving at dawn. */
@@ -768,7 +908,7 @@ register({
           const dep = day.base + ms[o] * 60;
           if (dep < readySec - 30) continue;
           const arr = day.base + ms[d] * 60;
-          if (!best || arr < best.arr || (arr === best.arr && dep > best.dep)) best = { dep, arr, trip: t, o, d };
+          if (!best || arr < best.arr || (arr === best.arr && dep > best.dep)) best = { dep, arr, trip: t, o, d, ymd: day.ymd };
         }
       }
       /* No early stop: yesterday's late trip can lose to an earlier one
