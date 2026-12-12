@@ -677,7 +677,7 @@ export class BKKPlannerCard extends BKKHopCard {
         zoomAnimation: false,
       }).setView(start, 8);
       this._plannerMap = map;
-      addMapTiles(L, map);
+      addMapTiles(L, map, this._hass);
       const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false });
       map.on('click', () => this._openJourneyMap());
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
@@ -838,7 +838,7 @@ export class BKKPlannerCard extends BKKHopCard {
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView(start, 8);
-        addMapTiles(L, map);
+        addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._openingMap = '';
         this._showMapNotice(t(lang, 'mapLeafletFail'));

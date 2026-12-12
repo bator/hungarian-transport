@@ -1,4 +1,4 @@
-import { ASSET_BASE, DEFAULT_MINUTES_AFTER, MAP_TILES, MAP_TILE_FALLBACK_OPTIONS, MAP_TILE_OPTIONS, MAP_TILES_FALLBACK, configDataKey, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
+import { ASSET_BASE, DEFAULT_MINUTES_AFTER, MAP_TILES, MAP_TILE_OPTIONS, MAP_TILE_PROXY_OPTIONS, MAP_TILES_PROXY_PATH, configDataKey, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import { BkkLib } from './lib/core.js';
@@ -8,37 +8,114 @@ import { THEME_CSS, THEME_VAR_KEYS, resolveTheme, themeVars } from './themes.js'
 
 let leafletPromise = null;
 
-/* Tiles failed this many times before any loaded: the tile server is down
-   (or blocked), and the map turns to MAP_TILES_FALLBACK. */
+/* More tiles failed than loaded, this many at least, or fewer than half
+   the map asked for loaded in TILE_WAIT_MS (a server that hangs gives no
+   error for minutes, and one that limps loads a tile in ten): the tile
+   server is down or blocked, and the map turns to Home Assistant's proxy. */
 const TILE_FAIL_SWITCH = 3;
+const TILE_WAIT_MS = 8 * 1000;
+/* The proxy's access token: Home Assistant rotates it every 30 minutes and
+   keeps two live, so one asked for is good for 30 more. */
+const TILE_TOKEN_TTL_MS = 20 * 60 * 1000;
+/* A Home Assistant without the proxy is not asked again for this long. */
+const TILE_TOKEN_RETRY_MS = 10 * 60 * 1000;
 /* Set once OpenStreetMap France's tiles failed on this page: every map
-   after that starts on the fallback. */
+   after that starts on the proxy, where it has one. */
 let tilesFellBack = false;
+let tileToken = null;
+let tileTokenAt = 0;
+let tileTokenFailAt = 0;
+let tileTokenAsk = null;
 
-/* The base tiles of a map: OpenStreetMap France's, or CARTO's once those
-   fail. A map whose tiles never load showed only the route on a blank
-   background. */
-export function addMapTiles(L, map) {
-  const back = tilesFellBack;
-  const layer = L.tileLayer(back ? MAP_TILES_FALLBACK : MAP_TILES, back ? MAP_TILE_FALLBACK_OPTIONS : MAP_TILE_OPTIONS);
+/* The proxy's access token, or null where Home Assistant has no proxy. */
+function mapTilesToken(hass, renew) {
+  const now = Date.now();
+  if (!renew && tileToken && now - tileTokenAt < TILE_TOKEN_TTL_MS) return Promise.resolve(tileToken);
+  if (!renew && !tileToken && tileTokenFailAt && now - tileTokenFailAt < TILE_TOKEN_RETRY_MS) return Promise.resolve(null);
+  const conn = hass && hass.connection;
+  if (!conn || typeof conn.sendMessagePromise !== 'function') return Promise.resolve(null);
+  if (!tileTokenAsk) {
+    tileTokenAsk = conn.sendMessagePromise({ type: 'map_tiles/access_token' })
+      .then((res) => {
+        const tok = res && typeof res.token === 'string' && res.token ? res.token : null;
+        if (!tok) throw new Error('no token');
+        tileToken = tok;
+        tileTokenAt = Date.now();
+        return tok;
+      })
+      .catch(() => {
+        tileTokenFailAt = Date.now();
+        return tileToken && Date.now() - tileTokenAt < 2 * TILE_TOKEN_TTL_MS ? tileToken : null;
+      })
+      .finally(() => { tileTokenAsk = null; });
+  }
+  return tileTokenAsk;
+}
+
+function mapTilesProxyUrl(hass, token) {
+  const auth = hass && hass.auth && hass.auth.data;
+  const base = String((auth && auth.hassUrl) || window.location.origin).replace(/\/+$/, '');
+  return `${base}${MAP_TILES_PROXY_PATH}?token=${encodeURIComponent(token)}`;
+}
+
+/* Home Assistant's proxy layer on the map, its token renewed as it ages
+   and when tiles are refused (a token gone stale while the map sat open). */
+function addProxyTiles(L, map, hass, token) {
+  const layer = L.tileLayer(mapTilesProxyUrl(hass, token), MAP_TILE_PROXY_OPTIONS);
   layer.addTo(map);
-  if (back || !layer || typeof layer.on !== 'function') return layer;
+  if (typeof layer.on !== 'function' || typeof layer.setUrl !== 'function') return layer;
+  let renewing = false;
+  let renewedAt = Date.now();
+  const renew = (force) => {
+    if (renewing || Date.now() - renewedAt < (force ? 30 * 1000 : TILE_TOKEN_TTL_MS)) return;
+    renewing = true;
+    mapTilesToken(hass, force).then((tok) => {
+      renewedAt = Date.now();
+      if (tok && map.hasLayer(layer)) layer.setUrl(mapTilesProxyUrl(hass, tok));
+    }).finally(() => { renewing = false; });
+  };
+  layer.on('tileerror', () => renew(true));
+  layer.on('loading', () => renew(false));
+  return layer;
+}
+
+/* The base tiles of a map: OpenStreetMap France's, or Home Assistant's tile
+   proxy once those fail. A map whose tiles never load showed only the route
+   on a blank background. `hass` is the card's Home Assistant object. */
+export function addMapTiles(L, map, hass) {
+  if (tilesFellBack && tileToken && Date.now() - tileTokenAt < TILE_TOKEN_TTL_MS) {
+    return addProxyTiles(L, map, hass, tileToken);
+  }
+  const layer = L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS);
+  layer.addTo(map);
+  if (!layer || typeof layer.on !== 'function') return layer;
+  let asked = 0;
   let loaded = 0;
   let failed = 0;
+  let timer = null;
+  let switching = false;
+  const fallBack = () => {
+    clearTimeout(timer);
+    if (switching) return;
+    switching = true;
+    mapTilesToken(hass).then((tok) => {
+      /* No proxy (Home Assistant before 2026.9): OpenStreetMap France's
+         tiles stay, and load once their server answers again. */
+      if (!tok || !map.hasLayer(layer)) return;
+      tilesFellBack = true;
+      map.removeLayer(layer);
+      addProxyTiles(L, map, hass, tok);
+    }).catch(() => { /* the map is gone */ });
+  };
+  layer.on('tileloadstart', () => { asked += 1; });
   layer.on('tileload', () => { loaded += 1; });
   layer.on('tileerror', () => {
     failed += 1;
-    if (loaded || failed < TILE_FAIL_SWITCH) return;
-    tilesFellBack = true;
-    /* Not from inside the layer's own event. */
-    setTimeout(() => {
-      try {
-        if (!map.hasLayer(layer)) return;
-        map.removeLayer(layer);
-        L.tileLayer(MAP_TILES_FALLBACK, MAP_TILE_FALLBACK_OPTIONS).addTo(map);
-      } catch (_e) { /* the map is gone */ }
-    }, 0);
+    if (failed >= TILE_FAIL_SWITCH && failed > loaded) fallBack();
   });
+  timer = setTimeout(() => {
+    if (loaded * 2 < asked) fallBack();
+  }, TILE_WAIT_MS);
   return layer;
 }
 
@@ -1295,7 +1372,7 @@ ${this._stopPinCss()}
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView([startLat, startLon], hasGps ? 12 : 8);
-        addMapTiles(L, map);
+        addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._showMapNotice(t(lang, 'mapLeafletFail'));
         return;
