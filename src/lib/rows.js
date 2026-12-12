@@ -331,7 +331,7 @@ register({
     /* The feed's answer on this row, else what it said about the trip on
        an earlier poll (realtime.js). */
     const known = r.rtCanceled == null && r.rtSkipped == null && typeof BkkLib.rtKnownFlags === 'function'
-      ? BkkLib.rtKnownFlags(r.tripId) : null;
+      ? BkkLib.rtKnownFlags(r) : null;
     const canceled = r.rtCanceled != null ? !!r.rtCanceled : !!(known && known.canceled);
     const skipped = !canceled && (r.rtSkipped != null ? !!r.rtSkipped : !!(known && known.skipped));
     return {
