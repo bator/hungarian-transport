@@ -142,7 +142,12 @@ function addProxyTiles(L, map, hass, token, clock) {
     });
   };
   layer.on('tileerror', () => renew(true));
-  layer.on('loading', () => renew(false));
+  layer.on('loading', () => {
+    /* A pan or zoom asks for tiles again: a map that gave up (Home
+       Assistant down for longer than its tries) tries again with them. */
+    if (tries >= TILE_RENEW_TRIES) tries = 0;
+    renew(false);
+  });
   layer.addTo(map);
   return layer;
 }

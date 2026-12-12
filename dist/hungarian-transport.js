@@ -11593,7 +11593,10 @@ function addProxyTiles(L, map, hass, token, clock) {
     });
   };
   layer.on("tileerror", () => renew(true));
-  layer.on("loading", () => renew(false));
+  layer.on("loading", () => {
+    if (tries >= TILE_RENEW_TRIES) tries = 0;
+    renew(false);
+  });
   layer.addTo(map);
   return layer;
 }
