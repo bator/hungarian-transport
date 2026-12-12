@@ -9380,6 +9380,85 @@ check('a named train does not match a headsign it only begins (Tisza, TiszaÃºjvÃ
   pc.remove();
 }
 
+/* The planner's timetable journey follows its rides' live delays while
+   shown: on the countdown tick, once a poll interval (45 s by default),
+   never in a background tab; a journey the live times broke plans "now"
+   again, at most once in two minutes. */
+{
+  const keep = {
+    departures: Lib.departures, planJourney: Lib.planJourney, fillTransitousIfEmpty: Lib.fillTransitousIfEmpty,
+    fillJourneyShapes: Lib.fillJourneyShapes, attachCoachGps: Lib.attachCoachGps, attachRealtime: Lib.attachRealtime,
+    refreshLiveJourneys: Lib.refreshLiveJourneys,
+  };
+  const realNow = Date.now;
+  let off = 0;
+  Date.now = () => realNow() + off;
+  const mkLive = (label) => {
+    const ride = { walk: false, label, color: '009EE3', minutes: 20, from: 'A', to: 'B', startMs: Date.now() + 600e3, endMs: Date.now() + 1800e3 };
+    Object.defineProperty(ride, 'live', { value: { tripId: label }, writable: true, configurable: true });
+    return { durationMin: 20, transfers: 0, walkMin: 0, waitMin: 0, startMs: ride.startMs, endMs: ride.endMs, legs: [ride] };
+  };
+  let plans = 0;
+  let refreshes = 0;
+  let broken = false;
+  const hidden = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  try {
+    Lib.departures = async () => [];
+    Lib.fillTransitousIfEmpty = async () => [];
+    Lib.planJourney = async () => { plans += 1; return mkLive(`LIVEPLAN${plans}`); };
+    Lib.fillJourneyShapes = async () => {};
+    Lib.attachCoachGps = async (_h, rows) => rows || [];
+    Lib.attachRealtime = async () => null;
+    Lib.refreshLiveJourneys = async (_hass, journeys) => {
+      refreshes += 1;
+      if (broken) return { changed: [], broken: journeys.slice() };
+      journeys.forEach((j) => { j.legs[0].delay = 120; });
+      return { changed: journeys.slice(), broken: [] };
+    };
+    const pc = document.createElement('hungarian-transit-stop-card-plan');
+    pc._loadDests = async () => {};
+    pc.hass = { states: {}, language: 'en', services: {} };
+    document.body.appendChild(pc);
+    pc.setConfig({
+      language: 'en', stopId: 'BKK_F00001', stopName: 'A', stopLat: 47.5, stopLon: 19.0,
+      destKey: 'b', destName: 'B', destStopId: 'BKK_F00002', destLat: 47.6, destLon: 19.1,
+    });
+    await settleTicks(10);
+    const tickAt = async (sec) => { off = sec * 1000; pc._tickPaint(); await settleTicks(10); };
+    const seen = [];
+    await tickAt(10);
+    seen.push({ at: 10, refreshes, plans });
+    await tickAt(50);
+    seen.push({ at: 50, refreshes, plans });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    await tickAt(100);
+    seen.push({ at: 100, hidden: true, refreshes, plans });
+    if (hidden) Object.defineProperty(document, 'visibilityState', hidden);
+    else delete document.visibilityState;
+    broken = true;
+    await tickAt(100);
+    seen.push({ at: 100, refreshes, plans });
+    await tickAt(150);
+    seen.push({ at: 150, refreshes, plans });
+    await tickAt(230);
+    seen.push({ at: 230, refreshes, plans });
+    check('the planner retimes its journey every poll while shown, and plans again on a broken one at most every two minutes',
+      plans >= 1
+        && seen[0].refreshes === 0 && seen[0].plans === 1
+        && seen[1].refreshes === 1 && seen[1].plans === 1
+        && seen[2].refreshes === 1
+        && seen[3].refreshes === 2 && seen[3].plans === 2
+        && seen[4].refreshes === 3 && seen[4].plans === 2
+        && seen[5].refreshes === 4 && seen[5].plans === 3,
+      JSON.stringify(seen));
+    pc.remove();
+  } finally {
+    Date.now = realNow;
+    if (hidden) Object.defineProperty(document, 'visibilityState', hidden);
+    Object.assign(Lib, keep);
+  }
+}
+
 /* A "now" planner plans again (the 5-minute tick, a reconnect, Most once
    more): the itinerary on screen stays, with its box and inline map, until
    the new plan lands. In between the card never reads "No upcoming
