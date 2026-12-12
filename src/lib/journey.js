@@ -789,8 +789,8 @@ register({
     };
   },
   /* The live times of the city rides among `legs`, by leg: {startMs,
-     endMs, delay, arrDelay} (s for the delays), for the rides a feed
-     answered. Only rides from ten minutes ago to three hours ahead are
+     endMs, delay, arrDelay} (s for the delays), or {gone} for a ride
+     cancelled or passing its stop by, for the rides a feed answered. Only rides from ten minutes ago to three hours ahead are
      asked: a feed has nothing further out, and a chosen time days ahead
      costs no request. One call per feed, as a departure board's poll. */
   async liveCityLegs(hass, legs, nowMs) {
@@ -833,6 +833,13 @@ register({
       return out;
     }
     rows.forEach((row) => {
+      /* A ride the feed cancelled, or that passes its boarding or
+         alighting stop by, is no ride: its paths are dropped. */
+      if (row.rtCanceled || row.rtSkipped) {
+        const gone = { gone: true };
+        row.legs.forEach((leg) => out.set(leg, gone));
+        return;
+      }
       if (!row.rtDelay) return;
       const delay = Number(row.delay) || 0;
       /* The departure card keys the boarding alone: its row on the board
@@ -870,6 +877,7 @@ register({
         continue;
       }
       const hit = live.get(timed.legs[i]);
+      if (hit && hit.gone) return null;
       if (hit) {
         leg.startMs = hit.startMs;
         leg.endMs = hit.endMs;
