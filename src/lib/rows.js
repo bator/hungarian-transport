@@ -315,7 +315,9 @@ register({
   },
   /* One departure in the shape the card renders: display strings plus the raw
      epoch seconds, so the countdown can tick without refetching. */
-  asRow(r, destName, lang) {
+  /* ctx: the card's stopId and destStopId, for the live feed's skipped-stop
+     mark of a row asked by train number (realtime.js). */
+  asRow(r, destName, lang, ctx) {
     BkkLib.applyRailBadge(r);
     const dep = r.dep;
     let type = String(r.rawType || r.vehicle || 'BUS').toUpperCase();
@@ -328,6 +330,12 @@ register({
     const gps = BkkLib.mapGpsLatLon(lat, lon);
     const hasGps = !!gps;
     const shape = Array.isArray(r.shape) ? r.shape : undefined;
+    /* The feed's answer on this row, else what it said about the trip on
+       an earlier poll (realtime.js). */
+    const known = r.rtCanceled == null && r.rtSkipped == null && typeof BkkLib.rtKnownFlags === 'function'
+      ? BkkLib.rtKnownFlags(r, null, ctx) : null;
+    const canceled = r.rtCanceled != null ? !!r.rtCanceled : !!(known && known.canceled);
+    const skipped = !canceled && (r.rtSkipped != null ? !!r.rtSkipped : !!(known && known.skipped));
     return {
       type: type,
       icon: vehicleIcon(type),
@@ -361,6 +369,8 @@ register({
       model: r.model || '',
       vehicleStatus: r.vehicleStatus || '',
       stopDistancePercent: r.stopDistancePercent,
+      canceled,
+      skipped,
     };
   },
 });
