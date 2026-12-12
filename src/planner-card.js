@@ -1,5 +1,6 @@
 import { DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, refreshSeconds, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
-import { BKKHopCard, NARROW_ROWS_PX, addMapTiles } from './hop-card.js';
+import { BKKHopCard, NARROW_ROWS_PX } from './hop-card.js';
+import { addMapTiles } from './lib/map-tiles.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
 import { BkkLib } from './lib/core.js';
