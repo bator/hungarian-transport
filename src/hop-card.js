@@ -1,8 +1,9 @@
-import { ASSET_BASE, DEFAULT_MINUTES_AFTER, MAP_TILES, MAP_TILE_OPTIONS, configDataKey, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
+import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
+import { addMapTiles } from './lib/map-tiles.js';
 import { BKK_HOP_EDITOR } from './tags.js';
 import { THEME_CSS, THEME_VAR_KEYS, resolveTheme, themeVars } from './themes.js';
 
@@ -1261,7 +1262,7 @@ ${this._stopPinCss()}
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView([startLat, startLon], hasGps ? 12 : 8);
-        L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+        addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._showMapNotice(t(lang, 'mapLeafletFail'));
         return;

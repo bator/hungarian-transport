@@ -274,6 +274,16 @@ export const MAP_TILE_OPTIONS = Object.freeze({
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     + ' &copy; <a href="https://www.openstreetmap.fr/">OpenStreetMap France</a>',
 });
+/* Tiles a map turns to when OpenStreetMap France's fail (its servers are
+   old and do go down): Home Assistant's own tile proxy (the map_tiles
+   integration, HA 2026.9+), which fetches openstreetmap.org's raster tiles
+   for the browser. Home Assistant's pages send no Referer to other sites,
+   so openstreetmap.org cannot be asked directly; CARTO now wants a key. */
+export const MAP_TILES_PROXY_PATH = '/api/map_tiles/raster/{z}/{x}/{y}.png';
+export const MAP_TILE_PROXY_OPTIONS = Object.freeze({
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+});
 export let VOLAN_INDEX_OVERRIDE = '';
 export let CITY_INDEX_OVERRIDE = '';
 export let MAV_INDEX_OVERRIDE = '';
