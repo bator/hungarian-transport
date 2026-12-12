@@ -54,6 +54,8 @@ CONF_DESTINATION = "destination"
 CONF_MINUTES_AFTER = "minutes_after"
 CONF_ROUTES = "routes"
 DEFAULT_MINUTES_AFTER = 180
+# The sensor's name and attributes (entity.sensor.next_departure).
+TRANSLATION_KEY = "next_departure"
 # The operator list's labels (selector.departure_feed in translations/).
 FEED_SELECTOR = "departure_feed"
 
@@ -182,7 +184,7 @@ class NextDepartureSensor(CoordinatorEntity[DepartureCoordinator], SensorEntity)
     """The next departure between a subentry's stops."""
 
     _attr_has_entity_name = True
-    _attr_translation_key = "next_departure"
+    _attr_translation_key = TRANSLATION_KEY
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     def __init__(self, coordinator: DepartureCoordinator, entry: ConfigEntry, subentry_id: str, name: str) -> None:
