@@ -274,6 +274,16 @@ export const MAP_TILE_OPTIONS = Object.freeze({
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     + ' &copy; <a href="https://www.openstreetmap.fr/">OpenStreetMap France</a>',
 });
+/* Tiles a map turns to when OpenStreetMap France's fail (its servers are
+   old and do go down): CARTO's, the ones Home Assistant's own map card uses,
+   which ask no Referer of the browser. */
+export const MAP_TILES_FALLBACK = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+export const MAP_TILE_FALLBACK_OPTIONS = Object.freeze({
+  maxZoom: 20,
+  subdomains: 'abcd',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    + ' &copy; <a href="https://carto.com/attributions">CARTO</a>',
+});
 export let VOLAN_INDEX_OVERRIDE = '';
 export let CITY_INDEX_OVERRIDE = '';
 export let MAV_INDEX_OVERRIDE = '';

@@ -1,4 +1,4 @@
-import { ASSET_BASE, DEFAULT_MINUTES_AFTER, MAP_TILES, MAP_TILE_OPTIONS, configDataKey, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
+import { ASSET_BASE, DEFAULT_MINUTES_AFTER, MAP_TILES, MAP_TILE_FALLBACK_OPTIONS, MAP_TILE_OPTIONS, MAP_TILES_FALLBACK, configDataKey, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import { BkkLib } from './lib/core.js';
@@ -7,6 +7,40 @@ import { BKK_HOP_EDITOR } from './tags.js';
 import { THEME_CSS, THEME_VAR_KEYS, resolveTheme, themeVars } from './themes.js';
 
 let leafletPromise = null;
+
+/* Tiles failed this many times before any loaded: the tile server is down
+   (or blocked), and the map turns to MAP_TILES_FALLBACK. */
+const TILE_FAIL_SWITCH = 3;
+/* Set once OpenStreetMap France's tiles failed on this page: every map
+   after that starts on the fallback. */
+let tilesFellBack = false;
+
+/* The base tiles of a map: OpenStreetMap France's, or CARTO's once those
+   fail. A map whose tiles never load showed only the route on a blank
+   background. */
+export function addMapTiles(L, map) {
+  const back = tilesFellBack;
+  const layer = L.tileLayer(back ? MAP_TILES_FALLBACK : MAP_TILES, back ? MAP_TILE_FALLBACK_OPTIONS : MAP_TILE_OPTIONS);
+  layer.addTo(map);
+  if (back || !layer || typeof layer.on !== 'function') return layer;
+  let loaded = 0;
+  let failed = 0;
+  layer.on('tileload', () => { loaded += 1; });
+  layer.on('tileerror', () => {
+    failed += 1;
+    if (loaded || failed < TILE_FAIL_SWITCH) return;
+    tilesFellBack = true;
+    /* Not from inside the layer's own event. */
+    setTimeout(() => {
+      try {
+        if (!map.hasLayer(layer)) return;
+        map.removeLayer(layer);
+        L.tileLayer(MAP_TILES_FALLBACK, MAP_TILE_FALLBACK_OPTIONS).addTo(map);
+      } catch (_e) { /* the map is gone */ }
+    }, 0);
+  });
+  return layer;
+}
 
 /* Departure board width (the card minus its padding) below which rows switch
    to the two-line phone layout. A 500 px desktop section column stays above it. */
@@ -1261,7 +1295,7 @@ ${this._stopPinCss()}
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView([startLat, startLon], hasGps ? 12 : 8);
-        L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+        addMapTiles(L, map);
       } catch (_e) {
         this._showMapNotice(t(lang, 'mapLeafletFail'));
         return;
