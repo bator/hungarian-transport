@@ -1554,6 +1554,12 @@ var MAP_TILE_OPTIONS = Object.freeze({
   subdomains: "abc",
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://www.openstreetmap.fr/">OpenStreetMap France</a>'
 });
+var MAP_TILES_FALLBACK = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
+var MAP_TILE_FALLBACK_OPTIONS = Object.freeze({
+  maxZoom: 20,
+  subdomains: "abcd",
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+});
 var VOLAN_INDEX_OVERRIDE = "";
 var CITY_INDEX_OVERRIDE = "";
 var MAV_INDEX_OVERRIDE = "";
@@ -11490,6 +11496,33 @@ var BKKHopCardEditor = class extends HTMLElement {
 
 // src/hop-card.js
 var leafletPromise = null;
+var TILE_FAIL_SWITCH = 3;
+var tilesFellBack = false;
+function addMapTiles(L, map) {
+  const back = tilesFellBack;
+  const layer = L.tileLayer(back ? MAP_TILES_FALLBACK : MAP_TILES, back ? MAP_TILE_FALLBACK_OPTIONS : MAP_TILE_OPTIONS);
+  layer.addTo(map);
+  if (back || !layer || typeof layer.on !== "function") return layer;
+  let loaded = 0;
+  let failed = 0;
+  layer.on("tileload", () => {
+    loaded += 1;
+  });
+  layer.on("tileerror", () => {
+    failed += 1;
+    if (loaded || failed < TILE_FAIL_SWITCH) return;
+    tilesFellBack = true;
+    setTimeout(() => {
+      try {
+        if (!map.hasLayer(layer)) return;
+        map.removeLayer(layer);
+        L.tileLayer(MAP_TILES_FALLBACK, MAP_TILE_FALLBACK_OPTIONS).addTo(map);
+      } catch (_e) {
+      }
+    }, 0);
+  });
+  return layer;
+}
 var NARROW_ROWS_PX = 440;
 var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
@@ -12637,7 +12670,7 @@ ${this._stopPinCss()}
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView([startLat, startLon], hasGps ? 12 : 8);
-        L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+        addMapTiles(L, map);
       } catch (_e) {
         this._showMapNotice(t(lang, "mapLeafletFail"));
         return;
@@ -13650,7 +13683,7 @@ var BKKPlannerCard = class extends BKKHopCard {
         zoomAnimation: false
       }).setView(start, 8);
       this._plannerMap = map;
-      L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+      addMapTiles(L, map);
       const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false });
       map.on("click", () => this._openJourneyMap());
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
@@ -13786,7 +13819,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView(start, 8);
-        L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+        addMapTiles(L, map);
       } catch (_e) {
         this._openingMap = "";
         this._showMapNotice(t(lang, "mapLeafletFail"));

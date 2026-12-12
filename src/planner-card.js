@@ -1,5 +1,5 @@
-import { DEFAULT_MINUTES_AFTER, MAP_TILES, MAP_TILE_OPTIONS, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, refreshSeconds, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
-import { BKKHopCard, NARROW_ROWS_PX } from './hop-card.js';
+import { DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, refreshSeconds, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
+import { BKKHopCard, NARROW_ROWS_PX, addMapTiles } from './hop-card.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
 import { BkkLib } from './lib/core.js';
@@ -677,7 +677,7 @@ export class BKKPlannerCard extends BKKHopCard {
         zoomAnimation: false,
       }).setView(start, 8);
       this._plannerMap = map;
-      L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+      addMapTiles(L, map);
       const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false });
       map.on('click', () => this._openJourneyMap());
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
@@ -838,7 +838,7 @@ export class BKKPlannerCard extends BKKHopCard {
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView(start, 8);
-        L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+        addMapTiles(L, map);
       } catch (_e) {
         this._openingMap = '';
         this._showMapNotice(t(lang, 'mapLeafletFail'));
