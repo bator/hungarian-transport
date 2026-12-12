@@ -722,7 +722,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # same proxy: one key, cache and limit for the cards and the sensors.
     domain_data = hass.data.setdefault(DOMAIN, {})
     domain_data[departure.BKK] = bkk_departure.BkkDepartures(proxy)
-    entry.async_on_unload(lambda: domain_data.pop(departure.BKK, None))
+
+    @callback
+    def _drop_bkk() -> None:
+        # Returns nothing: an unload callback's result is awaited.
+        domain_data.pop(departure.BKK, None)
+
+    entry.async_on_unload(_drop_bkk)
 
     # The proxy logs an outage or a rejected key once. A rate limit is the
     # integration's own or FUTÁR's for the key (HTTP 429), and a bad request
