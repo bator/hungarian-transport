@@ -529,10 +529,11 @@ register({
   },
   /* Metres along the shape from a vehicle at `from` on to the stop `to`:
      both projected onto the shape, every pass of each paired in the
-     direction of travel as sliceShapeBetween pairs them (a closed loop runs
-     on over its seam). Null when the vehicle is off the shape (more than
-     SHAPE_VEHICLE_OFF_M from it), the stop is, or the vehicle has passed
-     the stop: no pass of the stop lies ahead of one of the vehicle. */
+     direction of travel. The shape is this trip's one run, so a stop behind
+     the vehicle is passed, also on a closed loop: no run over its seam (the
+     next lap is another trip). Null when the vehicle is off the shape (more
+     than SHAPE_VEHICLE_OFF_M from it), the stop is, or the vehicle has
+     passed the stop: no pass of the stop lies ahead of one of the vehicle. */
   shapeMetersTo(shape, from, to) {
     const pts = BkkLib.validMapShape(shape);
     if (pts.length < 2) return null;
@@ -540,16 +541,13 @@ register({
     const b = BkkLib.finiteLatLon(to && to[0], to && to[1]);
     if (!a || !b) return null;
     const { xy, cum } = BkkLib._shapeMetric(pts);
-    const total = cum[cum.length - 1];
-    const loop = BkkLib._shapeIsLoop(pts, total);
     const vehicles = BkkLib._shapePasses(BkkLib._shapeFeet(xy, cum, a))
       .filter((f) => f.d <= SHAPE_VEHICLE_OFF_M);
     const stops = BkkLib._shapePasses(BkkLib._shapeFeet(xy, cum, b))
       .filter((f) => f.d <= SHAPE_VEHICLE_OFF_M);
     let pick = null;
     vehicles.forEach((pa) => stops.forEach((pb) => {
-      let span = pb.at - pa.at;
-      if (span < 0 && loop) span += total;
+      const span = pb.at - pa.at;
       if (span < 0) return;
       const cost = span + SHAPE_PASS_WEIGHT * (pa.d + pb.d);
       if (!pick || cost < pick.cost) pick = { span, cost };

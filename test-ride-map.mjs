@@ -458,3 +458,16 @@ test('BkkLib.rideMap runs on the sources it is given', async () => {
   assert.equal(got.shape.length, 4);
   assert.equal(f.count('futarShape'), 1);
 });
+
+test('BkkLib.shapeMetersTo: along the route to a stop ahead, none for a passed one', () => {
+  /* A closed loop around a square of about 1.1 km sides, starting and ending
+     at its south-west corner. */
+  const loop = [[47.5, 19.0], [47.5, 19.015], [47.51, 19.015], [47.51, 19.0], [47.5, 19.0]];
+  const stop = [47.5, 19.0075];
+  const ahead = BkkLib.shapeMetersTo(loop, [47.5, 19.002], stop);
+  assert.ok(ahead > 300 && ahead < 500, String(ahead));
+  /* Just past the stop: no lap round to it again. */
+  assert.equal(BkkLib.shapeMetersTo(loop, [47.5, 19.009], stop), null);
+  /* Off the route. */
+  assert.equal(BkkLib.shapeMetersTo(loop, [47.55, 19.05], stop), null);
+});
