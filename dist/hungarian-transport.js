@@ -1554,11 +1554,10 @@ var MAP_TILE_OPTIONS = Object.freeze({
   subdomains: "abc",
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://www.openstreetmap.fr/">OpenStreetMap France</a>'
 });
-var MAP_TILES_FALLBACK = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
-var MAP_TILE_FALLBACK_OPTIONS = Object.freeze({
-  maxZoom: 20,
-  subdomains: "abcd",
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+var MAP_TILES_PROXY_PATH = "/api/map_tiles/raster/{z}/{x}/{y}.png";
+var MAP_TILE_PROXY_OPTIONS = Object.freeze({
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 });
 var VOLAN_INDEX_OVERRIDE = "";
 var CITY_INDEX_OVERRIDE = "";
@@ -11497,30 +11496,98 @@ var BKKHopCardEditor = class extends HTMLElement {
 // src/hop-card.js
 var leafletPromise = null;
 var TILE_FAIL_SWITCH = 3;
+var TILE_WAIT_MS = 8 * 1e3;
+var TILE_TOKEN_TTL_MS = 20 * 60 * 1e3;
+var TILE_TOKEN_RETRY_MS = 10 * 60 * 1e3;
 var tilesFellBack = false;
-function addMapTiles(L, map) {
-  const back = tilesFellBack;
-  const layer = L.tileLayer(back ? MAP_TILES_FALLBACK : MAP_TILES, back ? MAP_TILE_FALLBACK_OPTIONS : MAP_TILE_OPTIONS);
+var tileToken = null;
+var tileTokenAt = 0;
+var tileTokenFailAt = 0;
+var tileTokenAsk = null;
+function mapTilesToken(hass, renew) {
+  const now = Date.now();
+  if (!renew && tileToken && now - tileTokenAt < TILE_TOKEN_TTL_MS) return Promise.resolve(tileToken);
+  if (!renew && !tileToken && tileTokenFailAt && now - tileTokenFailAt < TILE_TOKEN_RETRY_MS) return Promise.resolve(null);
+  const conn = hass && hass.connection;
+  if (!conn || typeof conn.sendMessagePromise !== "function") return Promise.resolve(null);
+  if (!tileTokenAsk) {
+    tileTokenAsk = conn.sendMessagePromise({ type: "map_tiles/access_token" }).then((res) => {
+      const tok = res && typeof res.token === "string" && res.token ? res.token : null;
+      if (!tok) throw new Error("no token");
+      tileToken = tok;
+      tileTokenAt = Date.now();
+      return tok;
+    }).catch(() => {
+      tileTokenFailAt = Date.now();
+      return tileToken && Date.now() - tileTokenAt < 2 * TILE_TOKEN_TTL_MS ? tileToken : null;
+    }).finally(() => {
+      tileTokenAsk = null;
+    });
+  }
+  return tileTokenAsk;
+}
+function mapTilesProxyUrl(hass, token) {
+  const auth = hass && hass.auth && hass.auth.data;
+  const base = String(auth && auth.hassUrl || window.location.origin).replace(/\/+$/, "");
+  return `${base}${MAP_TILES_PROXY_PATH}?token=${encodeURIComponent(token)}`;
+}
+function addProxyTiles(L, map, hass, token) {
+  const layer = L.tileLayer(mapTilesProxyUrl(hass, token), MAP_TILE_PROXY_OPTIONS);
   layer.addTo(map);
-  if (back || !layer || typeof layer.on !== "function") return layer;
+  if (typeof layer.on !== "function" || typeof layer.setUrl !== "function") return layer;
+  let renewing = false;
+  let renewedAt = Date.now();
+  const renew = (force) => {
+    if (renewing || Date.now() - renewedAt < (force ? 30 * 1e3 : TILE_TOKEN_TTL_MS)) return;
+    renewing = true;
+    mapTilesToken(hass, force).then((tok) => {
+      renewedAt = Date.now();
+      if (tok && map.hasLayer(layer)) layer.setUrl(mapTilesProxyUrl(hass, tok));
+    }).finally(() => {
+      renewing = false;
+    });
+  };
+  layer.on("tileerror", () => renew(true));
+  layer.on("loading", () => renew(false));
+  return layer;
+}
+function addMapTiles(L, map, hass) {
+  if (tilesFellBack && tileToken && Date.now() - tileTokenAt < TILE_TOKEN_TTL_MS) {
+    return addProxyTiles(L, map, hass, tileToken);
+  }
+  const layer = L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS);
+  layer.addTo(map);
+  if (!layer || typeof layer.on !== "function") return layer;
+  let asked = 0;
   let loaded = 0;
   let failed = 0;
+  let timer = null;
+  let switching = false;
+  const fallBack = () => {
+    clearTimeout(timer);
+    if (switching) return;
+    switching = true;
+    mapTilesToken(hass).then((tok) => {
+      if (!tok || !map.hasLayer(layer)) return;
+      tilesFellBack = true;
+      map.removeLayer(layer);
+      addProxyTiles(L, map, hass, tok);
+    }).catch(() => {
+    });
+  };
+  layer.on("tileloadstart", () => {
+    asked += 1;
+  });
   layer.on("tileload", () => {
     loaded += 1;
   });
   layer.on("tileerror", () => {
     failed += 1;
-    if (loaded || failed < TILE_FAIL_SWITCH) return;
-    tilesFellBack = true;
-    setTimeout(() => {
-      try {
-        if (!map.hasLayer(layer)) return;
-        map.removeLayer(layer);
-        L.tileLayer(MAP_TILES_FALLBACK, MAP_TILE_FALLBACK_OPTIONS).addTo(map);
-      } catch (_e) {
-      }
-    }, 0);
+    if (failed >= TILE_FAIL_SWITCH && failed > loaded) fallBack();
   });
+  timer = setTimeout(() => {
+    if (loaded * 2 < asked) fallBack();
+  }, TILE_WAIT_MS);
   return layer;
 }
 var NARROW_ROWS_PX = 440;
@@ -12670,7 +12737,7 @@ ${this._stopPinCss()}
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView([startLat, startLon], hasGps ? 12 : 8);
-        addMapTiles(L, map);
+        addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._showMapNotice(t(lang, "mapLeafletFail"));
         return;
@@ -13683,7 +13750,7 @@ var BKKPlannerCard = class extends BKKHopCard {
         zoomAnimation: false
       }).setView(start, 8);
       this._plannerMap = map;
-      addMapTiles(L, map);
+      addMapTiles(L, map, this._hass);
       const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false });
       map.on("click", () => this._openJourneyMap());
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
@@ -13819,7 +13886,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView(start, 8);
-        addMapTiles(L, map);
+        addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._openingMap = "";
         this._showMapNotice(t(lang, "mapLeafletFail"));
