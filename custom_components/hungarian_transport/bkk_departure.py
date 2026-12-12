@@ -25,6 +25,7 @@ know, else the FUTÁR service's codes) and "detail". It never raises.
 """
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
 import re
@@ -67,6 +68,9 @@ TRIPS_KEPT = 512
 # trip-details.json calls one refresh makes at most: a first refresh of a
 # busy board checks the first few trips, the next ones the rest.
 NEW_TRIPS = 12
+# A query made before the proxy is attached (a sensor's first refresh while
+# the integration is still starting) waits for it this long at most.
+ATTACH_WAIT = 30.0
 # Departures this far back are still on the board (as the cards' grace).
 GRACE = 60
 
@@ -256,11 +260,25 @@ def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[st
 class BkkDepartures:
     """The next departure sensors' BKK boards, through the FUTÁR proxy."""
 
-    def __init__(self, proxy: FutarGetter, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, proxy: FutarGetter | None = None, clock: Callable[[], float] = time.time) -> None:
         self._proxy = proxy
+        self._ready = asyncio.Event()
+        if proxy is not None:
+            self._ready.set()
+        self._closed = False
         self._clock = clock
         self._stops: dict[str, tuple[float, list[str]]] = {}
         self._trips: OrderedDict[tuple[str, str, str], tuple[float, bool, int | None]] = OrderedDict()
+
+    def attach(self, proxy: FutarGetter) -> None:
+        """The FUTÁR proxy, once the integration has made it."""
+        self._proxy = proxy
+        self._ready.set()
+
+    def close(self) -> None:
+        """The entry unloads: a query still waiting for the proxy gives up."""
+        self._closed = True
+        self._ready.set()
 
     async def _origin_ids(self, name: str) -> list[str]:
         text = " ".join(str(name or "").split())
@@ -310,6 +328,13 @@ class BkkDepartures:
         routes: Iterable[str] = (),
     ) -> dict[str, Any]:
         empty: dict[str, Any] = {"feed": FEED, "departures": []}
+        if not self._ready.is_set():
+            try:
+                await asyncio.wait_for(self._ready.wait(), ATTACH_WAIT)
+            except TimeoutError:
+                pass
+        if self._proxy is None or self._closed:
+            return {**empty, "error": FUTAR_UNAVAILABLE, "detail": "Hungarian transport is starting or reloading"}
         minutes = max(planner_board.MIN_MINUTES, min(planner_board.MAX_MINUTES, int(minutes)))
         try:
             ids = await self._origin_ids(origin)
@@ -359,7 +384,12 @@ class BkkDepartures:
                 asked += 1
                 try:
                     found = await self._ask_trip(row, origin_ids, dest, frozenset(dest_ids))
-                except FutarError:
+                except FutarError as err:
+                    if not out:
+                        # Whether this trip, the first not yet known, goes
+                        # there is unknown: the next departure is too. The
+                        # error lets the sensor keep its last rows.
+                        return {**empty, **_error(err)}
                     continue
             reaches, travel = found
             if not reaches:
