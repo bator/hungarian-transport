@@ -3,7 +3,7 @@
    fake Home Assistant websocket and a clock that only moves when told. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TILE_FAIL_SWITCH, TILE_RENEW_GAP_MS, TILE_WAIT_MS, addMapTiles, resetMapTiles } from './src/lib/map-tiles.js';
+import { TILE_FAIL_SWITCH, TILE_RENEW_GAP_MS, TILE_RENEW_TRIES, TILE_WAIT_MS, addMapTiles, resetMapTiles } from './src/lib/map-tiles.js';
 
 const flush = async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r));
@@ -201,4 +201,36 @@ test('refused tiles with no new token yet try again after the gap, by themselves
   await flush();
   assert.equal(hass.asks, asked + 1);
   assert.ok(isProxy(proxy, 'tok3'), proxy.url);
+});
+
+test('a map that gave up tries again on the next pan or zoom', async () => {
+  resetMapTiles();
+  const f = fakeLeaflet();
+  const clock = fakeClock();
+  const down = Array.from({ length: TILE_RENEW_TRIES }, () => new Error('down'));
+  const hass = fakeHass(['tok1', ...down, new Error('down'), 'tok9']);
+  addMapTiles(f.L, f.map, hass, clock);
+  clock.advance(TILE_WAIT_MS);
+  await flush();
+  const proxy = onMap(f)[0];
+  proxy.fire('tileerror');
+  await flush();
+  for (let i = 0; i < TILE_RENEW_TRIES + 2; i += 1) {
+    clock.advance(TILE_RENEW_GAP_MS);
+    await flush();
+  }
+  const asked = hass.asks;
+  assert.equal(asked, 1 + TILE_RENEW_TRIES);
+  proxy.fire('tileerror');
+  clock.advance(TILE_RENEW_GAP_MS);
+  await flush();
+  assert.equal(hass.asks, asked, 'gave up');
+  /* Home Assistant is back; the user pans. */
+  proxy.fire('loading');
+  proxy.fire('tileerror');
+  await flush();
+  assert.equal(hass.asks, asked + 1);
+  clock.advance(TILE_RENEW_GAP_MS);
+  await flush();
+  assert.ok(isProxy(proxy, 'tok9'), proxy.url);
 });
