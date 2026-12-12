@@ -1554,6 +1554,11 @@ var MAP_TILE_OPTIONS = Object.freeze({
   subdomains: "abc",
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://www.openstreetmap.fr/">OpenStreetMap France</a>'
 });
+var MAP_TILES_PROXY_PATH = "/api/map_tiles/raster/{z}/{x}/{y}.png";
+var MAP_TILE_PROXY_OPTIONS = Object.freeze({
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+});
 var VOLAN_INDEX_OVERRIDE = "";
 var CITY_INDEX_OVERRIDE = "";
 var MAV_INDEX_OVERRIDE = "";
@@ -3792,9 +3797,9 @@ register({
       return ids;
     };
     const hubs = [];
-    const consider = (state) => {
-      const here = stops[state.at];
-      if (hub(here) && state.cost > 0) hubs.push(state);
+    const consider = (state2) => {
+      const here = stops[state2.at];
+      if (hub(here) && state2.cost > 0) hubs.push(state2);
     };
     starts.forEach((startAt) => {
       board(startAt).filter((bay) => bay === startAt || starts.indexOf(bay) < 0).forEach((bay) => {
@@ -3869,18 +3874,18 @@ register({
       });
     });
     const perStation = /* @__PURE__ */ new Map();
-    const budget = (state) => {
-      const st = stops[state.at];
-      const key = (st && (st.fold || st.name) || String(state.at)) + (state.night ? "|night" : "");
+    const budget = (state2) => {
+      const st = stops[state2.at];
+      const key = (st && (st.fold || st.name) || String(state2.at)) + (state2.night ? "|night" : "");
       const n = perStation.get(key) || 0;
       perStation.set(key, n + 1);
       return n < perHub;
     };
     hubs.sort((a, b) => a.cost - b.cost);
-    const kept = hubs.filter((state) => !state.night && budget(state)).concat(hubs.filter((state) => state.night).sort((a, b) => a.rides - b.rides).filter(budget)).sort((a, b) => a.cost - b.cost);
-    return kept.map((state) => {
+    const kept = hubs.filter((state2) => !state2.night && budget(state2)).concat(hubs.filter((state2) => state2.night).sort((a, b) => a.rides - b.rides).filter(budget)).sort((a, b) => a.cost - b.cost);
+    return kept.map((state2) => {
       const edges = [];
-      for (let step = state; step && step.prev; step = step.prev) {
+      for (let step = state2; step && step.prev; step = step.prev) {
         edges.push({
           walk: !!step.walk,
           route: step.route || "",
@@ -3893,10 +3898,10 @@ register({
         });
       }
       edges.reverse();
-      const hubStop = stops[state.at];
+      const hubStop = stops[state2.at];
       const hubPt = hubStop ? BkkLib.finiteLatLon(hubStop.lat, hubStop.lon) : null;
       return {
-        minutes: state.cost,
+        minutes: state2.cost,
         hubName: hubStop && hubStop.name,
         hubFold: hubStop && hubStop.fold,
         hubLat: hubPt ? hubPt[0] : void 0,
@@ -5279,18 +5284,18 @@ register({
     if (!journey || !Array.isArray(journey.legs)) return Promise.resolve(journey);
     let run = BkkLib._journeyFills.get(journey);
     if (!run) {
-      const state = { failed: false };
-      run = BkkLib._fillJourneyShapes(journey, state).then((done) => {
-        if (state.failed && BkkLib._journeyFills.get(journey) === run) BkkLib._journeyFills.delete(journey);
+      const state2 = { failed: false };
+      run = BkkLib._fillJourneyShapes(journey, state2).then((done) => {
+        if (state2.failed && BkkLib._journeyFills.get(journey) === run) BkkLib._journeyFills.delete(journey);
         return done;
       });
       BkkLib._journeyFills.set(journey, run);
     }
     return run;
   },
-  async _fillJourneyShapes(journey, state) {
+  async _fillJourneyShapes(journey, state2) {
     const fail = () => {
-      if (state) state.failed = true;
+      if (state2) state2.failed = true;
     };
     BkkLib.stitchJourneyLegCoords(journey);
     await Promise.all(journey.legs.map(async (leg) => {
@@ -11488,6 +11493,157 @@ var BKKHopCardEditor = class extends HTMLElement {
   }
 };
 
+// src/lib/map-tiles.js
+var TILE_FAIL_SWITCH = 3;
+var TILE_WAIT_MS = 8 * 1e3;
+var TILE_TOKEN_TTL_MS = 20 * 60 * 1e3;
+var TILE_TOKEN_RETRY_MS = 10 * 60 * 1e3;
+var TILE_RENEW_GAP_MS = 30 * 1e3;
+var TILE_RENEW_TRIES = 5;
+var state = {
+  /* Set once OpenStreetMap France's tiles failed on this page: every map
+     after that starts on the proxy, where it has one. */
+  fellBack: false,
+  token: null,
+  tokenAt: 0,
+  failAt: 0,
+  ask: null
+};
+function mapTilesToken(hass, renew, now = Date.now) {
+  const t0 = now();
+  if (!renew && state.token && t0 - state.tokenAt < TILE_TOKEN_TTL_MS) return Promise.resolve(state.token);
+  if (!renew && !state.token && state.failAt && t0 - state.failAt < TILE_TOKEN_RETRY_MS) return Promise.resolve(null);
+  const conn = hass && hass.connection;
+  if (!conn || typeof conn.sendMessagePromise !== "function") return Promise.resolve(null);
+  if (!state.ask) {
+    let asking;
+    try {
+      asking = Promise.resolve(conn.sendMessagePromise({ type: "map_tiles/access_token" }));
+    } catch (err) {
+      asking = Promise.reject(err);
+    }
+    state.ask = asking.then((res) => {
+      const tok = res && typeof res.token === "string" && res.token ? res.token : null;
+      if (!tok) throw new Error("no token");
+      state.token = tok;
+      state.tokenAt = now();
+      return tok;
+    }).catch(() => {
+      state.failAt = now();
+      return state.token && now() - state.tokenAt < 2 * TILE_TOKEN_TTL_MS ? state.token : null;
+    }).finally(() => {
+      state.ask = null;
+    });
+  }
+  return state.ask;
+}
+function mapTilesProxyUrl(hass, token) {
+  const auth = hass && hass.auth && hass.auth.data;
+  const origin = typeof window !== "undefined" && window.location ? window.location.origin : "";
+  const base = String(auth && auth.hassUrl || origin).replace(/\/+$/, "");
+  return `${base}${MAP_TILES_PROXY_PATH}?token=${encodeURIComponent(token)}`;
+}
+function addProxyTiles(L, map, hass, token, clock) {
+  const layer = L.tileLayer(mapTilesProxyUrl(hass, token), MAP_TILE_PROXY_OPTIONS);
+  if (!layer || typeof layer.on !== "function" || typeof layer.setUrl !== "function") {
+    if (layer) layer.addTo(map);
+    return layer;
+  }
+  let current = token;
+  let urlAt = clock.now();
+  let renewing = false;
+  let triedAt = 0;
+  let tries = 0;
+  let retry = null;
+  const renew = (refused) => {
+    if (renewing || !map.hasLayer(layer)) return;
+    const t0 = clock.now();
+    if (refused) {
+      if (tries >= TILE_RENEW_TRIES) return;
+      const wait = triedAt ? triedAt + TILE_RENEW_GAP_MS - t0 : 0;
+      if (wait > 0) {
+        if (!retry) {
+          retry = clock.setTimeout(() => {
+            retry = null;
+            renew(true);
+          }, wait);
+        }
+        return;
+      }
+      triedAt = t0;
+      tries += 1;
+    } else if (t0 - urlAt < TILE_TOKEN_TTL_MS) {
+      return;
+    }
+    renewing = true;
+    let again = false;
+    mapTilesToken(hass, refused, clock.now).then((tok) => {
+      urlAt = clock.now();
+      if (!map.hasLayer(layer)) return;
+      if (tok && tok !== current) {
+        current = tok;
+        tries = 0;
+        layer.setUrl(mapTilesProxyUrl(hass, tok));
+      } else {
+        again = refused;
+      }
+    }).finally(() => {
+      renewing = false;
+      if (again) renew(true);
+    });
+  };
+  layer.on("tileerror", () => renew(true));
+  layer.on("loading", () => {
+    if (tries >= TILE_RENEW_TRIES) tries = 0;
+    renew(false);
+  });
+  layer.addTo(map);
+  return layer;
+}
+function addMapTiles(L, map, hass, clock) {
+  const c = clock || { now: Date.now, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h) };
+  if (state.fellBack && state.token && c.now() - state.tokenAt < TILE_TOKEN_TTL_MS) {
+    return addProxyTiles(L, map, hass, state.token, c);
+  }
+  const layer = L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS);
+  if (!layer || typeof layer.on !== "function") {
+    if (layer) layer.addTo(map);
+    return layer;
+  }
+  let asked = 0;
+  let loaded = 0;
+  let failed = 0;
+  let timer = null;
+  let switching = false;
+  const fallBack = () => {
+    c.clearTimeout(timer);
+    if (switching) return;
+    switching = true;
+    mapTilesToken(hass, false, c.now).then((tok) => {
+      if (!tok || !map.hasLayer(layer)) return;
+      state.fellBack = true;
+      map.removeLayer(layer);
+      addProxyTiles(L, map, hass, tok, c);
+    }).catch(() => {
+    });
+  };
+  layer.on("tileloadstart", () => {
+    asked += 1;
+  });
+  layer.on("tileload", () => {
+    loaded += 1;
+  });
+  layer.on("tileerror", () => {
+    failed += 1;
+    if (failed >= TILE_FAIL_SWITCH && failed > loaded) fallBack();
+  });
+  layer.addTo(map);
+  timer = c.setTimeout(() => {
+    if (loaded * 2 < asked) fallBack();
+  }, TILE_WAIT_MS);
+  return layer;
+}
+
 // src/hop-card.js
 var leafletPromise = null;
 var NARROW_ROWS_PX = 440;
@@ -12637,7 +12793,7 @@ ${this._stopPinCss()}
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView([startLat, startLon], hasGps ? 12 : 8);
-        L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+        addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._showMapNotice(t(lang, "mapLeafletFail"));
         return;
@@ -13007,7 +13163,7 @@ ${this._stopPinCss()}
       if (!this._runs.stale(gen)) this._reloadActive = false;
       return;
     }
-    const state = this._boardState || (this._boardState = { viaFutarUntil: 0 });
+    const state2 = this._boardState || (this._boardState = { viaFutarUntil: 0 });
     const current = () => !this._runs.stale(gen);
     const show = (board) => {
       if (!current()) return;
@@ -13026,7 +13182,7 @@ ${this._stopPinCss()}
     const run = () => BkkLib.nextBoard({
       ctx: this._ctx,
       mode,
-      state,
+      state: state2,
       board: () => ({
         rows: this._rawRows,
         banner: this._err,
@@ -13650,7 +13806,7 @@ var BKKPlannerCard = class extends BKKHopCard {
         zoomAnimation: false
       }).setView(start, 8);
       this._plannerMap = map;
-      L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+      addMapTiles(L, map, this._hass);
       const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false });
       map.on("click", () => this._openJourneyMap());
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
@@ -13786,7 +13942,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       let map;
       try {
         map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView(start, 8);
-        L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS).addTo(map);
+        addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._openingMap = "";
         this._showMapNotice(t(lang, "mapLeafletFail"));

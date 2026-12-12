@@ -886,8 +886,9 @@ check('vehicleLoc empty strings are not GPS',
   check('asRow 0,0 is not live GPS',
     painted.hasGps === false && painted.lat == null && painted.lon == null);
 }
-check('basemap is OSM France without an API key',
-  src.includes('tile.openstreetmap.fr/osmfr/') && !/cartocdn|carto\.com|\?key=/.test(src));
+check('basemap is OSM France, Home Assistant\'s tile proxy as its fallback, no CARTO, no API key',
+  src.includes('tile.openstreetmap.fr/osmfr/') && src.includes('/api/map_tiles/raster/')
+  && src.includes("on('tileerror'") && !/cartocdn|carto\.com|\?key=|api_key=/.test(src));
 
 const mapped = document.createElement('hungarian-transport-card');
 document.body.appendChild(mapped);
