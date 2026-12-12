@@ -1647,8 +1647,8 @@ var I18N = {
     apiKeyShow: "Mutat",
     apiKeyHide: "Elrejt",
     apiKeyIntegration: "A BKK API kulcsot a Hungarian transport integráció adja.",
-    apiKeyBorrowed: "A BKK API kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult: tedd át a Hungarian transport integrációba.",
-    apiKeyDeprecated: "A kártyán megadott kulcs elavult: minden bejelentkezett Home Assistant-felhasználó kiolvashatja az irányítópult beállításaiból, és a kérés címében megy a BKK-nak. Add meg inkább a Hungarian transport integrációban, és töröld innen.",
+    apiKeyBorrowed: "A BKK API kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: tedd át a Hungarian transport integrációba.",
+    apiKeyDeprecated: "A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: minden bejelentkezett Home Assistant-felhasználó kiolvashatja az irányítópult beállításaiból, és a kérés címében megy a BKK-nak. Add meg inkább a Hungarian transport integrációban, és töröld innen.",
     nameLabel: "Név (opcionális)",
     namePlaceholder: "Hungarian transport",
     cardTitle: "Hungarian transport",
@@ -1696,6 +1696,7 @@ var I18N = {
     mapWaiting: "Vár az indulásra (menetrend)",
     mapNoGps: "Nincs élő GPS",
     mapUntilStop: (n) => `Megállóig: ${n}%`,
+    mapToBoard: (d) => `Megállódig: ${d}`,
     mapExpected: (hm) => `Várható: ${hm}`,
     mapExpectedVs: (pair) => `Várható: ${pair[0]} (menetrend ${pair[1]})`,
     mapFootFallback: "Jármű a térképen",
@@ -1863,8 +1864,8 @@ var I18N = {
     apiKeyShow: "Show",
     apiKeyHide: "Hide",
     apiKeyIntegration: "The BKK API key comes from the Hungarian transport integration.",
-    apiKeyBorrowed: "The BKK API key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated: move it into the Hungarian transport integration.",
-    apiKeyDeprecated: "A key on the card is deprecated: every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter it in the Hungarian transport integration instead and remove it here.",
+    apiKeyBorrowed: "The BKK API key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated and will be removed in 2.0: move it into the Hungarian transport integration.",
+    apiKeyDeprecated: "A key on the card is deprecated and will be removed in 2.0: every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter it in the Hungarian transport integration instead and remove it here.",
     nameLabel: "Name (optional)",
     namePlaceholder: "Hungarian transport",
     cardTitle: "Hungarian transport",
@@ -1912,6 +1913,7 @@ var I18N = {
     mapWaiting: "Waiting to depart (timetable)",
     mapNoGps: "No live GPS",
     mapUntilStop: (n) => `To stop: ${n}%`,
+    mapToBoard: (d) => `To your stop: ${d}`,
     mapExpected: (hm) => `Due: ${hm}`,
     mapExpectedVs: (pair) => `Due: ${pair[0]} (scheduled ${pair[1]})`,
     mapFootFallback: "Vehicle on the map",
@@ -4636,6 +4638,7 @@ var SHAPE_LOOP_RATIO = 25;
 var SHAPE_PASS_M = 80;
 var SHAPE_PASS_WEIGHT = 4;
 var SHAPE_STOP_OFF_M = 1500;
+var SHAPE_VEHICLE_OFF_M = 300;
 var SHAPE_WAIT_AHEAD_S = 20 * 60;
 register({
   hm(ts) {
@@ -5137,6 +5140,33 @@ register({
     }
     return { xy, cum };
   },
+  /* Metres along the shape from a vehicle at `from` on to the stop `to`:
+     both projected onto the shape, every pass of each paired in the
+     direction of travel as sliceShapeBetween pairs them (a closed loop runs
+     on over its seam). Null when the vehicle is off the shape (more than
+     SHAPE_VEHICLE_OFF_M from it), the stop is, or the vehicle has passed
+     the stop: no pass of the stop lies ahead of one of the vehicle. */
+  shapeMetersTo(shape, from, to) {
+    const pts = BkkLib.validMapShape(shape);
+    if (pts.length < 2) return null;
+    const a = BkkLib.finiteLatLon(from && from[0], from && from[1]);
+    const b = BkkLib.finiteLatLon(to && to[0], to && to[1]);
+    if (!a || !b) return null;
+    const { xy, cum } = BkkLib._shapeMetric(pts);
+    const total = cum[cum.length - 1];
+    const loop = BkkLib._shapeIsLoop(pts, total);
+    const vehicles = BkkLib._shapePasses(BkkLib._shapeFeet(xy, cum, a)).filter((f) => f.d <= SHAPE_VEHICLE_OFF_M);
+    const stops = BkkLib._shapePasses(BkkLib._shapeFeet(xy, cum, b)).filter((f) => f.d <= SHAPE_VEHICLE_OFF_M);
+    let pick = null;
+    vehicles.forEach((pa) => stops.forEach((pb) => {
+      let span = pb.at - pa.at;
+      if (span < 0 && loop) span += total;
+      if (span < 0) return;
+      const cost = span + SHAPE_PASS_WEIGHT * (pa.d + pb.d);
+      if (!pick || cost < pick.cost) pick = { span, cost };
+    }));
+    return pick ? pick.span : null;
+  },
   /* Where a vehicle is by its timetable: between the last stop it has left
      and the next one, as far along that run as the time has gone, measured
      along the shape (both stops projected onto it, the passes paired in the
@@ -5405,7 +5435,7 @@ register({
     if (BkkLib._warnedCardKey || !cfg || typeof cfg.apiKey !== "string" || !cfg.apiKey.trim()) return false;
     BkkLib._warnedCardKey = true;
     try {
-      console.warn("Hungarian transport: the card-level apiKey is deprecated. Every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter the key in the Hungarian transport integration instead and remove apiKey from the card.");
+      console.warn("Hungarian transport: the card-level apiKey is deprecated and will be removed in 2.0. Every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter the key in the Hungarian transport integration instead and remove apiKey from the card.");
     } catch (_e) {
     }
     return true;
@@ -11465,6 +11495,7 @@ var leafletPromise = null;
 var NARROW_ROWS_PX = 440;
 var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
+var MAP_AT_STOP_M = 50;
 var HEAD_BADGES_MAX = 4;
 var BKKHopCard = class extends HTMLElement {
   constructor() {
@@ -12455,7 +12486,7 @@ ${this._stopPinCss()}
         .ht-map-canvas .leaflet-marker-pane{z-index:600}
     `;
   }
-  _mapFootText(row, hasShape, hasGps, estimated, lang, hasBoard, hasAlight) {
+  _mapFootText(row, hasShape, hasGps, estimated, lang, hasBoard, hasAlight, toBoardM) {
     const bits = [];
     if (hasShape) bits.push(t(lang, "mapFullRoute"));
     if (hasBoard) bits.push("● " + t(lang, "mapBoardStop"));
@@ -12464,6 +12495,9 @@ ${this._stopPinCss()}
     else if (estimated === "waiting") bits.push(t(lang, "mapWaiting"));
     else if (estimated) bits.push(t(lang, "mapEstPos"));
     else if (hasShape) bits.push(t(lang, "mapNoGps"));
+    if (Number.isFinite(toBoardM) && toBoardM >= MAP_AT_STOP_M) {
+      bits.push(t(lang, "mapToBoard", this._mapDistanceText(toBoardM, lang)));
+    }
     if (row.stopDistancePercent != null && row.stopDistancePercent !== "") {
       bits.push(t(lang, "mapUntilStop", row.stopDistancePercent));
     }
@@ -12865,10 +12899,33 @@ ${this._stopPinCss()}
     const foot = this._mapOverlay && this._mapOverlay.querySelector(".ht-map-foot");
     if (foot) foot.textContent = this._mapFoot(row, st, lang);
   }
+  /* How far the vehicle on the map still has to go along the route to the
+     boarding stop; null when it has passed it, or nothing places it. */
+  _mapToBoardMeters(st) {
+    const geo = this._mapGeo;
+    if (!st.hasPosition || !geo || !geo.board || !this._mapMarker || typeof this._mapMarker.getLatLng !== "function") return null;
+    const at = this._mapMarker.getLatLng();
+    if (!at) return null;
+    return BkkLib.shapeMetersTo(geo.shape, [at.lat, at.lng], geo.board);
+  }
+  _mapDistanceText(m, lang) {
+    if (m < 1e3) return `${Math.round(m / 10) * 10} m`;
+    const km = (m / 1e3).toFixed(m < 1e4 ? 1 : 0);
+    return `${lang === "hu" ? km.replace(".", ",") : km} km`;
+  }
   _mapFoot(row, st, lang) {
     if (!st.hasShape && !st.hasBoard && !st.hasPosition) return t(lang, "mapNothingToShow");
     if (!st.hasShape) return t(lang, "mapNoGeometry");
-    const text = this._mapFootText(row, st.hasShape, st.hasGps, st.estimated, lang, st.hasBoard, st.hasAlight);
+    const text = this._mapFootText(
+      row,
+      st.hasShape,
+      st.hasGps,
+      st.estimated,
+      lang,
+      st.hasBoard,
+      st.hasAlight,
+      this._mapToBoardMeters(st)
+    );
     return st.approx ? t(lang, "mapApproxLine") + " · " + text : text;
   }
   /* A poll moves the vehicle on the open map, and puts it there once GPS

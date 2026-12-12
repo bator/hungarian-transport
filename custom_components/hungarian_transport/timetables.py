@@ -25,7 +25,7 @@ import re
 import stat
 import zlib
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,11 @@ POLL_INTERVAL = timedelta(minutes=30)
 # [times], ...]; no other array in them starts with an integer and a string.
 TRIP_RE = re.compile(rb'\[\d{1,9},"')
 TRIP_OVERLAP = 16
+# A MÁV feed_version names its date as eight digits ("20261022.M2ChangeID");
+# one that writes it ISO style ("2026-11-01") still gives the sensor its date.
+# Only for the sensor: the update rules (served_index.feed_date) leave such a
+# feed undated.
+ISO_DATE_RE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 # The stop table "s" comes before the calendars "c"; this much of the head
 # is kept at most while looking for it.
 STOPS_KEY = b'"s":['
@@ -73,6 +78,20 @@ def _utc(timestamp: float) -> datetime:
     return datetime.fromtimestamp(timestamp, tz=timezone.utc)
 
 
+def _feed_day(feed: str | None) -> date | None:
+    """The date the feed_version names: eight digits, else an ISO date."""
+    day = served_index.feed_date(feed)
+    if day is not None:
+        return day
+    match = ISO_DATE_RE.search(feed or "")
+    if match is None:
+        return None
+    try:
+        return date.fromisoformat(match.group())
+    except ValueError:
+        return None
+
+
 def read_mav(path: Path) -> dict[str, Any] | None:
     """The served MÁV index: feed, trains, lines, fitted share; None when
     it is missing or does not read."""
@@ -89,7 +108,7 @@ def read_mav(path: Path) -> dict[str, Any] | None:
     lines = index.get("l") if isinstance(index.get("l"), dict) else {}
     return {
         "feed": feed,
-        "date": served_index.feed_date(feed),
+        "date": _feed_day(feed),
         "trains": len(numbers),
         "lines": len(lines),
         "fitted_share": round(mav_index.fitted_share(index), 4),

@@ -540,9 +540,11 @@ utcát házszámmal, települést vagy helyet.
 
 ![Új, üres tervező](images/hu/planner-new.webp)
 
-A találatok zárójelben a települést is mutatják, a címeket és a helyeket
-pedig külön jelölik. Így a különböző városok azonos nevű megállói nem
-keverednek:
+A találatok a települést is mutatják, a címeket és a helyeket pedig külön
+jelölik. Így a különböző városok azonos nevű megállói nem keverednek. A
+városi megállóknál és a térképes találatoknál a település zárójelben áll
+(„Kossuth tér (Pécs)”), a Volán-megállók a saját nevüket viszik, amely a
+településsel kezdődik („Abony, Kossuth tér”):
 
 ![A „Fő tér” keresése sok település főterét hozza](images/hu/planner-search.webp)
 
