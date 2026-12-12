@@ -1,0 +1,71 @@
+name: Commit identity
+
+# Commits in this repository are authored by bator only. An agent session
+# can fall back to its own git identity or add co-author trailers (for
+# example when it starts outside the clone, so .claude/settings.json and its
+# SessionStart hook do not load). Fail when a new commit is authored or
+# committed as an Anthropic address, or names Claude in a Co-Authored-By or
+# Claude-Session trailer.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    name: No agent attribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check new commits
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          known() { [ -n "$1" ] && git cat-file -e "$1^{commit}" 2>/dev/null; }
+          if [ "$EVENT" = pull_request ]; then
+            if ! known "$BASE" || ! known "$HEAD"; then
+              echo "::error::Base $BASE or head $HEAD is not in the fetched history; merge main into the branch and push again."
+              exit 1
+            fi
+            range="$BASE..$HEAD"
+          elif known "$BEFORE"; then
+            range="$BEFORE..$AFTER"
+          else
+            # First push, or a force push whose old tip is gone: check all of main.
+            range="$AFTER"
+          fi
+          commits=$(git rev-list "$range")
+          bad=0
+          for c in $commits; do
+            who=$(git log -1 --format='%an <%ae> / %cn <%ce>' "$c")
+            case "$who" in
+              *@anthropic.com*)
+                echo "::error::$c is authored or committed as $who"
+                bad=1
+                ;;
+            esac
+            msg=$(git log -1 --format='%B' "$c")
+            if grep -i -q -E '^(co-authored-by: .*(claude|@anthropic\.com)|claude-session:)' <<<"$msg"; then
+              echo "::error::$c carries a Claude Co-Authored-By or Claude-Session trailer"
+              bad=1
+            fi
+          done
+          if [ "$bad" = 1 ]; then
+            echo "Rewrite these commits as crusand <524007+bator@users.noreply.github.com> without the trailers."
+            exit 1
+          fi
+          echo "All commits in $range are bator's."
