@@ -382,8 +382,10 @@ or destination stop by) keeps its line and headsign, its timetable time is
 struck through, and **Not stopping** (*Nem áll meg*) takes the countdown's
 place. Neither claims a delay. The mark comes from the feed or the planner
 whatever other live data the row has (FUTÁR, ELVIRA, the planner board), is
-kept per trip for three minutes so the next poll's rows show it from their
-first paint, and an answer without it clears it.
+kept for three minutes so the next poll's rows show it from their first
+paint (a cancellation per trip, a skipped stop per trip and the card's
+boarding and destination stops, since another card's destination on the
+same departure is another answer), and an answer without it clears it.
 
 ### Precedence
 
