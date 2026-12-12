@@ -1,0 +1,210 @@
+"""BKK's next departure boards (bkk_departure.py): FUTÁR's stops by name,
+its board, and the destination from each trip's stops."""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from custom_components.hungarian_transport import bkk_departure as bkk, departure
+from custom_components.hungarian_transport.futar import FutarError, FutarRateLimited
+from custom_components.hungarian_transport.responses import (
+    FUTAR_RATE_LIMITED,
+    FUTAR_UNAVAILABLE,
+    PLANNER_NO_STOP,
+)
+
+NOW = 1_800_000_000
+AREA = "BKK_CSF00940"
+POLE = "BKK_F00941"
+
+SEARCH_STOPS = {
+    POLE: {"id": POLE, "name": "Móricz Zsigmond körtér M", "parentStationId": AREA, "type": "TRAM"},
+    "BKK_F00942": {"id": "BKK_F00942", "name": "Móricz Zsigmond körtér M", "parentStationId": AREA, "type": "BUS"},
+    "BKK_F09999": {"id": "BKK_F09999", "name": "Móricz Zsigmond körtér", "type": "BUS"},
+    "BKK_005510": {"id": "BKK_005510", "name": "Móricz Zsigmond körtér M", "type": "RAIL"},
+    "volan_1": {"id": "volan_1", "name": "Móricz Zsigmond körtér M", "type": "COACH"},
+    "BKK_F01111": {"id": "BKK_F01111", "name": "Kosztolányi Dezső tér", "parentStationId": "BKK_CSF01110"},
+}
+
+
+def _st(trip: str, offset_min: float, delay_s: int | None = None, stop: str = POLE) -> dict[str, Any]:
+    sched = NOW + int(offset_min * 60)
+    st: dict[str, Any] = {"tripId": trip, "stopId": stop, "departureTime": sched, "stopHeadsign": "Head"}
+    if delay_s is not None:
+        st["predictedDepartureTime"] = sched + delay_s
+    return st
+
+
+def _board(*times: dict[str, Any]) -> dict[str, Any]:
+    routes = {
+        "BKK_3060": {"id": "BKK_3060", "shortName": "6", "type": "TRAM"},
+        "BKK_0070": {"id": "BKK_0070", "shortName": "7", "type": "BUS"},
+        "BKK_H5": {"id": "BKK_H5", "shortName": "S5", "type": "RAIL"},
+    }
+    trips = {
+        "t6a": {"routeId": "BKK_3060", "tripHeadsign": "Széll Kálmán tér M"},
+        "t6b": {"routeId": "BKK_3060", "tripHeadsign": "Széll Kálmán tér M"},
+        "t7": {"routeId": "BKK_0070", "tripHeadsign": "Bosnyák tér"},
+        "train": {"routeId": "BKK_H5", "tripHeadsign": "Szentendre"},
+    }
+    return {
+        "data": {
+            "entry": {"stopId": AREA, "stopTimes": list(times)},
+            "references": {
+                "routes": routes,
+                "trips": trips,
+                "stops": {POLE: {"id": POLE, "platformCode": "A"}},
+            },
+        }
+    }
+
+
+def _trip(*names: str, start_min: float = 0, origin: int = 0) -> dict[str, Any]:
+    """A trip's details: its stops named names, 3 minutes apart, the one at
+    index origin the board's pole, leaving start_min from NOW."""
+    ids = [POLE if i == origin else f"s{i}" for i in range(len(names))]
+    stops = {sid: {"id": sid, "name": name} for sid, name in zip(ids, names)}
+    times = []
+    for i, sid in enumerate(ids):
+        at = NOW + int((start_min + 3 * (i - origin)) * 60)
+        times.append({"stopId": sid, "arrivalTime": at, "departureTime": at})
+    return {"data": {"entry": {"stopTimes": times}, "references": {"stops": stops}}}
+
+
+class FakeProxy:
+    def __init__(self, answers: dict[tuple[str, str], Any]) -> None:
+        self.answers = answers
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def get(self, path: str, params: dict[str, Any]) -> dict:
+        self.calls.append((path, dict(params)))
+        key = (path, str(params.get("query") or params.get("stopId") or params.get("tripId")))
+        answer = self.answers.get(key, {"data": {"references": {}}})
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def _proxy(board: dict[str, Any], **trips: dict[str, Any]) -> FakeProxy:
+    answers: dict[tuple[str, str], Any] = {
+        (bkk.SEARCH, "Móricz Zsigmond körtér M"): {"data": {"references": {"stops": SEARCH_STOPS}}},
+        (bkk.SEARCH, "Kosztolányi Dezső tér"): {"data": {"references": {"stops": SEARCH_STOPS}}},
+        (bkk.BOARD, AREA): board,
+    }
+    answers.update({(bkk.TRIP, tid): details for tid, details in trips.items()})
+    return FakeProxy(answers)
+
+
+def test_a_name_keeps_bkk_stops_of_exactly_that_name_by_area() -> None:
+    assert bkk.matching_stops(SEARCH_STOPS.values(), "móricz zsigmond KÖRTÉR m") == [AREA]
+    # Without the " M": the exact one first, else the metro's.
+    assert bkk.matching_stops(SEARCH_STOPS.values(), "Móricz Zsigmond körtér") == ["BKK_F09999"]
+    stops = [s for s in SEARCH_STOPS.values() if s["id"] != "BKK_F09999"]
+    assert bkk.matching_stops(stops, "Móricz Zsigmond körtér") == [AREA]
+    assert bkk.matching_stops(SEARCH_STOPS.values(), "Móricz") == []
+
+
+async def test_the_board_without_destination() -> None:
+    proxy = _proxy(_board(_st("t6b", 9), _st("t6a", 3, 120), _st("t6a", 3), _st("train", 1), _st("t7", -5), _st("t7", 500)))
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 180, limit=10)
+    assert [r["trip_id"] for r in answer["departures"]] == ["t6a", "t6b"]
+    first = answer["departures"][0]
+    assert first["route"] == "6" and first["headsign"] == "Széll Kálmán tér M"
+    assert first["dep"] == NOW + 300 and first["sched"] == NOW + 180 and first["delay"] == 120
+    assert first["realtime"] is True and first["platform"] == "A"
+    assert answer["departures"][1]["realtime"] is False
+    board_call = next(params for path, params in proxy.calls if path == bkk.BOARD)
+    assert board_call["stopId"] == AREA and board_call["minutesAfter"] == "180"
+    # The lines to keep.
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 180, limit=10, routes=["7"])
+    assert answer["departures"] == []
+    # The name is looked up once.
+    assert sum(path == bkk.SEARCH for path, _ in proxy.calls) == 1
+
+
+async def test_a_stop_id_is_asked_as_it_is() -> None:
+    proxy = _proxy(_board(_st("t6a", 3)))
+    proxy.answers[(bkk.BOARD, POLE)] = _board(_st("t6a", 3))
+    answer = await bkk.BkkDepartures(proxy, clock=lambda: NOW).query(" bkk_f00941 ", None, 60, limit=5)
+    assert [r["trip_id"] for r in answer["departures"]] == ["t6a"]
+    assert [path for path, _ in proxy.calls] == [bkk.BOARD]
+
+
+async def test_the_destination_keeps_trips_that_stop_there_later() -> None:
+    proxy = _proxy(
+        _board(_st("t6a", 3), _st("t6b", 9), _st("t7", 5)),
+        t6a=_trip("Móricz Zsigmond körtér M", "Fehérvári út", "Kosztolányi Dezső tér", start_min=3),
+        t6b=_trip("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", start_min=9),
+        # It passes the destination before the origin only.
+        t7=_trip("Kosztolányi Dezső tér", "Móricz Zsigmond körtér M", "Bosnyák tér", start_min=5, origin=1),
+    )
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", 60, limit=10)
+    rows = answer["departures"]
+    assert [r["trip_id"] for r in rows] == ["t6a", "t6b"]
+    assert rows[0]["travel"] == 6 and rows[0]["arrival"] == rows[0]["dep"] + 360
+    assert rows[1]["travel"] == 3
+    # The trips' stops are kept: a second refresh asks for the board only.
+    before = len(proxy.calls)
+    await boards.query("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", 60, limit=10)
+    assert [path for path, _ in proxy.calls[before:]] == [bkk.BOARD]
+
+
+async def test_unknown_stops_and_failures() -> None:
+    proxy = _proxy(_board())
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Nincs ilyen", None, 60, limit=5)
+    assert answer["error"] == PLANNER_NO_STOP and "origin" in answer["detail"]
+    answer = await boards.query("Móricz Zsigmond körtér M", "Nincs ilyen", 60, limit=5)
+    assert answer["error"] == PLANNER_NO_STOP and "destination" in answer["detail"]
+
+    proxy.answers[(bkk.BOARD, AREA)] = FutarError("down")
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 60, limit=5)
+    assert answer == {"feed": "bkk", "departures": [], "error": FUTAR_UNAVAILABLE, "detail": "down"}
+    proxy.answers[(bkk.BOARD, AREA)] = FutarRateLimited("busy")
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 60, limit=5)
+    assert answer["error"] == FUTAR_RATE_LIMITED
+
+
+@pytest.mark.parametrize("error", [FUTAR_RATE_LIMITED, FUTAR_UNAVAILABLE])
+def test_a_busy_futar_keeps_the_last_rows(error) -> None:
+    assert error in departure.PASSING_ERRORS
+    assert departure.FEED_BKK in departure.FEED_OPTIONS
+
+
+async def test_a_failed_trip_before_the_first_match_is_an_error() -> None:
+    proxy = _proxy(
+        _board(_st("t6a", 3), _st("t6b", 9)),
+        t6a=FutarError("timeout"),
+        t6b=_trip("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", start_min=9),
+    )
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", 60, limit=10)
+    # Not t6b as the next one: t6a, earlier, may go there too.
+    assert answer["error"] == FUTAR_UNAVAILABLE and answer["departures"] == []
+    # One failing after a match only shortens the list.
+    proxy.answers[(bkk.TRIP, "t6a")] = _trip("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", start_min=3)
+    proxy.answers[(bkk.TRIP, "t6b")] = FutarError("timeout")
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", 60, limit=10)
+    assert "error" not in answer and [r["trip_id"] for r in answer["departures"]] == ["t6a"]
+
+
+async def test_a_query_waits_for_the_proxy() -> None:
+    import asyncio
+
+    boards = bkk.BkkDepartures(clock=lambda: NOW)
+    task = asyncio.ensure_future(boards.query("Móricz Zsigmond körtér M", None, 60, limit=5))
+    await asyncio.sleep(0)
+    assert not task.done()
+    boards.attach(_proxy(_board(_st("t6a", 3))))
+    answer = await task
+    assert [r["trip_id"] for r in answer["departures"]] == ["t6a"]
+
+    closed = bkk.BkkDepartures(clock=lambda: NOW)
+    task = asyncio.ensure_future(closed.query("Móricz Zsigmond körtér M", None, 60, limit=5))
+    await asyncio.sleep(0)
+    closed.close()
+    assert (await task)["error"] == FUTAR_UNAVAILABLE

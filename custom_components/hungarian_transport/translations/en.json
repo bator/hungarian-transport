@@ -197,6 +197,7 @@
     },
     "departure_feed": {
       "options": {
+        "bkk": "BKK (Budapest, FUTÁR)",
         "volan": "Volán (coaches and Volánbusz town networks)",
         "miskolc": "Miskolc (MVK)",
         "pecs": "Pécs",
@@ -475,7 +476,7 @@
       "step": {
         "user": {
           "title": "Next departure sensor",
-          "description": "A sensor with the next departure between two stops, from mavplusz.hu (MÁV's journey planner), for automations. Name the stops as mavplusz.hu does, e.g. \"Székesfehérvár, autóbusz-állomás\" or \"Budapest-Kelenföld\".",
+          "description": "A sensor with the next departure between two stops, for automations: BKK's from FUTÁR, the others' from mavplusz.hu (MÁV's journey planner). Name the stops as FUTÁR or mavplusz.hu does, e.g. \"Széll Kálmán tér M\", \"Székesfehérvár, autóbusz-állomás\" or \"Budapest-Kelenföld\".",
           "data": {
             "feed": "Operator",
             "origin": "From stop",
@@ -484,8 +485,8 @@
             "routes": "Lines"
           },
           "data_description": {
-            "feed": "The network the stops belong to. BKK (Budapest) is not available here yet.",
-            "origin": "The stop's full name as mavplusz.hu shows it. For a Volán or MÁV stop with the town (\"Veszprém, autóbusz-állomás\"); for a city network the town may be left out.",
+            "feed": "The network the stops belong to. BKK (Budapest) needs a BKK Open Data key in the integration's options.",
+            "origin": "The stop's full name. For BKK as FUTÁR (the BKK app) shows it, e.g. \"Móricz Zsigmond körtér M\", or its FUTÁR id (BKK_F00941). Otherwise as mavplusz.hu shows it: for a Volán or MÁV stop with the town (\"Veszprém, autóbusz-állomás\"); for a city network the town may be left out.",
             "destination": "Optional: only departures that stop here later are counted, with the ride time.",
             "minutes_after": "How far ahead the board looks, 15 to 480 minutes.",
             "routes": "Optional: only these lines, comma-separated (e.g. 10, 26)."
@@ -496,11 +497,16 @@
         "stop_not_found": "mavplusz.hu has no stop of this exact name for this operator.",
         "same_stop": "The destination must be another stop.",
         "cannot_connect": "Could not reach mavplusz.hu. Try again later.",
-        "unknown_feed": "Pick an operator from the list."
+        "unknown_feed": "Pick an operator from the list.",
+        "bkk_stop_not_found": "FUTÁR has no BKK stop of this exact name.",
+        "futar_cannot_connect": "Could not reach BKK FUTÁR. Try again later.",
+        "no_futar_key": "BKK needs a BKK Open Data key: add it in the integration's options.",
+        "mavplusz_off": "This operator needs the \"Ask mavplusz.hu (MÁV's journey planner)\" option, which is off.",
+        "not_loaded": "Hungarian transport is starting or reloading. Try again shortly."
       },
       "abort": {
         "not_loaded": "Hungarian transport is not loaded. Enable or reload it first.",
-        "mavplusz_off": "The \"Ask mavplusz.hu (MÁV's journey planner)\" option is off; the next departure sensors need it.",
+        "mavplusz_off": "The \"Ask mavplusz.hu (MÁV's journey planner)\" option is off and there is no BKK Open Data key; the next departure sensors need one of them.",
         "already_configured": "There is already a sensor for these stops and lines."
       }
     }
