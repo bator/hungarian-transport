@@ -54,6 +54,8 @@ CONF_DESTINATION = "destination"
 CONF_MINUTES_AFTER = "minutes_after"
 CONF_ROUTES = "routes"
 DEFAULT_MINUTES_AFTER = 180
+# The operator list's labels (selector.departure_feed in translations/).
+FEED_SELECTOR = "departure_feed"
 
 # The operators a sensor may name: the planner's (planner_board.FEEDS), one
 # entry for MÁV and GYSEV (one planner feed) and none for the Volánbusz town

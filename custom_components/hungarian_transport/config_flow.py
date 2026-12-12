@@ -405,7 +405,7 @@ def _departure_schema(values: Mapping[str, Any]) -> vol.Schema:
                 SelectSelectorConfig(
                     options=list(departure.FEED_OPTIONS),
                     mode=SelectSelectorMode.DROPDOWN,
-                    translation_key="departure_feed",
+                    translation_key=departure.FEED_SELECTOR,
                 )
             ),
             vol.Required(

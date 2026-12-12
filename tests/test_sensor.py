@@ -19,7 +19,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
-from custom_components.hungarian_transport import mav, mav_daily, sensor, storage, timetables
+from custom_components.hungarian_transport import departure, mav, mav_daily, sensor, storage, timetables
 from custom_components.hungarian_transport.const import CONF_DAILY_MAV, DOMAIN
 
 from .test_mav import _feed_zip
@@ -447,7 +447,8 @@ def test_every_sensor_has_a_name_and_an_icon(lang) -> None:
     pkg = Path(sensor.__file__).parent
     strings = json.loads((pkg / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
     icons = json.loads((pkg / "icons.json").read_text(encoding="utf-8"))
-    keys = {d.translation_key for d in sensor.SENSORS}
+    # The timetable sensors and the next departure sensors (departure.py).
+    keys = {d.translation_key for d in sensor.SENSORS} | {departure.NextDepartureSensor._attr_translation_key}
     assert set(strings["entity"]["sensor"]) == keys
     assert set(icons["entity"]["sensor"]) == keys
     assert all(strings["entity"]["sensor"][k]["name"] for k in keys)

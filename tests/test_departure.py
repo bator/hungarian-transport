@@ -192,6 +192,8 @@ async def test_flow_adds_a_sensor(hass, freezer, board) -> None:
     assert result["title"] == departure.title(DATA)
     (sub,) = entry.subentries.values()
     assert sub.data == {**DATA, departure.CONF_ROUTES: ["7311", "7312"]}
+    # The new subentry reloads the entry (its update listener).
+    await hass.async_block_till_done(wait_background_tasks=True)
 
     # The same stops and lines again: one sensor is enough.
     result = await hass.config_entries.subentries.async_init(
