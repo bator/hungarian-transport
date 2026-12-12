@@ -467,16 +467,17 @@ if ConfigSubentryFlow is not None:
 
     class DepartureSubentryFlow(ConfigSubentryFlow):
         """Add a next departure sensor: its stops are checked with
-        mavplusz.hu before it is saved."""
+        mavplusz.hu (with FUTÁR for BKK) before it is saved."""
 
         async def async_step_user(
             self, user_input: dict[str, Any] | None = None
         ) -> SubentryFlowResult:
             entry = self._get_entry()
-            planner = self.hass.data.get(DOMAIN, {}).get(departure.PLANNER)
-            if planner is None or entry.state is not config_entries.ConfigEntryState.LOADED:
+            domain_data = self.hass.data.get(DOMAIN, {})
+            if domain_data.get(departure.PLANNER) is None or entry.state is not config_entries.ConfigEntryState.LOADED:
                 return self.async_abort(reason="not_loaded")
-            if not bool(entry.options.get(CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ)):
+            bkk = domain_data.get(departure.BKK) is not None
+            if not bkk and not bool(entry.options.get(CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ)):
                 return self.async_abort(reason="mavplusz_off")
             errors: dict[str, str] = {}
             values: dict[str, Any] = {}
@@ -498,19 +499,25 @@ if ConfigSubentryFlow is not None:
                 ):
                     return self.async_abort(reason="already_configured")
                 else:
-                    answer = await departure.async_board(planner, data)
+                    is_bkk = data[departure.CONF_FEED] == departure.FEED_BKK
+                    board, why = departure.source(self.hass, entry, data[departure.CONF_FEED])
+                    answer = await departure.async_board(board, data) if board is not None else {}
                     error = answer.get("error")
-                    if error == PLANNER_NO_STOP:
+                    if why:
+                        # BKK without a FUTÁR key, another operator with
+                        # mavplusz.hu off: the form stays for another one.
+                        errors[departure.CONF_FEED] = why
+                    elif error == PLANNER_NO_STOP:
                         field = (
                             departure.CONF_DESTINATION
                             if "destination" in str(answer.get("detail") or "")
                             else departure.CONF_ORIGIN
                         )
-                        errors[field] = "stop_not_found"
+                        errors[field] = "bkk_stop_not_found" if is_bkk else "stop_not_found"
                     elif error == PLANNER_OFF:
                         return self.async_abort(reason="mavplusz_off")
                     elif error:
-                        errors["base"] = "cannot_connect"
+                        errors["base"] = "futar_cannot_connect" if is_bkk else "cannot_connect"
                     else:
                         return self.async_create_entry(title=departure.title(data), data=data, unique_id=key)
             return self.async_show_form(

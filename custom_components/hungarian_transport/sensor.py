@@ -21,7 +21,7 @@
   "disabled" when it is turned off.
 
 - Next departure (one per subentry, departure.py): the next departure
-  between two stops, from mavplusz.hu's boards.
+  between two stops, from mavplusz.hu's boards (BKK's from FUTÁR's).
 
 Data: timetables.TimetableStatus (entry.runtime_data); the next departure
 sensors' departure.DepartureCoordinator.

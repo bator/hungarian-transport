@@ -197,6 +197,7 @@
     },
     "departure_feed": {
       "options": {
+        "bkk": "BKK (Budapest, FUTÁR)",
         "volan": "Volán (helyközi és Volánbusz városi)",
         "miskolc": "Miskolc (MVK)",
         "pecs": "Pécs",
@@ -475,7 +476,7 @@
       "step": {
         "user": {
           "title": "Következő indulás szenzor",
-          "description": "Szenzor a két megálló közti következő indulással a mavplusz.hu-ról (a MÁV útvonaltervezője), automatizálásokhoz. A megállókat úgy add meg, ahogy a mavplusz.hu nevezi őket, pl. \"Székesfehérvár, autóbusz-állomás\" vagy \"Budapest-Kelenföld\".",
+          "description": "Szenzor a két megálló közti következő indulással, automatizálásokhoz: a BKK-é a FUTÁR-ból, a többi a mavplusz.hu-ról (a MÁV útvonaltervezője). A megállókat úgy add meg, ahogy a FUTÁR vagy a mavplusz.hu nevezi őket, pl. \"Széll Kálmán tér M\", \"Székesfehérvár, autóbusz-állomás\" vagy \"Budapest-Kelenföld\".",
           "data": {
             "feed": "Szolgáltató",
             "origin": "Induló megálló",
@@ -484,8 +485,8 @@
             "routes": "Járatok"
           },
           "data_description": {
-            "feed": "A hálózat, amelyhez a megállók tartoznak. A BKK (Budapest) itt még nem érhető el.",
-            "origin": "A megálló teljes neve, ahogy a mavplusz.hu mutatja. Volán- és MÁV-megállónál a településsel együtt (\"Veszprém, autóbusz-állomás\"); városi hálózatnál a település elhagyható.",
+            "feed": "A hálózat, amelyhez a megállók tartoznak. A BKK-hoz (Budapest) BKK Open Data kulcs kell az integráció beállításaiban.",
+            "origin": "A megálló teljes neve. BKK-nál ahogy a FUTÁR (a BKK alkalmazás) mutatja, pl. \"Móricz Zsigmond körtér M\", vagy a FUTÁR-azonosítója (BKK_F00941). Egyébként ahogy a mavplusz.hu mutatja: Volán- és MÁV-megállónál a településsel együtt (\"Veszprém, autóbusz-állomás\"); városi hálózatnál a település elhagyható.",
             "destination": "Nem kötelező: csak azok az indulások számítanak, amelyek később itt megállnak, a menetidővel.",
             "minutes_after": "Milyen messzire néz előre a tábla, 15–480 perc.",
             "routes": "Nem kötelező: csak ezek a járatok, vesszővel elválasztva (pl. 10, 26)."
@@ -496,11 +497,16 @@
         "stop_not_found": "A mavplusz.hu-n ennél a szolgáltatónál nincs pontosan ilyen nevű megálló.",
         "same_stop": "A célmegálló legyen másik megálló.",
         "cannot_connect": "A mavplusz.hu nem érhető el. Próbáld később.",
-        "unknown_feed": "Válassz szolgáltatót a listából."
+        "unknown_feed": "Válassz szolgáltatót a listából.",
+        "bkk_stop_not_found": "A FUTÁR-ban nincs pontosan ilyen nevű BKK-megálló.",
+        "futar_cannot_connect": "A BKK FUTÁR nem érhető el. Próbáld később.",
+        "no_futar_key": "A BKK-hoz BKK Open Data kulcs kell: add meg az integráció beállításaiban.",
+        "mavplusz_off": "Ehhez a szolgáltatóhoz a \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás kell, ami ki van kapcsolva.",
+        "not_loaded": "A Hungarian transport most indul vagy töltődik újra. Próbáld kicsit később."
       },
       "abort": {
         "not_loaded": "A Hungarian transport nincs betöltve. Előbb engedélyezd vagy töltsd újra.",
-        "mavplusz_off": "A \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás ki van kapcsolva; a következő indulás szenzorokhoz kell.",
+        "mavplusz_off": "A \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás ki van kapcsolva, és nincs BKK Open Data kulcs; a következő indulás szenzorokhoz az egyik kell.",
         "already_configured": "Ezekre a megállókra és járatokra már van szenzor."
       }
     }

@@ -29,6 +29,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import (
+    bkk_departure,
     departure,
     lovelace_resource,
     mav,
@@ -717,6 +718,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     entry.async_on_unload(proxy.close)
     entry.async_on_unload(close_on_stop(hass, proxy.close))
+    # The BKK next departure sensors (departure.py) read FUTÁR through the
+    # same proxy: one key, cache and limit for the cards and the sensors.
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    domain_data[departure.BKK] = bkk_departure.BkkDepartures(proxy)
+    entry.async_on_unload(lambda: domain_data.pop(departure.BKK, None))
 
     # The proxy logs an outage or a rejected key once. A rate limit is the
     # integration's own or FUTÁR's for the key (HTTP 429), and a bad request
