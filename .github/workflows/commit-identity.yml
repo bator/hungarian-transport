@@ -34,15 +34,23 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.event.after }}
         run: |
+          set -euo pipefail
+          known() { [ -n "$1" ] && git cat-file -e "$1^{commit}" 2>/dev/null; }
           if [ "$EVENT" = pull_request ]; then
+            if ! known "$BASE" || ! known "$HEAD"; then
+              echo "::error::Base $BASE or head $HEAD is not in the fetched history; merge main into the branch and push again."
+              exit 1
+            fi
             range="$BASE..$HEAD"
-          elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
-            range="$AFTER^!"
-          else
+          elif known "$BEFORE"; then
             range="$BEFORE..$AFTER"
+          else
+            # First push, or a force push whose old tip is gone: check all of main.
+            range="$AFTER"
           fi
+          commits=$(git rev-list "$range")
           bad=0
-          for c in $(git rev-list "$range"); do
+          for c in $commits; do
             who=$(git log -1 --format='%an <%ae> / %cn <%ce>' "$c")
             case "$who" in
               *@anthropic.com*)
@@ -50,7 +58,8 @@ jobs:
                 bad=1
                 ;;
             esac
-            if git log -1 --format='%B' "$c" | grep -i -q -E '^(co-authored-by: .*(claude|@anthropic\.com)|claude-session:)'; then
+            msg=$(git log -1 --format='%B' "$c")
+            if grep -i -q -E '^(co-authored-by: .*(claude|@anthropic\.com)|claude-session:)' <<<"$msg"; then
               echo "::error::$c carries a Claude Co-Authored-By or Claude-Session trailer"
               bad=1
             fi
