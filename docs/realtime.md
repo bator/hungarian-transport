@@ -373,6 +373,20 @@ and a vehicle timestamp outside those years are no number at all. So no
 answer has a number Home Assistant's JSON cannot hold (past 64 bits),
 which failed the whole action's response.
 
+### Cancelled trips and skipped stops
+
+A trip the answer marks `canceled` stays on the departure card, struck
+through and dimmed at its timetable time, with **Cancelled** (*Törölve*) in
+place of its countdown. One marked `skipped` (it passes the card's boarding
+or destination stop by) keeps its line and headsign, its timetable time is
+struck through, and **Not stopping** (*Nem áll meg*) takes the countdown's
+place. Neither claims a delay. The mark comes from the feed or the planner
+whatever other live data the row has (FUTÁR, ELVIRA, the planner board), is
+kept for three minutes so the next poll's rows show it from their first
+paint (a cancellation per trip, a skipped stop per trip and the card's
+boarding and destination stops, since another card's destination on the
+same departure is another answer), and an answer without it clears it.
+
 ### Precedence
 
 Live data the card already has stays: BKK FUTÁR's own predictions and
@@ -951,7 +965,4 @@ take about 0.3 s on a laptop.
   Transitous name, is an alias, as `volan-helykozi` is of `volan`). The
   `gysev` feed has no card operator: GYSEV trains are read through the
   `mav` feed's second source.
-- A trip cancelled in the feed (`canceled`) or a stop it skips (`skipped`) is
-  reported, but the card does not yet strike it through: it shows the
-  timetable time there.
 - The planner card does not use the feeds yet.
