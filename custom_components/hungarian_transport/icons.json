@@ -12,6 +12,9 @@
       },
       "daily_mav_check": {
         "default": "mdi:calendar-sync"
+      },
+      "next_departure": {
+        "default": "mdi:bus-clock"
       }
     }
   }

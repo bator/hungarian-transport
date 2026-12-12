@@ -156,7 +156,7 @@
           "notify_daily_installs": "Also notify about daily MÁV index installs"
         },
         "data_description": {
-          "mavplusz": "While a card is shown, MÁV's journey planner at mavplusz.hu is asked for what it shows. The departure boards of Volán, city and MÁV cards come from it first (the stops of the card, its window and its row cap only; the timetables and ELVIRA when it cannot answer), and the trips shown are asked for live delays and vehicle positions: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses, Paks, Debrecen, Veszprém and Miskolc buses; the boards of the other city networks carry the planner's live times where it has them. Sent: stop ids, their coordinates and names, trip ids, route ids and service dates, no personal data and no key. With a BKK key, and only while BKK FUTÁR does not answer, also the Budapest stop and trip ids of the boards the cards show. Off: nothing more is sent to mavplusz.hu (a request already sent gets its answer); the boards come from the timetables and ELVIRA, trains and buses read only the GTFS-Realtime feeds (jbb.ghsq.de, Orosháza: gpspositions.net), and a Budapest board FUTÁR cannot answer falls back to Transitous.",
+          "mavplusz": "While a card is shown, MÁV's journey planner at mavplusz.hu is asked for what it shows; each next departure sensor asks for its own stops every minute. The departure boards of Volán, city and MÁV cards come from it first (the stops of the card, its window and its row cap only; the timetables and ELVIRA when it cannot answer), and the trips shown are asked for live delays and vehicle positions: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses, Paks, Debrecen, Veszprém and Miskolc buses; the boards of the other city networks carry the planner's live times where it has them. Sent: stop ids, their coordinates and names, trip ids, route ids and service dates, no personal data and no key. With a BKK key, and only while BKK FUTÁR does not answer, also the Budapest stop and trip ids of the boards the cards show. Off: nothing more is sent to mavplusz.hu (a request already sent gets its answer); the boards come from the timetables and ELVIRA, trains and buses read only the GTFS-Realtime feeds (jbb.ghsq.de, Orosháza: gpspositions.net), and a Budapest board FUTÁR cannot answer falls back to Transitous.",
           "daily_mav_index": "Once a day, fetch the train route index the project builds from MÁV's newest timetable (from bator.github.io) when it is newer than the one in use. A newer local MÁV feed still wins. Turn it off to keep the index the installed release shipped (or a local build) and make no such request.",
           "pages_timetables": "At the daily check, after the MÁV index, fetch the Volán and city timetable indexes the project rebuilds every week (from bator.github.io) when their feeds are newer than the ones in use; it installs only from a signed manifest, and keeps the city index of a newer release until the site has rebuilt against it. Indexes the local updater script keeps newer stay. Turn it off to keep the release's indexes and make no such request.",
           "daily_time": "Local time of the daily check for a new MÁV route index (up to 5 minutes later, to spread the requests). It also runs once 10–20 minutes after Home Assistant starts or these options are saved; a failed check is tried again every 20 minutes, up to 6 times. The weekly Volán and city timetables are checked at the same time.",
@@ -193,6 +193,24 @@
     "notify_service": {
       "options": {
         "none": "— none —"
+      }
+    },
+    "departure_feed": {
+      "options": {
+        "volan": "Volán (coaches and Volánbusz town networks)",
+        "miskolc": "Miskolc (MVK)",
+        "pecs": "Pécs",
+        "szeged": "Szeged",
+        "szombathely": "Szombathely",
+        "veszprem": "Veszprém",
+        "paks": "Paks",
+        "kaposvar": "Kaposvár",
+        "tatabanya": "Tatabánya",
+        "debrecen": "Debrecen (DKV)",
+        "kecskemet": "Kecskemét",
+        "bahart": "Balaton ferries (Bahart)",
+        "budapest-libego": "Zugligeti Libegő",
+        "mav": "MÁV / GYSEV"
       }
     }
   },
@@ -401,6 +419,89 @@
             "name": "Failure streak (days)"
           }
         }
+      },
+      "next_departure": {
+        "name": "Next departure",
+        "state_attributes": {
+          "feed": {
+            "name": "Operator"
+          },
+          "origin": {
+            "name": "From"
+          },
+          "destination": {
+            "name": "To"
+          },
+          "scheduled": {
+            "name": "Scheduled"
+          },
+          "delay": {
+            "name": "Delay"
+          },
+          "realtime": {
+            "name": "Live"
+          },
+          "line": {
+            "name": "Line"
+          },
+          "train": {
+            "name": "Train"
+          },
+          "headsign": {
+            "name": "Headsign"
+          },
+          "platform": {
+            "name": "Platform"
+          },
+          "arrival": {
+            "name": "Arrival"
+          },
+          "travel_time": {
+            "name": "Ride time"
+          },
+          "departures": {
+            "name": "Departures"
+          }
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "departure": {
+      "initiate_flow": {
+        "user": "Add next departure sensor"
+      },
+      "entry_type": "Next departure",
+      "step": {
+        "user": {
+          "title": "Next departure sensor",
+          "description": "A sensor with the next departure between two stops, from mavplusz.hu (MÁV's journey planner), for automations. Name the stops as mavplusz.hu does, e.g. \"Székesfehérvár, autóbusz-állomás\" or \"Budapest-Kelenföld\".",
+          "data": {
+            "feed": "Operator",
+            "origin": "From stop",
+            "destination": "To stop",
+            "minutes_after": "Look ahead",
+            "routes": "Lines"
+          },
+          "data_description": {
+            "feed": "The network the stops belong to. BKK (Budapest) is not available here yet.",
+            "origin": "The stop's full name as mavplusz.hu shows it. For a Volán or MÁV stop with the town (\"Veszprém, autóbusz-állomás\"); for a city network the town may be left out.",
+            "destination": "Optional: only departures that stop here later are counted, with the ride time.",
+            "minutes_after": "How far ahead the board looks, 15 to 480 minutes.",
+            "routes": "Optional: only these lines, comma-separated (e.g. 10, 26)."
+          }
+        }
+      },
+      "error": {
+        "stop_not_found": "mavplusz.hu has no stop of this exact name for this operator.",
+        "same_stop": "The destination must be another stop.",
+        "cannot_connect": "Could not reach mavplusz.hu. Try again later.",
+        "unknown_feed": "Pick an operator from the list."
+      },
+      "abort": {
+        "not_loaded": "Hungarian transport is not loaded. Enable or reload it first.",
+        "mavplusz_off": "The \"Ask mavplusz.hu (MÁV's journey planner)\" option is off; the next departure sensors need it.",
+        "already_configured": "There is already a sensor for these stops and lines."
       }
     }
   }

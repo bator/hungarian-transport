@@ -261,6 +261,44 @@ előző index marad használatban, és egy értesítés megmondja, miért. A sí
 pontosan futó útvonalakhoz lásd a menetrend-útmutató
 [MÁV train routes](../timetables.md#máv-train-routes) részét.
 
+### 3.5 Következő indulás szenzorok (automatizálásokhoz)
+
+Home Assistant 2025.3-tól az integráció szenzort tarthat a két megálló közti
+következő indulással, automatizálásokhoz és értesítésekhez. Nyisd meg a
+**Beállítások → Eszközök és szolgáltatások → Hungarian transport** oldalt, és
+kattints a **Következő indulás szenzor hozzáadása** gombra. Válaszd ki a
+szolgáltatót (Volán, MÁV / GYSEV, vagy egy városi hálózat, amelyet a
+mavplusz.hu ismer), majd add meg a megállókat úgy, ahogy a mavplusz.hu
+nevezi őket: `Székesfehérvár, autóbusz-állomás`, `Budapest-Kelenföld`;
+városi hálózatnál a település elhagyható (`Árkád`). A célmegálló, az
+előretekintés (15–480 perc, alapból 180) és a járatok (vesszővel
+elválasztva) nem kötelezők. Mentés előtt az integráció a mavplusz.hu-n
+ellenőrzi a megállókat.
+
+Minden szenzor külön eszköz egy időbélyeg-szenzorral: az állapota a
+következő indulás (élő, ha a tervező tudja a késést), az attribútumai
+`line`, `train`, `headsign`, `platform`, `scheduled`, `delay` (perc),
+`realtime`, `arrival`, `travel_time` (perc) és `departures`, a következő öt.
+Percenként kérdezi a mavplusz.hu-t, a kártyákkal közös korláton át, és
+bekapcsolt **mavplusz.hu használata** beállítás kell hozzá. Amíg a
+mavplusz.hu foglalt vagy nem válaszol, legfeljebb 15 percig a már ismert
+indulásokat mutatja, utána a szenzor nem elérhető. BKK (budapesti)
+megállókhoz egyelőre nincs ilyen szenzor.
+
+```yaml
+triggers:
+  - trigger: template
+    value_template: >-
+      {{ ((as_timestamp(states('sensor.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_kovetkezo_indulas'), 0)
+          - as_timestamp(now())) / 60) | int == 15 }}
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        A(z) {{ state_attr('sensor.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_kovetkezo_indulas', 'line') }}
+        15 perc múlva indul.
+```
+
 ---
 
 ## 4. Az indulási kártya
