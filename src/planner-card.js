@@ -1,4 +1,4 @@
-import { DEFAULT_MINUTES_AFTER, MAP_TILES, MAP_TILE_OPTIONS, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
+import { DEFAULT_MINUTES_AFTER, MAP_TILES, MAP_TILE_OPTIONS, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, refreshSeconds, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
 import { BKKHopCard, NARROW_ROWS_PX } from './hop-card.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
@@ -14,6 +14,8 @@ const PICK_DEBOUNCE_MS = 300;
 /* A failed stop search or destination list load says so for this long
    (cleared on the countdown tick), or until a search or load succeeds. */
 const SEARCH_ERR_MS = 30 * 1000;
+/* A "now" journey whose live times broke it plans again at most this often. */
+const LIVE_REPLAN_MS = 2 * 60 * 1000;
 /* A destination list load that failed for the origin still picked is tried
    again this long after the failure, on the next hass update or paint (the
    editor's DEST_RETRY_MS): a passing FUTÁR or index error must not leave
@@ -134,9 +136,45 @@ export class BKKPlannerCard extends BKKHopCard {
     this._rollWhenPickers();
     if (this._searchErr && Date.now() - this._searchErrAt >= SEARCH_ERR_MS) this._showSearchErr('');
     const cfg = this._config || {};
-    if (!cfg.stopId || !cfg.destKey || !this._plan.stale) return;
+    if (!cfg.stopId || !cfg.destKey) return;
     if (this._reloadActive || !this.isConnected || this._pageHidden()) return;
-    this._reloadSafe();
+    if (this._plan.stale) {
+      this._reloadSafe();
+      return;
+    }
+    this._refreshLive();
+  }
+
+  /* The timetable journey on screen (a chosen time's itineraries too)
+     follows its city rides' live delays between plans, as the departure
+     card's rows do: once every poll interval, on the countdown tick, its
+     rides are asked of the realtime feeds again and the journey retimed in
+     place (journey.js, refreshLiveJourneys). A ride now cancelled, or late
+     enough to miss its change, needs another plan: "now" plans again, at
+     most once in LIVE_REPLAN_MS, so a journey the timetable keeps broken
+     does not plan on every poll; a chosen time keeps what it shows. */
+  _refreshLive() {
+    if (this._liveBusy) return;
+    const now = Date.now();
+    if (now - (this._liveAt || 0) < refreshSeconds((this._config || {}).refresh) * 1000) return;
+    const plan = this._plan;
+    const journeys = plan.timed ? plan.list.slice() : [plan.shown].filter(Boolean);
+    if (!journeys.some((j) => (j.legs || []).some((leg) => leg && !leg.walk && leg.live))) return;
+    this._liveAt = now;
+    this._liveBusy = true;
+    const pair = plan.pairToken();
+    BkkLib.refreshLiveJourneys(this._ctx.hass(), journeys).then((res) => {
+      if (!plan.samePair(pair) || !this.isConnected) return;
+      const shown = plan.shown;
+      if (!plan.timed && shown && res.broken.indexOf(shown) >= 0
+        && Date.now() - (this._liveReplanAt || 0) >= LIVE_REPLAN_MS && !this._reloadActive) {
+        this._liveReplanAt = Date.now();
+        this._reloadSafe();
+        return;
+      }
+      if (res.changed.length) this._paintJourney();
+    }).catch(() => { /* the plan keeps its times */ })
+      .finally(() => { this._liveBusy = false; });
   }
 
   /* The editor (every stop pick) or a dashboard reload hands the card a new
@@ -193,6 +231,8 @@ export class BKKPlannerCard extends BKKHopCard {
      (_boardSettled). */
   async _reload() {
     this._plan.begin();
+    /* A plan made now has this moment's live delays already. */
+    this._liveAt = Date.now();
     if (!this._plan.timed) return super._reload();
     const gen = this._runs.bump();
     this._reloadActive = true;

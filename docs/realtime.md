@@ -420,6 +420,17 @@ from ten minutes ago to three hours ahead, one call per feed:
   a ride the feed cancelled or that passes its stop by, is dropped; when
   every path would be, the timetable's stay.
 - The train leg keeps ELVIRA's time, which carries its delay already.
+- While the card is shown the journey keeps following the feeds, as the
+  departure card's rows do: every poll interval (the card's `refresh`,
+  45 s by default), on the countdown tick and never in a background tab,
+  its city rides are asked again (one call per feed, a chosen time's
+  itineraries together) and the journey retimed in place: the ride's
+  live times, the walks after it and the waits before the next ride,
+  the journey's start, end and length. A ride without an answer this
+  time keeps the times it has. When a ride is cancelled or passes its
+  stop by, or its new times miss one of the journey's own changes, the
+  plan for **now** is made again (at most once in two minutes); a chosen
+  time's itinerary keeps what it shows until the time is picked again.
 
 ## Departure boards from mavplusz.hu
 
@@ -995,6 +1006,7 @@ take about 0.3 s on a laptop.
 - In the planner card only the timetable journeys (a city ride to a
   railway station, then the train) are retimed by the feeds; a journey
   from Transitous or BKK FUTÁR comes with that planner's own live times.
-  A plan is made once (and again on the card's reload or after five
-  minutes), so its delays are those of when it was made, not of every
-  poll.
+  Between plans (made again on the card's reload or after five minutes)
+  only the rides it chose follow the feeds: a ride the feed has no answer
+  for keeps its last times, and a better trip that turns up live is taken
+  only at the next plan.
