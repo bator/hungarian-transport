@@ -394,6 +394,33 @@ vehicles, ELVIRA's delays, the planner board's live times (below), the
 `bkk_stop` companion's coach positions and the EMMA train positions from
 its sensors. The feed fills in rows that have none.
 
+### The planner card
+
+The planner card's journey for **now** or a chosen time comes from
+Transitous or BKK FUTÁR when they have one, both of which plan with their
+own live data. When neither does, the card plans from the timetables: a
+city ride (or several) to a railway station, then the train. Those city
+rides now ask the same `hungarian_transport.realtime` action as the
+departure card, with the same trip descriptor and row key (so a delay one
+of them learns keeps the other's row on the board too), for the rides
+from ten minutes ago to three hours ahead, one call per feed:
+
+- A ride the feed answers shows its live departure and arrival in the
+  timeline, red when late and green when early, as on the departure board.
+- Every path to a station is timed (none is left out because the
+  timetable's best beats it) and timed again with those times before the
+  train is looked up: a late bus reaches the station, and the train,
+  later, and an on-time path the timetable put second can win. Each
+  ride also weighs up to three other trips of its lines leaving within
+  30 minutes of the timetable's (before it: one running late enough to
+  catch; after it: one on time while the timetable's is late), and takes
+  the one that arrives first live among those it can still catch. A bus
+  serving two stations is asked once per station, each with its own
+  arrival. A path whose live times miss one of its own changes, or with
+  a ride the feed cancelled or that passes its stop by, is dropped; when
+  every path would be, the timetable's stay.
+- The train leg keeps ELVIRA's time, which carries its delay already.
+
 ## Departure boards from mavplusz.hu
 
 The departure board of a **Volán**, **city** (`helyi`) or **MÁV** card is
@@ -965,4 +992,9 @@ take about 0.3 s on a laptop.
   Transitous name, is an alias, as `volan-helykozi` is of `volan`). The
   `gysev` feed has no card operator: GYSEV trains are read through the
   `mav` feed's second source.
-- The planner card does not use the feeds yet.
+- In the planner card only the timetable journeys (a city ride to a
+  railway station, then the train) are retimed by the feeds; a journey
+  from Transitous or BKK FUTÁR comes with that planner's own live times.
+  A plan is made once (and again on the card's reload or after five
+  minutes), so its delays are those of when it was made, not of every
+  poll.

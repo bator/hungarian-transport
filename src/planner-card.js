@@ -406,13 +406,24 @@ export class BKKPlannerCard extends BKKHopCard {
       }
       const hex = String(leg.color || '').replace('#', '');
       const tone = /^[0-9a-fA-F]{6}$/.test(hex) ? `#${hex}` : 'var(--ht-ac)';
+      /* A timetable ride the realtime feeds answered: its live times, in
+         the departure board's red (late) or green (early). */
+      const liveAt = (sec) => {
+        const min = Math.round(Number(sec || 0) / 60);
+        if (min >= 1) return { cls: ' late', tip: t(lang, 'tipDelay', min) };
+        if (min <= -1) return { cls: ' early', tip: t(lang, 'tipEarly', Math.abs(min)) };
+        return { cls: '', tip: '' };
+      };
+      const dep = liveAt(leg.delay);
+      const arr = liveAt(leg.arrDelay);
+      const tipAttr = (x) => (x.tip ? ` title="${esc(x.tip)}"` : '');
       items.push(`<li class="tl-ride" style="--c:${esc(tone)}">`
-        + `<span class="tl-t">${esc(this._fmtClock(leg.startMs))}</span>`
+        + `<span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc(this._fmtClock(leg.startMs))}</span>`
         + `<div class="tl-b"><div class="tl-stop">${esc(leg.from || '')}</div>`
         + `<div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>`
         + `<span class="tl-head">${esc(leg.headsign || leg.to || '')}</span>`
         + `<span class="tl-min">${esc(t(lang, 'plannerRide', leg.minutes))}</span></div>`
-        + `<div class="tl-off">${esc(this._fmtClock(leg.endMs))} ${esc(leg.to || '')}</div></div></li>`);
+        + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}</div></div></li>`);
     });
     const last = legs[legs.length - 1];
     if (last) {
@@ -1257,6 +1268,8 @@ ${this._stopPinCss()}
         text-align: right; padding-top: 1px;
       }
       .tl .tl-b { position: relative; padding: 0 0 12px 14px; min-width: 0; font-size: 14px; }
+      .tl .tl-t.late, .tl .tl-at.late { color: var(--error-color, #e66); }
+      .tl .tl-t.early, .tl .tl-at.early { color: var(--success-color, #2e9e4f); }
       .tl .tl-b::before {
         content: ''; position: absolute; left: 0; top: 4px; bottom: -4px;
         border-left: 4px solid var(--c, var(--divider-color)); border-radius: 2px;
