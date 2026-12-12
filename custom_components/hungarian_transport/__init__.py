@@ -29,6 +29,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import (
+    bkk_departure,
     departure,
     lovelace_resource,
     mav,
@@ -664,6 +665,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await status.async_refresh()
     entry.async_on_unload(status.start())
     entry.runtime_data = status
+    # The BKK next departure sensors' boards (departure.py) before the
+    # sensors: their first refresh waits for the FUTÁR proxy made below
+    # instead of finding no BKK source. Only while a key is configured.
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    if _entry_api_key(entry):
+        bkk_boards = domain_data[departure.BKK] = bkk_departure.BkkDepartures()
+
+        @callback
+        def _drop_bkk() -> None:
+            # Returns nothing: an unload callback's result is awaited.
+            if domain_data.get(departure.BKK) is bkk_boards:
+                domain_data.pop(departure.BKK)
+            bkk_boards.close()
+
+        entry.async_on_unload(_drop_bkk)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # A card with its own (deprecated) key is a Repairs issue: checked once
     # Lovelace is up, and again whenever a dashboard is saved.
@@ -717,6 +733,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     entry.async_on_unload(proxy.close)
     entry.async_on_unload(close_on_stop(hass, proxy.close))
+    # The BKK next departure sensors (departure.py) read FUTÁR through the
+    # same proxy: one key, cache and limit for the cards and the sensors.
+    bkk_boards.attach(proxy)
 
     # The proxy logs an outage or a rejected key once. A rate limit is the
     # integration's own or FUTÁR's for the key (HTTP 429), and a bad request

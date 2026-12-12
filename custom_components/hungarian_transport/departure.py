@@ -16,8 +16,12 @@ departure's time (a timestamp: live when the planner has it), its line,
 headsign, delay, platform and ride time are attributes, and so are the next
 few after it (departures).
 
-BKK (FUTÁR) and the operators the planner lacks (planner_board.FEEDS) have no
-such sensor yet.
+BKK's board is FUTÁR's instead (bkk_departure.py, through the integration's
+FUTÁR proxy): offered only while a FUTÁR key is configured, its stops named
+as FUTÁR names them ("Széll Kálmán tér M") or by FUTÁR id. It needs no
+mavplusz.hu, but FUTÁR's mavplusz.hu fallback answers for it as for the
+cards. The operators the planner lacks (planner_board.FEEDS) have no such
+sensor yet.
 """
 from __future__ import annotations
 
@@ -38,15 +42,23 @@ from homeassistant.helpers.update_coordinator import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import planner_board
+from . import bkk_departure, planner_board
 from .const import CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ, DOMAIN
-from .responses import PLANNER_RATE_LIMITED, PLANNER_UNAVAILABLE
+from .responses import (
+    FUTAR_RATE_LIMITED,
+    FUTAR_UNAVAILABLE,
+    PLANNER_RATE_LIMITED,
+    PLANNER_UNAVAILABLE,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 SUBENTRY_DEPARTURE = "departure"
 # hass.data[DOMAIN][PLANNER]: the planner_board service's PlannerDepartures.
 PLANNER = "planner_departures"
+# hass.data[DOMAIN][BKK]: the BKK boards (bkk_departure.BkkDepartures), while
+# a FUTÁR key is configured.
+BKK = "bkk_departures"
 
 CONF_FEED = "feed"
 CONF_ORIGIN = "origin"
@@ -59,12 +71,15 @@ TRANSLATION_KEY = "next_departure"
 # The operator list's labels (selector.departure_feed in translations/).
 FEED_SELECTOR = "departure_feed"
 
-# The operators a sensor may name: the planner's (planner_board.FEEDS), one
-# entry for MÁV and GYSEV (one planner feed) and none for the Volánbusz town
-# networks (the Volán feed's).
-FEED_OPTIONS: tuple[str, ...] = tuple(
+# The operators a sensor may name: BKK (FUTÁR's), then the planner's
+# (planner_board.FEEDS), one entry for MÁV and GYSEV (one planner feed) and
+# none for the Volánbusz town networks (the Volán feed's).
+FEED_BKK = bkk_departure.FEED
+FEED_OPTIONS: tuple[str, ...] = (FEED_BKK,) + tuple(
     feed for feed in planner_board.FEEDS if feed != "gysev"
 )
+# A busy or failing source: the last board's rows stand in (STALE_FOR).
+PASSING_ERRORS = frozenset({PLANNER_RATE_LIMITED, PLANNER_UNAVAILABLE, FUTAR_RATE_LIMITED, FUTAR_UNAVAILABLE})
 
 SCAN_INTERVAL = timedelta(seconds=60)
 # Rows asked: the next departure and the few after it.
@@ -95,12 +110,34 @@ def endpoints(
     return origin, planner_board.by_name(dest_name) if dest_name else None
 
 
-async def async_board(planner: planner_board.PlannerDepartures, data: Mapping[str, Any]) -> dict[str, Any]:
-    """The planner_board answer for a sensor's data (also the subentry
-    flow's check): {"feed", "departures"}, or with "error" and "detail"."""
-    origin, dest = endpoints(data)
+def source(hass: HomeAssistant, entry: ConfigEntry, feed: str) -> tuple[Any, str | None]:
+    """What answers a sensor of feed: the BKK boards or the planner, or
+    None and why not (an abort reason of the subentry flow)."""
+    data = hass.data.get(DOMAIN, {})
+    if feed == FEED_BKK:
+        bkk = data.get(BKK)
+        return (bkk, None) if bkk is not None else (None, "no_futar_key")
+    if not bool(entry.options.get(CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ)):
+        return None, "mavplusz_off"
+    planner = data.get(PLANNER)
+    return (planner, None) if planner is not None else (None, "not_loaded")
+
+
+async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
+    """The board for a sensor's data (also the subentry flow's check), from
+    the BKK boards or the planner (source): {"feed", "departures"}, or with
+    "error" and "detail"."""
     minutes = int(data.get(CONF_MINUTES_AFTER) or DEFAULT_MINUTES_AFTER)
-    return await planner.query(
+    if isinstance(board, bkk_departure.BkkDepartures):
+        return await board.query(
+            str(data.get(CONF_ORIGIN) or ""),
+            str(data.get(CONF_DESTINATION) or "").strip() or None,
+            minutes,
+            limit=LIMIT,
+            routes=routes_list(data.get(CONF_ROUTES)),
+        )
+    origin, dest = endpoints(data)
+    return await board.query(
         str(data.get(CONF_FEED) or ""),
         origin,
         dest,
@@ -158,19 +195,22 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         self._good_at: float | None = None
 
     async def _async_update_data(self) -> list[dict[str, Any]]:
-        if not bool(self._entry.options.get(CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ)):
-            raise UpdateFailed("the Ask mavplusz.hu option is off")
-        planner = self.hass.data.get(DOMAIN, {}).get(PLANNER)
-        if planner is None:
-            raise UpdateFailed("Hungarian transport is starting or reloading")
-        answer = await async_board(planner, self.settings)
+        board, why = source(self.hass, self._entry, str(self.settings.get(CONF_FEED) or ""))
+        if board is None:
+            raise UpdateFailed(
+                {
+                    "mavplusz_off": "the Ask mavplusz.hu option is off",
+                    "no_futar_key": "no FUTÁR key is configured (or Hungarian transport is starting)",
+                }.get(str(why), "Hungarian transport is starting or reloading")
+            )
+        answer = await async_board(board, self.settings)
         error = answer.get("error")
         now = time.time()
         if not error:
             self._good_at = now
             return list(answer.get("departures") or [])
         if (
-            error in (PLANNER_RATE_LIMITED, PLANNER_UNAVAILABLE)
+            error in PASSING_ERRORS
             and self.data
             and self._good_at is not None
             and now - self._good_at < STALE_FOR

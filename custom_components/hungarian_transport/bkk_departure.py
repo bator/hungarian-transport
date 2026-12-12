@@ -1,0 +1,414 @@
+"""BKK (FUTÁR) boards for the next departure sensors (departure.py).
+
+mavplusz.hu's planner (planner_board.py) has no BKK feed, so a BKK sensor
+reads FUTÁR through the integration's own proxy (futar.FutarProxy): the same
+key, cache, rate limit and, while FUTÁR fails, the same mavplusz.hu fallback
+for boards and trip details as the cards. It exists only while a FUTÁR key
+is configured.
+
+- The origin and destination are named as FUTÁR names the stop ("Széll
+  Kálmán tér M", "Móricz Zsigmond körtér") or given by FUTÁR id
+  ("BKK_F00941", a stop area "BKK_CSF00940"). A name is looked up with
+  search.json, the BKK stops of exactly that name kept (a trailing " M" of a
+  street stop beside a metro may be left out); each stop's area (its parent
+  station) is asked, else the stop itself.
+- The board is arrivals-and-departures-for-stop.json of each of those (at
+  most MAX_ORIGINS), merged, one row a trip; FUTÁR cuts a busy board off
+  at about 60 rows.
+- With a destination, a trip counts when it stops there after the origin
+  (trip-details.json, kept per trip for TRIP_TTL, at most NEW_TRIPS new
+  trips a refresh); its ride time is from the same answer.
+
+query() answers as planner_board.PlannerDepartures.query does: {"feed",
+"departures"}, or with "error" (PLANNER_NO_STOP for a name FUTÁR does not
+know, else the FUTÁR service's codes) and "detail". It never raises.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections import OrderedDict
+from collections.abc import Callable, Iterable, Mapping
+import re
+import time
+from typing import Any, Protocol
+
+from . import planner_board
+from .futar import (
+    FutarAuthError,
+    FutarBadRequest,
+    FutarError,
+    FutarRateLimited,
+)
+from .responses import (
+    FUTAR_AUTH,
+    FUTAR_BAD_REQUEST,
+    FUTAR_RATE_LIMITED,
+    FUTAR_UNAVAILABLE,
+    PLANNER_NO_STOP,
+)
+
+FEED = "bkk"
+BOARD = "arrivals-and-departures-for-stop.json"
+SEARCH = "search.json"
+TRIP = "trip-details.json"
+
+# A FUTÁR stop or stop area id typed in place of a name.
+_ID = re.compile(r"^BKK_[A-Z0-9_]+$", re.IGNORECASE)
+# Stop areas of the same name asked at most (a name such as "Kossuth Lajos
+# utca" is several areas; each is one board call a refresh).
+MAX_ORIGINS = 4
+# A name's stops are looked up again after this long (FUTÁR's ids are
+# stable; a failed lookup is not kept).
+STOPS_TTL = 6 * 3600
+# A trip's stops (does it reach the destination, its ride time) are kept
+# this long: long enough that a refresh asks only for the trips new on the
+# board, short enough that a detour shows within the hour.
+TRIP_TTL = 30 * 60
+TRIPS_KEPT = 512
+# trip-details.json calls one refresh makes at most: a first refresh of a
+# busy board checks the first few trips, the next ones the rest.
+NEW_TRIPS = 12
+# A query made before the proxy is attached (a sensor's first refresh while
+# the integration is still starting) waits for it this long at most.
+ATTACH_WAIT = 30.0
+# Departures this far back are still on the board (as the cards' grace).
+GRACE = 60
+
+
+class FutarGetter(Protocol):
+    async def get(self, path: str, params: dict[str, Any]) -> dict: ...
+
+
+def _fold(name: Any) -> str:
+    return planner_board.fold(name)
+
+
+def _bare(folded: str) -> str:
+    """A folded name without the " M" a street stop beside a metro has."""
+    return folded[:-2] if folded.endswith(" m") else folded
+
+
+def _num(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return int(value)
+
+
+def _data(answer: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """An answer's entry and references."""
+    data = answer.get("data") if isinstance(answer, dict) else None
+    data = data if isinstance(data, dict) else {}
+    entry = data.get("entry") if isinstance(data.get("entry"), dict) else {}
+    refs = data.get("references") if isinstance(data.get("references"), dict) else {}
+    return entry, refs
+
+
+def _refs(refs: Mapping[str, Any], kind: str) -> dict[str, Any]:
+    out = refs.get(kind)
+    return out if isinstance(out, dict) else {}
+
+
+def is_bkk_route(route: Mapping[str, Any]) -> bool:
+    """Whether a FUTÁR route is BKK's own: not a MÁV train or a Volán coach
+    (src/lib/names.js routeMatchesMode, mode bkk)."""
+    kind = str(route.get("type") or "").upper()
+    if kind in ("RAIL", "RAILWAY", "TRAIN"):
+        return False
+    if kind == "COACH" or str(route.get("id") or "").lower().startswith("volan_"):
+        return False
+    return "volan" not in str(route.get("agencyId") or "").lower()
+
+
+def is_bkk_stop(stop: Mapping[str, Any]) -> bool:
+    """Whether a search result is a BKK stop (src/lib/names.js isBkkStop)."""
+    sid = str(stop.get("id") or "")
+    kind = str(stop.get("type") or "").upper()
+    if not sid.upper().startswith("BKK_") or sid.upper().startswith("BKK_0055"):
+        return False
+    return kind not in ("RAIL", "RAILWAY", "TRAIN", "COACH")
+
+
+def matching_stops(stops: Iterable[Mapping[str, Any]], name: str) -> list[str]:
+    """The ids to ask for a name: each BKK stop of exactly that name (else
+    of that name but for a trailing " M"), by its area when it has one."""
+    want = _fold(name)
+    exact: list[str] = []
+    loose: list[str] = []
+    for stop in stops:
+        if not isinstance(stop, Mapping) or not is_bkk_stop(stop):
+            continue
+        folded = _fold(stop.get("name"))
+        target = exact if folded == want else loose if _bare(folded) == _bare(want) else None
+        if target is None:
+            continue
+        sid = str(stop.get("parentStationId") or stop.get("id"))
+        if sid not in target:
+            target.append(sid)
+    return (exact or loose)[:MAX_ORIGINS]
+
+
+def _matcher(name: str) -> Callable[[Any], bool]:
+    want = _bare(_fold(name))
+    return lambda other: bool(want) and _bare(_fold(other)) == want
+
+
+def _time(st: Mapping[str, Any], *fields: str) -> int | None:
+    for field in fields:
+        value = _num(st.get(field))
+        if value is not None:
+            return value
+    return None
+
+
+def reach(
+    details: Any, pole: str, origin_ids: frozenset[str], dest: str, dest_ids: frozenset[str] = frozenset()
+) -> tuple[bool, int | None]:
+    """Whether a trip (its trip-details.json) stops at dest (a stop of that
+    name, or one of dest_ids or in their area) after the origin (the
+    board's pole, else one of the origin's stops or in their area), and its
+    ride time in seconds there when known."""
+    entry, refs = _data(details)
+    stops = _refs(refs, "stops")
+    times = entry.get("stopTimes") if isinstance(entry.get("stopTimes"), list) else []
+
+    def at_origin(st: Any) -> bool:
+        if not isinstance(st, dict):
+            return False
+        sid = str(st.get("stopId") or "")
+        stop = stops.get(sid) if isinstance(stops.get(sid), dict) else {}
+        return sid == pole or sid in origin_ids or str(stop.get("parentStationId") or "") in origin_ids
+
+    start = next((i for i, st in enumerate(times) if at_origin(st)), None)
+    if start is None:
+        return False, None
+    named = _matcher(dest)
+
+    def is_dest(sid: str, stop: Mapping[str, Any]) -> bool:
+        return sid in dest_ids or str(stop.get("parentStationId") or "") in dest_ids or named(stop.get("name"))
+
+    origin = times[start]
+    for st in times[start + 1 :]:
+        if not isinstance(st, dict):
+            continue
+        sid = str(st.get("stopId") or "")
+        stop = stops.get(sid)
+        if not isinstance(stop, dict) or not is_dest(sid, stop):
+            continue
+        # Live with live, timetable with timetable (src/lib/departures.js
+        # travelMin): the answer is kept, its predictions age.
+        live_from = _time(origin, "predictedDepartureTime", "predictedArrivalTime")
+        live_to = _time(st, "predictedArrivalTime", "predictedDepartureTime")
+        plan_from = _time(origin, "departureTime", "arrivalTime")
+        plan_to = _time(st, "arrivalTime", "departureTime")
+        if live_from and live_to:
+            travel = live_to - live_from
+        elif plan_from and plan_to:
+            travel = plan_to - plan_from
+        else:
+            travel = None
+        return True, travel if travel is not None and 0 < travel <= 86400 else None
+    return False, None
+
+
+def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[str, Any]]:
+    """The BKK departures of the boards' answers still to come within
+    minutes, one a trip, in time order, as planner_board's rows."""
+    latest = now + minutes * 60
+    seen: set[str] = set()
+    rows: list[dict[str, Any]] = []
+    for answer in answers:
+        entry, refs = _data(answer)
+        routes = _refs(refs, "routes")
+        trips = _refs(refs, "trips")
+        stops = _refs(refs, "stops")
+        times = entry.get("stopTimes") if isinstance(entry.get("stopTimes"), list) else []
+        for st in times:
+            if not isinstance(st, dict):
+                continue
+            tid = str(st.get("tripId") or "")
+            sched = _num(st.get("departureTime"))
+            if not tid or tid in seen or sched is None:
+                continue
+            trip = trips.get(tid) if isinstance(trips.get(tid), dict) else {}
+            route = routes.get(trip.get("routeId")) if isinstance(routes.get(trip.get("routeId")), dict) else {}
+            if not is_bkk_route(route):
+                continue
+            live = _num(st.get("predictedDepartureTime"))
+            dep = live or sched
+            if dep < now - GRACE or dep > latest:
+                continue
+            seen.add(tid)
+            pole = str(st.get("stopId") or entry.get("stopId") or "")
+            stop = stops.get(pole) if isinstance(stops.get(pole), dict) else {}
+            rows.append(
+                {
+                    "trip_id": tid,
+                    "route": " ".join(str(route.get("shortName") or "").split()),
+                    "headsign": str(trip.get("tripHeadsign") or st.get("stopHeadsign") or ""),
+                    "stop": pole,
+                    "platform": str(stop.get("platformCode") or ""),
+                    "sched": sched,
+                    "dep": dep,
+                    "delay": dep - sched if live else 0,
+                    "realtime": live is not None,
+                }
+            )
+    rows.sort(key=lambda row: row["dep"])
+    return rows
+
+
+class BkkDepartures:
+    """The next departure sensors' BKK boards, through the FUTÁR proxy."""
+
+    def __init__(self, proxy: FutarGetter | None = None, clock: Callable[[], float] = time.time) -> None:
+        self._proxy = proxy
+        self._ready = asyncio.Event()
+        if proxy is not None:
+            self._ready.set()
+        self._closed = False
+        self._clock = clock
+        self._stops: dict[str, tuple[float, list[str]]] = {}
+        self._trips: OrderedDict[tuple[str, str, str], tuple[float, bool, int | None]] = OrderedDict()
+
+    def attach(self, proxy: FutarGetter) -> None:
+        """The FUTÁR proxy, once the integration has made it."""
+        self._proxy = proxy
+        self._ready.set()
+
+    def close(self) -> None:
+        """The entry unloads: a query still waiting for the proxy gives up."""
+        self._closed = True
+        self._ready.set()
+
+    async def _origin_ids(self, name: str) -> list[str]:
+        text = " ".join(str(name or "").split())
+        if _ID.match(text):
+            return [text.upper()]
+        key = _fold(text)
+        if not key:
+            return []
+        hit = self._stops.get(key)
+        now = self._clock()
+        if hit and hit[0] > now:
+            return hit[1]
+        answer = await self._proxy.get(SEARCH, {"query": text[:100]})
+        _entry, refs = _data(answer)
+        ids = matching_stops(_refs(refs, "stops").values(), text)
+        if ids:
+            self._stops[key] = (now + STOPS_TTL, ids)
+        return ids
+
+    def _known(self, row: Mapping[str, Any], dest: str) -> tuple[bool, int | None] | None:
+        """Whether row's trip reaches dest (and its ride time) as kept; None
+        when it is not kept."""
+        hit = self._trips.get((row["trip_id"], row["stop"], _fold(dest)))
+        if hit and hit[0] > self._clock():
+            return hit[1], hit[2]
+        return None
+
+    async def _ask_trip(
+        self, row: Mapping[str, Any], origin_ids: frozenset[str], dest: str, dest_ids: frozenset[str]
+    ) -> tuple[bool, int | None]:
+        details = await self._proxy.get(TRIP, {"tripId": row["trip_id"]})
+        found = reach(details, row["stop"], origin_ids, dest, dest_ids)
+        key = (row["trip_id"], row["stop"], _fold(dest))
+        self._trips[key] = (self._clock() + TRIP_TTL, *found)
+        self._trips.move_to_end(key)
+        while len(self._trips) > TRIPS_KEPT:
+            self._trips.popitem(last=False)
+        return found
+
+    async def query(
+        self,
+        origin: str,
+        dest: str | None,
+        minutes: int,
+        *,
+        limit: int,
+        routes: Iterable[str] = (),
+    ) -> dict[str, Any]:
+        empty: dict[str, Any] = {"feed": FEED, "departures": []}
+        if not self._ready.is_set():
+            try:
+                await asyncio.wait_for(self._ready.wait(), ATTACH_WAIT)
+            except TimeoutError:
+                pass
+        if self._proxy is None or self._closed:
+            return {**empty, "error": FUTAR_UNAVAILABLE, "detail": "Hungarian transport is starting or reloading"}
+        minutes = max(planner_board.MIN_MINUTES, min(planner_board.MAX_MINUTES, int(minutes)))
+        try:
+            ids = await self._origin_ids(origin)
+            if not ids:
+                return {**empty, "error": PLANNER_NO_STOP, "detail": "the origin is not a BKK stop"}
+            dest_ids = await self._origin_ids(dest) if dest else []
+            if dest and not dest_ids:
+                return {**empty, "error": PLANNER_NO_STOP, "detail": "the destination is not a BKK stop"}
+            answers = []
+            failure: FutarError | None = None
+            for sid in ids:
+                try:
+                    answers.append(
+                        await self._proxy.get(
+                            BOARD,
+                            {
+                                "stopId": sid,
+                                "minutesBefore": "0",
+                                "minutesAfter": str(minutes),
+                                "onlyDepartures": "true",
+                                "includeReferences": "true",
+                            },
+                        )
+                    )
+                except FutarError as err:
+                    # One area failing still leaves the others' rows.
+                    failure = failure or err
+            if not answers and failure is not None:
+                raise failure
+        except FutarError as err:
+            return {**empty, **_error(err)}
+        now = self._clock()
+        wanted = {_fold(route) for route in routes if _fold(route)}
+        rows = [row for row in board_rows(answers, now, minutes) if not wanted or _fold(row["route"]) in wanted]
+        if not dest:
+            return {**empty, "departures": rows[:limit]}
+        origin_ids = frozenset(ids)
+        out: list[dict[str, Any]] = []
+        asked = 0
+        for row in rows:
+            if len(out) >= limit:
+                break
+            found = self._known(row, dest)
+            if found is None:
+                if asked >= NEW_TRIPS:
+                    continue
+                asked += 1
+                try:
+                    found = await self._ask_trip(row, origin_ids, dest, frozenset(dest_ids))
+                except FutarError as err:
+                    if not out:
+                        # Whether this trip, the first not yet known, goes
+                        # there is unknown: the next departure is too. The
+                        # error lets the sensor keep its last rows.
+                        return {**empty, **_error(err)}
+                    continue
+            reaches, travel = found
+            if not reaches:
+                continue
+            row = dict(row)
+            if travel is not None:
+                row["arrival"] = row["dep"] + travel
+                row["travel"] = round(travel / 60)
+            out.append(row)
+        return {**empty, "departures": out}
+
+
+def _error(err: FutarError) -> dict[str, str]:
+    if isinstance(err, FutarAuthError):
+        code = FUTAR_AUTH
+    elif isinstance(err, FutarRateLimited):
+        code = FUTAR_RATE_LIMITED
+    elif isinstance(err, FutarBadRequest):
+        code = FUTAR_BAD_REQUEST
+    else:
+        code = FUTAR_UNAVAILABLE
+    return {"error": code, "detail": str(err) or type(err).__name__}
