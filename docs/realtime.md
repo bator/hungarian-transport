@@ -380,6 +380,25 @@ vehicles, ELVIRA's delays, the planner board's live times (below), the
 `bkk_stop` companion's coach positions and the EMMA train positions from
 its sensors. The feed fills in rows that have none.
 
+### The planner card
+
+The planner card's journey for **now** or a chosen time comes from
+Transitous or BKK FUTÁR when they have one, both of which plan with their
+own live data. When neither does, the card plans from the timetables: a
+city ride (or several) to a railway station, then the train. Those city
+rides now ask the same `hungarian_transport.realtime` action as the
+departure card, with the same trip descriptor and row key (so a delay one
+of them learns keeps the other's row on the board too), for the rides
+from ten minutes ago to three hours ahead, one call per feed:
+
+- A ride the feed answers shows its live departure and arrival in the
+  timeline, red when late and green when early, as on the departure board.
+- The paths to the stations are timed again with those times before the
+  train is looked up, so a late bus reaches the station, and the train,
+  later. A path whose live times miss one of its own changes is dropped;
+  when every path would be, the timetable's stay.
+- The train leg keeps ELVIRA's time, which carries its delay already.
+
 ## Departure boards from mavplusz.hu
 
 The departure board of a **Volán**, **city** (`helyi`) or **MÁV** card is
@@ -954,4 +973,9 @@ take about 0.3 s on a laptop.
 - A trip cancelled in the feed (`canceled`) or a stop it skips (`skipped`) is
   reported, but the card does not yet strike it through: it shows the
   timetable time there.
-- The planner card does not use the feeds yet.
+- In the planner card only the timetable journeys (a city ride to a
+  railway station, then the train) are retimed by the feeds; a journey
+  from Transitous or BKK FUTÁR comes with that planner's own live times.
+  A plan is made once (and again on the card's reload or after five
+  minutes), so its delays are those of when it was made, not of every
+  poll.
