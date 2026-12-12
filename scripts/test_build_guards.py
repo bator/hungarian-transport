@@ -978,7 +978,10 @@ with tempfile.TemporaryDirectory() as tmp:
 # read, from either zip, and the trolleybuses keep route_type 800.
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp)
-    szeged = next(f for f in bci.CITY_FEEDS if f["id"] == "szeged")
+    # Without its stop id tables: these zips have none of SZKT's stops, and
+    # the tables would print a "Stop id table stale" annotation for each.
+    szeged = {k: v for k, v in next(f for f in bci.CITY_FEEDS if f["id"] == "szeged").items()
+              if k not in ("stop_ids", "stop_aliases")}
 
     def szeged_zip(path: Path, agencies: str, routes: str) -> Path:
         files = city_feed()
