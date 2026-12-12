@@ -328,6 +328,12 @@ register({
     const gps = BkkLib.mapGpsLatLon(lat, lon);
     const hasGps = !!gps;
     const shape = Array.isArray(r.shape) ? r.shape : undefined;
+    /* The feed's answer on this row, else what it said about the trip on
+       an earlier poll (realtime.js). */
+    const known = r.rtCanceled == null && r.rtSkipped == null && typeof BkkLib.rtKnownFlags === 'function'
+      ? BkkLib.rtKnownFlags(r.tripId) : null;
+    const canceled = r.rtCanceled != null ? !!r.rtCanceled : !!(known && known.canceled);
+    const skipped = !canceled && (r.rtSkipped != null ? !!r.rtSkipped : !!(known && known.skipped));
     return {
       type: type,
       icon: vehicleIcon(type),
@@ -361,6 +367,8 @@ register({
       model: r.model || '',
       vehicleStatus: r.vehicleStatus || '',
       stopDistancePercent: r.stopDistancePercent,
+      canceled,
+      skipped,
     };
   },
 });
