@@ -156,7 +156,7 @@
           "notify_daily_installs": "Napi MÁV index telepítéséről is értesítsen"
         },
         "data_description": {
-          "mavplusz": "Amíg egy kártya látszik, a MÁV útvonaltervezőjétől (mavplusz.hu) kérdezi le, amit mutat. A Volán-, helyi és MÁV-kártyák indulási táblája elsőként innen jön (csak a kártya megállói, időablaka és sorlimitje; ha nem válaszol, a menetrendek és az ELVIRA), a látható járatokat pedig az élő késésekhez és járműpozíciókhoz kérdezi: MÁV- és GYSEV-vonatok, a Volán helyközi és a Volánbusz helyi járatai, Paks, Debrecen, Veszprém és Miskolc buszai; a többi helyi hálózat táblája az útvonaltervező élő idejét hozza, ahol az van. Amit elküld: megállóazonosítók, koordinátáik és nevük, járat- és vonalazonosítók, üzemnapok, személyes adat és kulcs nélkül. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a kártyák budapesti megállóinak és járatainak azonosítóit is. Kikapcsolva több kérés nem megy a mavplusz.hu-ra (a már elküldött megkapja a válaszát): a táblák a menetrendekből és az ELVIRA-ból jönnek, a vonatok és buszok csak a GTFS-Realtime feedeket olvassák (jbb.ghsq.de, Orosháza: gpspositions.net), a FUTÁR által meg nem válaszolt budapesti táblát pedig a Transitous tölti ki.",
+          "mavplusz": "Amíg egy kártya látszik, a MÁV útvonaltervezőjétől (mavplusz.hu) kérdezi le, amit mutat; minden következő indulás szenzor percenként a saját megállóit kérdezi. A Volán-, helyi és MÁV-kártyák indulási táblája elsőként innen jön (csak a kártya megállói, időablaka és sorlimitje; ha nem válaszol, a menetrendek és az ELVIRA), a látható járatokat pedig az élő késésekhez és járműpozíciókhoz kérdezi: MÁV- és GYSEV-vonatok, a Volán helyközi és a Volánbusz helyi járatai, Paks, Debrecen, Veszprém és Miskolc buszai; a többi helyi hálózat táblája az útvonaltervező élő idejét hozza, ahol az van. Amit elküld: megállóazonosítók, koordinátáik és nevük, járat- és vonalazonosítók, üzemnapok, személyes adat és kulcs nélkül. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a kártyák budapesti megállóinak és járatainak azonosítóit is. Kikapcsolva több kérés nem megy a mavplusz.hu-ra (a már elküldött megkapja a válaszát): a táblák a menetrendekből és az ELVIRA-ból jönnek, a vonatok és buszok csak a GTFS-Realtime feedeket olvassák (jbb.ghsq.de, Orosháza: gpspositions.net), a FUTÁR által meg nem válaszolt budapesti táblát pedig a Transitous tölti ki.",
           "daily_mav_index": "Naponta letölti a projekt által a MÁV legfrissebb menetrendjéből épített vonatútvonal-indexet (a bator.github.io-ról), ha újabb a használtnál. Egy újabb helyi MÁV feed továbbra is elsőbbséget kap. Kikapcsolva a telepített kiadással érkezett (vagy helyben épített) index marad, és ilyen kérés nem megy ki.",
           "pages_timetables": "A napi ellenőrzéskor, a MÁV index után letölti a projekt által hetente újraépített Volán és városi menetrend-indexeket (a bator.github.io-ról), ha a feedjeik újabbak a használtaknál; csak aláírt manifestből telepít, és egy újabb kiadás városi indexét megtartja, amíg az oldal arra nem épül újra. A helyi frissítő script újabb indexei megmaradnak. Kikapcsolva a kiadás indexei maradnak, és ilyen kérés nem megy ki.",
           "daily_time": "Helyi idő, amikor naponta megnézi, van-e új MÁV útvonal-index (legfeljebb 5 perccel később, a kérések szétszórására). Home Assistant indulása vagy a beállítások mentése után 10–20 perccel egyszer szintén lefut; egy sikertelen ellenőrzést 20 percenként, legfeljebb 6-szor újrapróbál. Ugyanekkor nézi meg a heti Volán és városi menetrendeket is.",
@@ -193,6 +193,24 @@
     "notify_service": {
       "options": {
         "none": "— nincs —"
+      }
+    },
+    "departure_feed": {
+      "options": {
+        "volan": "Volán (helyközi és Volánbusz városi)",
+        "miskolc": "Miskolc (MVK)",
+        "pecs": "Pécs",
+        "szeged": "Szeged",
+        "szombathely": "Szombathely",
+        "veszprem": "Veszprém",
+        "paks": "Paks",
+        "kaposvar": "Kaposvár",
+        "tatabanya": "Tatabánya",
+        "debrecen": "Debrecen (DKV)",
+        "kecskemet": "Kecskemét",
+        "bahart": "Balatoni hajók (Bahart)",
+        "budapest-libego": "Zugligeti Libegő",
+        "mav": "MÁV / GYSEV"
       }
     }
   },
@@ -401,6 +419,89 @@
             "name": "Hibás napok sorozata"
           }
         }
+      },
+      "next_departure": {
+        "name": "Következő indulás",
+        "state_attributes": {
+          "feed": {
+            "name": "Szolgáltató"
+          },
+          "origin": {
+            "name": "Honnan"
+          },
+          "destination": {
+            "name": "Hová"
+          },
+          "scheduled": {
+            "name": "Menetrend szerint"
+          },
+          "delay": {
+            "name": "Késés"
+          },
+          "realtime": {
+            "name": "Élő"
+          },
+          "line": {
+            "name": "Járat"
+          },
+          "train": {
+            "name": "Vonat"
+          },
+          "headsign": {
+            "name": "Célállomás"
+          },
+          "platform": {
+            "name": "Vágány / kocsiállás"
+          },
+          "arrival": {
+            "name": "Érkezés"
+          },
+          "travel_time": {
+            "name": "Menetidő"
+          },
+          "departures": {
+            "name": "Indulások"
+          }
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "departure": {
+      "initiate_flow": {
+        "user": "Következő indulás szenzor hozzáadása"
+      },
+      "entry_type": "Következő indulás",
+      "step": {
+        "user": {
+          "title": "Következő indulás szenzor",
+          "description": "Szenzor a két megálló közti következő indulással a mavplusz.hu-ról (a MÁV útvonaltervezője), automatizálásokhoz. A megállókat úgy add meg, ahogy a mavplusz.hu nevezi őket, pl. \"Székesfehérvár, autóbusz-állomás\" vagy \"Budapest-Kelenföld\".",
+          "data": {
+            "feed": "Szolgáltató",
+            "origin": "Induló megálló",
+            "destination": "Célmegálló",
+            "minutes_after": "Előretekintés",
+            "routes": "Járatok"
+          },
+          "data_description": {
+            "feed": "A hálózat, amelyhez a megállók tartoznak. A BKK (Budapest) itt még nem érhető el.",
+            "origin": "A megálló teljes neve, ahogy a mavplusz.hu mutatja. Volán- és MÁV-megállónál a településsel együtt (\"Veszprém, autóbusz-állomás\"); városi hálózatnál a település elhagyható.",
+            "destination": "Nem kötelező: csak azok az indulások számítanak, amelyek később itt megállnak, a menetidővel.",
+            "minutes_after": "Milyen messzire néz előre a tábla, 15–480 perc.",
+            "routes": "Nem kötelező: csak ezek a járatok, vesszővel elválasztva (pl. 10, 26)."
+          }
+        }
+      },
+      "error": {
+        "stop_not_found": "A mavplusz.hu-n ennél a szolgáltatónál nincs pontosan ilyen nevű megálló.",
+        "same_stop": "A célmegálló legyen másik megálló.",
+        "cannot_connect": "A mavplusz.hu nem érhető el. Próbáld később.",
+        "unknown_feed": "Válassz szolgáltatót a listából."
+      },
+      "abort": {
+        "not_loaded": "A Hungarian transport nincs betöltve. Előbb engedélyezd vagy töltsd újra.",
+        "mavplusz_off": "A \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás ki van kapcsolva; a következő indulás szenzorokhoz kell.",
+        "already_configured": "Ezekre a megállókra és járatokra már van szenzor."
       }
     }
   }
