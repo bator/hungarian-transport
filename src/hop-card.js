@@ -243,7 +243,7 @@ export class BKKHopCard extends HTMLElement {
     if (first && this._rawRows && this._rawRows.length) {
       BkkLib.enrichFromHass(this._hass, this._rawRows);
       const cfg = this._config || {};
-      this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang()));
+      this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), { stopId: cfg.stopId, destStopId: cfg.destStopId || '' }));
       this._paint();
     }
     this._maybeFillKey();
@@ -1600,7 +1600,7 @@ ${this._stopPinCss()}
       this._err = board.banner;
       this._loading = board.loading;
       if (!board.quiet) {
-        this._rows = (this._rawRows || []).map((r) => BkkLib.asRow(r, cfg.destName, this._lang()));
+        this._rows = (this._rawRows || []).map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), { stopId: cfg.stopId, destStopId: cfg.destStopId || '' }));
         this._paint();
       }
       if (board.phase === 'place' || board.phase === 'settled') this._boardSettled();

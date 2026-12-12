@@ -8393,16 +8393,23 @@ register({
      once the feed has answered again. A cancellation is the trip's, kept by
      trip id; a skipped stop is the card's boarding and destination stops',
      kept by trip id and those stops (another card's destination on the
-     same departure is another answer), and only for a row that names them. */
+     same departure is another answer). A row without stops of its own (a
+     train, asked by number) takes the card's, from ctx (stopId,
+     destStopId), as rtRequest does. */
   _rtFlags: /* @__PURE__ */ new Map(),
-  _rtFlagKeys(row) {
+  _rtFlagKeys(row, ctx) {
     const trip = String(row && row.tripId || "");
     if (!trip) return null;
     const rt = row.rt;
     const stops = rt && Array.isArray(rt.stops) ? rt.stops : null;
     const at = (i) => stops && Number.isInteger(i) && i >= 0 && i < stops.length ? String(stops[i]) : "";
     const from = at(rt && rt.from);
-    const skip = from ? "s|" + trip + "|" + from + ">" + at(rt.to) : null;
+    let skip = null;
+    if (from) {
+      skip = "s|" + trip + "|" + from + ">" + at(rt.to);
+    } else if (ctx && ctx.stopId) {
+      skip = "s|" + trip + "|card:" + String(ctx.stopId) + ">" + String(ctx.destStopId || "");
+    }
     return { cancel: "c|" + trip, skip };
   },
   _rtFlagGet(key, now) {
@@ -8425,8 +8432,8 @@ register({
     while (BkkLib._rtFlags.size > 500) BkkLib._rtFlags.delete(BkkLib._rtFlags.keys().next().value);
   },
   /* What the feed said lately about this row's trip, or null. */
-  rtKnownFlags(row, nowMs) {
-    const keys = BkkLib._rtFlagKeys(row);
+  rtKnownFlags(row, nowMs, ctx) {
+    const keys = BkkLib._rtFlagKeys(row, ctx);
     if (!keys) return null;
     const now = nowMs == null ? Date.now() : nowMs;
     const canceled = BkkLib._rtFlagGet(keys.cancel, now);
@@ -8434,7 +8441,7 @@ register({
     return canceled || skipped ? { canceled, skipped } : null;
   },
   /* Copy one answer onto its row. True when something changed. */
-  applyRealtimeRow(row, hit, nowSec) {
+  applyRealtimeRow(row, hit, nowSec, ctx) {
     if (!row || !hit || typeof hit !== "object") return false;
     let changed = false;
     const now = nowSec == null ? Math.floor(Date.now() / 1e3) : nowSec;
@@ -8443,7 +8450,7 @@ register({
     if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
     row.rtCanceled = canceled;
     row.rtSkipped = skipped;
-    const keys = BkkLib._rtFlagKeys(row);
+    const keys = BkkLib._rtFlagKeys(row, ctx);
     if (keys) {
       BkkLib._rtFlagSet(keys.cancel, canceled, now * 1e3);
       if (!canceled) BkkLib._rtFlagSet(keys.skip, skipped, now * 1e3);
@@ -8506,7 +8513,7 @@ register({
       if (!out) return;
       const nowSec = Math.floor(Date.now() / 1e3);
       group.rows.forEach((row, key) => {
-        if (BkkLib.applyRealtimeRow(row, out.trips[key], nowSec)) changed = true;
+        if (BkkLib.applyRealtimeRow(row, out.trips[key], nowSec, ctx)) changed = true;
       });
     }));
     return changed;
@@ -8979,7 +8986,9 @@ register({
   },
   /* One departure in the shape the card renders: display strings plus the raw
      epoch seconds, so the countdown can tick without refetching. */
-  asRow(r, destName, lang) {
+  /* ctx: the card's stopId and destStopId, for the live feed's skipped-stop
+     mark of a row asked by train number (realtime.js). */
+  asRow(r, destName, lang, ctx) {
     BkkLib.applyRailBadge(r);
     const dep = r.dep;
     let type = String(r.rawType || r.vehicle || "BUS").toUpperCase();
@@ -8992,7 +9001,7 @@ register({
     const gps = BkkLib.mapGpsLatLon(lat, lon);
     const hasGps = !!gps;
     const shape = Array.isArray(r.shape) ? r.shape : void 0;
-    const known = r.rtCanceled == null && r.rtSkipped == null && typeof BkkLib.rtKnownFlags === "function" ? BkkLib.rtKnownFlags(r) : null;
+    const known = r.rtCanceled == null && r.rtSkipped == null && typeof BkkLib.rtKnownFlags === "function" ? BkkLib.rtKnownFlags(r, null, ctx) : null;
     const canceled = r.rtCanceled != null ? !!r.rtCanceled : !!(known && known.canceled);
     const skipped = !canceled && (r.rtSkipped != null ? !!r.rtSkipped : !!(known && known.skipped));
     return {
@@ -11311,7 +11320,7 @@ var BKKHopCard = class extends HTMLElement {
     if (first && this._rawRows && this._rawRows.length) {
       BkkLib.enrichFromHass(this._hass, this._rawRows);
       const cfg = this._config || {};
-      this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang()));
+      this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), { stopId: cfg.stopId, destStopId: cfg.destStopId || "" }));
       this._paint();
     }
     this._maybeFillKey();
@@ -12626,7 +12635,7 @@ ${this._stopPinCss()}
       this._err = board.banner;
       this._loading = board.loading;
       if (!board.quiet) {
-        this._rows = (this._rawRows || []).map((r) => BkkLib.asRow(r, cfg.destName, this._lang()));
+        this._rows = (this._rawRows || []).map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), { stopId: cfg.stopId, destStopId: cfg.destStopId || "" }));
         this._paint();
       }
       if (board.phase === "place" || board.phase === "settled") this._boardSettled();
