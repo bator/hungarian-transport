@@ -373,6 +373,20 @@ and a vehicle timestamp outside those years are no number at all. So no
 answer has a number Home Assistant's JSON cannot hold (past 64 bits),
 which failed the whole action's response.
 
+### Cancelled trips and skipped stops
+
+A trip the answer marks `canceled` stays on the departure card, struck
+through and dimmed at its timetable time, with **Cancelled** (*Törölve*) in
+place of its countdown. One marked `skipped` (it passes the card's boarding
+or destination stop by) keeps its line and headsign, its timetable time is
+struck through, and **Not stopping** (*Nem áll meg*) takes the countdown's
+place. Neither claims a delay. The mark comes from the feed or the planner
+whatever other live data the row has (FUTÁR, ELVIRA, the planner board), is
+kept for three minutes so the next poll's rows show it from their first
+paint (a cancellation per trip, a skipped stop per trip and the card's
+boarding and destination stops, since another card's destination on the
+same departure is another answer), and an answer without it clears it.
+
 ### Precedence
 
 Live data the card already has stays: BKK FUTÁR's own predictions and
@@ -398,8 +412,9 @@ from ten minutes ago to three hours ahead, one call per feed:
   train is looked up: a late bus reaches the station, and the train,
   later, and an on-time path the timetable put second can win. A bus
   serving two stations is asked once per station, each with its own
-  arrival. A path whose live times miss one of its own changes is
-  dropped; when every path would be, the timetable's stay.
+  arrival. A path whose live times miss one of its own changes, or with
+  a ride the feed cancelled or that passes its stop by, is dropped; when
+  every path would be, the timetable's stay.
 - The train leg keeps ELVIRA's time, which carries its delay already.
 
 ## Departure boards from mavplusz.hu
@@ -973,9 +988,6 @@ take about 0.3 s on a laptop.
   Transitous name, is an alias, as `volan-helykozi` is of `volan`). The
   `gysev` feed has no card operator: GYSEV trains are read through the
   `mav` feed's second source.
-- A trip cancelled in the feed (`canceled`) or a stop it skips (`skipped`) is
-  reported, but the card does not yet strike it through: it shows the
-  timetable time there.
 - In the planner card only the timetable journeys (a city ride to a
   railway station, then the train) are retimed by the feeds; a journey
   from Transitous or BKK FUTÁR comes with that planner's own live times.
