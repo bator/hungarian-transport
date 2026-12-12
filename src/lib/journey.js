@@ -6,6 +6,12 @@ import { BkkLib, register } from '../lib/core.js';
    this long ago (a ride under way) to this far ahead. */
 const LIVE_BEHIND_S = 10 * 60;
 const LIVE_AHEAD_S = 3 * 3600;
+/* Other trips of a ride's lines weighed against its own on live times:
+   from this long before it (one running late) to this long after (one on
+   time while it is late), at most this many. */
+const LIVE_ALT_BACK_S = 30 * 60;
+const LIVE_ALT_AHEAD_S = 30 * 60;
+const LIVE_ALTS = 3;
 
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
@@ -558,6 +564,35 @@ register({
       if (!rides.has(key)) rides.set(key, BkkLib.nextCityRide(idx, edge.fromI, edge.toI, edge.routes, readySec, atMs));
       return rides.get(key);
     };
+    /* One timed city ride (nextCityRide's answer) on `edge` as a leg. */
+    const rideLeg = (edge, timed) => {
+      /* The trip's own end, as on the bus: not the stop this ride gets off. */
+      const tripStops = (timed.trip && timed.trip[2]) || [];
+      const terminus = idx.stops[tripStops[tripStops.length - 1]];
+      return {
+        walk: false,
+        minutes: Math.max(1, Math.round((timed.arr - timed.dep) / 60)),
+        meters: 0,
+        label: timed.trip ? String(timed.trip[1]) : edge.route,
+        headsign: (terminus && terminus.name) || edge.to,
+        color: '0F6FC6',
+        text: 'FFFFFF',
+        from: edge.from,
+        to: edge.to,
+        waitMin: 0,
+        startMs: timed.dep * 1000,
+        endMs: timed.arr * 1000,
+        /* The trip's stops and shapes.txt route, so the map draws the ride
+           along its streets instead of a line between two names. */
+        gtfs: timed.trip ? BkkLib.gtfsTripGeo(idx, timed.trip, timed.o, timed.d) : null,
+        /* The trip as the departure card asks the realtime feeds for it
+           (realtime.js), keyed as gtfsDepartures keys its row, so a
+           delay either one learns is the other's too. */
+        live: timed.trip ? BkkLib.cityLegLive(idx, timed) : null,
+        fromI: edge.fromI,
+        toI: edge.toI,
+      };
+    };
     const timeCityPath = (path) => {
       let ready = startSec;
       const legs = [];
@@ -577,33 +612,10 @@ register({
         }
         const timed = nextRide(edge, ready);
         if (!timed) return null;
+        const leg = rideLeg(edge, timed);
         const waitMin = Math.round((timed.dep - ready) / 60);
-        /* The trip's own end, as on the bus: not the stop this ride gets off. */
-        const tripStops = (timed.trip && timed.trip[2]) || [];
-        const terminus = idx.stops[tripStops[tripStops.length - 1]];
-        legs.push({
-          walk: false,
-          minutes: Math.max(1, Math.round((timed.arr - timed.dep) / 60)),
-          meters: 0,
-          label: timed.trip ? String(timed.trip[1]) : edge.route,
-          headsign: (terminus && terminus.name) || edge.to,
-          color: '0F6FC6',
-          text: 'FFFFFF',
-          from: edge.from,
-          to: edge.to,
-          waitMin: waitMin >= 1 ? waitMin : 0,
-          startMs: timed.dep * 1000,
-          endMs: timed.arr * 1000,
-          /* The trip's stops and shapes.txt route, so the map draws the ride
-             along its streets instead of a line between two names. */
-          gtfs: timed.trip ? BkkLib.gtfsTripGeo(idx, timed.trip, timed.o, timed.d) : null,
-          /* The trip as the departure card asks the realtime feeds for it
-             (realtime.js), keyed as gtfsDepartures keys its row, so a
-             delay either one learns is the other's too. */
-          live: timed.trip ? BkkLib.cityLegLive(idx, timed) : null,
-          fromI: edge.fromI,
-          toI: edge.toI,
-        });
+        leg.waitMin = waitMin >= 1 ? waitMin : 0;
+        legs.push(leg);
         ready = timed.arr;
       }
       return { path, legs, ready };
@@ -649,13 +661,36 @@ register({
        timetable's stay as they were. The earliest paths' rides are asked
        first (a call takes 40 trips a feed). */
     if (liveOn && timedAll.length) {
+      /* Each ride may also be taken on another trip of its lines: an
+         earlier one running late enough to catch, or a later one that is
+         on time while the timetable's is late. Those near the timetable's
+         (LIVE_ALT_BACK_S before it to LIVE_ALT_AHEAD_S after, at most
+         LIVE_ALTS) are asked too, after every path's own rides. */
       const order = timedAll.slice().sort((a, b) => a.ready - b.ready);
-      const live = await BkkLib.liveCityLegs(hass, [].concat(...order.map((timed) => timed.legs)));
+      const alts = new Map();
+      const altLegs = [];
+      order.forEach((timed) => {
+        timed.legs.forEach((leg, i) => {
+          if (leg.walk || !leg.live) return;
+          const edge = timed.path.edges[i];
+          const dep = Math.round(leg.startMs / 1000);
+          const near = BkkLib.cityRidesBetween(idx, edge.fromI, edge.toI, edge.routes,
+            dep - LIVE_ALT_BACK_S, dep + LIVE_ALT_AHEAD_S, atMs)
+            .filter((r) => !(r.trip === leg.live.trip && r.dep === dep))
+            .sort((a, b) => Math.abs(a.dep - dep) - Math.abs(b.dep - dep))
+            .slice(0, LIVE_ALTS)
+            .map((r) => rideLeg(edge, r));
+          alts.set(leg, near);
+          near.forEach((alt) => altLegs.push(alt));
+        });
+      });
+      const live = await BkkLib.liveCityLegs(hass,
+        [].concat(...order.map((timed) => timed.legs), altLegs));
       if (live.size) {
         const kept = new Map();
         let liveFirst = null;
         timedAll.forEach((timed) => {
-          const next = BkkLib.withLiveCityLegs(timed, live, startSec);
+          const next = BkkLib.withLiveCityLegs(timed, live, startSec, alts);
           if (!next) return;
           if (beats(next, kept.get(timed.key))) kept.set(timed.key, next);
           if (beats(next, liveFirst)) liveFirst = next;
@@ -783,6 +818,7 @@ register({
     return {
       tripId: 'gtfs:' + t[1] + ':' + timed.ymd + ':' + ms[timed.o] + ':' + ps[timed.o],
       rt: BkkLib.rtGtfsDescriptor(feed, idx, t, timed.o, timed.d, timed.ymd),
+      trip: t,
       alight: ps[timed.d],
       sched: timed.dep,
       schedArr: timed.arr,
@@ -862,31 +898,51 @@ register({
     return out;
   },
   /* A timed city path (cityRailJourney's timeCityPath) again with the live
-     times: new legs, the walks and waits between them timed anew. Null
-     when a live ride leaves before the path can be at its stop. */
-  withLiveCityLegs(timed, live, startSec) {
+     times: new legs, the walks and waits between them timed anew. Each
+     ride is taken on whichever of its trip and its alternatives (`alts`,
+     by leg) arrives first live among those leaving once the path is at
+     the stop; a trip without live data keeps its timetable times, one
+     cancelled or passing the stop by is none. Null when no trip of a ride
+     can be caught. */
+  withLiveCityLegs(timed, live, startSec, alts) {
     let ready = startSec;
     const legs = [];
+    const timesOf = (leg) => {
+      const hit = live.get(leg);
+      if (hit && hit.gone) return null;
+      return hit || { startMs: leg.startMs, endMs: leg.endMs };
+    };
     for (let i = 0; i < timed.legs.length; i++) {
-      const leg = Object.assign({}, timed.legs[i]);
-      if (leg.walk) {
+      const own = timed.legs[i];
+      if (own.walk) {
+        const leg = Object.assign({}, own);
         leg.startMs = ready * 1000;
         ready += leg.minutes * 60;
         leg.endMs = ready * 1000;
         legs.push(leg);
         continue;
       }
-      const hit = live.get(timed.legs[i]);
-      if (hit && hit.gone) return null;
-      if (hit) {
-        leg.startMs = hit.startMs;
-        leg.endMs = hit.endMs;
-        leg.minutes = Math.max(1, Math.round((hit.endMs - hit.startMs) / 60000));
-        leg.delay = hit.delay;
-        leg.arrDelay = hit.arrDelay;
+      let pick = null;
+      let pickAt = null;
+      [own].concat((alts && alts.get(own)) || []).forEach((cand) => {
+        const at = timesOf(cand);
+        if (!at || Math.round(at.startMs / 1000) < ready - 30) return;
+        if (!pickAt || at.endMs < pickAt.endMs
+          || (at.endMs === pickAt.endMs && at.startMs > pickAt.startMs)) {
+          pick = cand;
+          pickAt = at;
+        }
+      });
+      if (!pick) return null;
+      const leg = Object.assign({}, pick);
+      leg.startMs = pickAt.startMs;
+      leg.endMs = pickAt.endMs;
+      leg.minutes = Math.max(1, Math.round((pickAt.endMs - pickAt.startMs) / 60000));
+      if (pickAt.delay != null) {
+        leg.delay = pickAt.delay;
+        leg.arrDelay = pickAt.arrDelay;
       }
       const dep = Math.round(leg.startMs / 1000);
-      if (dep < ready - 30) return null;
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
       ready = Math.round(leg.endMs / 1000);
@@ -919,6 +975,30 @@ register({
   /* `atMs` is the moment whose service days are searched (a planned time;
      now by default). A loop line passes a stop twice: every visit of
      `fromI` is a boarding, with the first `toI` after it. */
+  /* Every ride from `fromI` to `toI` on `routes` leaving between loSec
+     and hiSec (the service days around `atMs`), as nextCityRide's. */
+  cityRidesBetween(idx, fromI, toI, routes, loSec, hiSec, atMs) {
+    const trips = BkkLib.cityTripsOf(idx, routes);
+    const out = [];
+    for (let off = -1; off < 2; off++) {
+      const day = BkkLib.volanDay(off, atMs);
+      for (let n = 0; n < trips.length; n++) {
+        const t = trips[n];
+        if (!BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
+        const ps = t[2] || [];
+        const ms = t[3] || [];
+        let d = -1;
+        for (let o = ps.indexOf(fromI); o >= 0; o = ps.indexOf(fromI, o + 1)) {
+          if (d <= o) d = ps.indexOf(toI, o + 1);
+          if (d < 0) break;
+          const dep = day.base + ms[o] * 60;
+          if (dep < loSec || dep > hiSec) continue;
+          out.push({ dep, arr: day.base + ms[d] * 60, trip: t, o, d, ymd: day.ymd });
+        }
+      }
+    }
+    return out;
+  },
   nextCityRide(idx, fromI, toI, routes, readySec, atMs) {
     const trips = BkkLib.cityTripsOf(idx, routes);
     let best = null;

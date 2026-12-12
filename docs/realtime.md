@@ -410,7 +410,11 @@ from ten minutes ago to three hours ahead, one call per feed:
 - Every path to a station is timed (none is left out because the
   timetable's best beats it) and timed again with those times before the
   train is looked up: a late bus reaches the station, and the train,
-  later, and an on-time path the timetable put second can win. A bus
+  later, and an on-time path the timetable put second can win. Each
+  ride also weighs up to three other trips of its lines leaving within
+  30 minutes of the timetable's (before it: one running late enough to
+  catch; after it: one on time while the timetable's is late), and takes
+  the one that arrives first live among those it can still catch. A bus
   serving two stations is asked once per station, each with its own
   arrival. A path whose live times miss one of its own changes, or with
   a ride the feed cancelled or that passes its stop by, is dropped; when
