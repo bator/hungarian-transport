@@ -20,7 +20,11 @@
   (pages_settling), the next round and the failure streak in days. Result
   "disabled" when it is turned off.
 
-Data: timetables.TimetableStatus (entry.runtime_data).
+- Next departure (one per subentry, departure.py): the next departure
+  between two stops, from mavplusz.hu's boards.
+
+Data: timetables.TimetableStatus (entry.runtime_data); the next departure
+sensors' departure.DepartureCoordinator.
 """
 from __future__ import annotations
 
@@ -40,7 +44,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from . import storage
+from . import departure, storage
 from .const import DOMAIN
 from .served_index import feed_date
 from .timetables import MAX_LISTED_FEEDS, TimetableStatus, city_feeds
@@ -245,6 +249,20 @@ async def async_setup_entry(
         entry_type=DeviceEntryType.SERVICE,
     )
     async_add_entities(TimetableSensor(status, entry, device, description) for description in SENSORS)
+    # The next departure sensors (departure.py), one per subentry. Home
+    # Assistant before 2025.3 has no subentries: none there.
+    for subentry_id, subentry in getattr(entry, "subentries", {}).items():
+        if subentry.subentry_type != departure.SUBENTRY_DEPARTURE:
+            continue
+        coordinator = departure.DepartureCoordinator(hass, entry, subentry.data)
+        async_add_entities(
+            [departure.NextDepartureSensor(coordinator, entry, subentry_id, subentry.title)],
+            config_subentry_id=subentry_id,
+        )
+        # The first board in the background: a slow planner holds no setup.
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh(), f"hungarian_transport_departure_{subentry_id}"
+        )
 
 
 class TimetableSensor(SensorEntity):
