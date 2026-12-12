@@ -516,8 +516,10 @@ a street with house number, a town or a place.
 
 ![A new, empty planner](images/en/planner-new.webp)
 
-The hits show the town in brackets, and mark addresses and places, so
-stops with the same name in different towns stay apart:
+The hits show the town, and mark addresses and places, so stops with the
+same name in different towns stay apart. City stops and map hits have the
+town in brackets ("Kossuth tér (Pécs)"); Volán stops keep their own name,
+which starts with the town ("Abony, Kossuth tér"):
 
 ![Searching for "Fő tér" lists squares in many towns](images/en/planner-search.webp)
 
