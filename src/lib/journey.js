@@ -619,40 +619,52 @@ register({
       || (timed.ready === held.ready && rideCount(timed) < rideCount(held));
     const bestAt = new Map();
     const tried = destIsHub ? toDest : paths;
+    /* With live delays to come, a path the timetable rules out may be the
+       one that gets there first: every path is timed, none pruned by the
+       timetable's best, and the live times choose among them below. */
+    const liveOn = BkkLib.hasRealtime(hass);
+    const timedAll = [];
     let first = null;
     for (let i = 0; i < tried.length; i++) {
       const floor = startSec + tried[i].minutes * 60;
       /* The destination's own station: only the overall best counts. */
-      if (destIsHub && first && floor > first.ready) break;
+      if (!liveOn && destIsHub && first && floor > first.ready) break;
       const key = tried[i].hubFold || tried[i].hubName || '';
       const held = bestAt.get(key);
-      if (held && floor > held.ready) continue;
+      if (!liveOn && held && floor > held.ready) continue;
       const timed = timeCityPath(tried[i]);
       if (!timed) continue;
+      timed.key = key;
+      timedAll.push(timed);
       if (beats(timed, held)) bestAt.set(key, timed);
       if (beats(timed, first)) first = timed;
     }
     if (!first) return null;
     /* Live delays of the city rides (the departure card's GTFS-Realtime
-       source, realtime.js) retime the paths before the trains are asked:
-       a late bus reaches the station later. A path whose live times miss
+       source, realtime.js) retime every timed path before the trains are
+       asked, and the best per station is chosen again on the live times:
+       a late bus reaches the station later, and an on-time path the
+       timetable put second may now be first. A path whose live times miss
        one of its own changes is dropped; when every path would be, the
-       timetable's stay as they were. */
-    const live = await BkkLib.liveCityLegs(hass,
-      [].concat(...Array.from(bestAt.values()).map((timed) => timed.legs)));
-    if (live.size) {
-      const kept = new Map();
-      let liveFirst = null;
-      bestAt.forEach((timed, key) => {
-        const next = BkkLib.withLiveCityLegs(timed, live, startSec);
-        if (!next) return;
-        kept.set(key, next);
-        if (beats(next, liveFirst)) liveFirst = next;
-      });
-      if (liveFirst) {
-        bestAt.clear();
-        kept.forEach((timed, key) => bestAt.set(key, timed));
-        first = liveFirst;
+       timetable's stay as they were. The earliest paths' rides are asked
+       first (a call takes 40 trips a feed). */
+    if (liveOn && timedAll.length) {
+      const order = timedAll.slice().sort((a, b) => a.ready - b.ready);
+      const live = await BkkLib.liveCityLegs(hass, [].concat(...order.map((timed) => timed.legs)));
+      if (live.size) {
+        const kept = new Map();
+        let liveFirst = null;
+        timedAll.forEach((timed) => {
+          const next = BkkLib.withLiveCityLegs(timed, live, startSec);
+          if (!next) return;
+          if (beats(next, kept.get(timed.key))) kept.set(timed.key, next);
+          if (beats(next, liveFirst)) liveFirst = next;
+        });
+        if (liveFirst) {
+          bestAt.clear();
+          kept.forEach((timed, key) => bestAt.set(key, timed));
+          first = liveFirst;
+        }
       }
     }
     let best = first;
@@ -771,6 +783,7 @@ register({
     return {
       tripId: 'gtfs:' + t[1] + ':' + timed.ymd + ':' + ms[timed.o] + ':' + ps[timed.o],
       rt: BkkLib.rtGtfsDescriptor(feed, idx, t, timed.o, timed.d, timed.ymd),
+      alight: ps[timed.d],
       sched: timed.dep,
       schedArr: timed.arr,
     };
@@ -790,20 +803,25 @@ register({
       const lv = leg && !leg.walk && leg.live;
       if (!lv || !lv.rt || !(lv.sched > 0)) return;
       if (lv.sched > now + LIVE_AHEAD_S || lv.schedArr < now - LIVE_BEHIND_S) return;
-      /* The same ride in two paths is one trip asked once. */
-      let row = seen.get(lv.tripId);
+      /* The same ride to the same stop in two paths is asked once; the
+         same bus to another stop (two stations on one line) is a row of
+         its own, with that stop's arrival. */
+      const rowKey = lv.tripId + '>' + lv.alight;
+      let row = seen.get(rowKey);
       if (!row) {
         row = {
-          tripId: lv.tripId,
+          tripId: rowKey,
+          boardKey: lv.tripId,
           source: 'gtfs',
           rt: lv.rt,
           sched: lv.sched,
           dep: lv.sched,
           delay: 0,
           travel: Math.max(1, Math.round((lv.schedArr - lv.sched) / 60)),
+          schedArr: lv.schedArr,
           legs: [],
         };
-        seen.set(lv.tripId, row);
+        seen.set(rowKey, row);
         rows.push(row);
       }
       row.legs.push(leg);
@@ -817,17 +835,20 @@ register({
     rows.forEach((row) => {
       if (!row.rtDelay) return;
       const delay = Number(row.delay) || 0;
+      /* The departure card keys the boarding alone: its row on the board
+         keeps this delay too. */
+      BkkLib._rtRemember(row.boardKey, delay);
       /* The ride's own arrival when the feed gave the alighting stop's
          delay (applyRealtimeRow moved travel), else the boarding delay
          carried down the trip. */
       const arr = row.travelSched != null
         ? row.dep + Number(row.travel) * 60
-        : row.legs[0].live.schedArr + delay;
+        : row.schedArr + delay;
       const hit = {
         startMs: row.dep * 1000,
         endMs: Math.max(row.dep + 60, arr) * 1000,
         delay,
-        arrDelay: Math.max(row.dep + 60, arr) - row.legs[0].live.schedArr,
+        arrDelay: Math.max(row.dep + 60, arr) - row.schedArr,
       };
       row.legs.forEach((leg) => out.set(leg, hit));
     });
@@ -863,7 +884,7 @@ register({
       ready = Math.round(leg.endMs / 1000);
       legs.push(leg);
     }
-    return { path: timed.path, legs, ready };
+    return { path: timed.path, key: timed.key, legs, ready };
   },
   /* The ride that gets there first on any of `routes` (one route or a
      list): a slow line leaving now beats a fast one leaving at dawn. */

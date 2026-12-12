@@ -4018,36 +4018,40 @@ register({
     const beats = (timed, held) => !held || timed.ready < held.ready || timed.ready === held.ready && rideCount(timed) < rideCount(held);
     const bestAt = /* @__PURE__ */ new Map();
     const tried = destIsHub ? toDest : paths;
+    const liveOn = BkkLib.hasRealtime(hass);
+    const timedAll = [];
     let first = null;
     for (let i = 0; i < tried.length; i++) {
       const floor = startSec + tried[i].minutes * 60;
-      if (destIsHub && first && floor > first.ready) break;
+      if (!liveOn && destIsHub && first && floor > first.ready) break;
       const key = tried[i].hubFold || tried[i].hubName || "";
       const held = bestAt.get(key);
-      if (held && floor > held.ready) continue;
+      if (!liveOn && held && floor > held.ready) continue;
       const timed = timeCityPath(tried[i]);
       if (!timed) continue;
+      timed.key = key;
+      timedAll.push(timed);
       if (beats(timed, held)) bestAt.set(key, timed);
       if (beats(timed, first)) first = timed;
     }
     if (!first) return null;
-    const live = await BkkLib.liveCityLegs(
-      hass,
-      [].concat(...Array.from(bestAt.values()).map((timed) => timed.legs))
-    );
-    if (live.size) {
-      const kept = /* @__PURE__ */ new Map();
-      let liveFirst = null;
-      bestAt.forEach((timed, key) => {
-        const next = BkkLib.withLiveCityLegs(timed, live, startSec);
-        if (!next) return;
-        kept.set(key, next);
-        if (beats(next, liveFirst)) liveFirst = next;
-      });
-      if (liveFirst) {
-        bestAt.clear();
-        kept.forEach((timed, key) => bestAt.set(key, timed));
-        first = liveFirst;
+    if (liveOn && timedAll.length) {
+      const order = timedAll.slice().sort((a, b) => a.ready - b.ready);
+      const live = await BkkLib.liveCityLegs(hass, [].concat(...order.map((timed) => timed.legs)));
+      if (live.size) {
+        const kept = /* @__PURE__ */ new Map();
+        let liveFirst = null;
+        timedAll.forEach((timed) => {
+          const next = BkkLib.withLiveCityLegs(timed, live, startSec);
+          if (!next) return;
+          if (beats(next, kept.get(timed.key))) kept.set(timed.key, next);
+          if (beats(next, liveFirst)) liveFirst = next;
+        });
+        if (liveFirst) {
+          bestAt.clear();
+          kept.forEach((timed, key) => bestAt.set(key, timed));
+          first = liveFirst;
+        }
       }
     }
     let best = first;
@@ -4159,6 +4163,7 @@ register({
     return {
       tripId: "gtfs:" + t2[1] + ":" + timed.ymd + ":" + ms[timed.o] + ":" + ps[timed.o],
       rt: BkkLib.rtGtfsDescriptor(feed, idx, t2, timed.o, timed.d, timed.ymd),
+      alight: ps[timed.d],
       sched: timed.dep,
       schedArr: timed.arr
     };
@@ -4178,19 +4183,22 @@ register({
       const lv = leg && !leg.walk && leg.live;
       if (!lv || !lv.rt || !(lv.sched > 0)) return;
       if (lv.sched > now + LIVE_AHEAD_S || lv.schedArr < now - LIVE_BEHIND_S) return;
-      let row = seen.get(lv.tripId);
+      const rowKey = lv.tripId + ">" + lv.alight;
+      let row = seen.get(rowKey);
       if (!row) {
         row = {
-          tripId: lv.tripId,
+          tripId: rowKey,
+          boardKey: lv.tripId,
           source: "gtfs",
           rt: lv.rt,
           sched: lv.sched,
           dep: lv.sched,
           delay: 0,
           travel: Math.max(1, Math.round((lv.schedArr - lv.sched) / 60)),
+          schedArr: lv.schedArr,
           legs: []
         };
-        seen.set(lv.tripId, row);
+        seen.set(rowKey, row);
         rows.push(row);
       }
       row.legs.push(leg);
@@ -4204,12 +4212,13 @@ register({
     rows.forEach((row) => {
       if (!row.rtDelay) return;
       const delay = Number(row.delay) || 0;
-      const arr = row.travelSched != null ? row.dep + Number(row.travel) * 60 : row.legs[0].live.schedArr + delay;
+      BkkLib._rtRemember(row.boardKey, delay);
+      const arr = row.travelSched != null ? row.dep + Number(row.travel) * 60 : row.schedArr + delay;
       const hit = {
         startMs: row.dep * 1e3,
         endMs: Math.max(row.dep + 60, arr) * 1e3,
         delay,
-        arrDelay: Math.max(row.dep + 60, arr) - row.legs[0].live.schedArr
+        arrDelay: Math.max(row.dep + 60, arr) - row.schedArr
       };
       row.legs.forEach((leg) => out.set(leg, hit));
     });
@@ -4245,7 +4254,7 @@ register({
       ready = Math.round(leg.endMs / 1e3);
       legs.push(leg);
     }
-    return { path: timed.path, legs, ready };
+    return { path: timed.path, key: timed.key, legs, ready };
   },
   /* The ride that gets there first on any of `routes` (one route or a
      list): a slow line leaving now beats a fast one leaving at dawn. */

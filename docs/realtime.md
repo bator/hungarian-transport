@@ -393,10 +393,13 @@ from ten minutes ago to three hours ahead, one call per feed:
 
 - A ride the feed answers shows its live departure and arrival in the
   timeline, red when late and green when early, as on the departure board.
-- The paths to the stations are timed again with those times before the
-  train is looked up, so a late bus reaches the station, and the train,
-  later. A path whose live times miss one of its own changes is dropped;
-  when every path would be, the timetable's stay.
+- Every path to a station is timed (none is left out because the
+  timetable's best beats it) and timed again with those times before the
+  train is looked up: a late bus reaches the station, and the train,
+  later, and an on-time path the timetable put second can win. A bus
+  serving two stations is asked once per station, each with its own
+  arrival. A path whose live times miss one of its own changes is
+  dropped; when every path would be, the timetable's stay.
 - The train leg keeps ELVIRA's time, which carries its delay already.
 
 ## Departure boards from mavplusz.hu
