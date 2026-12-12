@@ -11810,6 +11810,16 @@ const review5Planner = async (now) => {
         && sameStops.skipped === true && otherDest.skipped === false,
       JSON.stringify({ goneHtml, passHtml, nextPoll: [nextPoll.canceled, nextPoll.skipped],
         sameStops: sameStops.skipped, otherDest: otherDest.skipped }));
+    /* A train row has no stops of its own: its mark is the card's stops'. */
+    const trainCtx = { stopId: 'BKK_005501024', destStopId: 'BKK_005506189' };
+    const train = { tripId: 'elvira:IC824', label: 'IC', trainNumber: '824', sched: s0, dep: s0, delay: 0 };
+    Lib.applyRealtimeRow(train, { delay: null, skipped: true, approx: false }, s0 - 600, trainCtx);
+    const trainNext = Lib.asRow({ ...train, rtCanceled: undefined, rtSkipped: undefined }, '', 'hu', trainCtx);
+    const trainOther = Lib.asRow({ ...train, rtCanceled: undefined, rtSkipped: undefined }, '', 'hu',
+      { stopId: 'BKK_005501024', destStopId: 'BKK_005510009' });
+    check('a train’s skipped stop is kept for the card’s stops only',
+      trainNext.skipped === true && trainOther.skipped === false,
+      JSON.stringify({ trainNext: trainNext.skipped, trainOther: trainOther.skipped }));
     Lib.applyRealtimeRow(gone, { delay: 0, canceled: false, skipped: false, approx: false }, s0 - 590);
     const back = card._rowHtml(Lib.asRow(gone, '', 'hu'), 'hu', 0);
     check('an answer without the cancellation clears it',
