@@ -17,6 +17,10 @@ export const NARROW_ROWS_PX = 440;
 const KEY_RETRY_MS = 60 * 1000;
 const KEY_RETRY_MAX_MS = 15 * 60 * 1000;
 
+/* A vehicle this close (along the route) to the boarding stop is there:
+   the map footer gives no distance. */
+const MAP_AT_STOP_M = 50;
+
 /* Line badges beside the title (`headerBadges`) before the rest folds into "+N". */
 export const HEAD_BADGES_MAX = 4;
 
@@ -1109,7 +1113,7 @@ ${this._stopPinCss()}
     `;
   }
 
-  _mapFootText(row, hasShape, hasGps, estimated, lang, hasBoard, hasAlight) {
+  _mapFootText(row, hasShape, hasGps, estimated, lang, hasBoard, hasAlight, toBoardM) {
     const bits = [];
     if (hasShape) bits.push(t(lang, 'mapFullRoute'));
     if (hasBoard) bits.push('\u25cf ' + t(lang, 'mapBoardStop'));
@@ -1118,6 +1122,9 @@ ${this._stopPinCss()}
     else if (estimated === 'waiting') bits.push(t(lang, 'mapWaiting'));
     else if (estimated) bits.push(t(lang, 'mapEstPos'));
     else if (hasShape) bits.push(t(lang, 'mapNoGps'));
+    if (Number.isFinite(toBoardM) && toBoardM >= MAP_AT_STOP_M) {
+      bits.push(t(lang, 'mapToBoard', this._mapDistanceText(toBoardM, lang)));
+    }
     if (row.stopDistancePercent != null && row.stopDistancePercent !== '') {
       bits.push(t(lang, 'mapUntilStop', row.stopDistancePercent));
     }
@@ -1490,10 +1497,28 @@ ${this._stopPinCss()}
     if (foot) foot.textContent = this._mapFoot(row, st, lang);
   }
 
+  /* How far the vehicle on the map still has to go along the route to the
+     boarding stop; null when it has passed it, or nothing places it. */
+  _mapToBoardMeters(st) {
+    const geo = this._mapGeo;
+    if (!st.hasPosition || !geo || !geo.board || !this._mapMarker
+      || typeof this._mapMarker.getLatLng !== 'function') return null;
+    const at = this._mapMarker.getLatLng();
+    if (!at) return null;
+    return BkkLib.shapeMetersTo(geo.shape, [at.lat, at.lng], geo.board);
+  }
+
+  _mapDistanceText(m, lang) {
+    if (m < 1000) return `${Math.round(m / 10) * 10} m`;
+    const km = (m / 1000).toFixed(m < 10000 ? 1 : 0);
+    return `${lang === 'hu' ? km.replace('.', ',') : km} km`;
+  }
+
   _mapFoot(row, st, lang) {
     if (!st.hasShape && !st.hasBoard && !st.hasPosition) return t(lang, 'mapNothingToShow');
     if (!st.hasShape) return t(lang, 'mapNoGeometry');
-    const text = this._mapFootText(row, st.hasShape, st.hasGps, st.estimated, lang, st.hasBoard, st.hasAlight);
+    const text = this._mapFootText(row, st.hasShape, st.hasGps, st.estimated, lang, st.hasBoard, st.hasAlight,
+      this._mapToBoardMeters(st));
     return st.approx ? t(lang, 'mapApproxLine') + ' \u00b7 ' + text : text;
   }
 
