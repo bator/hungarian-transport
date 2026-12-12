@@ -289,3 +289,145 @@ test('FUTÁR plan-trip: both ends as places, the request\'s own parameters; null
     Object.assign(BkkLib, keep);
   }
 });
+
+/* The planner card's live refresh (journey.js refreshLiveJourneys): a
+   timetable journey on screen retimed in place by its rides' live times,
+   on a stubbed realtime call. Two city rides, then a station walk and the
+   train; each ride carries its (non-enumerable) realtime lookup. */
+const MIN = 60e3;
+function liveJourney() {
+  const at = (m) => T0 + m * MIN;
+  const withLive = (leg, id) => Object.defineProperty(leg, 'live', { value: { tripId: id }, writable: true, configurable: true });
+  const legs = [
+    { walk: true, minutes: 5, startMs: at(0), endMs: at(5), waitMin: 0 },
+    withLive({ walk: false, label: '1', minutes: 10, startMs: at(5), endMs: at(15), waitMin: 0 }, 'A'),
+    { walk: true, minutes: 3, startMs: at(15), endMs: at(18), waitMin: 0 },
+    withLive({ walk: false, label: '2', minutes: 10, startMs: at(20), endMs: at(30), waitMin: 2 }, 'B'),
+    { walk: true, stationWalk: true, minutes: 6, startMs: at(30), endMs: at(36), waitMin: 0 },
+    { walk: false, label: 'IC', minutes: 60, startMs: at(40), endMs: at(100), waitMin: 4 },
+  ];
+  return { durationMin: 100, walkMin: 14, waitMin: 6, transfers: 2, startMs: at(0), endMs: at(100), legs };
+}
+/* liveCityLegs stubbed: answers(legs) gives the map, by leg, of one poll. */
+async function withLiveStub(answers, run) {
+  const keep = { hasRealtime: BkkLib.hasRealtime, liveCityLegs: BkkLib.liveCityLegs };
+  const asked = [];
+  BkkLib.hasRealtime = () => true;
+  BkkLib.liveCityLegs = async (_hass, legs) => {
+    asked.push(legs.filter((leg) => leg.live).length);
+    return answers(legs);
+  };
+  try {
+    return await run(asked);
+  } finally {
+    Object.assign(BkkLib, keep);
+  }
+}
+const liveHit = (leg, delayMin, arrDelayMin = delayMin) => ({
+  startMs: leg.startMs + delayMin * MIN,
+  endMs: leg.endMs + arrDelayMin * MIN,
+  delay: delayMin * 60,
+  arrDelay: arrDelayMin * 60,
+});
+
+test('live refresh: a later delay moves the ride, the walks and waits after it, and the journey', async () => {
+  const j = liveJourney();
+  const rideA = j.legs[1];
+  const base = { start: rideA.startMs, end: rideA.endMs };
+  let delay = 1;
+  await withLiveStub((legs) => {
+    const a = legs.find((leg) => leg.live && leg.live.tripId === 'A');
+    return new Map([[a, liveHit({ startMs: base.start, endMs: base.end }, delay)]]);
+  }, async (asked) => {
+    let res = await BkkLib.refreshLiveJourneys({}, [j]);
+    assert.deepEqual(res.changed, [j]);
+    assert.deepEqual(res.broken, []);
+    assert.equal(j.legs[1].startMs, T0 + 6 * MIN);
+    assert.equal(j.legs[1].delay, 60);
+    assert.equal(j.legs[0].endMs, T0 + 6 * MIN, 'the walk to the first ride ends as it leaves');
+    assert.equal(j.legs[0].startMs, T0 + 1 * MIN);
+    assert.equal(j.legs[2].startMs, T0 + 16 * MIN, 'the walk after it follows');
+    assert.equal(j.legs[3].waitMin, 1, 'the wait for the next ride shrinks');
+    assert.equal(j.legs[3].startMs, T0 + 20 * MIN, 'a ride without an answer keeps its times');
+    assert.equal(j.startMs, T0 + 1 * MIN);
+    assert.equal(j.endMs, T0 + 100 * MIN, 'the train keeps its time');
+    assert.equal(j.durationMin, 99);
+    /* The next poll: later still. */
+    delay = 2;
+    res = await BkkLib.refreshLiveJourneys({}, [j]);
+    assert.deepEqual(res.changed, [j]);
+    assert.equal(j.legs[1].startMs, T0 + 7 * MIN);
+    assert.equal(j.legs[2].endMs, T0 + 20 * MIN);
+    assert.equal(j.legs[3].waitMin, 0);
+    /* And back on time: the timetable's minutes again, with a zero delay. */
+    delay = 0;
+    res = await BkkLib.refreshLiveJourneys({}, [j]);
+    assert.deepEqual(res.changed, [j]);
+    assert.equal(j.legs[1].startMs, base.start);
+    assert.equal(j.legs[1].delay, 0);
+    assert.equal(j.legs[3].waitMin, 2);
+    assert.equal(j.startMs, T0);
+    /* The same answer again changes nothing. */
+    res = await BkkLib.refreshLiveJourneys({}, [j]);
+    assert.deepEqual(res.changed, []);
+    assert.deepEqual(asked, [2, 2, 2, 2], 'both rides asked every poll, the train never');
+  });
+});
+
+test('live refresh: no answer at all, or no realtime, keeps the journey as it is', async () => {
+  const j = liveJourney();
+  const before = JSON.stringify(j);
+  await withLiveStub(() => new Map(), async () => {
+    const res = await BkkLib.refreshLiveJourneys({}, [j]);
+    assert.deepEqual(res, { changed: [], broken: [] });
+  });
+  assert.equal(JSON.stringify(j), before);
+  const keep = BkkLib.hasRealtime;
+  BkkLib.hasRealtime = () => false;
+  try {
+    assert.deepEqual(await BkkLib.refreshLiveJourneys({}, [j]), { changed: [], broken: [] });
+  } finally {
+    BkkLib.hasRealtime = keep;
+  }
+  assert.equal(Object.keys(j.legs[1]).indexOf('live'), -1, 'the lookup stays out of copies');
+});
+
+test('live refresh: a missed train or a cancelled ride is broken, and the journey left as it was', async () => {
+  const late = liveJourney();
+  const cancelled = liveJourney();
+  const plain = { durationMin: 30, legs: [{ walk: false, label: 'M2', startMs: T0, endMs: T0 + 30 * MIN }] };
+  const beforeLate = JSON.stringify(late);
+  const beforeCancelled = JSON.stringify(cancelled);
+  await withLiveStub((legs) => {
+    const out = new Map();
+    legs.forEach((leg) => {
+      if (!leg.live || leg.live.tripId !== 'B') return;
+      /* 10 minutes late: at the station 40 + 1, the train leaves at 40. */
+      if (late.legs.includes(leg)) out.set(leg, liveHit(leg, 10));
+      else out.set(leg, { gone: true });
+    });
+    return out;
+  }, async (asked) => {
+    const res = await BkkLib.refreshLiveJourneys({}, [late, cancelled, plain]);
+    assert.deepEqual(res.changed, []);
+    assert.deepEqual(res.broken, [late, cancelled]);
+    assert.deepEqual(asked, [4], 'one call for every journey together, the FUTÁR one not asked');
+  });
+  assert.equal(JSON.stringify(late), beforeLate);
+  assert.equal(JSON.stringify(cancelled), beforeCancelled);
+});
+
+test('live refresh: a delay the change still absorbs is no broken journey', async () => {
+  const j = liveJourney();
+  await withLiveStub((legs) => {
+    const b = legs.find((leg) => leg.live && leg.live.tripId === 'B');
+    return new Map([[b, liveHit(b, 4)]]);
+  }, async () => {
+    const res = await BkkLib.refreshLiveJourneys({}, [j]);
+    assert.deepEqual(res.broken, []);
+    assert.deepEqual(res.changed, [j]);
+    assert.equal(j.legs[4].endMs, T0 + 40 * MIN, 'at the station as the train leaves');
+    assert.equal(j.legs[5].waitMin, 0);
+    assert.equal(j.waitMin, 6, 'the longer wait for ride 2, none for the train');
+  });
+});
