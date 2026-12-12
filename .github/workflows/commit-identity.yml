@@ -1,11 +1,10 @@
 name: Commit identity
 
 # Commits in this repository are authored by bator only. An agent session
-# can fall back to its own git identity or add co-author trailers (for
-# example when it starts outside the clone, so .claude/settings.json and its
-# SessionStart hook do not load). Fail when a new commit is authored or
-# committed as an Anthropic address, or names Claude in a Co-Authored-By or
-# Claude-Session trailer.
+# can fall back to its own git identity or add co-author trailers (the
+# attribution and identity settings live outside the repository, so they may
+# not load). Fail when a new commit is authored or committed as an Anthropic
+# address, or names Claude in a Co-Authored-By or Claude-Session trailer.
 
 on:
   push:

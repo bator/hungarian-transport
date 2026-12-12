@@ -22,3 +22,6 @@ node_modules/
 /city-shapes-*/
 pfaedle-out/
 dist/*-shapes-*/
+
+# Local Claude Code settings: kept in ~/.claude, not in the repository
+.claude/
