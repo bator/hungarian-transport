@@ -790,7 +790,12 @@ register({
       if (b && leg.toLat == null) { leg.toLat = b[0]; leg.toLon = b[1]; }
       delete leg.fromI;
       delete leg.toI;
+      /* The ride's realtime lookup stays for refreshLiveJourneys (the card
+         retimes the plan on screen every poll), but out of sight: not
+         enumerable, so a copy or a comparison of the journey skips it. */
+      const live = leg.live;
       delete leg.live;
+      if (live) Object.defineProperty(leg, 'live', { value: live, writable: true, configurable: true });
     });
     const startMs = (legs[0] && legs[0].startMs) || startSec * 1000;
     const endMs = ready * 1000;
@@ -896,6 +901,108 @@ register({
       row.legs.forEach((leg) => out.set(leg, hit));
     });
     return out;
+  },
+  /* The timetable journeys on screen (cityRailJourney's, legs with a
+     `live` lookup) retimed with their city rides' live times of now, as
+     the departure card's poll does for its rows: one realtime call per
+     feed for every ride of `journeys` together. Each journey is changed in
+     place, all of it or nothing: a ride with live times moves, the walks
+     after it and the waits before the next ride follow, a ride without
+     an answer this time keeps the times it has, and the train keeps
+     ELVIRA's. A journey whose ride the feed cancelled or that passes its
+     stop by, or whose live times now miss one of its own changes, is
+     left as it was and listed in `broken`: it needs planning again (the
+     ride it should take is another). Answers {changed, broken}. */
+  async refreshLiveJourneys(hass, journeys, nowMs) {
+    const res = { changed: [], broken: [] };
+    const list = (journeys || []).filter((j) => j && Array.isArray(j.legs)
+      && j.legs.some((leg) => leg && !leg.walk && leg.live));
+    if (!list.length || !BkkLib.hasRealtime(hass)) return res;
+    const legs = [].concat(...list.map((j) => j.legs));
+    let live;
+    try {
+      live = await BkkLib.liveCityLegs(hass, legs, nowMs);
+    } catch (_e) {
+      return res;
+    }
+    if (!live.size) return res;
+    list.forEach((journey) => {
+      const next = BkkLib.retimeLiveJourney(journey, live);
+      if (next === 'broken') res.broken.push(journey);
+      else if (next) {
+        Object.assign(journey, next.journey);
+        journey.legs.forEach((leg, i) => Object.assign(leg, next.legs[i]));
+        res.changed.push(journey);
+      }
+    });
+    return res;
+  },
+  /* One journey's new times from `live` (liveCityLegs' answer, by leg):
+     null when nothing changes, 'broken' when a ride is gone or a change
+     missed, else {journey, legs}: the fields to set on it and on each
+     leg. The walks before the first ride end as it leaves, as
+     cityRailJourney lays them out. */
+  retimeLiveJourney(journey, live) {
+    const legs = journey.legs;
+    const first = legs.findIndex((leg) => !leg.walk);
+    if (first < 0) return null;
+    const out = legs.map(() => ({}));
+    let gone = false;
+    let moved = false;
+    let ready = 0;
+    for (let i = first; i < legs.length; i++) {
+      const leg = legs[i];
+      const at = out[i];
+      if (leg.walk) {
+        at.startMs = ready * 1000;
+        ready += leg.minutes * 60;
+        at.endMs = ready * 1000;
+        continue;
+      }
+      const hit = leg.live ? live.get(leg) : null;
+      if (hit && hit.gone) { gone = true; break; }
+      at.startMs = hit ? hit.startMs : leg.startMs;
+      at.endMs = hit ? hit.endMs : leg.endMs;
+      if (hit) {
+        at.minutes = Math.max(1, Math.round((at.endMs - at.startMs) / 60000));
+        at.delay = hit.delay;
+        at.arrDelay = hit.arrDelay;
+      }
+      const dep = Math.round(at.startMs / 1000);
+      if (i === first) {
+        at.waitMin = 0;
+      } else {
+        /* This ride leaves before the path gets to its stop. */
+        if (dep < ready - 30) { gone = true; break; }
+        const waitMin = Math.round((dep - ready) / 60);
+        at.waitMin = waitMin >= 1 ? waitMin : 0;
+      }
+      ready = Math.round(at.endMs / 1000);
+    }
+    if (gone) return 'broken';
+    let back = out[first].startMs;
+    for (let i = first - 1; i >= 0; i--) {
+      out[i].endMs = back;
+      out[i].startMs = back - legs[i].minutes * 60000;
+      back = out[i].startMs;
+    }
+    legs.forEach((leg, i) => {
+      Object.keys(out[i]).forEach((k) => {
+        if (leg[k] !== out[i][k]) moved = true;
+      });
+    });
+    if (!moved) return null;
+    const startMs = out[0].startMs;
+    const endMs = ready * 1000;
+    return {
+      legs: out,
+      journey: {
+        startMs,
+        endMs,
+        durationMin: Math.max(1, Math.round((endMs - startMs) / 60000)),
+        waitMin: out.reduce((sum, at, i) => sum + (at.waitMin != null ? at.waitMin : (legs[i].waitMin || 0)), 0),
+      },
+    };
   },
   /* A timed city path (cityRailJourney's timeCityPath) again with the live
      times: new legs, the walks and waits between them timed anew. Each
