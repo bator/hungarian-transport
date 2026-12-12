@@ -497,6 +497,18 @@ export class BKKHopCard extends HTMLElement {
       .at.early { color: var(--success-color, #2e9e4f); }
       .sched { margin-left: 5px; font-size: 11px; text-decoration: line-through;
         color: var(--secondary-text-color); }
+      /* A trip the live feed cancelled: struck through and dimmed, with a
+         tag in place of the countdown. One that passes the card's stop by
+         keeps its line and headsign; its time is struck through. */
+      tr.canceled td.dest, tr.canceled .at, tr.skipped .at { text-decoration: line-through; }
+      tr.canceled td.route, tr.canceled td.icon, tr.canceled td.dest,
+      tr.canceled td.flags, tr.canceled td.when { opacity: 0.55; }
+      tr.canceled .at.late, tr.canceled .at.early, tr.skipped .at.late, tr.skipped .at.early {
+        color: inherit; }
+      .rt-tag { display: inline-block; padding: 0 5px; border-radius: 2px; font-size: 11px;
+        font-weight: 700; line-height: 1.45; white-space: nowrap;
+        color: var(--error-color, #e66);
+        box-shadow: inset 0 0 0 1px var(--error-color, #e66); }
       td.in { width: 1%; white-space: nowrap; text-align: right; font-weight: 700;
         font-variant-numeric: tabular-nums; }
       .travel { display: block; font-size: 11px; font-weight: 400;
@@ -740,6 +752,15 @@ export class BKKHopCard extends HTMLElement {
     } else if (r.attime) {
       atTip = t(lang, 'tipScheduled', r.attime);
     }
+    /* The live feed's cancellation or skipped stop (realtime.js): the time
+       shown is the timetable's, struck through, and no delay is claimed. */
+    const canceled = !!r.canceled;
+    const skipped = !canceled && !!r.skipped;
+    if (canceled || skipped) {
+      atClass = 'at';
+      sched = '';
+      atTip = t(lang, canceled ? 'tipCanceled' : 'tipSkipped');
+    }
     const pictos = [];
     if (r.wheelchair) pictos.push(this._picto('\u267f', t(lang, 'tipWheelchair')));
     if (r.bikesAllowed) pictos.push(this._picto('\ud83d\udeb2', t(lang, 'tipBike')));
@@ -769,7 +790,11 @@ export class BKKHopCard extends HTMLElement {
         esc(r.trainNumber)}</span>`
       : '';
     const tip = esc(t(lang, 'mapOpenTip'));
-    const clickable = ` class="row-clickable" data-row-index="${idx}" title="${tip}"`;
+    const rowClass = canceled ? 'row-clickable canceled' : (skipped ? 'row-clickable skipped' : 'row-clickable');
+    const clickable = ` class="${rowClass}" data-row-index="${idx}" title="${tip}"`;
+    const rtTag = canceled || skipped
+      ? `<span class="rt-tag" title="${esc(atTip)}">${esc(t(lang, canceled ? 'rowCanceled' : 'rowSkipped'))}</span>`
+      : '';
     const mapBtn = `<td class="mapbtn"><button type="button" class="map-open" aria-label="${tip}" title="${tip}"><ha-icon icon="mdi:map-marker-outline"></ha-icon></button></td>`;
     return `<tr${clickable}>
       <td class="icon"><ha-icon icon="${esc(r.icon || 'mdi:bus')}"></ha-icon></td>
@@ -779,9 +804,9 @@ export class BKKHopCard extends HTMLElement {
       <td class="flags">${plat}${pictos.length ? `<span class="pictos">${pictos.join('')}</span>` : ''}</td>
       ${mapBtn}
       <td class="when"><span class="${atClass}" title="${esc(atTip)}">${
-      esc(r.predicted_attime || r.attime || '')}</span>${
+      esc(rtTag ? (r.attime || r.predicted_attime || '') : (r.predicted_attime || r.attime || ''))}</span>${
       sched ? `<span class="sched">${esc(sched)}</span>` : ''}</td>
-      <td class="in"><span class="cd">${esc(this._countdown(r.depTs, lang))}</span>${travel}</td>
+      <td class="in">${rtTag || `<span class="cd">${esc(this._countdown(r.depTs, lang))}</span>${travel}`}</td>
     </tr>`;
   }
 

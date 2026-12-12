@@ -11782,6 +11782,33 @@ const review5Planner = async (now) => {
       JSON.stringify({ timeOnly: timeOnly.dep - s0, far: far.dep - s0, live: live.dep - s0, plain: plain.dep - s0 }));
   }
 
+  /* A trip the feed cancelled is struck through with a tag instead of its
+     countdown; one that passes the stop by is tagged too; a later answer
+     without either clears them, and the next poll's rows know them at once. */
+  {
+    const s0 = Math.floor(Date.now() / 1000) + 600;
+    const gone = { tripId: 'gtfs:rt-canceled', label: '7', sched: s0, dep: s0, delay: 0 };
+    const changed = Lib.applyRealtimeRow(gone, { delay: 120, canceled: true, skipped: true, approx: false }, s0 - 600);
+    const pass = { tripId: 'gtfs:rt-skipped', label: '8', sched: s0, dep: s0, delay: 0 };
+    Lib.applyRealtimeRow(pass, { delay: null, canceled: false, skipped: true, approx: false }, s0 - 600);
+    const goneHtml = card._rowHtml(Lib.asRow(gone, '', 'hu'), 'hu', 0);
+    const passHtml = card._rowHtml(Lib.asRow(pass, '', 'en'), 'en', 1);
+    const nextPoll = Lib.asRow({ tripId: 'gtfs:rt-canceled', label: '7', sched: s0, dep: s0 }, '', 'hu');
+    check('a cancelled trip is struck through and tagged, a skipped stop tagged, both known on the next poll',
+      changed && gone.rtCanceled === true && gone.rtSkipped === false
+        && /<tr class="row-clickable canceled"/.test(goneHtml) && goneHtml.includes('T\u00f6r\u00f6lve')
+        && !goneHtml.includes('class="cd"') && !goneHtml.includes('at late')
+        && /<tr class="row-clickable skipped"/.test(passHtml) && passHtml.includes('Not stopping')
+        && nextPoll.canceled === true && nextPoll.skipped === false,
+      JSON.stringify({ goneHtml, passHtml, nextPoll: [nextPoll.canceled, nextPoll.skipped] }));
+    Lib.applyRealtimeRow(gone, { delay: 0, canceled: false, skipped: false, approx: false }, s0 - 590);
+    const back = card._rowHtml(Lib.asRow(gone, '', 'hu'), 'hu', 0);
+    check('an answer without the cancellation clears it',
+      gone.rtCanceled === false && !back.includes('canceled') && back.includes('class="cd"')
+        && Lib.rtKnownFlags('gtfs:rt-canceled') === null,
+      back);
+  }
+
   /* The same trips towards another stop are another answer (dest_delay). */
   calls.length = 0;
   Lib._rtCache.clear();

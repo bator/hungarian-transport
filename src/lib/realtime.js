@@ -228,11 +228,42 @@ register({
   _rtMayPosition(row) {
     return !!(row.rtPos || row.gpsCarried || !BkkLib.mapGpsLatLon(row.lat, row.lon));
   },
+  /* A trip the feed cancelled, or that passes the card's boarding or
+     destination stop by: kept per trip like a known delay, so the next
+     poll's timetable rows are struck through from their first paint, not
+     only once the feed has answered again. */
+  _rtFlags: new Map(),
+  rtKnownFlags(tripId, nowMs) {
+    const hit = BkkLib._rtFlags.get(String(tripId || ''));
+    if (!hit) return null;
+    if ((nowMs == null ? Date.now() : nowMs) - hit.at > RT_KNOWN_MS) {
+      BkkLib._rtFlags.delete(String(tripId));
+      return null;
+    }
+    return hit;
+  },
   /* Copy one answer onto its row. True when something changed. */
   applyRealtimeRow(row, hit, nowSec) {
     if (!row || !hit || typeof hit !== 'object') return false;
     let changed = false;
     const now = nowSec == null ? Math.floor(Date.now() / 1000) : nowSec;
+    /* Whatever live data the row has (FUTÁR, ELVIRA, the planner board),
+       the feed's cancellation and skipped stop are news to it. An answer
+       without them clears what an earlier one said. */
+    const canceled = hit.canceled === true;
+    const skipped = !canceled && hit.skipped === true;
+    if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
+    row.rtCanceled = canceled;
+    row.rtSkipped = skipped;
+    const flagKey = String(row.tripId || '');
+    if (flagKey) {
+      if (canceled || skipped) {
+        BkkLib._rtFlags.set(flagKey, { canceled, skipped, at: now * 1000 });
+        while (BkkLib._rtFlags.size > 500) BkkLib._rtFlags.delete(BkkLib._rtFlags.keys().next().value);
+      } else {
+        BkkLib._rtFlags.delete(flagKey);
+      }
+    }
     const delay = Number(hit.delay);
     const hasDelay = hit.delay != null && Number.isFinite(delay);
     const sched = Number(row.sched || row.dep || 0);
