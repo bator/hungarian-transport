@@ -448,7 +448,7 @@ def test_every_sensor_has_a_name_and_an_icon(lang) -> None:
     strings = json.loads((pkg / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
     icons = json.loads((pkg / "icons.json").read_text(encoding="utf-8"))
     # The timetable sensors and the next departure sensors (departure.py).
-    keys = {d.translation_key for d in sensor.SENSORS} | {departure.NextDepartureSensor._attr_translation_key}
+    keys = {d.translation_key for d in sensor.SENSORS} | {departure.TRANSLATION_KEY}
     assert set(strings["entity"]["sensor"]) == keys
     assert set(icons["entity"]["sensor"]) == keys
     assert all(strings["entity"]["sensor"][k]["name"] for k in keys)
