@@ -172,3 +172,39 @@ async def test_unknown_stops_and_failures() -> None:
 def test_a_busy_futar_keeps_the_last_rows(error) -> None:
     assert error in departure.PASSING_ERRORS
     assert departure.FEED_BKK in departure.FEED_OPTIONS
+
+
+async def test_a_failed_trip_before_the_first_match_is_an_error() -> None:
+    proxy = _proxy(
+        _board(_st("t6a", 3), _st("t6b", 9)),
+        t6a=FutarError("timeout"),
+        t6b=_trip("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", start_min=9),
+    )
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", 60, limit=10)
+    # Not t6b as the next one: t6a, earlier, may go there too.
+    assert answer["error"] == FUTAR_UNAVAILABLE and answer["departures"] == []
+    # One failing after a match only shortens the list.
+    proxy.answers[(bkk.TRIP, "t6a")] = _trip("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", start_min=3)
+    proxy.answers[(bkk.TRIP, "t6b")] = FutarError("timeout")
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", 60, limit=10)
+    assert "error" not in answer and [r["trip_id"] for r in answer["departures"]] == ["t6a"]
+
+
+async def test_a_query_waits_for_the_proxy() -> None:
+    import asyncio
+
+    boards = bkk.BkkDepartures(clock=lambda: NOW)
+    task = asyncio.ensure_future(boards.query("Móricz Zsigmond körtér M", None, 60, limit=5))
+    await asyncio.sleep(0)
+    assert not task.done()
+    boards.attach(_proxy(_board(_st("t6a", 3))))
+    answer = await task
+    assert [r["trip_id"] for r in answer["departures"]] == ["t6a"]
+
+    closed = bkk.BkkDepartures(clock=lambda: NOW)
+    task = asyncio.ensure_future(closed.query("Móricz Zsigmond körtér M", None, 60, limit=5))
+    await asyncio.sleep(0)
+    closed.close()
+    assert (await task)["error"] == FUTAR_UNAVAILABLE
