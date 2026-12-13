@@ -890,7 +890,8 @@ register({
          timetable times (timeless). */
       const alerts = Array.isArray(row.alerts) ? row.alerts : [];
       if (!row.rtDelay) {
-        row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
+        /* A failed ask says nothing: the ride keeps the alerts it has. */
+        if (row.rtAnswered) row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
         return;
       }
       const delay = Number(row.delay) || 0;
