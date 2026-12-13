@@ -8,6 +8,9 @@ import { BkkLib, register } from '../lib/core.js';
    no distance. */
 const MOTIS_BOARD_WALK_M = 250;
 const MOTIS_BOARD_WALK_S = 180;
+/* "Near me": stops within this many metres, so many at most. */
+const NEAR_STOPS_M = 1000;
+const NEAR_STOPS_MAX = 6;
 
 /* The MOTIS API version of plan, trip and stoptimes: v6 (MOTIS 2.10+, the
    level of a place left out when OpenStreetMap has none, and alerts on
@@ -225,6 +228,61 @@ register({
       if (i < volan.length) out.push(volan[i]);
     }
     return out;
+  },
+  /* The stops nearest to a place (the planner's "near me", a person's or a
+     tracker's coordinates): BKK and MÁV stops from Transitous' reverse
+     geocoder, Volán and city stops from the timetable indexes, each within
+     NEAR_STOPS_M, nearest first, NEAR_STOPS_MAX of them, with `distance`
+     in metres. One source failing leaves the other's. */
+  async nearbyPlannerStops(ix, lat, lon) {
+    needIndexes(ix);
+    const here = BkkLib.mapGpsLatLon(lat, lon);
+    if (!here) return [];
+    const byId = new Map();
+    const add = (stop) => {
+      const pt = stop && BkkLib.mapGpsLatLon(stop.lat, stop.lon);
+      if (!pt || !stop.id || byId.has(stop.id)) return;
+      const distance = Math.round(BkkLib.haversineMeters(here, pt));
+      if (distance > NEAR_STOPS_M) return;
+      byId.set(stop.id, Object.assign({}, stop, { distance }));
+    };
+    try {
+      const hits = await BkkLib.transitousFetch('/api/v1/reverse-geocode', {
+        place: `${here[0]},${here[1]}`,
+        type: 'STOP',
+        numResults: String(NEAR_STOPS_MAX * 2),
+      });
+      (Array.isArray(hits) ? hits : []).forEach((hit) => {
+        if (!BkkLib.transitousInHungary(hit) || BkkLib.isTransitousVolanId(hit.id)) return;
+        const stop = BkkLib.transitousHitToStop(hit);
+        if (!stop) return;
+        add(Object.assign(stop, { id: String(stop.id).replace(/^hu-bkk_/i, 'BKK_') }));
+      });
+    } catch (_e) { /* the indexes still answer */ }
+    const fromIndex = async (get) => {
+      let idx = null;
+      try { idx = await get(); } catch (_e) { return; }
+      const near = [];
+      (idx && idx.stops || []).forEach((st) => {
+        const pt = st && BkkLib.mapGpsLatLon(st.lat, st.lon);
+        if (!pt) return;
+        const d = BkkLib.haversineMeters(here, pt);
+        if (d <= NEAR_STOPS_M) near.push([d, st]);
+      });
+      near.sort((a, b) => a[0] - b[0]);
+      /* Poles of one stop share its name: the nearest pole stands for it. */
+      const names = new Set();
+      near.forEach(([, st]) => {
+        const key = `${st.op}|${st.fold}`;
+        if (names.has(key) || names.size >= NEAR_STOPS_MAX) return;
+        names.add(key);
+        add(BkkLib.gtfsHit(idx, st, { kind: 'stop' }));
+      });
+    };
+    await Promise.all([fromIndex(() => ix.volan()), fromIndex(() => ix.city())]);
+    const list = BkkLib.collapseSameNameStops(Array.from(byId.values()));
+    list.sort((a, b) => (a.distance || 0) - (b.distance || 0));
+    return list.slice(0, NEAR_STOPS_MAX);
   },
   async searchPlannerStops(ix, apiKey, q) {
     needIndexes(ix);

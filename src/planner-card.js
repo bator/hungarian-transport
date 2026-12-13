@@ -270,7 +270,13 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!this._pickersMounted) return;
     /* The suggestions are this user's stops: they wait for hass to say who
        that is, and follow a new login. */
-    if (this._historyDue((hass && hass.connection) || null)) this._paintFav();
+    /* "Near me" shows once the place it looks from has coordinates, and
+       goes when they do. */
+    const near = !!this._nearPlace();
+    if (this._historyDue((hass && hass.connection) || null) || near !== !!this._nearShown) {
+      this._nearShown = near;
+      this._paintFav();
+    }
     this._ensureDests();
   }
 
@@ -1218,6 +1224,8 @@ export class BKKPlannerCard extends BKKHopCard {
         background: var(--ht-fill); color: var(--ht-fill-ink);
       }
       .plan .suggest-list { display: contents; }
+      .plan .suggest-near ha-icon { --mdc-icon-size: 14px; color: var(--ht-ac); }
+      .plan .hit .hit-dist { font-weight: 400; font-size: 12px; color: var(--secondary-text-color); }
       .plan .list { max-height: 220px; overflow: auto; margin-top: 4px; }
       .plan .list:empty { display: none; }
       .plan .hit {
@@ -1670,12 +1678,23 @@ ${this._stopPinCss()}
       .replace(/\s+vas\u00fat\u00e1llom\u00e1s$/, '')
       .replace(/\s+p\u00e1lyaudvar$/, '');
     const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
-    if (!list.length) return;
+    const here = this._nearPlace();
+    if (!list.length && !here) return;
     const marks = { mav: 'M', volan: 'V', bkk: 'B', city: 'H' };
     const row = document.createElement('div');
     row.className = 'suggest-row';
     const stops = document.createElement('span');
     stops.className = 'suggest-stops';
+    if (here) {
+      const near = document.createElement('button');
+      near.type = 'button';
+      near.className = 'suggest-stop suggest-near';
+      near.title = t(this._lang(), 'plannerNearTip', here.name);
+      near.innerHTML = '<ha-icon icon="mdi:crosshairs-gps"></ha-icon>';
+      near.appendChild(document.createTextNode(t(this._lang(), 'plannerNearMe')));
+      near.addEventListener('click', () => this._showNearStops());
+      stops.appendChild(near);
+    }
     list.forEach((fav) => {
       const mark = marks[BkkLib.stopIdFamily(fav)] || '';
       const button = document.createElement('button');
@@ -1694,6 +1713,65 @@ ${this._stopPinCss()}
     });
     row.appendChild(stops);
     box.appendChild(row);
+  }
+
+  /* Where "near me" looks from: the card's `nearEntity` (a person, a
+     device tracker, a zone), else the person of the user looking at the
+     dashboard; null without coordinates. */
+  _nearPlace() {
+    const hass = this._hass;
+    if (!hass || !hass.states) return null;
+    const cfg = this._config || {};
+    let state = cfg.nearEntity ? hass.states[cfg.nearEntity] : null;
+    if (!cfg.nearEntity && hass.user && hass.user.id) {
+      /* The user's person, looked up once per user (hass changes often). */
+      const uid = hass.user.id;
+      if (this._nearPerson === undefined || this._nearPersonFor !== uid) {
+        const hit = Object.keys(hass.states).find((id) => (
+          id.indexOf('person.') === 0 && ((hass.states[id] || {}).attributes || {}).user_id === uid
+        ));
+        this._nearPerson = hit || null;
+        this._nearPersonFor = uid;
+      }
+      state = this._nearPerson ? hass.states[this._nearPerson] : null;
+    }
+    const attrs = (state && state.attributes) || {};
+    const pt = BkkLib.mapGpsLatLon(attrs.latitude, attrs.longitude);
+    if (!pt) return null;
+    return { lat: pt[0], lon: pt[1], name: attrs.friendly_name || (state && state.entity_id) || '' };
+  }
+
+  /* The stops nearest to _nearPlace, as hits under the origin field with
+     their walking distance; a pick is an origin like any other. */
+  async _showNearStops() {
+    const box = this._planEl('phits');
+    const here = this._nearPlace();
+    if (!box || !here) return;
+    const seq = this._originSearch.bump();
+    this._hint(box, 'plannerNearLoading');
+    try {
+      const hits = await BkkLib.nearbyPlannerStops(this._ctx.indexes(), here.lat, here.lon);
+      if (this._originSearch.stale(seq)) return;
+      if (!hits.length) {
+        this._hint(box, 'plannerNearNone');
+        return;
+      }
+      const lang = this._lang();
+      box.innerHTML = hits.map((st) => (
+        `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${
+          BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
+          BkkLib.esc(t(lang, 'plannerNearDistance', st.distance))}</span></button>`
+      )).join('');
+      box.querySelectorAll('.hit').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const st = hits.find((h) => h.id === btn.getAttribute('data-id'));
+          if (st) this._pickOrigin(st);
+        });
+      });
+    } catch (err) {
+      if (this._originSearch.stale(seq)) return;
+      this._showSearchErr(err);
+    }
   }
 
   _syncPickerLabels() {
