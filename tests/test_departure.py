@@ -219,13 +219,17 @@ async def test_flow_refuses_the_same_stop_and_the_option_off(hass, board) -> Non
     assert result["errors"] == {departure.CONF_DESTINATION: "same_stop"}
     assert board["calls"] == []
 
+    # With the option off the city timetable networks still have a board:
+    # the form stays, and an operator of mavplusz.hu's is refused there.
     hass.config_entries.async_update_entry(entry, options={CONF_MAVPLUSZ: False})
     await hass.async_block_till_done()
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
     )
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "mavplusz_off"
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], dict(DATA))
+    assert result["errors"] == {departure.CONF_FEED: "mavplusz_off"}
+    assert board["calls"] == []
 
 
 def _subentry(data: dict = DATA) -> dict:

@@ -1906,7 +1906,7 @@ check('pickMotisVehicle matches train number not a later same-label hop', (() =>
   const pts = await Lib.motisTripShape('motis:hu-mav_x');
   Lib.transitousFetch = orig;
   check('motisTripShape loads the full Transitous trip',
-    path === '/api/v5/trip' && pts.length >= 2 && pts[0][0] > 45 && pts[0][0] < 49,
+    path === '/api/v6/trip' && pts.length >= 2 && pts[0][0] > 45 && pts[0][0] < 49,
     JSON.stringify({ path, n: pts.length, first: pts[0] }));
 }
 check('map overlay CSS pins Leaflet SVG over tiles',
@@ -5442,12 +5442,12 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
   const calls = [];
   Lib.transitousFetch = async (path, params) => {
     calls.push({ path, params });
-    if (path === '/api/v5/plan') return { itineraries: [] };
+    if (path === '/api/v6/plan') return { itineraries: [] };
     return [{ name: 'Fő tér', lat: 47.5414, lon: 19.0466, type: 'STOP', id: 'hu-bkk_F01234' }];
   };
   await Lib.planJourney(IX, '', { id: 'tatabanya:SP1', name: 'Fő tér' },
     { id: 'BKK_005501024', name: 'Kelenföld', lat: 47.4643, lon: 19.0206 }, null, {});
-  const planned = calls.find((c) => c.path === '/api/v5/plan');
+  const planned = calls.find((c) => c.path === '/api/v6/plan');
   check('Tatabánya’s "Fő tér" is planned from Tatabánya, not geocoded into Budapest',
     !!planned && planned.params.fromPlace === '47.584,18.394' && !calls.some((c) => c.path === '/api/v1/geocode'),
     JSON.stringify(calls.map((c) => `${c.path} ${c.params.fromPlace || c.params.text}`)));
@@ -5730,7 +5730,7 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
   let trips = 0;
   const line = encodePts([[47.5, 19.0], [47.51, 19.02], [47.52, 19.05]]);
   Lib.transitousFetch = async (path) => {
-    if (path === '/api/v5/trip') trips += 1;
+    if (path === '/api/v6/trip') trips += 1;
     return { legs: [{ mode: 'BUS', legGeometry: { points: line, precision: 5 } }] };
   };
   const journey = { legs: [{ walk: false, label: '7', tripId: 'hu-bkk_T1', fromLat: 47.5, fromLon: 19.0, toLat: 47.52, toLon: 19.05 }] };

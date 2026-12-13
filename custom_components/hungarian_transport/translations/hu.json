@@ -120,6 +120,36 @@
           "description": "Opcionális: az ablak kezdete epoch másodpercben, legfeljebb egy nappal korábban és nyolc nappal későbbre mostantól."
         }
       }
+    },
+    "get_departures": {
+      "name": "Következő indulások lekérése",
+      "description": "A két megálló közti következő indulások egyszeri lekérése, ahogy egy következő indulás szenzor mutatná őket: szkriptekhez, értesítésekhez és hangasszisztensekhez. A BKK-é a FUTÁR-ból (BKK kulcs kell), a mavplusz.hu-n nem szereplő városi hálózatoké a menetrendjükből, a többi a mavplusz.hu-ról (az „Ask mavplusz.hu” beállítás kell). Minden indulásnál: departure, scheduled, delay (perc), realtime, line, headsign, platform, arrival, travel_time, BKK-nál alerts is (a FUTÁR forgalmi változásai). Ha nincs tábla, a válaszban nincs indulás, csak error: planner_off (az „Ask mavplusz.hu” beállítás ki van kapcsolva), no_futar_key (BKK, de nincs BKK kulcs), planner_no_feed (a szolgáltatónak nincs táblája), planner_no_stop (az induló vagy a célmegálló nem ilyen nevű megálló), planner_rate_limited vagy futar_rate_limited (túl sok kérés, próbáld újra kicsit később), planner_unavailable vagy futar_unavailable (a forrás most nem érhető el, vagy a Hungarian transport indul), futar_auth (a BKK elutasítja a kulcsot) vagy futar_bad_request (a FUTÁR elutasította a kérést).",
+      "fields": {
+        "feed": {
+          "name": "Szolgáltató",
+          "description": "A hálózat, amelyhez a megállók tartoznak, mint a következő indulás szenzornál."
+        },
+        "origin": {
+          "name": "Induló megálló",
+          "description": "A megálló teljes neve, mint a következő indulás szenzornál (BKK-nál ahogy a FUTÁR nevezi, vagy a FUTÁR-azonosítója)."
+        },
+        "destination": {
+          "name": "Célmegálló",
+          "description": "Nem kötelező: csak azok az indulások, amelyek később itt megállnak, a menetidővel."
+        },
+        "minutes_after": {
+          "name": "Előretekintés",
+          "description": "Milyen messzire nézzen előre, 15–480 perc."
+        },
+        "routes": {
+          "name": "Járatok",
+          "description": "Nem kötelező: csak ezek a járatok (rövid nevük)."
+        },
+        "limit": {
+          "name": "Indulások",
+          "description": "Hány indulást adjon vissza, 1–10."
+        }
+      }
     }
   },
   "exceptions": {
@@ -211,7 +241,13 @@
         "kecskemet": "Kecskemét",
         "bahart": "Balatoni hajók (Bahart)",
         "budapest-libego": "Zugligeti Libegő",
-        "mav": "MÁV / GYSEV"
+        "mav": "MÁV / GYSEV",
+        "hodmezovasarhely": "Hódmezővásárhely (HVSZ, menetrend)",
+        "budaors": "Budaörs (HOMM, menetrend)",
+        "dombovar": "Dombóvár (PTKE, menetrend)",
+        "kiskunhalas": "Kiskunhalas (Halasbusz, menetrend)",
+        "varpalota": "Várpalota (THURY-BUSZ, menetrend)",
+        "kecskemet-kisvasut": "Kecskeméti Kisvasút (menetrend)"
       }
     }
   },
@@ -462,6 +498,35 @@
           },
           "departures": {
             "name": "Indulások"
+          },
+          "alerts": {
+            "name": "Forgalmi változások"
+          }
+        }
+      },
+      "bubi_station": {
+        "name": "Szabad kerékpárok",
+        "state_attributes": {
+          "station_id": {
+            "name": "Állomás azonosító"
+          },
+          "station": {
+            "name": "Állomás"
+          },
+          "ebikes": {
+            "name": "E-bringák"
+          },
+          "docks": {
+            "name": "Szabad dokkok"
+          },
+          "capacity": {
+            "name": "Férőhely"
+          },
+          "renting": {
+            "name": "Kölcsönözhető"
+          },
+          "returning": {
+            "name": "Visszaadható"
           }
         }
       }
@@ -476,7 +541,7 @@
       "step": {
         "user": {
           "title": "Következő indulás szenzor",
-          "description": "Szenzor a két megálló közti következő indulással, automatizálásokhoz: a BKK-é a FUTÁR-ból, a többi a mavplusz.hu-ról (a MÁV útvonaltervezője). A megállókat úgy add meg, ahogy a FUTÁR vagy a mavplusz.hu nevezi őket, pl. \"Széll Kálmán tér M\", \"Székesfehérvár, autóbusz-állomás\" vagy \"Budapest-Kelenföld\".",
+          "description": "Szenzor a két megálló közti következő indulással, automatizálásokhoz: a BKK-é a FUTÁR-ból, a többi a mavplusz.hu-ról (a MÁV útvonaltervezője). A megállókat úgy add meg, ahogy a FUTÁR vagy a mavplusz.hu nevezi őket, pl. \"Széll Kálmán tér M\", \"Székesfehérvár, autóbusz-állomás\" vagy \"Budapest-Kelenföld\". A mavplusz.hu-n nem szereplő városi hálózatok (menetrend jelöléssel) a menetrendjükből olvasnak: a megállókat úgy add meg, ahogy az indulási kártya szerkesztője listázza őket; élő időadat nincs hozzájuk.",
           "data": {
             "feed": "Szolgáltató",
             "origin": "Induló megálló",
@@ -508,6 +573,32 @@
         "not_loaded": "A Hungarian transport nincs betöltve. Előbb engedélyezd vagy töltsd újra.",
         "mavplusz_off": "A \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás ki van kapcsolva, és nincs BKK Open Data kulcs; a következő indulás szenzorokhoz az egyik kell.",
         "already_configured": "Ezekre a megállókra és járatokra már van szenzor."
+      }
+    },
+    "bubi_station": {
+      "initiate_flow": {
+        "user": "MOL Bubi állomás hozzáadása"
+      },
+      "entry_type": "MOL Bubi állomás",
+      "step": {
+        "user": {
+          "title": "MOL Bubi állomás",
+          "description": "Szenzor egy MOL Bubi (budapesti közbringa) állomás szabad kerékpárjaival, a MOL Bubi nyilvános adatfolyamából; a szabad dokkok és az e-bringák attribútumok.",
+          "data": {
+            "station": "Állomás"
+          },
+          "data_description": {
+            "station": "Az állomás neve, ahogy a MOL Bubi alkalmazás mutatja, egy része, ha csak egy állomásé, vagy az állomás azonosítója."
+          }
+        }
+      },
+      "error": {
+        "bubi_station_not_found": "A MOL Bubinak nincs ilyen nevű állomása (vagy több állomás is illik rá).",
+        "bubi_cannot_connect": "A MOL Bubi adatfolyama nem érhető el. Próbáld újra később."
+      },
+      "abort": {
+        "not_loaded": "A Hungarian transport nincs betöltve.",
+        "already_configured": "Ennek az állomásnak már van szenzora."
       }
     }
   }

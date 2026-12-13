@@ -1,6 +1,7 @@
 import { TRANSITOUS, clampMinutesAfter, departureStillDue, maxDepartureRows } from '../config.js';
 import { t } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
+import './alerts.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* The longest walk from the planned start to the boarding stop that is
@@ -8,8 +9,23 @@ import { BkkLib, register } from '../lib/core.js';
    no distance. */
 const MOTIS_BOARD_WALK_M = 250;
 const MOTIS_BOARD_WALK_S = 180;
+/* "Near me": stops within this many metres, so many at most. */
+const NEAR_STOPS_M = 1000;
+const NEAR_STOPS_MAX = 6;
+
+/* The MOTIS API version of plan, trip and stoptimes: v6 (MOTIS 2.10+, the
+   level of a place left out when OpenStreetMap has none, and alerts on
+   stops and legs). A server that answers v6 with 404 (an older MOTIS) is
+   asked v5 from then on; the answers are read the same way. */
+const MOTIS_API = 'v6';
+const MOTIS_API_OLD = 'v5';
 
 register({
+  _motisApi: MOTIS_API,
+  /* '/api/v6/plan' for 'plan': the version in use (_motisApi). */
+  motisPath(name) {
+    return `/api/${BkkLib._motisApi}/${name}`;
+  },
   /* FUTÁR plan-trip times are epoch milliseconds. Values below 1e11 are seconds. */
   epochMs(value) {
     const n = Number(value);
@@ -23,6 +39,20 @@ register({
     return Number.isFinite(n) && n > 0 ? n : 0;
   },
   async transitousFetch(path, params) {
+    try {
+      return await BkkLib.transitousGet(path, params);
+    } catch (err) {
+      const prefix = `/api/${MOTIS_API}/`;
+      /* By the failed request's path, not the shared state: a second
+         request sent before the first 404 switched it is retried too. */
+      if (!(err && err.status === 404) || String(path || '').indexOf(prefix) !== 0) {
+        throw err;
+      }
+      BkkLib._motisApi = MOTIS_API_OLD;
+      return BkkLib.transitousGet(`/api/${MOTIS_API_OLD}/${String(path).slice(prefix.length)}`, params);
+    }
+  },
+  async transitousGet(path, params) {
     const q = new URLSearchParams();
     Object.keys(params || {}).forEach((key) => {
       const val = params[key];
@@ -41,7 +71,11 @@ register({
           Accept: 'application/json',
         },
       });
-      if (!res.ok) throw new Error(`Transitous HTTP ${res.status}`);
+      if (!res.ok) {
+        const err = new Error(`Transitous HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
       /* Awaited here, so the timeout also covers the body. */
       return await res.json();
     } catch (err) {
@@ -197,6 +231,61 @@ register({
     }
     return out;
   },
+  /* The stops nearest to a place (the planner's "near me", a person's or a
+     tracker's coordinates): BKK and MÁV stops from Transitous' reverse
+     geocoder, Volán and city stops from the timetable indexes, each within
+     NEAR_STOPS_M, nearest first, NEAR_STOPS_MAX of them, with `distance`
+     in metres. One source failing leaves the other's. */
+  async nearbyPlannerStops(ix, lat, lon) {
+    needIndexes(ix);
+    const here = BkkLib.mapGpsLatLon(lat, lon);
+    if (!here) return [];
+    const byId = new Map();
+    const add = (stop) => {
+      const pt = stop && BkkLib.mapGpsLatLon(stop.lat, stop.lon);
+      if (!pt || !stop.id || byId.has(stop.id)) return;
+      const distance = Math.round(BkkLib.haversineMeters(here, pt));
+      if (distance > NEAR_STOPS_M) return;
+      byId.set(stop.id, Object.assign({}, stop, { distance }));
+    };
+    try {
+      const hits = await BkkLib.transitousFetch('/api/v1/reverse-geocode', {
+        place: `${here[0]},${here[1]}`,
+        type: 'STOP',
+        numResults: String(NEAR_STOPS_MAX * 2),
+      });
+      (Array.isArray(hits) ? hits : []).forEach((hit) => {
+        if (!BkkLib.transitousInHungary(hit) || BkkLib.isTransitousVolanId(hit.id)) return;
+        const stop = BkkLib.transitousHitToStop(hit);
+        if (!stop) return;
+        add(Object.assign(stop, { id: String(stop.id).replace(/^hu-bkk_/i, 'BKK_') }));
+      });
+    } catch (_e) { /* the indexes still answer */ }
+    const fromIndex = async (get) => {
+      let idx = null;
+      try { idx = await get(); } catch (_e) { return; }
+      const near = [];
+      (idx && idx.stops || []).forEach((st) => {
+        const pt = st && BkkLib.mapGpsLatLon(st.lat, st.lon);
+        if (!pt) return;
+        const d = BkkLib.haversineMeters(here, pt);
+        if (d <= NEAR_STOPS_M) near.push([d, st]);
+      });
+      near.sort((a, b) => a[0] - b[0]);
+      /* Poles of one stop share its name: the nearest pole stands for it. */
+      const names = new Set();
+      near.forEach(([, st]) => {
+        const key = `${st.op}|${st.fold}`;
+        if (names.has(key) || names.size >= NEAR_STOPS_MAX) return;
+        names.add(key);
+        add(BkkLib.gtfsHit(idx, st, { kind: 'stop' }));
+      });
+    };
+    await Promise.all([fromIndex(() => ix.volan()), fromIndex(() => ix.city())]);
+    const list = BkkLib.collapseSameNameStops(Array.from(byId.values()));
+    list.sort((a, b) => (a.distance || 0) - (b.distance || 0));
+    return list.slice(0, NEAR_STOPS_MAX);
+  },
   async searchPlannerStops(ix, apiKey, q) {
     needIndexes(ix);
     const byId = new Map();
@@ -337,7 +426,7 @@ register({
     const mapped = BkkLib.bkkTransitousStopIds(stop && stop.id);
     for (let i = 0; i < mapped.length; i += 1) {
       try {
-        const data = await BkkLib.transitousFetch('/api/v5/stoptimes', {
+        const data = await BkkLib.transitousFetch(BkkLib.motisPath('stoptimes'), {
           stopId: mapped[i],
           n: '1',
         });
@@ -525,6 +614,9 @@ register({
         travel,
         motisLive: !!leg.realTime,
         shape: BkkLib.decodePolyline(leg.legGeometry),
+        /* MOTIS (API v6) alerts of the ride and of its boarding stop. */
+        alerts: BkkLib.mergeAlerts(BkkLib.motisAlerts(leg.alerts),
+          BkkLib.motisAlerts(fromStop.alerts)),
       };
       BkkLib.applyRailBadge(row);
       out.push(row);
@@ -562,7 +654,7 @@ register({
       };
       if (opts.time) params.time = String(opts.time);
       else if (anchor > 0) params.time = new Date(Math.max(0, anchor - 120) * 1000).toISOString();
-      const data = await BkkLib.transitousFetch('/api/v5/plan', params);
+      const data = await BkkLib.transitousFetch(BkkLib.motisPath('plan'), params);
       const parseOpts = anchor > 0 ? { now: anchor, keepPast: true } : {};
       return BkkLib.rowsFromMotis(data, dest, opts.mode || 'all', horizon, parseOpts);
     } catch (_e) {
@@ -793,7 +885,7 @@ register({
     /* Each caller gets its own list to cut or extend. */
     const hit = cache.get(raw);
     if (hit) return hit.then((pts) => pts.slice());
-    const run = BkkLib.transitousFetch('/api/v5/trip', {
+    const run = BkkLib.transitousFetch(BkkLib.motisPath('trip'), {
       tripId: raw,
       joinInterlinedLegs: 'true',
     }).then((data) => {
@@ -834,7 +926,7 @@ register({
         board = BkkLib.mapGpsLatLon(ref.lat, ref.lon);
       }
       if (ref && ref.id) {
-        const data = await BkkLib.transitousFetch('/api/v5/stoptimes', {
+        const data = await BkkLib.transitousFetch(BkkLib.motisPath('stoptimes'), {
           stopId: ref.id,
           time: opts.time || undefined,
           n: '40',
@@ -1051,6 +1143,9 @@ register({
         fromLon: Number.isFinite(fromLon) ? fromLon : undefined,
         toLat: Number.isFinite(toLat) ? toLat : undefined,
         toLon: Number.isFinite(toLon) ? toLon : undefined,
+        /* The ride's alerts and those of its stops (MOTIS API v6). */
+        alerts: walk ? [] : BkkLib.mergeAlerts(BkkLib.motisAlerts(leg.alerts),
+          BkkLib.motisAlerts(from.alerts), BkkLib.motisAlerts(to.alerts)),
       };
       if (!walk) {
         /* The rail default stands in for a missing colour on trains only; a
@@ -1097,7 +1192,7 @@ register({
     };
     if (Number(opts.time) > 0) planParams.time = new Date(Number(opts.time)).toISOString();
     if (opts.arriveBy) planParams.arriveBy = 'true';
-    return BkkLib.transitousFetch('/api/v5/plan', planParams);
+    return BkkLib.transitousFetch(BkkLib.motisPath('plan'), planParams);
   },
   async transitousJourney(origin, dest, opts) {
     try {

@@ -1,0 +1,113 @@
+"""MOL Bubi's GBFS feed, read for the station sensors."""
+
+import pytest
+
+from custom_components.hungarian_transport import bubi
+
+DISCOVERY = {
+    "data": {
+        "hu": {
+            "feeds": [
+                {"name": "station_information", "url": "https://gbfs.urbansharing.com/molbubi.hu/station_information.json"},
+                {"name": "station_status", "url": "https://gbfs.urbansharing.com/molbubi.hu/station_status.json"},
+                {"name": "vehicle_types", "url": "https://gbfs.urbansharing.com/molbubi.hu/vehicle_types.json"},
+                {"name": "bad", "url": "http://x.test/plain.json"},
+            ]
+        }
+    }
+}
+INFO = {
+    "data": {
+        "stations": [
+            {"station_id": "101", "name": "Széll Kálmán tér", "lat": 47.507, "lon": 19.025, "capacity": 30},
+            {"station_id": "102", "name": "Deák Ferenc tér", "lat": 47.497, "lon": 19.054, "capacity": 24},
+            {"station_id": "103", "name": "Deák Ferenc tér - Bajcsy", "lat": 47.498, "lon": 19.055},
+        ]
+    }
+}
+TYPES = {
+    "data": {
+        "vehicle_types": [
+            {"vehicle_type_id": "bike", "propulsion_type": "human"},
+            {"vehicle_type_id": "ebike", "propulsion_type": "electric_assist"},
+        ]
+    }
+}
+STATUS = {
+    "data": {
+        "stations": [
+            {
+                "station_id": "101",
+                "num_bikes_available": 7,
+                "num_docks_available": 23,
+                "is_renting": True,
+                "is_returning": True,
+                "last_reported": 1797152000,
+                "vehicle_types_available": [
+                    {"vehicle_type_id": "bike", "count": 5},
+                    {"vehicle_type_id": "ebike", "count": 2},
+                ],
+            }
+        ]
+    }
+}
+
+
+def test_the_feeds_are_read() -> None:
+    urls = bubi.feed_urls(DISCOVERY)
+    assert set(urls) == {"station_information", "station_status", "vehicle_types"}
+    known = bubi.stations(INFO)
+    assert known["101"] == {"name": "Széll Kálmán tér", "lat": 47.507, "lon": 19.025, "capacity": 30}
+    electric = bubi.electric_types(TYPES)
+    assert electric == {"ebike"}
+    status = bubi.statuses(STATUS, electric)
+    assert status["101"]["bikes"] == 7 and status["101"]["ebikes"] == 2 and status["101"]["docks"] == 23
+
+
+@pytest.mark.parametrize(
+    ("name", "sid"),
+    [("101", "101"), ("széll kálmán TÉR", "101"), ("Széll", "101"), ("Deák Ferenc tér", "102"), ("Deák", None), ("Nincs", None)],
+)
+def test_a_station_is_found_by_id_name_or_a_unique_part(name, sid) -> None:
+    assert bubi.find_station(bubi.stations(INFO), name) == sid
+
+
+def test_no_station_feeds_is_an_error() -> None:
+    with pytest.raises(bubi.GbfsError):
+        bubi.feed_urls({"data": {"hu": {"feeds": []}}})
+
+
+async def test_the_client_asks_the_status_once_for_every_sensor(monkeypatch) -> None:
+    answers = {
+        bubi.DISCOVERY_URL: DISCOVERY,
+        "https://gbfs.urbansharing.com/molbubi.hu/station_information.json": INFO,
+        "https://gbfs.urbansharing.com/molbubi.hu/vehicle_types.json": TYPES,
+        "https://gbfs.urbansharing.com/molbubi.hu/station_status.json": STATUS,
+    }
+    asked: list[str] = []
+    now = [1000.0]
+    client = bubi.GbfsClient(None, clock=lambda: now[0])  # type: ignore[arg-type]
+
+    async def get(url):
+        asked.append(url)
+        return answers[url]
+
+    monkeypatch.setattr(client, "_get", get)
+    got = await client.station("101")
+    assert got["bikes"] == 7 and got["name"] == "Széll Kálmán tér" and got["station_id"] == "101"
+    assert await client.station("102") is None
+    assert asked.count("https://gbfs.urbansharing.com/molbubi.hu/station_status.json") == 1
+    now[0] += bubi.STATUS_TTL
+    await client.station("101")
+    assert asked.count("https://gbfs.urbansharing.com/molbubi.hu/station_status.json") == 2
+    assert asked.count("https://gbfs.urbansharing.com/molbubi.hu/station_information.json") == 1
+
+
+def test_feeds_on_another_host_are_not_asked() -> None:
+    other = {"data": {"hu": {"feeds": [
+        {"name": "station_information", "url": "https://evil.test/i.json"},
+        {"name": "station_status", "url": "https://gbfs.urbansharing.com/molbubi.hu/station_status.json"},
+    ]}}}
+    with pytest.raises(bubi.GbfsError):
+        bubi.feed_urls(other, "gbfs.urbansharing.com")
+    assert "station_information" in bubi.feed_urls(other)

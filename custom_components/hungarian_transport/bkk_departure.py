@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
+import math
 import re
 import time
 from typing import Any, Protocol
@@ -90,6 +91,9 @@ def _bare(folded: str) -> str:
 
 def _num(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    # json reads 1e999 as inf, which int() refuses.
+    if isinstance(value, float) and not math.isfinite(value):
         return None
     return int(value)
 
@@ -210,6 +214,28 @@ def reach(
     return False, None
 
 
+def _alert_texts(alerts: Mapping[str, Any], ids: Iterable[Any], now: float) -> list[str]:
+    """The headers (Hungarian first) of FUTÁR's references.alerts named by
+    ids that are in force at now: the departure's disruptions."""
+    out: list[str] = []
+    for aid in ids:
+        alert = alerts.get(aid) if isinstance(aid, str) else None
+        if not isinstance(alert, dict):
+            continue
+        start, end = _num(alert.get("start")), _num(alert.get("end"))
+        if (start and start > now) or (end and end < now):
+            continue
+        header = alert.get("header")
+        texts = header.get("translations") if isinstance(header, dict) else None
+        if not isinstance(texts, dict):
+            texts = {"": header} if isinstance(header, str) else {}
+        text = next((texts[k] for k in ("hu", "en", "") if isinstance(texts.get(k), str) and texts[k].strip()), "")
+        text = " ".join(text.split())[:300]
+        if text and text not in out:
+            out.append(text)
+    return out[:4]
+
+
 def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[str, Any]]:
     """The BKK departures of the boards' answers still to come within
     minutes, one a trip, in time order, as planner_board's rows."""
@@ -221,6 +247,8 @@ def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[st
         routes = _refs(refs, "routes")
         trips = _refs(refs, "trips")
         stops = _refs(refs, "stops")
+        alerts = _refs(refs, "alerts")
+        stop_alerts = entry.get("alertIds") if isinstance(entry.get("alertIds"), list) else []
         times = entry.get("stopTimes") if isinstance(entry.get("stopTimes"), list) else []
         for st in times:
             if not isinstance(st, dict):
@@ -240,8 +268,11 @@ def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[st
             seen.add(tid)
             pole = str(st.get("stopId") or entry.get("stopId") or "")
             stop = stops.get(pole) if isinstance(stops.get(pole), dict) else {}
+            own = st.get("alertIds") if isinstance(st.get("alertIds"), list) else []
+            texts = _alert_texts(alerts, [*own, *stop_alerts], now) if alerts else []
             rows.append(
                 {
+                    **({"alerts": texts} if texts else {}),
                     "trip_id": tid,
                     "route": " ".join(str(route.get("shortName") or "").split()),
                     "headsign": str(trip.get("tripHeadsign") or st.get("stopHeadsign") or ""),
@@ -274,6 +305,11 @@ class BkkDepartures:
         """The FUTÁR proxy, once the integration has made it."""
         self._proxy = proxy
         self._ready.set()
+
+    @property
+    def key_rejected(self) -> bool:
+        """The proxy's key was refused (its fallback may have answered)."""
+        return bool(getattr(self._proxy, "key_rejected", False))
 
     def close(self) -> None:
         """The entry unloads: a query still waiting for the proxy gives up."""

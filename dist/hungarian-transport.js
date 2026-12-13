@@ -680,6 +680,143 @@ register({
   }
 });
 
+// src/lib/alerts.js
+var MAX_ROW_ALERTS = 4;
+var MAX_TEXT = 600;
+var clip = (s) => {
+  const text = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
+};
+var translations = (value) => {
+  if (value == null) return {};
+  if (typeof value === "string") return value.trim() ? { "": clip(value) } : {};
+  const src = value && typeof value.translations === "object" && value.translations || value;
+  const out = {};
+  Object.keys(src || {}).forEach((lang) => {
+    const text = clip(src[lang]);
+    if (text) out[String(lang).toLowerCase().slice(0, 2)] = text;
+  });
+  return out;
+};
+var secs = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n >= 1e11 ? Math.floor(n / 1e3) : Math.floor(n);
+};
+register({
+  /* One alert in the common shape, or null when it says nothing. */
+  normAlert(raw, fallbackId) {
+    if (!raw || typeof raw !== "object") return null;
+    const header = translations(raw.header != null ? raw.header : raw.headerText);
+    const desc = translations(raw.description != null ? raw.description : raw.desc != null ? raw.desc : raw.descriptionText);
+    if (!Object.keys(header).length && !Object.keys(desc).length) return null;
+    const urlText = typeof raw.url === "string" ? raw.url : Object.values(translations(raw.url))[0] || "";
+    const url = /^https:\/\//i.test(urlText) ? urlText : "";
+    const id = String(raw.id || fallbackId || "");
+    return {
+      /* No id: the whole texts are one (two notices alike in their first
+         words stay two). */
+      id: id || `${Object.values(header)[0] || ""}|${Object.values(desc)[0] || ""}`,
+      header,
+      desc,
+      url,
+      start: secs(raw.start),
+      end: secs(raw.end)
+    };
+  },
+  /* An alert in force at `nowSec` (no period: always). */
+  alertActive(alert, nowSec) {
+    if (!alert) return false;
+    const now = Number(nowSec) || Math.floor(Date.now() / 1e3);
+    if (alert.start && now < alert.start) return false;
+    if (alert.end && now > alert.end) return false;
+    return true;
+  },
+  /* The text of an alert's header (or description) in `lang`, else in the
+     other language, else whatever it has. */
+  alertText(alert, lang, part) {
+    const map = alert && alert[part || "header"] || {};
+    const want = lang === "en" ? ["en", "hu", ""] : ["hu", "", "en"];
+    for (let i = 0; i < want.length; i++) {
+      if (map[want[i]]) return map[want[i]];
+    }
+    const any = Object.values(map)[0];
+    return any || (part ? "" : BkkLib.alertText(alert, lang, "desc"));
+  },
+  /* Distinct alerts of several lists (by id), the order kept. */
+  mergeAlerts(...lists) {
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    lists.forEach((list) => {
+      (Array.isArray(list) ? list : []).forEach((a) => {
+        if (!a || !a.id || seen.has(a.id)) return;
+        seen.add(a.id);
+        out.push(a);
+      });
+    });
+    return out;
+  },
+  /* FUTÁR's references.alerts named by `ids`, in force now. */
+  futarAlerts(refs, ids, nowSec) {
+    const table = refs && refs.alerts || {};
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    (Array.isArray(ids) ? ids : []).forEach((id) => {
+      if (!id || seen.has(id) || out.length >= MAX_ROW_ALERTS) return;
+      seen.add(id);
+      const alert = BkkLib.normAlert(table[id], id);
+      if (alert && BkkLib.alertActive(alert, nowSec)) out.push(alert);
+    });
+    return out;
+  },
+  /* The realtime service's alerts of one trip (realtime.py _alerts_json). */
+  rtAlerts(list, nowSec) {
+    return (Array.isArray(list) ? list : []).map((a) => {
+      const alert = BkkLib.normAlert(a);
+      if (alert) alert.src = "rt";
+      return alert;
+    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+  },
+  /* MOTIS alerts (a leg's or a stop's Alert): headerText,
+     descriptionText, url, impactPeriod / communicationPeriod
+     [{ start, end }] as ISO times; no id or language of their own. */
+  motisAlerts(list, nowSec) {
+    const now = nowSec == null ? Date.now() / 1e3 : Number(nowSec);
+    const when = (iso) => {
+      const ms = iso ? Date.parse(iso) : NaN;
+      return Number.isFinite(ms) ? ms / 1e3 : 0;
+    };
+    return (Array.isArray(list) ? list : []).map((a) => {
+      if (!a || typeof a !== "object") return null;
+      const comm = Array.isArray(a.communicationPeriod) && a.communicationPeriod.length ? a.communicationPeriod : null;
+      const periods = (comm || (Array.isArray(a.impactPeriod) ? a.impactPeriod : [])).filter((p) => p && typeof p === "object").map((p) => ({ start: when(p.start), end: when(p.end) }));
+      const found = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end)) || (periods.length ? null : { start: 0, end: 0 });
+      if (!found) return null;
+      const period = { start: found.start, end: found.end };
+      for (let grew = true; grew && period.end; ) {
+        grew = false;
+        const next = periods.find((p) => p.start <= period.end && (!p.end || p.end > period.end));
+        if (next) {
+          period.end = next.end;
+          grew = true;
+        }
+      }
+      return BkkLib.normAlert({
+        id: "",
+        header: a.headerText || "",
+        description: a.descriptionText || "",
+        url: a.url,
+        start: period.start,
+        end: period.end
+      });
+    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+  },
+  /* The distinct alerts of the rows shown (a card's banner). */
+  rowsAlerts(rows) {
+    return BkkLib.mergeAlerts(...(rows || []).map((r) => r && r.alerts));
+  }
+});
+
 // src/retired-cities.js
 var RETIRED_CITIES = {
   "szekesfehervar": {
@@ -1669,6 +1806,14 @@ var I18N = {
     cardLoading: "Betöltés…",
     tipWheelchair: "Akadálymentes, alacsonypadlós jármű",
     tipBike: "Kerékpár szállítható",
+    alertsLabel: "Forgalmi változások",
+    plannerNearMe: "Közelben",
+    plannerNearTip: (who) => `A legközelebbi megállók ${who} helyzetéhez`,
+    plannerNearLoading: "Közeli megállók keresése…",
+    plannerNearNone: "Nincs megálló 1 km-en belül.",
+    plannerNearDistance: (m) => `${m} m`,
+    alertsMore: (n) => `+${n} további forgalmi változás`,
+    legAlerts: (n) => `${n} forgalmi változás ezen a szakaszon`,
     tipBooking: "Helyjegy váltása kötelező",
     tipBookingFreeSection: "a kijelölt belföldi szakaszon 2. osztályon helyjegy nélkül is",
     tipNationalPass: "Országbérlettel igénybe vehető",
@@ -1886,6 +2031,14 @@ var I18N = {
     cardLoading: "Loading…",
     tipWheelchair: "Wheelchair accessible, low-floor vehicle",
     tipBike: "Bikes allowed",
+    alertsLabel: "Service changes",
+    plannerNearMe: "Near me",
+    plannerNearTip: (who) => `The stops nearest to ${who}`,
+    plannerNearLoading: "Finding nearby stops…",
+    plannerNearNone: "No stop within 1 km.",
+    plannerNearDistance: (m) => `${m} m`,
+    alertsMore: (n) => `+${n} more service ${n === 1 ? "change" : "changes"}`,
+    legAlerts: (n) => `${n} service ${n === 1 ? "change" : "changes"} on this leg`,
     tipBooking: "Seat reservation required",
     tipBookingFreeSection: "not needed in 2nd class on the marked domestic section",
     tipNationalPass: "Valid with the national pass (Országbérlet)",
@@ -2353,7 +2506,16 @@ Object.defineProperty(BkkLib, "_gateCards", {
 // src/lib/transitous.js
 var MOTIS_BOARD_WALK_M = 250;
 var MOTIS_BOARD_WALK_S = 180;
+var NEAR_STOPS_M = 1e3;
+var NEAR_STOPS_MAX = 6;
+var MOTIS_API = "v6";
+var MOTIS_API_OLD = "v5";
 register({
+  _motisApi: MOTIS_API,
+  /* '/api/v6/plan' for 'plan': the version in use (_motisApi). */
+  motisPath(name) {
+    return `/api/${BkkLib._motisApi}/${name}`;
+  },
   /* FUTÁR plan-trip times are epoch milliseconds. Values below 1e11 are seconds. */
   epochMs(value) {
     const n = Number(value);
@@ -2367,6 +2529,18 @@ register({
     return Number.isFinite(n) && n > 0 ? n : 0;
   },
   async transitousFetch(path, params) {
+    try {
+      return await BkkLib.transitousGet(path, params);
+    } catch (err) {
+      const prefix = `/api/${MOTIS_API}/`;
+      if (!(err && err.status === 404) || String(path || "").indexOf(prefix) !== 0) {
+        throw err;
+      }
+      BkkLib._motisApi = MOTIS_API_OLD;
+      return BkkLib.transitousGet(`/api/${MOTIS_API_OLD}/${String(path).slice(prefix.length)}`, params);
+    }
+  },
+  async transitousGet(path, params) {
     const q = new URLSearchParams();
     Object.keys(params || {}).forEach((key) => {
       const val = params[key];
@@ -2385,7 +2559,11 @@ register({
           Accept: "application/json"
         }
       });
-      if (!res.ok) throw new Error(`Transitous HTTP ${res.status}`);
+      if (!res.ok) {
+        const err = new Error(`Transitous HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
       return await res.json();
     } catch (err) {
       if (err && err.name === "AbortError") throw new Error("Transitous timeout");
@@ -2533,6 +2711,65 @@ register({
     }
     return out;
   },
+  /* The stops nearest to a place (the planner's "near me", a person's or a
+     tracker's coordinates): BKK and MÁV stops from Transitous' reverse
+     geocoder, Volán and city stops from the timetable indexes, each within
+     NEAR_STOPS_M, nearest first, NEAR_STOPS_MAX of them, with `distance`
+     in metres. One source failing leaves the other's. */
+  async nearbyPlannerStops(ix, lat, lon) {
+    needIndexes(ix);
+    const here = BkkLib.mapGpsLatLon(lat, lon);
+    if (!here) return [];
+    const byId = /* @__PURE__ */ new Map();
+    const add = (stop) => {
+      const pt = stop && BkkLib.mapGpsLatLon(stop.lat, stop.lon);
+      if (!pt || !stop.id || byId.has(stop.id)) return;
+      const distance = Math.round(BkkLib.haversineMeters(here, pt));
+      if (distance > NEAR_STOPS_M) return;
+      byId.set(stop.id, Object.assign({}, stop, { distance }));
+    };
+    try {
+      const hits = await BkkLib.transitousFetch("/api/v1/reverse-geocode", {
+        place: `${here[0]},${here[1]}`,
+        type: "STOP",
+        numResults: String(NEAR_STOPS_MAX * 2)
+      });
+      (Array.isArray(hits) ? hits : []).forEach((hit) => {
+        if (!BkkLib.transitousInHungary(hit) || BkkLib.isTransitousVolanId(hit.id)) return;
+        const stop = BkkLib.transitousHitToStop(hit);
+        if (!stop) return;
+        add(Object.assign(stop, { id: String(stop.id).replace(/^hu-bkk_/i, "BKK_") }));
+      });
+    } catch (_e) {
+    }
+    const fromIndex = async (get) => {
+      let idx = null;
+      try {
+        idx = await get();
+      } catch (_e) {
+        return;
+      }
+      const near = [];
+      (idx && idx.stops || []).forEach((st) => {
+        const pt = st && BkkLib.mapGpsLatLon(st.lat, st.lon);
+        if (!pt) return;
+        const d = BkkLib.haversineMeters(here, pt);
+        if (d <= NEAR_STOPS_M) near.push([d, st]);
+      });
+      near.sort((a, b) => a[0] - b[0]);
+      const names = /* @__PURE__ */ new Set();
+      near.forEach(([, st]) => {
+        const key = `${st.op}|${st.fold}`;
+        if (names.has(key) || names.size >= NEAR_STOPS_MAX) return;
+        names.add(key);
+        add(BkkLib.gtfsHit(idx, st, { kind: "stop" }));
+      });
+    };
+    await Promise.all([fromIndex(() => ix.volan()), fromIndex(() => ix.city())]);
+    const list = BkkLib.collapseSameNameStops(Array.from(byId.values()));
+    list.sort((a, b) => (a.distance || 0) - (b.distance || 0));
+    return list.slice(0, NEAR_STOPS_MAX);
+  },
   async searchPlannerStops(ix, apiKey, q) {
     needIndexes(ix);
     const byId = /* @__PURE__ */ new Map();
@@ -2658,7 +2895,7 @@ register({
     const mapped = BkkLib.bkkTransitousStopIds(stop && stop.id);
     for (let i = 0; i < mapped.length; i += 1) {
       try {
-        const data = await BkkLib.transitousFetch("/api/v5/stoptimes", {
+        const data = await BkkLib.transitousFetch(BkkLib.motisPath("stoptimes"), {
           stopId: mapped[i],
           n: "1"
         });
@@ -2830,7 +3067,12 @@ register({
         trainNumber,
         travel,
         motisLive: !!leg.realTime,
-        shape: BkkLib.decodePolyline(leg.legGeometry)
+        shape: BkkLib.decodePolyline(leg.legGeometry),
+        /* MOTIS (API v6) alerts of the ride and of its boarding stop. */
+        alerts: BkkLib.mergeAlerts(
+          BkkLib.motisAlerts(leg.alerts),
+          BkkLib.motisAlerts(fromStop.alerts)
+        )
       };
       BkkLib.applyRailBadge(row);
       out.push(row);
@@ -2868,7 +3110,7 @@ register({
       };
       if (opts.time) params.time = String(opts.time);
       else if (anchor > 0) params.time = new Date(Math.max(0, anchor - 120) * 1e3).toISOString();
-      const data = await BkkLib.transitousFetch("/api/v5/plan", params);
+      const data = await BkkLib.transitousFetch(BkkLib.motisPath("plan"), params);
       const parseOpts = anchor > 0 ? { now: anchor, keepPast: true } : {};
       return BkkLib.rowsFromMotis(data, dest, opts.mode || "all", horizon, parseOpts);
     } catch (_e) {
@@ -3072,7 +3314,7 @@ register({
     const cache = BkkLib._motisTrips;
     const hit = cache.get(raw);
     if (hit) return hit.then((pts) => pts.slice());
-    const run = BkkLib.transitousFetch("/api/v5/trip", {
+    const run = BkkLib.transitousFetch(BkkLib.motisPath("trip"), {
       tripId: raw,
       joinInterlinedLegs: "true"
     }).then((data) => {
@@ -3114,7 +3356,7 @@ register({
         board = BkkLib.mapGpsLatLon(ref.lat, ref.lon);
       }
       if (ref && ref.id) {
-        const data = await BkkLib.transitousFetch("/api/v5/stoptimes", {
+        const data = await BkkLib.transitousFetch(BkkLib.motisPath("stoptimes"), {
           stopId: ref.id,
           time: opts.time || void 0,
           n: "40",
@@ -3336,7 +3578,13 @@ register({
         fromLat: Number.isFinite(fromLat) ? fromLat : void 0,
         fromLon: Number.isFinite(fromLon) ? fromLon : void 0,
         toLat: Number.isFinite(toLat) ? toLat : void 0,
-        toLon: Number.isFinite(toLon) ? toLon : void 0
+        toLon: Number.isFinite(toLon) ? toLon : void 0,
+        /* The ride's alerts and those of its stops (MOTIS API v6). */
+        alerts: walk ? [] : BkkLib.mergeAlerts(
+          BkkLib.motisAlerts(leg.alerts),
+          BkkLib.motisAlerts(from.alerts),
+          BkkLib.motisAlerts(to.alerts)
+        )
       };
       if (!walk) {
         const rail = BkkLib.motisRailMode(leg.mode);
@@ -3381,7 +3629,7 @@ register({
     };
     if (Number(opts.time) > 0) planParams.time = new Date(Number(opts.time)).toISOString();
     if (opts.arriveBy) planParams.arriveBy = "true";
-    return BkkLib.transitousFetch("/api/v5/plan", planParams);
+    return BkkLib.transitousFetch(BkkLib.motisPath("plan"), planParams);
   },
   async transitousJourney(origin, dest, opts) {
     try {
@@ -3429,6 +3677,8 @@ var LIVE_AHEAD_S = 3 * 3600;
 var LIVE_ALT_BACK_S = 30 * 60;
 var LIVE_ALT_AHEAD_S = 30 * 60;
 var LIVE_ALTS = 3;
+var alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
+var liveAlertsAfter = (before, got) => got.partial === true ? BkkLib.mergeAlerts(got.alerts, (Array.isArray(before) ? before : []).filter((a) => a && BkkLib.alertActive(a, Math.floor(Date.now() / 1e3)))) : got.alerts;
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
      Each leg duration is milliseconds. */
@@ -4264,7 +4514,15 @@ register({
         row.legs.forEach((leg) => out.set(leg, gone));
         return;
       }
-      if (!row.rtDelay) return;
+      const alerts = Array.isArray(row.alerts) ? row.alerts : [];
+      if (!row.rtDelay) {
+        if (row.rtAnswered) {
+          const hit2 = { timeless: true, alerts };
+          if (row.rtPartial) hit2.partial = true;
+          row.legs.forEach((leg) => out.set(leg, hit2));
+        }
+        return;
+      }
       const delay = Number(row.delay) || 0;
       BkkLib._rtRemember(row.boardKey, delay);
       const arr = row.travelSched != null ? row.dep + Number(row.travel) * 60 : row.schedArr + delay;
@@ -4274,6 +4532,8 @@ register({
         delay,
         arrDelay: Math.max(row.dep + 60, arr) - row.schedArr
       };
+      hit.alerts = alerts;
+      if (row.rtPartial) hit.partial = true;
       row.legs.forEach((leg) => out.set(leg, hit));
     });
     return out;
@@ -4334,11 +4594,16 @@ register({
         at.endMs = ready * 1e3;
         continue;
       }
-      const hit = leg.live ? live.get(leg) : null;
-      if (hit && hit.gone) {
+      const got = leg.live ? live.get(leg) : null;
+      if (got && got.gone) {
         gone = true;
         break;
       }
+      const liveNext = got && Array.isArray(got.alerts) ? liveAlertsAfter(leg.liveAlerts, got) : null;
+      if (liveNext && alertSig(liveNext) !== alertSig(leg.liveAlerts)) {
+        at.liveAlerts = liveNext;
+      }
+      const hit = got && !got.timeless ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
       at.endMs = hit ? hit.endMs : leg.endMs;
       if (hit) {
@@ -4368,7 +4633,7 @@ register({
     }
     legs.forEach((leg, i) => {
       Object.keys(out[i]).forEach((k) => {
-        if (leg[k] !== out[i][k]) moved = true;
+        if (k === "liveAlerts" || leg[k] !== out[i][k]) moved = true;
       });
     });
     if (!moved) return null;
@@ -4397,6 +4662,7 @@ register({
     const timesOf = (leg) => {
       const hit = live.get(leg);
       if (hit && hit.gone) return null;
+      if (hit && hit.timeless) return { startMs: leg.startMs, endMs: leg.endMs, alerts: hit.alerts, partial: hit.partial };
       return hit || { startMs: leg.startMs, endMs: leg.endMs };
     };
     for (let i = 0; i < timed.legs.length; i++) {
@@ -4428,6 +4694,7 @@ register({
         leg.delay = pickAt.delay;
         leg.arrDelay = pickAt.arrDelay;
       }
+      if (Array.isArray(pickAt.alerts)) leg.liveAlerts = liveAlertsAfter(pick.liveAlerts, pickAt);
       const dep = Math.round(leg.startMs / 1e3);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
@@ -8023,7 +8290,13 @@ register({
               licensePlate: veh.licensePlate || "",
               model: veh.model || "",
               vehicleStatus: veh.status || "",
-              stopDistancePercent: veh.stopDistancePercent
+              stopDistancePercent: veh.stopDistancePercent,
+              /* FUTÁR's disruptions of this departure and of the stop. */
+              alerts: BkkLib.futarAlerts(
+                refs,
+                (st.alertIds || []).concat(entry.alertIds || []),
+                now
+              )
             });
           });
         });
@@ -8690,7 +8963,10 @@ register({
     if (!payload || typeof payload !== "object") return null;
     if (payload.error === "rt_no_feed") return { noFeed: true, trips: {} };
     const trips = payload.trips;
-    return { trips: trips && typeof trips === "object" ? trips : {} };
+    const out = { trips: trips && typeof trips === "object" ? trips : {} };
+    if (payload.error) out.error = String(payload.error);
+    if (payload.partial === true) out.partial = true;
+    return out;
   },
   /* One service call per feed and set of trips, shared by the cards that
      ask the same within RT_CACHE_MS. Null when the call failed. */
@@ -8800,15 +9076,34 @@ register({
     return canceled || skipped ? { canceled, skipped } : null;
   },
   /* Copy one answer onto its row. True when something changed. */
+  /* A row's alerts from the realtime feeds (src 'rt') replaced by this
+     answer's, none too: a withdrawn or reworded one does not stay. The
+     other sources' are kept, and the row's own realtime ones too after a
+     partial answer (row.rtPartial: a failed feed's alerts are missing
+     from it, not withdrawn). True when they changed. */
+  _rtSetAlerts(row, list, now) {
+    const before = Array.isArray(row.alerts) ? row.alerts : [];
+    const kept = before.filter((a) => a && a.src !== "rt");
+    const fresh = BkkLib.rtAlerts(list, now);
+    const next = row.rtPartial ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === "rt" && BkkLib.alertActive(a, now))) : BkkLib.mergeAlerts(kept, fresh);
+    if (!next.length && !before.length) return false;
+    if (JSON.stringify(next) === JSON.stringify(before)) return false;
+    row.alerts = next;
+    return true;
+  },
   applyRealtimeRow(row, hit, nowSec, ctx) {
     if (!row || !hit || typeof hit !== "object") return false;
     let changed = false;
     const now = nowSec == null ? Math.floor(Date.now() / 1e3) : nowSec;
+    if (hit.alerts_only === true) {
+      return BkkLib._rtSetAlerts(row, hit.alerts, now);
+    }
     const canceled = hit.canceled === true;
     const skipped = !canceled && hit.skipped === true;
     if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
     row.rtCanceled = canceled;
     row.rtSkipped = skipped;
+    if (BkkLib._rtSetAlerts(row, hit.alerts, now)) changed = true;
     const keys = BkkLib._rtFlagKeys(row, ctx);
     if (keys) {
       BkkLib._rtFlagSet(keys.cancel, canceled, now * 1e3);
@@ -8871,8 +9166,16 @@ register({
       const out = await BkkLib.realtimeFetch(hass, feed, group.trips);
       if (!out) return;
       const nowSec = Math.floor(Date.now() / 1e3);
+      const answered = !out.error && !out.noFeed;
       group.rows.forEach((row, key) => {
-        if (BkkLib.applyRealtimeRow(row, out.trips[key], nowSec, ctx)) changed = true;
+        if (answered) row.rtAnswered = true;
+        row.rtPartial = answered && out.partial === true;
+        const hit = out.trips[key];
+        if (answered && !hit) {
+          if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
+          return;
+        }
+        if (BkkLib.applyRealtimeRow(row, hit, nowSec, ctx)) changed = true;
       });
     }));
     return changed;
@@ -9149,6 +9452,9 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     if (prev.travel == null && row.travel != null) prev.travel = row.travel;
     if (row.wheelchair) prev.wheelchair = true;
     if (row.bikesAllowed) prev.bikesAllowed = true;
+    if (Array.isArray(row.alerts) && row.alerts.length) {
+      prev.alerts = BkkLib.mergeAlerts(prev.alerts, row.alerts);
+    }
   };
   const minuteOf = (row) => Math.round(Number(row && (row.sched || row.dep) || 0) / 60);
   const numberKey = (number) => {
@@ -9397,7 +9703,8 @@ register({
       vehicleStatus: r.vehicleStatus || "",
       stopDistancePercent: r.stopDistancePercent,
       canceled,
-      skipped
+      skipped,
+      alerts: Array.isArray(r.alerts) ? r.alerts : []
     };
   }
 });
@@ -11650,6 +11957,7 @@ var NARROW_ROWS_PX = 440;
 var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
 var MAP_AT_STOP_M = 50;
+var MAX_BANNER_ALERTS = 2;
 var HEAD_BADGES_MAX = 4;
 var BKKHopCard = class extends HTMLElement {
   constructor() {
@@ -12100,6 +12408,15 @@ var BKKHopCard = class extends HTMLElement {
       .pictos { display: inline-flex; gap: 4px; align-items: center; }
       .picto { position: relative; font-size: 11px; line-height: 1.2; cursor: help; }
       .picto.booking { color: #c0392b; font-weight: 800; font-size: 13px; }
+      .picto.alert { color: var(--warning-color, #e6a100); font-size: 12px; }
+      ul.alerts { list-style: none; margin: 0 0 6px; padding: 6px 8px; border-radius: 4px;
+        font-size: 12px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
+        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+      ul.alerts li + li { margin-top: 3px; }
+      ul.alerts .alert-icon { color: var(--warning-color, #e6a100); }
+      ul.alerts a { color: inherit; }
+      ul.alerts .alert-more { color: var(--secondary-text-color); }
       .picto.pass {
         padding: 0 3px; border-radius: 2px; background: #2e7d32; color: #fff;
         font-size: 10px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.45;
@@ -12241,7 +12558,7 @@ var BKKHopCard = class extends HTMLElement {
     this._shownRows = rows;
     let html;
     if (rows.length) {
-      html = `<table><tbody>${rows.map((r, i) => this._rowHtml(r, lang, i)).join("")}</tbody></table>`;
+      html = `${this._alertsHtml(rows, lang)}<table><tbody>${rows.map((r, i) => this._rowHtml(r, lang, i)).join("")}</tbody></table>`;
     } else {
       const msg = this._emptyBodyMessage(lang, cfg);
       html = msg ? `<div class="msg">${BkkLib.esc(msg)}</div>` : "";
@@ -12291,6 +12608,24 @@ var BKKHopCard = class extends HTMLElement {
     const fg = hex(row.textcolor, "#fff");
     return `background:${bg};color:${fg}`;
   }
+  /* The disruptions of the rows shown (alerts.js), above the rows: the
+     first MAX_BANNER_ALERTS headers, their descriptions as tooltips, a link
+     where the source gives one, and how many more there are. */
+  _alertsHtml(rows, lang) {
+    const esc = BkkLib.esc;
+    const all = BkkLib.rowsAlerts(rows);
+    if (!all.length) return "";
+    const shown = all.slice(0, MAX_BANNER_ALERTS);
+    const items = shown.map((a) => {
+      const head = BkkLib.alertText(a, lang);
+      const desc = BkkLib.alertText(a, lang, "desc");
+      const tip = desc && desc !== head ? ` title="${esc(desc)}"` : "";
+      const text = a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>` : esc(head);
+      return `<li${tip}><span class="alert-icon" aria-hidden="true">⚠</span> ${text}</li>`;
+    });
+    const more = all.length > shown.length ? `<li class="alert-more">${esc(t(lang, "alertsMore", all.length - shown.length))}</li>` : "";
+    return `<ul class="alerts" role="note" aria-label="${esc(t(lang, "alertsLabel"))}">${items.join("")}${more}</ul>`;
+  }
   _picto(glyph, tip, cls) {
     const extra = cls ? ` ${cls}` : "";
     return `<span class="picto${extra}" tabindex="0" role="img" aria-label="${BkkLib.esc(tip)}" data-tip="${BkkLib.esc(tip)}">${BkkLib.esc(glyph)}</span>`;
@@ -12327,6 +12662,9 @@ var BKKHopCard = class extends HTMLElement {
     const pictos = [];
     if (r.wheelchair) pictos.push(this._picto("♿", t(lang, "tipWheelchair")));
     if (r.bikesAllowed) pictos.push(this._picto("🚲", t(lang, "tipBike")));
+    if (Array.isArray(r.alerts) && r.alerts.length) {
+      pictos.push(this._picto("⚠", r.alerts.map((a) => BkkLib.alertText(a, lang)).join(" · "), "alert"));
+    }
     if (r.booking) {
       const tip2 = r.reservationFreeSection ? `${t(lang, "tipBooking")} · ${t(lang, "tipBookingFreeSection")}` : t(lang, "tipBooking");
       pictos.push(this._picto("H", tip2, "booking"));
@@ -13214,6 +13552,7 @@ ${this._stopPinCss()}
 var HISTORY_RETRY_MS = 60 * 1e3;
 var PICK_DEBOUNCE_MS = 300;
 var SEARCH_ERR_MS = 30 * 1e3;
+var NEAR_RETRY_MS = 30 * 1e3;
 var LIVE_REPLAN_MS = 2 * 60 * 1e3;
 var DEST_RETRY_MS2 = 30 * 1e3;
 var DEST_RETRIES2 = 6;
@@ -13296,6 +13635,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     super._tickPaint();
     this._rollWhenPickers();
     if (this._searchErr && Date.now() - this._searchErrAt >= SEARCH_ERR_MS) this._showSearchErr("");
+    if (this._alertEdge && Date.now() / 1e3 > this._alertEdge) this._paintJourney();
     const cfg = this._config || {};
     if (!cfg.stopId || !cfg.destKey) return;
     if (this._reloadActive || !this.isConnected || this._pageHidden()) return;
@@ -13428,7 +13768,11 @@ var BKKPlannerCard = class extends BKKHopCard {
   set hass(hass) {
     super.hass = hass;
     if (!this._pickersMounted) return;
-    if (this._historyDue(hass && hass.connection || null)) this._paintFav();
+    const near = !!this._nearPlace();
+    if (this._historyDue(hass && hass.connection || null) || near !== !!this._nearShown) {
+      this._nearShown = near;
+      this._paintFav();
+    }
     this._ensureDests();
   }
   /* Language from hass after the pickers were drawn: their labels, the
@@ -13624,13 +13968,33 @@ var BKKPlannerCard = class extends BKKHopCard {
       const dep = liveAt(leg.delay);
       const arr = liveAt(leg.arrDelay);
       const tipAttr = (x) => x.tip ? ` title="${esc(x.tip)}"` : "";
-      items.push(`<li class="tl-ride" style="--c:${esc(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-stop">${esc(leg.from || "")}</div><div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || "?")}</span><span class="tl-head">${esc(leg.headsign || leg.to || "")}</span><span class="tl-min">${esc(t(lang, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || "")}</div></div></li>`);
+      items.push(`<li class="tl-ride" style="--c:${esc(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-stop">${esc(leg.from || "")}</div><div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || "?")}</span><span class="tl-head">${esc(leg.headsign || leg.to || "")}</span><span class="tl-min">${esc(t(lang, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || "")}</div>${this._legAlertsHtml(leg, lang)}</div></li>`);
     });
     const last = legs[legs.length - 1];
     if (last) {
       items.push(`<li class="tl-end"><span class="tl-t">${esc(this._fmtClock(journey.endMs || last.endMs))}</span><div class="tl-b"><div class="tl-stop">${esc(last.to || "")}</div></div></li>`);
     }
     return `<ol class="tl">${items.join("")}</ol>`;
+  }
+  /* A ride's disruptions (alerts.js, from Transitous): each header, its
+     description as the tooltip, linked where the source gives a link. */
+  _legAlertsHtml(leg, lang) {
+    const esc = BkkLib.esc;
+    const now = Date.now() / 1e3;
+    const alerts = BkkLib.mergeAlerts(leg && leg.alerts, leg && leg.liveAlerts).filter((a) => BkkLib.alertActive(a, now));
+    alerts.forEach((a) => {
+      const end = Number(a.end) || 0;
+      if (end > now && (!this._alertEdge || end < this._alertEdge)) this._alertEdge = end;
+    });
+    if (!alerts.length) return "";
+    const items = alerts.map((a) => {
+      const head = BkkLib.alertText(a, lang);
+      const desc = BkkLib.alertText(a, lang, "desc");
+      const tip = desc && desc !== head ? ` title="${esc(desc)}"` : "";
+      const text = a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>` : esc(head);
+      return `<li${tip}>⚠ ${text}</li>`;
+    }).join("");
+    return `<ul class="tl-alerts" aria-label="${esc(t(lang, "legAlerts", alerts.length))}">${items}</ul>`;
   }
   /* The rides of a journey as badges for its table row; a walk-only trip
      shows its walk. */
@@ -13729,6 +14093,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     const host = this._journeyHost;
     if (!host) return;
     this._journeyPaintedFor = this._whenParts(Date.now()).ymd;
+    this._alertEdge = 0;
     const view = this._journeyView();
     const sig = view ? view.className + "\n" + view.html : "";
     const shown = this._plan.shown;
@@ -14282,6 +14647,8 @@ var BKKPlannerCard = class extends BKKHopCard {
         background: var(--ht-fill); color: var(--ht-fill-ink);
       }
       .plan .suggest-list { display: contents; }
+      .plan .suggest-near ha-icon { --mdc-icon-size: 14px; color: var(--ht-ac); }
+      .plan .hit .hit-dist { font-weight: 400; font-size: 12px; color: var(--secondary-text-color); }
       .plan .list { max-height: 220px; overflow: auto; margin-top: 4px; }
       .plan .list:empty { display: none; }
       .plan .hit {
@@ -14386,7 +14753,7 @@ ${this._stopPinCss()}
       }
 
       .tl { list-style: none; margin: 0; padding: 0; }
-      .tl li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
+      .tl > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
       .tl .tl-t {
         font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
         text-align: right; padding-top: 1px;
@@ -14411,6 +14778,11 @@ ${this._stopPinCss()}
       .tl .tl-stop { font-weight: 700; overflow-wrap: anywhere; }
       .tl .tl-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
       .tl .tl-head { flex: 1 1 auto; min-width: 0; color: var(--secondary-text-color); }
+      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 3px 6px; border-radius: 3px;
+        font-size: 12px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
+        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+      .tl .tl-alerts a { color: inherit; }
       .tl .tl-min { font-weight: 700; font-size: 13px; }
       .tl .tl-off { font-size: 12px; color: var(--secondary-text-color); }
     `;
@@ -14711,12 +15083,23 @@ ${this._stopPinCss()}
     box.innerHTML = "";
     const shortName = (name) => String(name || "").replace(/^Budapest,\s*/, "").replace(/^Budapest-/, "").replace(/\s+aut\u00f3busz-p\u00e1lyaudvar$/, "").replace(/\s+vas\u00fat\u00e1llom\u00e1s$/, "").replace(/\s+p\u00e1lyaudvar$/, "");
     const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
-    if (!list.length) return;
+    const here = this._nearPlace();
+    if (!list.length && !here) return;
     const marks = { mav: "M", volan: "V", bkk: "B", city: "H" };
     const row = document.createElement("div");
     row.className = "suggest-row";
     const stops = document.createElement("span");
     stops.className = "suggest-stops";
+    if (here) {
+      const near = document.createElement("button");
+      near.type = "button";
+      near.className = "suggest-stop suggest-near";
+      near.title = t(this._lang(), "plannerNearTip", here.name);
+      near.innerHTML = '<ha-icon icon="mdi:crosshairs-gps"></ha-icon>';
+      near.appendChild(document.createTextNode(t(this._lang(), "plannerNearMe")));
+      near.addEventListener("click", () => this._showNearStops());
+      stops.appendChild(near);
+    }
     list.forEach((fav) => {
       const mark = marks[BkkLib.stopIdFamily(fav)] || "";
       const button = document.createElement("button");
@@ -14735,6 +15118,63 @@ ${this._stopPinCss()}
     });
     row.appendChild(stops);
     box.appendChild(row);
+  }
+  /* Where "near me" looks from: the card's `nearEntity` (a person, a
+     device tracker, a zone), else the person of the user looking at the
+     dashboard; null without coordinates. */
+  _nearPlace() {
+    const hass = this._hass;
+    if (!hass || !hass.states) return null;
+    const cfg = this._config || {};
+    let state2 = cfg.nearEntity ? hass.states[cfg.nearEntity] : null;
+    if (!cfg.nearEntity && hass.user && hass.user.id) {
+      const uid = hass.user.id;
+      const mine = (id) => id && ((hass.states[id] || {}).attributes || {}).user_id === uid;
+      const kept = this._nearPersonFor === uid && (this._nearPerson ? mine(this._nearPerson) : Date.now() - (this._nearMissAt || 0) < NEAR_RETRY_MS);
+      if (!kept) {
+        const hit = Object.keys(hass.states).find((id) => id.indexOf("person.") === 0 && mine(id));
+        this._nearPerson = hit || null;
+        this._nearPersonFor = uid;
+        this._nearMissAt = hit ? 0 : Date.now();
+      }
+      state2 = this._nearPerson ? hass.states[this._nearPerson] : null;
+    }
+    const attrs = state2 && state2.attributes || {};
+    const pt = BkkLib.mapGpsLatLon(attrs.latitude, attrs.longitude);
+    if (!pt) return null;
+    return { lat: pt[0], lon: pt[1], name: attrs.friendly_name || state2 && state2.entity_id || "" };
+  }
+  /* The stops nearest to _nearPlace, as hits under the origin field with
+     their walking distance; a pick is an origin like any other. */
+  async _showNearStops() {
+    const box = this._planEl("phits");
+    const here = this._nearPlace();
+    if (!box || !here) return;
+    if (this._searchTimer) {
+      clearTimeout(this._searchTimer);
+      this._searchTimer = null;
+    }
+    const seq = this._originSearch.bump();
+    this._hint(box, "plannerNearLoading");
+    try {
+      const hits = await BkkLib.nearbyPlannerStops(this._ctx.indexes(), here.lat, here.lon);
+      if (this._originSearch.stale(seq)) return;
+      if (!hits.length) {
+        this._hint(box, "plannerNearNone");
+        return;
+      }
+      const lang = this._lang();
+      box.innerHTML = hits.map((st) => `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${BkkLib.esc(t(lang, "plannerNearDistance", st.distance))}</span></button>`).join("");
+      box.querySelectorAll(".hit").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const st = hits.find((h) => h.id === btn.getAttribute("data-id"));
+          if (st) this._pickOrigin(st);
+        });
+      });
+    } catch (err) {
+      if (this._originSearch.stale(seq)) return;
+      this._showSearchErr(err);
+    }
   }
   _syncPickerLabels() {
     const cfg = this._config || {};

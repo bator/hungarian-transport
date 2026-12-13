@@ -1,3 +1,4 @@
+import './alerts.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* GTFS-Realtime delays and vehicle positions from the integration's
@@ -168,7 +169,12 @@ register({
     if (!payload || typeof payload !== 'object') return null;
     if (payload.error === 'rt_no_feed') return { noFeed: true, trips: {} };
     const trips = payload.trips;
-    return { trips: trips && typeof trips === 'object' ? trips : {} };
+    /* error (rt_unavailable, …): no word on any trip, not an answer. */
+    const out = { trips: trips && typeof trips === 'object' ? trips : {} };
+    if (payload.error) out.error = String(payload.error);
+    /* partial: a feed of the answer failed, its alerts are not in it. */
+    if (payload.partial === true) out.partial = true;
+    return out;
   },
   /* One service call per feed and set of trips, shared by the cards that
      ask the same within RT_CACHE_MS. Null when the call failed. */
@@ -282,10 +288,35 @@ register({
     return canceled || skipped ? { canceled, skipped } : null;
   },
   /* Copy one answer onto its row. True when something changed. */
+  /* A row's alerts from the realtime feeds (src 'rt') replaced by this
+     answer's, none too: a withdrawn or reworded one does not stay. The
+     other sources' are kept, and the row's own realtime ones too after a
+     partial answer (row.rtPartial: a failed feed's alerts are missing
+     from it, not withdrawn). True when they changed. */
+  _rtSetAlerts(row, list, now) {
+    const before = Array.isArray(row.alerts) ? row.alerts : [];
+    const kept = before.filter((a) => a && a.src !== 'rt');
+    const fresh = BkkLib.rtAlerts(list, now);
+    /* After a partial answer the row's realtime ones stay behind the
+       answer's (a reworded one is the answer's). */
+    /* An ended one goes, partial or not. */
+    const next = row.rtPartial
+      ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === 'rt' && BkkLib.alertActive(a, now)))
+      : BkkLib.mergeAlerts(kept, fresh);
+    if (!next.length && !before.length) return false;
+    if (JSON.stringify(next) === JSON.stringify(before)) return false;
+    row.alerts = next;
+    return true;
+  },
   applyRealtimeRow(row, hit, nowSec, ctx) {
     if (!row || !hit || typeof hit !== 'object') return false;
     let changed = false;
     const now = nowSec == null ? Math.floor(Date.now() / 1000) : nowSec;
+    /* No live word on the trip, only the alerts about it, its route or the
+       stops: the row keeps its flags and times. */
+    if (hit.alerts_only === true) {
+      return BkkLib._rtSetAlerts(row, hit.alerts, now);
+    }
     /* Whatever live data the row has (FUTÁR, ELVIRA, the planner board),
        the feed's cancellation and skipped stop are news to it. An answer
        without them clears what an earlier one said. */
@@ -294,6 +325,9 @@ register({
     if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
     row.rtCanceled = canceled;
     row.rtSkipped = skipped;
+    /* The feed's service alerts of the trip (its route or stops), beside
+       any FUTÁR or Transitous gave the row. */
+    if (BkkLib._rtSetAlerts(row, hit.alerts, now)) changed = true;
     const keys = BkkLib._rtFlagKeys(row, ctx);
     if (keys) {
       BkkLib._rtFlagSet(keys.cancel, canceled, now * 1000);
@@ -364,8 +398,22 @@ register({
       const out = await BkkLib.realtimeFetch(hass, feed, group.trips);
       if (!out) return;
       const nowSec = Math.floor(Date.now() / 1000);
+      /* rtAnswered: the feed answered for the row (no word on its trip
+         is an answer too); a failed or unavailable feed's rows lack it. */
+      const answered = !out.error && !out.noFeed;
       group.rows.forEach((row, key) => {
-        if (BkkLib.applyRealtimeRow(row, out.trips[key], nowSec, ctx)) changed = true;
+        if (answered) row.rtAnswered = true;
+        row.rtPartial = answered && out.partial === true;
+        const hit = out.trips[key];
+        /* Answered with no word on the trip: its realtime alerts are gone
+           too (the rest of the row stays as it was), unless a feed failed
+           (rtPartial: they may be its). */
+        if (answered && !hit) {
+          /* After a partial answer only the ended ones go. */
+          if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
+          return;
+        }
+        if (BkkLib.applyRealtimeRow(row, hit, nowSec, ctx)) changed = true;
       });
     }));
     return changed;
