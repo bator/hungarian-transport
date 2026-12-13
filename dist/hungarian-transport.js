@@ -1788,6 +1788,11 @@ var I18N = {
     tipWheelchair: "Akadálymentes, alacsonypadlós jármű",
     tipBike: "Kerékpár szállítható",
     alertsLabel: "Forgalmi változások",
+    plannerNearMe: "Közelben",
+    plannerNearTip: (who) => `A legközelebbi megállók ${who} helyzetéhez`,
+    plannerNearLoading: "Közeli megállók keresése…",
+    plannerNearNone: "Nincs megálló 1 km-en belül.",
+    plannerNearDistance: (m) => `${m} m`,
     alertsMore: (n) => `+${n} további forgalmi változás`,
     legAlerts: (n) => `${n} forgalmi változás ezen a szakaszon`,
     tipBooking: "Helyjegy váltása kötelező",
@@ -2008,6 +2013,11 @@ var I18N = {
     tipWheelchair: "Wheelchair accessible, low-floor vehicle",
     tipBike: "Bikes allowed",
     alertsLabel: "Service changes",
+    plannerNearMe: "Near me",
+    plannerNearTip: (who) => `The stops nearest to ${who}`,
+    plannerNearLoading: "Finding nearby stops…",
+    plannerNearNone: "No stop within 1 km.",
+    plannerNearDistance: (m) => `${m} m`,
     alertsMore: (n) => `+${n} more service ${n === 1 ? "change" : "changes"}`,
     legAlerts: (n) => `${n} service ${n === 1 ? "change" : "changes"} on this leg`,
     tipBooking: "Seat reservation required",
@@ -2477,6 +2487,8 @@ Object.defineProperty(BkkLib, "_gateCards", {
 // src/lib/transitous.js
 var MOTIS_BOARD_WALK_M = 250;
 var MOTIS_BOARD_WALK_S = 180;
+var NEAR_STOPS_M = 1e3;
+var NEAR_STOPS_MAX = 6;
 var MOTIS_API = "v6";
 var MOTIS_API_OLD = "v5";
 register({
@@ -2679,6 +2691,65 @@ register({
       if (i < volan.length) out.push(volan[i]);
     }
     return out;
+  },
+  /* The stops nearest to a place (the planner's "near me", a person's or a
+     tracker's coordinates): BKK and MÁV stops from Transitous' reverse
+     geocoder, Volán and city stops from the timetable indexes, each within
+     NEAR_STOPS_M, nearest first, NEAR_STOPS_MAX of them, with `distance`
+     in metres. One source failing leaves the other's. */
+  async nearbyPlannerStops(ix, lat, lon) {
+    needIndexes(ix);
+    const here = BkkLib.mapGpsLatLon(lat, lon);
+    if (!here) return [];
+    const byId = /* @__PURE__ */ new Map();
+    const add = (stop) => {
+      const pt = stop && BkkLib.mapGpsLatLon(stop.lat, stop.lon);
+      if (!pt || !stop.id || byId.has(stop.id)) return;
+      const distance = Math.round(BkkLib.haversineMeters(here, pt));
+      if (distance > NEAR_STOPS_M) return;
+      byId.set(stop.id, Object.assign({}, stop, { distance }));
+    };
+    try {
+      const hits = await BkkLib.transitousFetch("/api/v1/reverse-geocode", {
+        place: `${here[0]},${here[1]}`,
+        type: "STOP",
+        numResults: String(NEAR_STOPS_MAX * 2)
+      });
+      (Array.isArray(hits) ? hits : []).forEach((hit) => {
+        if (!BkkLib.transitousInHungary(hit) || BkkLib.isTransitousVolanId(hit.id)) return;
+        const stop = BkkLib.transitousHitToStop(hit);
+        if (!stop) return;
+        add(Object.assign(stop, { id: String(stop.id).replace(/^hu-bkk_/i, "BKK_") }));
+      });
+    } catch (_e) {
+    }
+    const fromIndex = async (get) => {
+      let idx = null;
+      try {
+        idx = await get();
+      } catch (_e) {
+        return;
+      }
+      const near = [];
+      (idx && idx.stops || []).forEach((st) => {
+        const pt = st && BkkLib.mapGpsLatLon(st.lat, st.lon);
+        if (!pt) return;
+        const d = BkkLib.haversineMeters(here, pt);
+        if (d <= NEAR_STOPS_M) near.push([d, st]);
+      });
+      near.sort((a, b) => a[0] - b[0]);
+      const names = /* @__PURE__ */ new Set();
+      near.forEach(([, st]) => {
+        const key = `${st.op}|${st.fold}`;
+        if (names.has(key) || names.size >= NEAR_STOPS_MAX) return;
+        names.add(key);
+        add(BkkLib.gtfsHit(idx, st, { kind: "stop" }));
+      });
+    };
+    await Promise.all([fromIndex(() => ix.volan()), fromIndex(() => ix.city())]);
+    const list = BkkLib.collapseSameNameStops(Array.from(byId.values()));
+    list.sort((a, b) => (a.distance || 0) - (b.distance || 0));
+    return list.slice(0, NEAR_STOPS_MAX);
   },
   async searchPlannerStops(ix, apiKey, q) {
     needIndexes(ix);
@@ -13632,7 +13703,11 @@ var BKKPlannerCard = class extends BKKHopCard {
   set hass(hass) {
     super.hass = hass;
     if (!this._pickersMounted) return;
-    if (this._historyDue(hass && hass.connection || null)) this._paintFav();
+    const near = !!this._nearPlace();
+    if (this._historyDue(hass && hass.connection || null) || near !== !!this._nearShown) {
+      this._nearShown = near;
+      this._paintFav();
+    }
     this._ensureDests();
   }
   /* Language from hass after the pickers were drawn: their labels, the
@@ -14501,6 +14576,8 @@ var BKKPlannerCard = class extends BKKHopCard {
         background: var(--ht-fill); color: var(--ht-fill-ink);
       }
       .plan .suggest-list { display: contents; }
+      .plan .suggest-near ha-icon { --mdc-icon-size: 14px; color: var(--ht-ac); }
+      .plan .hit .hit-dist { font-weight: 400; font-size: 12px; color: var(--secondary-text-color); }
       .plan .list { max-height: 220px; overflow: auto; margin-top: 4px; }
       .plan .list:empty { display: none; }
       .plan .hit {
@@ -14935,12 +15012,23 @@ ${this._stopPinCss()}
     box.innerHTML = "";
     const shortName = (name) => String(name || "").replace(/^Budapest,\s*/, "").replace(/^Budapest-/, "").replace(/\s+aut\u00f3busz-p\u00e1lyaudvar$/, "").replace(/\s+vas\u00fat\u00e1llom\u00e1s$/, "").replace(/\s+p\u00e1lyaudvar$/, "");
     const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
-    if (!list.length) return;
+    const here = this._nearPlace();
+    if (!list.length && !here) return;
     const marks = { mav: "M", volan: "V", bkk: "B", city: "H" };
     const row = document.createElement("div");
     row.className = "suggest-row";
     const stops = document.createElement("span");
     stops.className = "suggest-stops";
+    if (here) {
+      const near = document.createElement("button");
+      near.type = "button";
+      near.className = "suggest-stop suggest-near";
+      near.title = t(this._lang(), "plannerNearTip", here.name);
+      near.innerHTML = '<ha-icon icon="mdi:crosshairs-gps"></ha-icon>';
+      near.appendChild(document.createTextNode(t(this._lang(), "plannerNearMe")));
+      near.addEventListener("click", () => this._showNearStops());
+      stops.appendChild(near);
+    }
     list.forEach((fav) => {
       const mark = marks[BkkLib.stopIdFamily(fav)] || "";
       const button = document.createElement("button");
@@ -14959,6 +15047,56 @@ ${this._stopPinCss()}
     });
     row.appendChild(stops);
     box.appendChild(row);
+  }
+  /* Where "near me" looks from: the card's `nearEntity` (a person, a
+     device tracker, a zone), else the person of the user looking at the
+     dashboard; null without coordinates. */
+  _nearPlace() {
+    const hass = this._hass;
+    if (!hass || !hass.states) return null;
+    const cfg = this._config || {};
+    let state2 = cfg.nearEntity ? hass.states[cfg.nearEntity] : null;
+    if (!cfg.nearEntity && hass.user && hass.user.id) {
+      const uid = hass.user.id;
+      if (this._nearPerson === void 0 || this._nearPersonFor !== uid) {
+        const hit = Object.keys(hass.states).find((id) => id.indexOf("person.") === 0 && ((hass.states[id] || {}).attributes || {}).user_id === uid);
+        this._nearPerson = hit || null;
+        this._nearPersonFor = uid;
+      }
+      state2 = this._nearPerson ? hass.states[this._nearPerson] : null;
+    }
+    const attrs = state2 && state2.attributes || {};
+    const pt = BkkLib.mapGpsLatLon(attrs.latitude, attrs.longitude);
+    if (!pt) return null;
+    return { lat: pt[0], lon: pt[1], name: attrs.friendly_name || state2 && state2.entity_id || "" };
+  }
+  /* The stops nearest to _nearPlace, as hits under the origin field with
+     their walking distance; a pick is an origin like any other. */
+  async _showNearStops() {
+    const box = this._planEl("phits");
+    const here = this._nearPlace();
+    if (!box || !here) return;
+    const seq = this._originSearch.bump();
+    this._hint(box, "plannerNearLoading");
+    try {
+      const hits = await BkkLib.nearbyPlannerStops(this._ctx.indexes(), here.lat, here.lon);
+      if (this._originSearch.stale(seq)) return;
+      if (!hits.length) {
+        this._hint(box, "plannerNearNone");
+        return;
+      }
+      const lang = this._lang();
+      box.innerHTML = hits.map((st) => `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${BkkLib.esc(t(lang, "plannerNearDistance", st.distance))}</span></button>`).join("");
+      box.querySelectorAll(".hit").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const st = hits.find((h) => h.id === btn.getAttribute("data-id"));
+          if (st) this._pickOrigin(st);
+        });
+      });
+    } catch (err) {
+      if (this._originSearch.stale(seq)) return;
+      this._showSearchErr(err);
+    }
   }
   _syncPickerLabels() {
     const cfg = this._config || {};
