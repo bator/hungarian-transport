@@ -11,7 +11,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .const import SERVICE_ELVIRA_BETWEEN, SERVICE_FUTAR, SERVICE_PLANNER_BOARD, SERVICE_REALTIME
+from .const import (
+    SERVICE_ELVIRA_BETWEEN,
+    SERVICE_FUTAR,
+    SERVICE_GET_DEPARTURES,
+    SERVICE_PLANNER_BOARD,
+    SERVICE_REALTIME,
+)
 
 ELVIRA_UNAVAILABLE = "elvira_unavailable"
 # The integration's own request limit, not MÁV being down.
@@ -31,11 +37,26 @@ PLANNER_NO_FEED = "planner_no_feed"
 PLANNER_NO_STOP = "planner_no_stop"
 PLANNER_RATE_LIMITED = "planner_rate_limited"
 PLANNER_UNAVAILABLE = "planner_unavailable"
+# get_departures: no FUTÁR key for a BKK board (the planner's and FUTÁR's
+# own codes otherwise).
+DEPARTURES_NO_KEY = "no_futar_key"
 
 CODES: dict[str, tuple[str, ...]] = {
     SERVICE_ELVIRA_BETWEEN: (ELVIRA_UNAVAILABLE, ELVIRA_RATE_LIMITED),
     SERVICE_REALTIME: (RT_UNAVAILABLE, RT_NO_FEED),
     SERVICE_FUTAR: (FUTAR_AUTH, FUTAR_RATE_LIMITED, FUTAR_BAD_REQUEST, FUTAR_UNAVAILABLE),
+    SERVICE_GET_DEPARTURES: (
+        PLANNER_OFF,
+        DEPARTURES_NO_KEY,
+        PLANNER_NO_FEED,
+        PLANNER_NO_STOP,
+        PLANNER_RATE_LIMITED,
+        PLANNER_UNAVAILABLE,
+        FUTAR_AUTH,
+        FUTAR_BAD_REQUEST,
+        FUTAR_RATE_LIMITED,
+        FUTAR_UNAVAILABLE,
+    ),
     SERVICE_PLANNER_BOARD: (
         PLANNER_OFF,
         PLANNER_NO_FEED,

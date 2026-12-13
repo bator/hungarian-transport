@@ -1,0 +1,83 @@
+"""The next departure boards read from the city timetable index."""
+
+from datetime import date, datetime
+import gzip
+import json
+
+import pytest
+
+from custom_components.hungarian_transport import timetable_departure as td
+from custom_components.hungarian_transport.responses import PLANNER_NO_FEED, PLANNER_NO_STOP
+
+DAY = date(2026, 12, 14)  # a Monday
+YMD = DAY.strftime("%Y%m%d")
+BASE = td.day_base(DAY)
+
+
+def _index() -> dict:
+    return {
+        "o": [["miskolc", "Miskolc — MVK"], ["budaors", "Budaörs — HOMM"]],
+        "s": [
+            ["budaors:1", "Városi uszoda", "1", 1],
+            ["budaors:2", "Budaörs, Kálvária", "2", 1],
+            ["budaors:3", "Budaörsi lakótelep", "3", 1],
+            ["miskolc:9", "Városi uszoda", "9", 0],
+        ],
+        # Monday only; the second service runs on the added day alone.
+        "c": [["1000000", "20260101", "20261231"], ["0000000", "20260101", "20261231"]],
+        "a": [[], [YMD]],
+        "r": [[], []],
+        "t": [
+            [0, "88", [0, 1, 2], [600, 610, 620]],
+            [0, "88", [2, 1, 0], [630, 640, 650]],
+            [1, "289", [0, 2], [700, 720]],
+            [0, "1", [3], [600]],
+        ],
+    }
+
+
+def test_a_board_keeps_the_trips_of_its_network_and_stop() -> None:
+    board, missing = td.extract(_index(), "budaors", "Városi uszoda", None)
+    assert missing is None
+    rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
+    # The 88 that ends at the stop arrives there: no departure.
+    assert [(r["route"], r["dep"]) for r in rows] == [("88", BASE + 600 * 60), ("289", BASE + 700 * 60)]
+    assert rows[0]["headsign"] == "Budaörsi lakótelep" and rows[0]["realtime"] is False
+
+
+def test_a_destination_keeps_the_trips_that_reach_it_with_the_ride_time() -> None:
+    board, _ = td.extract(_index(), "budaors", "Városi uszoda", "Kálvária")
+    rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
+    assert [(r["route"], r["travel"], r["headsign"]) for r in rows] == [("88", 10, "Budaörs, Kálvária")]
+
+
+def test_lines_and_the_day_filter_the_rows() -> None:
+    board, _ = td.extract(_index(), "budaors", "Városi uszoda", None)
+    assert [r["route"] for r in td.board_rows(board, BASE + 590 * 60, 180, 10, ["289"])] == ["289"]
+    sunday = td.day_base(date(2026, 12, 13))
+    assert td.board_rows(board, sunday + 590 * 60, 180, 10) == []
+
+
+@pytest.mark.parametrize(("origin", "dest", "missing"), [("Nincs ilyen", None, "origin"), ("Városi uszoda", "Sehol", "destination")])
+def test_unknown_stops(origin, dest, missing) -> None:
+    assert td.extract(_index(), "budaors", origin, dest) == (None, missing)
+
+
+async def test_query_reads_the_index_once_per_change(tmp_path) -> None:
+    path = tmp_path / td.INDEX_NAME
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        json.dump(_index(), fh)
+    reads = []
+
+    async def run(func, *args):
+        reads.append(args)
+        return func(*args)
+
+    now = datetime(2026, 12, 14, 9, 50, tzinfo=td.TZ).timestamp()
+    boards = td.TimetableDepartures(tmp_path, run, clock=lambda: now)
+    answer = await boards.query("budaors", "Városi uszoda", None, 180, limit=5)
+    assert [r["route"] for r in answer["departures"]] == ["88", "289"]
+    await boards.query("budaors", "Városi uszoda", None, 180, limit=5)
+    assert boards._stamp is not None and len(boards._boards) == 1
+    assert (await boards.query("pecs", "x", None, 180, limit=5))["error"] == PLANNER_NO_FEED
+    assert (await boards.query("budaors", "Sehol", None, 180, limit=5))["error"] == PLANNER_NO_STOP

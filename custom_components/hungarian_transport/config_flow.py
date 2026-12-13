@@ -477,7 +477,8 @@ if ConfigSubentryFlow is not None:
             if domain_data.get(departure.PLANNER) is None or entry.state is not config_entries.ConfigEntryState.LOADED:
                 return self.async_abort(reason="not_loaded")
             bkk = domain_data.get(departure.BKK) is not None
-            if not bkk and not bool(entry.options.get(CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ)):
+            timetable = domain_data.get(departure.TIMETABLE) is not None
+            if not bkk and not timetable and not bool(entry.options.get(CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ)):
                 return self.async_abort(reason="mavplusz_off")
             errors: dict[str, str] = {}
             values: dict[str, Any] = {}
