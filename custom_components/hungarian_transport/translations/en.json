@@ -120,6 +120,36 @@
           "description": "Optional: the window's start in epoch seconds, within a day before and eight days after now."
         }
       }
+    },
+    "get_departures": {
+      "name": "Get the next departures",
+      "description": "The next departures between two stops, once, as a next departure sensor would show them: for scripts, notifications and voice assistants. BKK's from FUTÁR (needs a BKK key), the city networks mavplusz.hu does not carry from their timetable, the others from mavplusz.hu (needs the Ask mavplusz.hu option). Each departure has departure, scheduled, delay (minutes), realtime, line, headsign, platform, arrival, travel_time and, for BKK, alerts (FUTÁR's service changes). When there is no board, the response has no departures and an error: planner_off (the Ask mavplusz.hu option is off), no_futar_key (BKK without a BKK key), planner_no_feed (the operator has no board), planner_no_stop (the origin or destination is not a stop of that name), planner_rate_limited or futar_rate_limited (too many requests; try again shortly), planner_unavailable or futar_unavailable (the source cannot be reached now, or Hungarian transport is starting), futar_auth (BKK rejects the key) or futar_bad_request (FUTÁR refused the request).",
+      "fields": {
+        "feed": {
+          "name": "Operator",
+          "description": "The network the stops belong to, as in the next departure sensor."
+        },
+        "origin": {
+          "name": "From stop",
+          "description": "The stop's full name, as for the next departure sensor (for BKK as FUTÁR names it, or its FUTÁR id)."
+        },
+        "destination": {
+          "name": "To stop",
+          "description": "Optional: only departures that stop here later, with the ride time."
+        },
+        "minutes_after": {
+          "name": "Look-ahead",
+          "description": "How far ahead to look, 15 to 480 minutes."
+        },
+        "routes": {
+          "name": "Lines",
+          "description": "Optional: only these lines (short names)."
+        },
+        "limit": {
+          "name": "Departures",
+          "description": "How many departures to return, 1 to 10."
+        }
+      }
     }
   },
   "exceptions": {
@@ -211,7 +241,14 @@
         "kecskemet": "Kecskemét",
         "bahart": "Balaton ferries (Bahart)",
         "budapest-libego": "Zugligeti Libegő",
-        "mav": "MÁV / GYSEV"
+        "mav": "MÁV / GYSEV",
+        "szekesfehervar": "Székesfehérvár (timetable)",
+        "hodmezovasarhely": "Hódmezővásárhely (HVSZ, timetable)",
+        "budaors": "Budaörs (HOMM, timetable)",
+        "dombovar": "Dombóvár (PTKE, timetable)",
+        "kiskunhalas": "Kiskunhalas (Halasbusz, timetable)",
+        "varpalota": "Várpalota (THURY-BUSZ, timetable)",
+        "kecskemet-kisvasut": "Kecskemét narrow-gauge railway (timetable)"
       }
     }
   },
@@ -476,7 +513,7 @@
       "step": {
         "user": {
           "title": "Next departure sensor",
-          "description": "A sensor with the next departure between two stops, for automations: BKK's from FUTÁR, the others' from mavplusz.hu (MÁV's journey planner). Name the stops as FUTÁR or mavplusz.hu does, e.g. \"Széll Kálmán tér M\", \"Székesfehérvár, autóbusz-állomás\" or \"Budapest-Kelenföld\".",
+          "description": "A sensor with the next departure between two stops, for automations: BKK's from FUTÁR, the others' from mavplusz.hu (MÁV's journey planner). Name the stops as FUTÁR or mavplusz.hu does, e.g. \"Széll Kálmán tér M\", \"Székesfehérvár, autóbusz-állomás\" or \"Budapest-Kelenföld\". The city networks mavplusz.hu does not carry (marked timetable) read their timetable instead: name the stops as the departure card's editor lists them; they have no live times.",
           "data": {
             "feed": "Operator",
             "origin": "From stop",

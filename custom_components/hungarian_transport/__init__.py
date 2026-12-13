@@ -39,6 +39,7 @@ from . import (
     planner_board,
     realtime,
     storage,
+    timetable_departure,
     timetable_notify,
     timetables,
     weekly_timetables,
@@ -57,6 +58,7 @@ from .const import (
     DOMAIN,
     SERVICE_ELVIRA_BETWEEN,
     SERVICE_FUTAR,
+    SERVICE_GET_DEPARTURES,
     SERVICE_PLANNER_BOARD,
     SERVICE_REALTIME,
     SERVICE_REBUILD_MAV,
@@ -77,6 +79,7 @@ from .futar import (
     FutarRateLimited,
 )
 from .responses import (
+    DEPARTURES_NO_KEY,
     ELVIRA_RATE_LIMITED,
     ELVIRA_UNAVAILABLE,
     FUTAR_AUTH,
@@ -240,6 +243,26 @@ PLANNER_SERVICE_SCHEMA = vol.Schema(
             [vol.All(cv.string, vol.Length(min=1, max=32))],
         ),
         vol.Optional("at"): _elvira_at,
+    }
+)
+# get_departures: a next departure sensor's settings (departure.py), asked
+# once, for scripts and voice assistants.
+DEPARTURES_SERVICE_SCHEMA = vol.Schema(
+    {
+        vol.Required("feed"): vol.In(departure.FEED_OPTIONS),
+        vol.Required("origin"): vol.All(cv.string, vol.Length(min=1, max=120)),
+        vol.Optional("destination"): vol.All(cv.string, vol.Length(max=120)),
+        vol.Optional("minutes_after", default=departure.DEFAULT_MINUTES_AFTER): vol.All(
+            _finite_int, vol.Range(min=planner_board.MIN_MINUTES, max=planner_board.MAX_MINUTES)
+        ),
+        vol.Optional("routes", default=list): vol.All(
+            cv.ensure_list,
+            vol.Length(max=planner_board.MAX_ROUTES),
+            [vol.All(cv.string, vol.Length(min=1, max=32))],
+        ),
+        vol.Optional("limit", default=departure.LISTED): vol.All(
+            _finite_int, vol.Range(min=1, max=departure.LIMIT)
+        ),
     }
 )
 CARD_URL = "/hungarian-transport/hungarian-transport.js"
@@ -479,6 +502,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # The next departure sensors (departure.py) ask the same boards: one
     # cache and one limit for the cards and the sensors.
     hass.data.setdefault(DOMAIN, {})[departure.PLANNER] = planner
+    # The city networks mavplusz.hu does not carry: their timetable (the
+    # cards' city index in www/), for the sensors and get_departures.
+    hass.data[DOMAIN][departure.TIMETABLE] = timetable_departure.TimetableDepartures(
+        www_path, hass.async_add_executor_job
+    )
 
     @_card_service(
         hass,
@@ -509,6 +537,48 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_PLANNER_BOARD,
         handle_planner_board,
         schema=PLANNER_SERVICE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    def _departures_empty(call: ServiceCall) -> dict[str, Any]:
+        return {"feed": call.data["feed"], "origin": call.data["origin"], "departures": []}
+
+    @_card_service(hass, _departures_empty, starting=PLANNER_UNAVAILABLE, starting_detail=NOT_READY)
+    async def handle_get_departures(call: ServiceCall) -> dict[str, Any]:
+        # The next departure sensor's board (departure.async_board), once:
+        # the same sources, cache and limit, the rows as its attributes.
+        empty = _departures_empty(call)
+        entry = next(
+            e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED
+        )
+        board, why = departure.source(hass, entry, call.data["feed"])
+        if board is None:
+            if why == "mavplusz_off":
+                return error_answer(empty, PLANNER_OFF, "the Ask mavplusz.hu option is off")
+            if why == "no_futar_key":
+                return error_answer(empty, DEPARTURES_NO_KEY, "no FUTÁR key is configured")
+            return error_answer(empty, PLANNER_UNAVAILABLE, NOT_READY)
+        settings = {
+            departure.CONF_FEED: call.data["feed"],
+            departure.CONF_ORIGIN: call.data["origin"],
+            departure.CONF_DESTINATION: call.data.get("destination") or "",
+            departure.CONF_MINUTES_AFTER: call.data["minutes_after"],
+            departure.CONF_ROUTES: call.data["routes"],
+        }
+        answer = await departure.async_board(board, settings)
+        if answer.get("error"):
+            return error_answer(empty, str(answer["error"]), answer.get("detail"))
+        rows = departure.upcoming(list(answer.get("departures") or []), time.time())
+        out = {**empty, "departures": [departure.describe(row) for row in rows[: call.data["limit"]]]}
+        if settings[departure.CONF_DESTINATION]:
+            out["destination"] = settings[departure.CONF_DESTINATION]
+        return out
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_DEPARTURES,
+        handle_get_departures,
+        schema=DEPARTURES_SERVICE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     # MÁV GTFS is registration-only, so the rail index is built here from the
