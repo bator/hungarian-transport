@@ -977,9 +977,31 @@ it is only a version pin in `package_constraints.txt`, not a dependency. The
 integration reads the fields it needs with a small wire-format decoder in
 `realtime.py` (FeedHeader timestamp; TripUpdate trip, stop_time_update
 delays and times, schedule relationships; VehiclePosition trip, position,
-timestamp, current stop; alerts are skipped), run in the
+timestamp, current stop; Alert texts, periods and the trips, routes and
+stops they inform about), run in the
 executor: the Volán intercity trip updates (1,584 trips, 48,000 stop updates)
 take about 0.3 s on a laptop.
+
+## Service alerts
+
+A feed's Alert entities are kept with its trip updates (at most 500 a feed,
+200 informed entities each). The `realtime` service's answer for a trip
+carries, under `alerts`, up to four alerts in force now that are about the
+trip, its route or one of the card's stops. Each informed entity is matched
+whole: one about route R at stop S is shown on R's trips at S only. An alert
+about an agency or a route type alone is left out. A trip the feed has no
+update or position for gets an answer with `alerts_only: true` and its
+alerts alone, so a card keeps the rest of what it knew. Its route
+alerts are matched on the feed's route id: the card's route with and
+without the source's prefix, or for a route_name request (whose route is a
+short name) the route ids the planner found it on, none without them.
+While a feed of the answer failed or is stale the answer has
+`partial: true`: the cards then add its alerts to the realtime ones they
+have rather than replace them, since the failed feed's are missing, not
+withdrawn. Each alert has `id`, `header` and `description` by language,
+`url` (https only), `start` and `end`. The departure card shows them with
+FUTÁR's and Transitous' (src/lib/alerts.js). Alerts come only with the
+GTFS-Realtime feeds: a trip mavplusz.hu answered alone carries none.
 
 ## Limits
 

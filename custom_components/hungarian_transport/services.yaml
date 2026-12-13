@@ -90,3 +90,59 @@ planner_board:
         number:
           min: 0
           max: 4102444800
+get_departures:
+  fields:
+    feed:
+      required: true
+      example: bkk
+      selector:
+        select:
+          translation_key: departure_feed
+          options:
+            - bkk
+            - volan
+            - miskolc
+            - pecs
+            - szeged
+            - szombathely
+            - veszprem
+            - paks
+            - kaposvar
+            - tatabanya
+            - debrecen
+            - kecskemet
+            - bahart
+            - budapest-libego
+            - mav
+            - hodmezovasarhely
+            - budaors
+            - dombovar
+            - kiskunhalas
+            - varpalota
+            - kecskemet-kisvasut
+    origin:
+      required: true
+      example: Móricz Zsigmond körtér M
+      selector:
+        text:
+    destination:
+      example: Széll Kálmán tér M
+      selector:
+        text:
+    minutes_after:
+      default: 180
+      selector:
+        number:
+          min: 15
+          max: 480
+          unit_of_measurement: min
+    routes:
+      example: '["6", "47"]'
+      selector:
+        object:
+    limit:
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 10

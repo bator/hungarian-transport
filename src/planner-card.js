@@ -3,6 +3,7 @@ import { BKKHopCard, NARROW_ROWS_PX } from './hop-card.js';
 import { addMapTiles } from './lib/map-tiles.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
+import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { BKK_PLANNER_EDITOR } from './tags.js';
@@ -15,6 +16,7 @@ const PICK_DEBOUNCE_MS = 300;
 /* A failed stop search or destination list load says so for this long
    (cleared on the countdown tick), or until a search or load succeeds. */
 const SEARCH_ERR_MS = 30 * 1000;
+const NEAR_RETRY_MS = 30 * 1000;
 /* A "now" journey whose live times broke it plans again at most this often. */
 const LIVE_REPLAN_MS = 2 * 60 * 1000;
 /* A destination list load that failed for the origin still picked is tried
@@ -136,6 +138,8 @@ export class BKKPlannerCard extends BKKHopCard {
     super._tickPaint();
     this._rollWhenPickers();
     if (this._searchErr && Date.now() - this._searchErrAt >= SEARCH_ERR_MS) this._showSearchErr('');
+    /* A ride's alert ran out: the journey without it. */
+    if (this._alertEdge && Date.now() / 1000 > this._alertEdge) this._paintJourney();
     const cfg = this._config || {};
     if (!cfg.stopId || !cfg.destKey) return;
     if (this._reloadActive || !this.isConnected || this._pageHidden()) return;
@@ -270,7 +274,13 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!this._pickersMounted) return;
     /* The suggestions are this user's stops: they wait for hass to say who
        that is, and follow a new login. */
-    if (this._historyDue((hass && hass.connection) || null)) this._paintFav();
+    /* "Near me" shows once the place it looks from has coordinates, and
+       goes when they do. */
+    const near = !!this._nearPlace();
+    if (this._historyDue((hass && hass.connection) || null) || near !== !!this._nearShown) {
+      this._nearShown = near;
+      this._paintFav();
+    }
     this._ensureDests();
   }
 
@@ -464,7 +474,8 @@ export class BKKPlannerCard extends BKKHopCard {
         + `<div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>`
         + `<span class="tl-head">${esc(leg.headsign || leg.to || '')}</span>`
         + `<span class="tl-min">${esc(t(lang, 'plannerRide', leg.minutes))}</span></div>`
-        + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}</div></div></li>`);
+        + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}</div>`
+        + `${this._legAlertsHtml(leg, lang)}</div></li>`);
     });
     const last = legs[legs.length - 1];
     if (last) {
@@ -472,6 +483,33 @@ export class BKKPlannerCard extends BKKHopCard {
         + `<div class="tl-b"><div class="tl-stop">${esc(last.to || '')}</div></div></li>`);
     }
     return `<ol class="tl">${items.join('')}</ol>`;
+  }
+
+  /* A ride's disruptions (alerts.js, from Transitous): each header, its
+     description as the tooltip, linked where the source gives a link. */
+  _legAlertsHtml(leg, lang) {
+    const esc = BkkLib.esc;
+    /* Those in force now: an itinerary kept on screen (a chosen time)
+       outlives its alerts. The next end is when the tick paints again. */
+    const now = Date.now() / 1000;
+    /* Transitous' (alerts) and the realtime feeds' (liveAlerts). */
+    const alerts = BkkLib.mergeAlerts(leg && leg.alerts, leg && leg.liveAlerts)
+      .filter((a) => BkkLib.alertActive(a, now));
+    alerts.forEach((a) => {
+      const end = Number(a.end) || 0;
+      if (end > now && (!this._alertEdge || end < this._alertEdge)) this._alertEdge = end;
+    });
+    if (!alerts.length) return '';
+    const items = alerts.map((a) => {
+      const head = BkkLib.alertText(a, lang);
+      const desc = BkkLib.alertText(a, lang, 'desc');
+      const tip = desc && desc !== head ? ` title="${esc(desc)}"` : '';
+      const text = a.url
+        ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>`
+        : esc(head);
+      return `<li${tip}>\u26a0 ${text}</li>`;
+    }).join('');
+    return `<ul class="tl-alerts" aria-label="${esc(t(lang, 'legAlerts', alerts.length))}">${items}</ul>`;
   }
 
   /* The rides of a journey as badges for its table row; a walk-only trip
@@ -600,6 +638,7 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!host) return;
     /* The Budapest day its "ma" and "holnap" are read against. */
     this._journeyPaintedFor = this._whenParts(Date.now()).ymd;
+    this._alertEdge = 0;
     const view = this._journeyView();
     const sig = view ? view.className + '\n' + view.html : '';
     const shown = this._plan.shown;
@@ -1199,6 +1238,8 @@ export class BKKPlannerCard extends BKKHopCard {
         background: var(--ht-fill); color: var(--ht-fill-ink);
       }
       .plan .suggest-list { display: contents; }
+      .plan .suggest-near ha-icon { --mdc-icon-size: 14px; color: var(--ht-ac); }
+      .plan .hit .hit-dist { font-weight: 400; font-size: 12px; color: var(--secondary-text-color); }
       .plan .list { max-height: 220px; overflow: auto; margin-top: 4px; }
       .plan .list:empty { display: none; }
       .plan .hit {
@@ -1303,7 +1344,7 @@ ${this._stopPinCss()}
       }
 
       .tl { list-style: none; margin: 0; padding: 0; }
-      .tl li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
+      .tl > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
       .tl .tl-t {
         font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
         text-align: right; padding-top: 1px;
@@ -1328,6 +1369,11 @@ ${this._stopPinCss()}
       .tl .tl-stop { font-weight: 700; overflow-wrap: anywhere; }
       .tl .tl-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
       .tl .tl-head { flex: 1 1 auto; min-width: 0; color: var(--secondary-text-color); }
+      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 3px 6px; border-radius: 3px;
+        font-size: 12px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
+        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+      .tl .tl-alerts a { color: inherit; }
       .tl .tl-min { font-weight: 700; font-size: 13px; }
       .tl .tl-off { font-size: 12px; color: var(--secondary-text-color); }
     `;
@@ -1646,12 +1692,23 @@ ${this._stopPinCss()}
       .replace(/\s+vas\u00fat\u00e1llom\u00e1s$/, '')
       .replace(/\s+p\u00e1lyaudvar$/, '');
     const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
-    if (!list.length) return;
+    const here = this._nearPlace();
+    if (!list.length && !here) return;
     const marks = { mav: 'M', volan: 'V', bkk: 'B', city: 'H' };
     const row = document.createElement('div');
     row.className = 'suggest-row';
     const stops = document.createElement('span');
     stops.className = 'suggest-stops';
+    if (here) {
+      const near = document.createElement('button');
+      near.type = 'button';
+      near.className = 'suggest-stop suggest-near';
+      near.title = t(this._lang(), 'plannerNearTip', here.name);
+      near.innerHTML = '<ha-icon icon="mdi:crosshairs-gps"></ha-icon>';
+      near.appendChild(document.createTextNode(t(this._lang(), 'plannerNearMe')));
+      near.addEventListener('click', () => this._showNearStops());
+      stops.appendChild(near);
+    }
     list.forEach((fav) => {
       const mark = marks[BkkLib.stopIdFamily(fav)] || '';
       const button = document.createElement('button');
@@ -1670,6 +1727,72 @@ ${this._stopPinCss()}
     });
     row.appendChild(stops);
     box.appendChild(row);
+  }
+
+  /* Where "near me" looks from: the card's `nearEntity` (a person, a
+     device tracker, a zone), else the person of the user looking at the
+     dashboard; null without coordinates. */
+  _nearPlace() {
+    const hass = this._hass;
+    if (!hass || !hass.states) return null;
+    const cfg = this._config || {};
+    let state = cfg.nearEntity ? hass.states[cfg.nearEntity] : null;
+    if (!cfg.nearEntity && hass.user && hass.user.id) {
+      /* The user's person, kept while it is still theirs (hass changes
+         often); a miss is looked up again at most every NEAR_RETRY_MS, a
+         person added later is found then. */
+      const uid = hass.user.id;
+      const mine = (id) => id && ((hass.states[id] || {}).attributes || {}).user_id === uid;
+      const kept = this._nearPersonFor === uid && (this._nearPerson
+        ? mine(this._nearPerson)
+        : Date.now() - (this._nearMissAt || 0) < NEAR_RETRY_MS);
+      if (!kept) {
+        const hit = Object.keys(hass.states).find((id) => id.indexOf('person.') === 0 && mine(id));
+        this._nearPerson = hit || null;
+        this._nearPersonFor = uid;
+        this._nearMissAt = hit ? 0 : Date.now();
+      }
+      state = this._nearPerson ? hass.states[this._nearPerson] : null;
+    }
+    const attrs = (state && state.attributes) || {};
+    const pt = BkkLib.mapGpsLatLon(attrs.latitude, attrs.longitude);
+    if (!pt) return null;
+    return { lat: pt[0], lon: pt[1], name: attrs.friendly_name || (state && state.entity_id) || '' };
+  }
+
+  /* The stops nearest to _nearPlace, as hits under the origin field with
+     their walking distance; a pick is an origin like any other. */
+  async _showNearStops() {
+    const box = this._planEl('phits');
+    const here = this._nearPlace();
+    if (!box || !here) return;
+    /* A typed search still waiting would run after this and take the box. */
+    if (this._searchTimer) { clearTimeout(this._searchTimer); this._searchTimer = null; }
+    const seq = this._originSearch.bump();
+    this._hint(box, 'plannerNearLoading');
+    try {
+      const hits = await BkkLib.nearbyPlannerStops(this._ctx.indexes(), here.lat, here.lon);
+      if (this._originSearch.stale(seq)) return;
+      if (!hits.length) {
+        this._hint(box, 'plannerNearNone');
+        return;
+      }
+      const lang = this._lang();
+      box.innerHTML = hits.map((st) => (
+        `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${
+          BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
+          BkkLib.esc(t(lang, 'plannerNearDistance', st.distance))}</span></button>`
+      )).join('');
+      box.querySelectorAll('.hit').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const st = hits.find((h) => h.id === btn.getAttribute('data-id'));
+          if (st) this._pickOrigin(st);
+        });
+      });
+    } catch (err) {
+      if (this._originSearch.stale(seq)) return;
+      this._showSearchErr(err);
+    }
   }
 
   _syncPickerLabels() {

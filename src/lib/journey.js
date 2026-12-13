@@ -1,6 +1,7 @@
 import { clampMinutesAfter, pad2, tzDow, tzFields, tzShiftYmd } from '../config.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
+import './alerts.js';
 
 /* The city rides of a timetable journey asked of the realtime feeds: from
    this long ago (a ride under way) to this far ahead. */
@@ -12,6 +13,16 @@ const LIVE_AHEAD_S = 3 * 3600;
 const LIVE_ALT_BACK_S = 30 * 60;
 const LIVE_ALT_AHEAD_S = 30 * 60;
 const LIVE_ALTS = 3;
+/* A list of alerts as one string: whether a ride's changed (an alert
+   reworded under its id too). */
+const alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
+/* A leg's live alerts after an answer: its list, or after a partial one
+   (a feed failed) the answer's with the leg's own after them (a reworded
+   one is the answer's). */
+const liveAlertsAfter = (before, got) => (got.partial === true
+  ? BkkLib.mergeAlerts(got.alerts, (Array.isArray(before) ? before : [])
+    .filter((a) => a && BkkLib.alertActive(a, Math.floor(Date.now() / 1000))))
+  : got.alerts);
 
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
@@ -881,7 +892,19 @@ register({
         row.legs.forEach((leg) => out.set(leg, gone));
         return;
       }
-      if (!row.rtDelay) return;
+      /* The feed's alerts of the ride, this answer's whole list (none
+         too: a withdrawn one goes); one without a delay keeps its
+         timetable times (timeless). */
+      const alerts = Array.isArray(row.alerts) ? row.alerts : [];
+      if (!row.rtDelay) {
+        /* A failed ask says nothing: the ride keeps the alerts it has. */
+        if (row.rtAnswered) {
+          const hit = { timeless: true, alerts };
+          if (row.rtPartial) hit.partial = true;
+          row.legs.forEach((leg) => out.set(leg, hit));
+        }
+        return;
+      }
       const delay = Number(row.delay) || 0;
       /* The departure card keys the boarding alone: its row on the board
          keeps this delay too. */
@@ -898,6 +921,8 @@ register({
         delay,
         arrDelay: Math.max(row.dep + 60, arr) - row.schedArr,
       };
+      hit.alerts = alerts;
+      if (row.rtPartial) hit.partial = true;
       row.legs.forEach((leg) => out.set(leg, hit));
     });
     return out;
@@ -959,8 +984,16 @@ register({
         at.endMs = ready * 1000;
         continue;
       }
-      const hit = leg.live ? live.get(leg) : null;
-      if (hit && hit.gone) { gone = true; break; }
+      const got = leg.live ? live.get(leg) : null;
+      if (got && got.gone) { gone = true; break; }
+      /* liveAlerts: the feeds' own, replaced by each answer (added to
+         after a partial one: a failed feed's are not withdrawn); leg.alerts
+         (Transitous') are left alone. */
+      const liveNext = got && Array.isArray(got.alerts) ? liveAlertsAfter(leg.liveAlerts, got) : null;
+      if (liveNext && alertSig(liveNext) !== alertSig(leg.liveAlerts)) {
+        at.liveAlerts = liveNext;
+      }
+      const hit = got && !got.timeless ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
       at.endMs = hit ? hit.endMs : leg.endMs;
       if (hit) {
@@ -988,7 +1021,8 @@ register({
     }
     legs.forEach((leg, i) => {
       Object.keys(out[i]).forEach((k) => {
-        if (leg[k] !== out[i][k]) moved = true;
+        /* at.liveAlerts is set only when they changed. */
+        if (k === 'liveAlerts' || leg[k] !== out[i][k]) moved = true;
       });
     });
     if (!moved) return null;
@@ -1017,6 +1051,7 @@ register({
     const timesOf = (leg) => {
       const hit = live.get(leg);
       if (hit && hit.gone) return null;
+      if (hit && hit.timeless) return { startMs: leg.startMs, endMs: leg.endMs, alerts: hit.alerts, partial: hit.partial };
       return hit || { startMs: leg.startMs, endMs: leg.endMs };
     };
     for (let i = 0; i < timed.legs.length; i++) {
@@ -1049,6 +1084,7 @@ register({
         leg.delay = pickAt.delay;
         leg.arrDelay = pickAt.arrDelay;
       }
+      if (Array.isArray(pickAt.alerts)) leg.liveAlerts = liveAlertsAfter(pick.liveAlerts, pickAt);
       const dep = Math.round(leg.startMs / 1000);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;

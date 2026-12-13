@@ -232,6 +232,7 @@ Ezeket a **Fejlesztői eszközök → Műveletek** alatt próbálhatod ki.
 | `hungarian_transport.rebuild_mav_index` | **MÁV útvonalindex újraépítése** a `/config/hungarian-transport/mav-gtfs.zip` fájlból, minden járat ellenőrzésével. |
 | `hungarian_transport.planner_board` | **Indulási tábla a mavplusz.hu-ról**: egy Volán-, helyi vagy MÁV-kártya megállójának indulásai (a céljáig) a MÁV útvonaltervezőjéből, élő időkkel. A kártyák elsőként ezt kérdezik; lásd: [Departure boards from mavplusz.hu](../realtime.md#departure-boards-from-mavpluszhu). |
 | `hungarian_transport.realtime` | **Élő késések és járműpozíciók**: egy üzemeltető legfeljebb 40 járatának késése a megadott megállóknál és a jármű helyzete, a GTFS-Realtime adatából. A kártyák használják; lásd: [Live delays and positions](../realtime.md). |
+| `hungarian_transport.get_departures` | **Következő indulások lekérése** két megálló között egyszer, ahogy egy következő indulás szenzor (lásd: [3.5](#35-következő-indulás-szenzorok-automatizálásokhoz)) mutatná, szenzor létrehozása nélkül: szkriptekhez, értesítésekhez és hangasszisztensekhez. A szolgáltatót, a megállókat, az előretekintést, a járatokat és a darabszámot (1–10) várja. |
 
 ### 3.4 Vonatútvonalak a térképen (opcionális)
 
@@ -278,7 +279,9 @@ ellenőrzi a megállókat.
 Minden szenzor külön eszköz egy időbélyeg-szenzorral: az állapota a
 következő indulás (élő, ha a tervező tudja a késést), az attribútumai
 `line`, `train`, `headsign`, `platform`, `scheduled`, `delay` (perc),
-`realtime`, `arrival`, `travel_time` (perc) és `departures`, a következő öt.
+`realtime`, `arrival`, `travel_time` (perc), `alerts` (csak BKK: a FUTÁR
+forgalmi változásai az indulásra vagy a megállóra) és `departures`, a
+következő öt.
 Percenként kérdezi a mavplusz.hu-t, a kártyákkal közös korláton át, és
 bekapcsolt **mavplusz.hu használata** beállítás kell hozzá. Amíg a
 mavplusz.hu foglalt vagy nem válaszol, legfeljebb 15 percig a már ismert
@@ -296,6 +299,14 @@ Amíg a FUTÁR hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak
 Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
 előretekintésnél az utolsó sorok hiányozhatnak.
 
+**A mavplusz.hu-n nem szereplő városi hálózatok** (Hódmezővásárhely, Budaörs, Dombóvár, Kiskunhalas, Várpalota és a Kecskeméti
+Kisvasút, a listában *menetrend* jelöléssel): a szenzor a kártyák városi
+menetrendjét olvassa, amelyet a heti menetrendfrissítés tart naprakészen. A
+megállókat úgy add meg, ahogy az indulási kártya szerkesztője listázza őket
+(`Autóbusz-állomás`, `Városi uszoda`). Ezeknek a szenzoroknak nincs élő
+időadatuk, és sem kulcs, sem a **mavplusz.hu használata** beállítás nem kell
+hozzájuk.
+
 ```yaml
 triggers:
   - trigger: template
@@ -309,6 +320,36 @@ actions:
         A(z) {{ state_attr('sensor.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_kovetkezo_indulas', 'line') }}
         15 perc múlva indul.
 ```
+
+Ugyanez a tábla szenzor nélkül, szkripthez vagy hangasszisztenshez:
+
+```yaml
+action: hungarian_transport.get_departures
+data:
+  feed: bkk
+  origin: Móricz Zsigmond körtér M
+  destination: Széll Kálmán tér M
+  limit: 3
+response_variable: tabla
+```
+
+A `tabla.departures` az indulásokat sorolja a szenzor attribútumaival; ha
+nincs tábla, üres, és a `tabla.error` mondja meg, miért (a művelet leírása
+sorolja a kódokat).
+
+### 3.6 MOL Bubi állomások
+
+Home Assistant 2025.3-tól ugyanezen az oldalon a **MOL Bubi állomás
+hozzáadása** egy MOL Bubi (budapesti közbringa) állomás szabad kerékpárjait
+mutató szenzort ad. Írd be az állomás nevét, ahogy a MOL Bubi alkalmazás
+mutatja (egy része is elég, ha csak egy állomásé), vagy az azonosítóját. Az
+állapot a szabad kerékpárok száma; az attribútumok `ebikes`, `docks` (szabad
+dokkok), `capacity`, `renting`, `returning`, valamint az állomás `latitude`
+és `longitude` értéke, így a térképen is megjelenik. Az integráció a MOL
+Bubi nyilvános GBFS adatfolyamát olvassa (`gbfs.urbansharing.com`, kulcs
+nélkül) percenként egyszer, az összes állomásnak együtt; a kéréseken kívül
+semmit nem küld. Az az állomás, amely 30 perce nem jelentkezett, nem
+elérhető.
 
 ---
 
@@ -460,6 +501,7 @@ Balról jobbra:
 | 🚲 | Kerékpár szállítható. |
 | **H** | Helyjegy váltása kötelező. A magyarázat azt is megmondja, ha belföldi szakaszon 2. osztályon nem kell. |
 | **OB** | A **H** mellett: a vonat Országbérlettel igénybe vehető. |
+| ⚠ | Forgalmi változás (zavar, terelés, pótlóbusz) erre az indulásra. A magyarázat megnevezi; a sorok fölötti sárga doboz a tábla összes változását sorolja. |
 | Térképgomb | Megnyitja az útvonaltérképet (lásd a [6. fejezetet](#6-az-útvonaltérkép)). A sorra kattintás ugyanezt teszi. |
 | Idő | Az indulás ideje. **Piros**, ha késik, mellette áthúzva a menetrend szerinti; **zöld**, ha korábban indul. |
 | Visszaszámlálás | Hány perc múlva indul, vagy *most*. |
@@ -568,6 +610,14 @@ választasz a leggyakrabban. Az előttük álló betű a hálózatot jelzi:
 - A lista Home Assistant felhasználónként tárolódik: a telefonod és a
   tableted ugyanazt mutatja, más felhasználók pedig nem látják a tiédet.
 - Egy új felhasználó addig nem lát javaslatot, amíg nem választ megállót.
+- A **Közelben** (a sor elején) az 1 km-en belüli megállókat sorolja ahhoz
+  képest, ahol a Home Assistant személyed van (a Companion alkalmazás
+  helyzete; vagy a kártya `nearEntity` kulcsa), a legközelebbivel kezdve, a
+  távolsággal. Csak akkor látszik, ha annak a helynek van koordinátája.
+
+Ha egy útvonal egyik szakaszán forgalmi változás van (a Transitous
+szerint), az a szakasz alatt sárga dobozban látszik, hivatkozással, ha a
+szolgáltató ad ilyet.
 
 ### 7.4 Most: élő indulások
 
@@ -810,7 +860,9 @@ minutesAfter: 180
 ```
 
 A tervező ugyanazokat a `language`, `theme`, `name`, `apiKey` és `minutesAfter`
-kulcsokat fogadja. A forrást és a célt a szerkesztőben is megadhatod, vagy
+kulcsokat fogadja. A `nearEntity` (egy `person.`, `device_tracker.` vagy
+`zone.` entitás) az, ahonnan a **Közelben** keres; nélküle a dashboardot
+néző felhasználó személye. A forrást és a célt a szerkesztőben is megadhatod, vagy
 rábízhatod a kártyára. A tervező minden szolgáltatót átfog, ezért a
 szerkesztője nem kínálja a *Szolgáltató szerint* témát: válassz egy
 szolgáltatót, vagy maradj a Home Assistant témájánál.

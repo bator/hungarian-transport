@@ -15,6 +15,9 @@
       },
       "next_departure": {
         "default": "mdi:bus-clock"
+      },
+      "bubi_station": {
+        "default": "mdi:bicycle"
       }
     }
   }

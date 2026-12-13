@@ -117,7 +117,7 @@ def _ld(num: int, body: bytes) -> bytes:
     return bytes([(num << 3) | 2, len(body)]) + body
 
 
-def test_alerts_are_skipped_and_deleted_entities_dropped() -> None:
+def test_alerts_are_read_and_deleted_entities_dropped() -> None:
     header = _ld(1, b"\x0a\x032.0")
     text = _ld(1, _ld(1, b"Detour") + _ld(2, b"en")) + _ld(1, _ld(1, "Terelés".encode()) + _ld(2, b"hu"))
     informed = _ld(5, _ld(2, b"hkir:R1") + _ld(5, b"hkir:S1"))
@@ -125,7 +125,88 @@ def test_alerts_are_skipped_and_deleted_entities_dropped() -> None:
     deleted = _ld(2, _ld(1, b"x") + b"\x10\x01" + _ld(4, _ld(1, _ld(1, b"hkir:T")) + _ld(2, b"\x0d\x00\x00\x3c\x42\x15\x00\x00\x98\x41")))
     feed = realtime.decode_feed(header + _ld(2, _ld(1, b"a") + alert) + deleted, "hkir:")
     assert not feed.vehicles and not feed.trip_updates
-    assert not hasattr(feed, "alerts")
+    assert len(feed.alerts) == 1
+    got = feed.alerts[0]
+    assert got.alert_id == "a"
+    assert got.header == {"en": "Detour", "hu": "Terelés"}
+    assert got.selectors == (("", "R1", "S1"),)
+    assert got.active(NOW)
+    # Route R1 at stop S1: both must match, not either.
+    assert got.concerns("T9", "R1", ["S1"])
+    assert not got.concerns("", "R1", []) and not got.concerns("T9", "R2", ["S1"])
+
+
+def test_an_alert_about_nothing_a_card_asks_for_or_out_of_its_period_is_left_out() -> None:
+    header = _ld(1, b"\x0a\x032.0")
+    text = _ld(10, _ld(1, _ld(1, b"Strike")))
+    agency_only = _ld(5, _ld(5, _ld(1, b"hkir")) + text)
+    over = _ld(5, _ld(1, b"\x08\x01\x10\x02") + _ld(5, _ld(2, b"hkir:R1")) + text)
+    feed = realtime.decode_feed(header + _ld(2, _ld(1, b"a") + agency_only) + _ld(2, _ld(1, b"b") + over), "hkir:")
+    assert [a.alert_id for a in feed.alerts] == ["b"]
+    assert not feed.alerts[0].active(NOW)
+
+
+def test_an_answer_carries_the_alerts_of_its_trip_route_or_stops() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    feed = loaded[0][1]
+    texts = {"hu": "Terelés"}
+    feed.alerts.extend([
+        realtime.Alert("trip", texts, {}, "", [], (("hkir_H6112_607-1", "", ""),)),
+        realtime.Alert("stop", texts, {}, "", [], (("", "", "hkir_666060_2"),)),
+        realtime.Alert("other", texts, {}, "", [], (("hkir_X", "", ""), ("", "RX", ""), ("", "", "hkir_1"))),
+    ])
+    hit = _answer(_cfg("trip"), loaded, trip_id="hkir_H6112_607-1", stops=["hkir_666065", "hkir_666060"])
+    assert [a["id"] for a in hit["alerts"]] == ["trip", "stop"]
+    assert hit["alerts"][0] == {"id": "trip", "header": texts, "description": {}, "url": "", "start": 0, "end": 0}
+
+
+def test_a_trip_without_live_data_still_gets_its_stops_alerts() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    loaded[0][1].alerts.append(realtime.Alert("stop", {"hu": "Lezárás"}, {}, "", [], (("", "", "hkir_666060_2"),)))
+    hit = _answer(_cfg("trip"), loaded, trip_id="hkir_NOPE", stops=["hkir_666060"])
+    assert hit is not None and hit["alerts_only"] is True
+    assert [a["id"] for a in hit["alerts"]] == ["stop"]
+    assert _answer(_cfg("trip"), loaded, trip_id="hkir_NOPE", stops=["hkir_1"]) is None
+
+
+def test_a_trip_without_live_data_gets_its_routes_alerts_by_the_feeds_route_id() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    loaded[0][1].alerts.append(realtime.Alert("route", {"hu": "Terelés"}, {}, "", [], (("", "R7", ""),)))
+    # The index's route carries the feed prefix, the alert's does not.
+    hit = _answer(_cfg("trip", "route_start"), loaded, trip_id="hkir_NOPE", route="hkir:R7", start=600)
+    assert hit is not None and [a["id"] for a in hit["alerts"]] == ["route"]
+
+
+def test_a_route_name_request_matches_route_alerts_by_the_planners_ids_not_its_name() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    src = realtime.Source("tu", "vp", "hkir:", "", True, ("hkir:hkir_V",))
+    loaded = [(src, *loaded[0][1:])]
+    loaded[0][1].alerts.append(realtime.Alert("named", {"hu": "x"}, {}, "", [], (("", "7", ""),)))
+    loaded[0][1].alerts.append(realtime.Alert("found", {"hu": "y"}, {}, "", [], (("", "hkir_R7", ""),)))
+    cfg = realtime.FeedConfig("t", (src,), frozenset({"route_name"}), 60, 60)
+    hit = _answer(cfg, loaded, route="7", start=600)
+    assert hit is None
+    hit = _answer(cfg, loaded, route="7", start=600, **{realtime.ROUTES: ["hkir:hkir_R7"]})
+    assert hit is not None and [a["id"] for a in hit["alerts"]] == ["found"]
+
+
+def test_an_answer_with_a_failed_feed_is_partial() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    assert realtime._with_partial({}, loaded) == {}
+    src, tu, _vp, trains = loaded[0]
+    assert realtime._with_partial({}, [(src, tu, None, trains)]) == {"partial": True}
+    bare = realtime.Source("tu", "", "hkir:", "")
+    assert realtime._with_partial({}, [(bare, tu, None, trains)]) == {}
+
+
+def test_an_open_start_stays_open_when_periods_are_joined() -> None:
+    alert = realtime.Alert("a", {"hu": "x"}, {}, "", [(0, 200), (300, 0)], (("", "R", ""),))
+    assert alert.active(100)
+    # At 100 the first stretch, its end kept: the gap to 300 is no alert.
+    assert alert.as_json(100)["start"] == 0 and alert.as_json(100)["end"] == 200
+    assert alert.as_json(400)["start"] == 300 and alert.as_json(400)["end"] == 0
+    joined = realtime.Alert("b", {"hu": "x"}, {}, "", [(0, 200), (150, 500)], (("", "R", ""),))
+    assert joined.as_json(100)["end"] == 500
 
 
 def test_train_numbers_from_static() -> None:

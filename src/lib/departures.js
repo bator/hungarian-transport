@@ -1,5 +1,6 @@
 import { DEPART_MINUTES_AFTER, clampMinutesAfter, departureStillDue, maxDepartureRows } from '../config.js';
 import { needIndexes } from '../lib/context.js';
+import './alerts.js';
 import { BkkLib, register } from '../lib/core.js';
 import '../lib/planner-board.js';
 import { routePatternStore } from '../lib/route-patterns.js';
@@ -811,6 +812,9 @@ register({
             model: veh.model || '',
             vehicleStatus: veh.status || '',
             stopDistancePercent: veh.stopDistancePercent,
+            /* FUTÁR's disruptions of this departure and of the stop. */
+            alerts: BkkLib.futarAlerts(refs,
+              (st.alertIds || []).concat(entry.alertIds || []), now),
           });
         });
       });

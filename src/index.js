@@ -1,6 +1,7 @@
 /* Hungarian transport Lovelace cards. Built into dist/hungarian-transport.js
    with `npm run build`; edit these sources, not the bundle. */
 import './lib/names.js';
+import './lib/alerts.js';
 import './lib/futar.js';
 import './lib/transitous.js';
 import './lib/journey.js';
