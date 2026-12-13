@@ -373,8 +373,6 @@ class Alert:
 @dataclass(slots=True)
 class Feed:
     timestamp: int | None = None
-    # Service alerts (Alert entities), in feed order.
-    alerts: list[Alert] = field(default_factory=list)
     trip_updates: dict[str, TripUpdate] = field(default_factory=dict)
     vehicles: dict[str, Vehicle] = field(default_factory=dict)
     # A trip id with runs on two service days (last night's run past
@@ -382,6 +380,9 @@ class Feed:
     # the first one seen also under the plain id.
     trip_days: dict[tuple[str, str], TripUpdate] = field(default_factory=dict)
     vehicle_days: dict[tuple[str, str], Vehicle] = field(default_factory=dict)
+    # Service alerts (Alert entities), in feed order. Last: callers build a
+    # Feed by position.
+    alerts: list[Alert] = field(default_factory=list)
 
     def add_trip_update(self, tu: TripUpdate) -> None:
         _keep(self.trip_updates, self.trip_days, tu)
