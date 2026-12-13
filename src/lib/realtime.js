@@ -172,6 +172,8 @@ register({
     /* error (rt_unavailable, …): no word on any trip, not an answer. */
     const out = { trips: trips && typeof trips === 'object' ? trips : {} };
     if (payload.error) out.error = String(payload.error);
+    /* partial: a feed of the answer failed, its alerts are not in it. */
+    if (payload.partial === true) out.partial = true;
     return out;
   },
   /* One service call per feed and set of trips, shared by the cards that
@@ -288,11 +290,18 @@ register({
   /* Copy one answer onto its row. True when something changed. */
   /* A row's alerts from the realtime feeds (src 'rt') replaced by this
      answer's, none too: a withdrawn or reworded one does not stay. The
-     other sources' are kept. True when they changed. */
+     other sources' are kept, and the row's own realtime ones too after a
+     partial answer (row.rtPartial: a failed feed's alerts are missing
+     from it, not withdrawn). True when they changed. */
   _rtSetAlerts(row, list, now) {
     const before = Array.isArray(row.alerts) ? row.alerts : [];
     const kept = before.filter((a) => a && a.src !== 'rt');
-    const next = BkkLib.mergeAlerts(kept, BkkLib.rtAlerts(list, now));
+    const fresh = BkkLib.rtAlerts(list, now);
+    /* After a partial answer the row's realtime ones stay behind the
+       answer's (a reworded one is the answer's). */
+    const next = row.rtPartial
+      ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === 'rt'))
+      : BkkLib.mergeAlerts(kept, fresh);
     if (!next.length && !before.length) return false;
     if (JSON.stringify(next) === JSON.stringify(before)) return false;
     row.alerts = next;
@@ -393,10 +402,13 @@ register({
       const answered = !out.error && !out.noFeed;
       group.rows.forEach((row, key) => {
         if (answered) row.rtAnswered = true;
+        row.rtPartial = answered && out.partial === true;
         const hit = out.trips[key];
         /* Answered with no word on the trip: its realtime alerts are gone
-           too (the rest of the row stays as it was). */
+           too (the rest of the row stays as it was), unless a feed failed
+           (rtPartial: they may be its). */
         if (answered && !hit) {
+          if (row.rtPartial) return;
           if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
           return;
         }
