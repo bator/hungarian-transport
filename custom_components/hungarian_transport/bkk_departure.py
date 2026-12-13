@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
+import math
 import re
 import time
 from typing import Any, Protocol
@@ -90,6 +91,9 @@ def _bare(folded: str) -> str:
 
 def _num(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    # json reads 1e999 as inf, which int() refuses.
+    if isinstance(value, float) and not math.isfinite(value):
         return None
     return int(value)
 
