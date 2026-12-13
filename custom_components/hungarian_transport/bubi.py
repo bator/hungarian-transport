@@ -84,6 +84,14 @@ def _coord(value: Any) -> float | None:
     return None
 
 
+def _host(url: str) -> str:
+    """The URL's host, lower case; "" for a malformed one (urlsplit raises)."""
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
 def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
     """name -> https URL of a gbfs.json, its Hungarian feeds first, else
     the first language's. With host, only URLs on that host: the discovery
@@ -103,7 +111,7 @@ def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
             if not isinstance(feed, Mapping):
                 continue
             name, url = str(feed.get("name") or ""), str(feed.get("url") or "")
-            if host is not None and (urlsplit(url).hostname or "").lower() != host:
+            if host is not None and _host(url) != host:
                 continue
             if name and url.startswith("https://") and name not in out:
                 out[name] = url
@@ -245,7 +253,7 @@ class GbfsClient:
         now = self._clock()
         if self._info_at is not None and now - self._info_at < INFO_TTL and self._info:
             return
-        urls = feed_urls(await self._get(self._discovery), (urlsplit(self._discovery).hostname or "").lower())
+        urls = feed_urls(await self._get(self._discovery), _host(self._discovery))
         info = stations(await self._get(urls["station_information"]))
         electric = frozenset()
         if "vehicle_types" in urls:
