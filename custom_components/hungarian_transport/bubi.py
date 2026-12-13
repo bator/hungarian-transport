@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping
 from datetime import timedelta
 import json
 import logging
+import math
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -73,13 +74,14 @@ class GbfsError(Exception):
 def _num(value: Any) -> int | None:
     if isinstance(value, bool):
         return int(value)
-    if isinstance(value, (int, float)) and value == value:
+    # Finite only: json reads 1e999 as inf, which int() refuses.
+    if isinstance(value, (int, float)) and math.isfinite(value):
         return int(value)
     return None
 
 
 def _coord(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
         return float(value)
     return None
 
