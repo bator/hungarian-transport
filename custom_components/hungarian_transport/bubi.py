@@ -201,7 +201,12 @@ class GbfsClient:
     async def _get(self, url: str) -> Any:
         try:
             async with self._session.get(
-                url, timeout=aiohttp.ClientTimeout(total=FETCH_TIMEOUT), headers={"Accept": "application/json"}
+                url,
+                timeout=aiohttp.ClientTimeout(total=FETCH_TIMEOUT),
+                headers={"Accept": "application/json"},
+                # The feed's URLs come from its own discovery file: a redirect
+                # is not followed (the other fetchers refuse them too).
+                allow_redirects=False,
             ) as resp:
                 if resp.status != 200:
                     raise GbfsError(f"HTTP {resp.status}")
