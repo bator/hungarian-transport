@@ -94,7 +94,10 @@ def feed_urls(discovery: Any) -> dict[str, str]:
     ]
     out: dict[str, str] = {}
     for lang in langs:
-        for feed in lang.get("feeds") or ():
+        feeds = lang.get("feeds")
+        if not isinstance(feeds, list):
+            continue
+        for feed in feeds:
             if not isinstance(feed, Mapping):
                 continue
             name, url = str(feed.get("name") or ""), str(feed.get("url") or "")
@@ -127,9 +130,11 @@ def stations(info: Any) -> dict[str, dict[str, Any]]:
 def electric_types(types: Any) -> frozenset[str]:
     data = types.get("data") if isinstance(types, Mapping) else None
     rows = data.get("vehicle_types") if isinstance(data, Mapping) else None
+    if not isinstance(rows, list):
+        raise GbfsError("vehicle_types has no list")
     return frozenset(
         str(row.get("vehicle_type_id"))
-        for row in rows or ()
+        for row in rows
         if isinstance(row, Mapping) and str(row.get("propulsion_type") or "") in ELECTRIC
     )
 

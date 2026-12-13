@@ -172,7 +172,11 @@ def test_a_trip_without_live_data_still_gets_its_stops_alerts() -> None:
 def test_an_open_start_stays_open_when_periods_are_joined() -> None:
     alert = realtime.Alert("a", {"hu": "x"}, {}, "", [(0, 200), (300, 0)], (("", "R", ""),))
     assert alert.active(100)
-    assert alert.as_json()["start"] == 0 and alert.as_json()["end"] == 0
+    # At 100 the first stretch, its end kept: the gap to 300 is no alert.
+    assert alert.as_json(100)["start"] == 0 and alert.as_json(100)["end"] == 200
+    assert alert.as_json(400)["start"] == 300 and alert.as_json(400)["end"] == 0
+    joined = realtime.Alert("b", {"hu": "x"}, {}, "", [(0, 200), (150, 500)], (("", "R", ""),))
+    assert joined.as_json(100)["end"] == 500
 
 
 def test_train_numbers_from_static() -> None:

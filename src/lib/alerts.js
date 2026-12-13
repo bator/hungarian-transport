@@ -108,7 +108,11 @@ register({
   rtAlerts(list, nowSec) {
     return (Array.isArray(list) ? list : [])
       /* No id of its own: its texts are (rt0 of two rows would be one). */
-      .map((a) => BkkLib.normAlert(a))
+      .map((a) => {
+        const alert = BkkLib.normAlert(a);
+        if (alert) alert.src = 'rt';
+        return alert;
+      })
       .filter((a) => a && BkkLib.alertActive(a, nowSec))
       .slice(0, MAX_ROW_ALERTS);
   },
@@ -130,9 +134,17 @@ register({
       const periods = (comm || (Array.isArray(a.impactPeriod) ? a.impactPeriod : []))
         .filter((p) => p && typeof p === 'object')
         .map((p) => ({ start: when(p.start), end: when(p.end) }));
-      const period = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end))
+      const found = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end))
         || (periods.length ? null : { start: 0, end: 0 });
-      if (!period) return null;
+      if (!found) return null;
+      /* The stretch in force: later intervals that touch or overlap it carry
+         its end on (an itinerary kept on screen drops it at that end). */
+      const period = { start: found.start, end: found.end };
+      for (let grew = true; grew && period.end;) {
+        grew = false;
+        const next = periods.find((p) => p.start <= period.end && (!p.end || p.end > period.end));
+        if (next) { period.end = next.end; grew = true; }
+      }
       return BkkLib.normAlert({
         id: '',
         header: a.headerText || '',

@@ -769,7 +769,11 @@ register({
   },
   /* The realtime service's alerts of one trip (realtime.py _alerts_json). */
   rtAlerts(list, nowSec) {
-    return (Array.isArray(list) ? list : []).map((a) => BkkLib.normAlert(a)).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+    return (Array.isArray(list) ? list : []).map((a) => {
+      const alert = BkkLib.normAlert(a);
+      if (alert) alert.src = "rt";
+      return alert;
+    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
   },
   /* MOTIS alerts (a leg's or a stop's Alert): headerText,
      descriptionText, url, impactPeriod / communicationPeriod
@@ -784,8 +788,17 @@ register({
       if (!a || typeof a !== "object") return null;
       const comm = Array.isArray(a.communicationPeriod) && a.communicationPeriod.length ? a.communicationPeriod : null;
       const periods = (comm || (Array.isArray(a.impactPeriod) ? a.impactPeriod : [])).filter((p) => p && typeof p === "object").map((p) => ({ start: when(p.start), end: when(p.end) }));
-      const period = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end)) || (periods.length ? null : { start: 0, end: 0 });
-      if (!period) return null;
+      const found = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end)) || (periods.length ? null : { start: 0, end: 0 });
+      if (!found) return null;
+      const period = { start: found.start, end: found.end };
+      for (let grew = true; grew && period.end; ) {
+        grew = false;
+        const next = periods.find((p) => p.start <= period.end && (!p.end || p.end > period.end));
+        if (next) {
+          period.end = next.end;
+          grew = true;
+        }
+      }
       return BkkLib.normAlert({
         id: "",
         header: a.headerText || "",
@@ -9053,26 +9066,31 @@ register({
     return canceled || skipped ? { canceled, skipped } : null;
   },
   /* Copy one answer onto its row. True when something changed. */
+  /* A row's alerts from the realtime feeds (src 'rt') replaced by this
+     answer's, none too: a withdrawn or reworded one does not stay. The
+     other sources' are kept. True when they changed. */
+  _rtSetAlerts(row, list, now) {
+    const before = Array.isArray(row.alerts) ? row.alerts : [];
+    const kept = before.filter((a) => a && a.src !== "rt");
+    const next = BkkLib.mergeAlerts(kept, BkkLib.rtAlerts(list, now));
+    if (!next.length && !before.length) return false;
+    if (JSON.stringify(next) === JSON.stringify(before)) return false;
+    row.alerts = next;
+    return true;
+  },
   applyRealtimeRow(row, hit, nowSec, ctx) {
     if (!row || !hit || typeof hit !== "object") return false;
     let changed = false;
     const now = nowSec == null ? Math.floor(Date.now() / 1e3) : nowSec;
     if (hit.alerts_only === true) {
-      if (!Array.isArray(hit.alerts) || !hit.alerts.length) return false;
-      const before = (row.alerts || []).length;
-      row.alerts = BkkLib.mergeAlerts(row.alerts, BkkLib.rtAlerts(hit.alerts, now));
-      return row.alerts.length !== before;
+      return BkkLib._rtSetAlerts(row, hit.alerts, now);
     }
     const canceled = hit.canceled === true;
     const skipped = !canceled && hit.skipped === true;
     if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
     row.rtCanceled = canceled;
     row.rtSkipped = skipped;
-    if (Array.isArray(hit.alerts) && hit.alerts.length) {
-      const before = (row.alerts || []).length;
-      row.alerts = BkkLib.mergeAlerts(row.alerts, BkkLib.rtAlerts(hit.alerts, now));
-      if (row.alerts.length !== before) changed = true;
-    }
+    if (BkkLib._rtSetAlerts(row, hit.alerts, now)) changed = true;
     const keys = BkkLib._rtFlagKeys(row, ctx);
     if (keys) {
       BkkLib._rtFlagSet(keys.cancel, canceled, now * 1e3);
