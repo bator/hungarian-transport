@@ -1,4 +1,5 @@
 import { departureStillDue, vehicleIcon } from '../config.js';
+import './alerts.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* A departure row is one departure towards the destination, whichever

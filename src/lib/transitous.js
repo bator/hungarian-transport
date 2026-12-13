@@ -1,6 +1,7 @@
 import { TRANSITOUS, clampMinutesAfter, departureStillDue, maxDepartureRows } from '../config.js';
 import { t } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
+import './alerts.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* The longest walk from the planned start to the boarding stop that is

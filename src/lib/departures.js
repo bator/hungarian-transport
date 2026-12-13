@@ -1,5 +1,6 @@
 import { DEPART_MINUTES_AFTER, clampMinutesAfter, departureStillDue, maxDepartureRows } from '../config.js';
 import { needIndexes } from '../lib/context.js';
+import './alerts.js';
 import { BkkLib, register } from '../lib/core.js';
 import '../lib/planner-board.js';
 import { routePatternStore } from '../lib/route-patterns.js';

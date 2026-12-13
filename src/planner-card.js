@@ -3,6 +3,7 @@ import { BKKHopCard, NARROW_ROWS_PX } from './hop-card.js';
 import { addMapTiles } from './lib/map-tiles.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
+import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { BKK_PLANNER_EDITOR } from './tags.js';
