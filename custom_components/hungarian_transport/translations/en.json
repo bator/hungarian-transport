@@ -499,6 +499,35 @@
           },
           "departures": {
             "name": "Departures"
+          },
+          "alerts": {
+            "name": "Service changes"
+          }
+        }
+      },
+      "bubi_station": {
+        "name": "Bikes available",
+        "state_attributes": {
+          "station_id": {
+            "name": "Station id"
+          },
+          "station": {
+            "name": "Station"
+          },
+          "ebikes": {
+            "name": "E-bikes"
+          },
+          "docks": {
+            "name": "Free docks"
+          },
+          "capacity": {
+            "name": "Capacity"
+          },
+          "renting": {
+            "name": "Renting"
+          },
+          "returning": {
+            "name": "Returning"
           }
         }
       }
@@ -545,6 +574,32 @@
         "not_loaded": "Hungarian transport is not loaded. Enable or reload it first.",
         "mavplusz_off": "The \"Ask mavplusz.hu (MÁV's journey planner)\" option is off and there is no BKK Open Data key; the next departure sensors need one of them.",
         "already_configured": "There is already a sensor for these stops and lines."
+      }
+    },
+    "bubi_station": {
+      "initiate_flow": {
+        "user": "Add MOL Bubi station"
+      },
+      "entry_type": "MOL Bubi station",
+      "step": {
+        "user": {
+          "title": "MOL Bubi station",
+          "description": "A sensor with the bikes available at one MOL Bubi (Budapest bike sharing) station, from MOL Bubi's public feed; the free docks and e-bikes are attributes.",
+          "data": {
+            "station": "Station"
+          },
+          "data_description": {
+            "station": "The station's name as the MOL Bubi app shows it, part of it if only one station has it, or its station id."
+          }
+        }
+      },
+      "error": {
+        "bubi_station_not_found": "MOL Bubi has no station of this name (or more than one station matches it).",
+        "bubi_cannot_connect": "Could not reach MOL Bubi's feed. Try again later."
+      },
+      "abort": {
+        "not_loaded": "Hungarian transport is not loaded.",
+        "already_configured": "This station already has a sensor."
       }
     }
   }

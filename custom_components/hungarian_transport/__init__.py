@@ -30,6 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from . import (
     bkk_departure,
+    bubi,
     departure,
     lovelace_resource,
     mav,
@@ -507,6 +508,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[DOMAIN][departure.TIMETABLE] = timetable_departure.TimetableDepartures(
         www_path, hass.async_add_executor_job
     )
+    # MOL Bubi's public GBFS feed, one client for every station sensor.
+    hass.data[DOMAIN][bubi.CLIENT] = bubi.GbfsClient(session)
 
     @_card_service(
         hass,

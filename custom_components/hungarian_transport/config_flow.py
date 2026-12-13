@@ -43,7 +43,7 @@ from .const import (
     DEFAULT_PAGES_TIMETABLES,
     DOMAIN,
 )
-from . import departure, planner_board
+from . import bubi, departure, planner_board
 from .futar import FutarAuthError, FutarError, FutarUpstreamRateLimited, futar_get
 from .responses import PLANNER_NO_STOP, PLANNER_OFF
 from .timetable_notify import check_service, parse_daily_time
@@ -239,7 +239,7 @@ class HungarianTransportConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """The next departure sensors (departure.py), from Home Assistant 2025.3."""
         if ConfigSubentryFlow is None:
             return {}
-        return {departure.SUBENTRY_DEPARTURE: DepartureSubentryFlow}
+        return {departure.SUBENTRY_DEPARTURE: DepartureSubentryFlow, bubi.SUBENTRY_BUBI: BubiSubentryFlow}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -524,5 +524,50 @@ if ConfigSubentryFlow is not None:
             return self.async_show_form(
                 step_id="user",
                 data_schema=_departure_schema(values),
+                errors=errors,
+            )
+
+    class BubiSubentryFlow(ConfigSubentryFlow):
+        """Add a MOL Bubi station sensor (bubi.py): the station is looked up
+        in MOL Bubi's feed by name or id before it is saved."""
+
+        async def async_step_user(
+            self, user_input: dict[str, Any] | None = None
+        ) -> SubentryFlowResult:
+            entry = self._get_entry()
+            client = self.hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+            if client is None or entry.state is not config_entries.ConfigEntryState.LOADED:
+                return self.async_abort(reason="not_loaded")
+            errors: dict[str, str] = {}
+            name = ""
+            if user_input is not None:
+                name = " ".join(str(user_input.get(bubi.CONF_STATION) or "").split())
+                try:
+                    known = await client.known()
+                except bubi.GbfsError:
+                    errors["base"] = "bubi_cannot_connect"
+                else:
+                    sid = bubi.find_station(known, name)
+                    if sid is None:
+                        errors[bubi.CONF_STATION] = "bubi_station_not_found"
+                    elif any(
+                        sub.subentry_type == bubi.SUBENTRY_BUBI and sub.data.get(bubi.CONF_STATION_ID) == sid
+                        for sub in entry.subentries.values()
+                    ):
+                        return self.async_abort(reason="already_configured")
+                    else:
+                        title = known[sid].get("name") or sid
+                        return self.async_create_entry(
+                            title=f"MOL Bubi {title}",
+                            data={bubi.CONF_STATION: title, bubi.CONF_STATION_ID: sid},
+                            unique_id=f"bubi|{sid}",
+                        )
+            return self.async_show_form(
+                step_id="user",
+                data_schema=vol.Schema(
+                    {
+                        vol.Required(bubi.CONF_STATION, description={"suggested_value": name or None}): TextSelector(),
+                    }
+                ),
                 errors=errors,
             )
