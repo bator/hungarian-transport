@@ -3662,6 +3662,7 @@ var LIVE_AHEAD_S = 3 * 3600;
 var LIVE_ALT_BACK_S = 30 * 60;
 var LIVE_ALT_AHEAD_S = 30 * 60;
 var LIVE_ALTS = 3;
+var alertSig = (list) => (Array.isArray(list) ? list : []).map((a) => a && (a.id || JSON.stringify(a.header)) || "").join("\n");
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
      Each leg duration is milliseconds. */
@@ -4497,7 +4498,11 @@ register({
         row.legs.forEach((leg) => out.set(leg, gone));
         return;
       }
-      if (!row.rtDelay) return;
+      const alerts = Array.isArray(row.alerts) && row.alerts.length ? row.alerts : null;
+      if (!row.rtDelay) {
+        if (alerts) row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
+        return;
+      }
       const delay = Number(row.delay) || 0;
       BkkLib._rtRemember(row.boardKey, delay);
       const arr = row.travelSched != null ? row.dep + Number(row.travel) * 60 : row.schedArr + delay;
@@ -4507,6 +4512,7 @@ register({
         delay,
         arrDelay: Math.max(row.dep + 60, arr) - row.schedArr
       };
+      if (alerts) hit.alerts = alerts;
       row.legs.forEach((leg) => out.set(leg, hit));
     });
     return out;
@@ -4567,11 +4573,16 @@ register({
         at.endMs = ready * 1e3;
         continue;
       }
-      const hit = leg.live ? live.get(leg) : null;
-      if (hit && hit.gone) {
+      const got = leg.live ? live.get(leg) : null;
+      if (got && got.gone) {
         gone = true;
         break;
       }
+      if (got && got.alerts) {
+        const merged = BkkLib.mergeAlerts(leg.alerts, got.alerts);
+        if (alertSig(merged) !== alertSig(leg.alerts)) at.alerts = merged;
+      }
+      const hit = got && !got.timeless ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
       at.endMs = hit ? hit.endMs : leg.endMs;
       if (hit) {
@@ -4601,7 +4612,7 @@ register({
     }
     legs.forEach((leg, i) => {
       Object.keys(out[i]).forEach((k) => {
-        if (leg[k] !== out[i][k]) moved = true;
+        if (k === "alerts" || leg[k] !== out[i][k]) moved = true;
       });
     });
     if (!moved) return null;
@@ -4630,6 +4641,7 @@ register({
     const timesOf = (leg) => {
       const hit = live.get(leg);
       if (hit && hit.gone) return null;
+      if (hit && hit.timeless) return { startMs: leg.startMs, endMs: leg.endMs, alerts: hit.alerts };
       return hit || { startMs: leg.startMs, endMs: leg.endMs };
     };
     for (let i = 0; i < timed.legs.length; i++) {
@@ -4661,6 +4673,7 @@ register({
         leg.delay = pickAt.delay;
         leg.arrDelay = pickAt.arrDelay;
       }
+      if (pickAt.alerts) leg.alerts = BkkLib.mergeAlerts(leg.alerts, pickAt.alerts);
       const dep = Math.round(leg.startMs / 1e3);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
