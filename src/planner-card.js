@@ -16,6 +16,7 @@ const PICK_DEBOUNCE_MS = 300;
 /* A failed stop search or destination list load says so for this long
    (cleared on the countdown tick), or until a search or load succeeds. */
 const SEARCH_ERR_MS = 30 * 1000;
+const NEAR_RETRY_MS = 30 * 1000;
 /* A "now" journey whose live times broke it plans again at most this often. */
 const LIVE_REPLAN_MS = 2 * 60 * 1000;
 /* A destination list load that failed for the origin still picked is tried
@@ -137,6 +138,8 @@ export class BKKPlannerCard extends BKKHopCard {
     super._tickPaint();
     this._rollWhenPickers();
     if (this._searchErr && Date.now() - this._searchErrAt >= SEARCH_ERR_MS) this._showSearchErr('');
+    /* A ride's alert ran out: the journey without it. */
+    if (this._alertEdge && Date.now() / 1000 > this._alertEdge) this._paintJourney();
     const cfg = this._config || {};
     if (!cfg.stopId || !cfg.destKey) return;
     if (this._reloadActive || !this.isConnected || this._pageHidden()) return;
@@ -486,7 +489,15 @@ export class BKKPlannerCard extends BKKHopCard {
      description as the tooltip, linked where the source gives a link. */
   _legAlertsHtml(leg, lang) {
     const esc = BkkLib.esc;
-    const alerts = Array.isArray(leg && leg.alerts) ? leg.alerts : [];
+    /* Those in force now: an itinerary kept on screen (a chosen time)
+       outlives its alerts. The next end is when the tick paints again. */
+    const now = Date.now() / 1000;
+    const alerts = (Array.isArray(leg && leg.alerts) ? leg.alerts : [])
+      .filter((a) => BkkLib.alertActive(a, now));
+    alerts.forEach((a) => {
+      const end = Number(a.end) || 0;
+      if (end > now && (!this._alertEdge || end < this._alertEdge)) this._alertEdge = end;
+    });
     if (!alerts.length) return '';
     const items = alerts.map((a) => {
       const head = BkkLib.alertText(a, lang);
@@ -626,6 +637,7 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!host) return;
     /* The Budapest day its "ma" and "holnap" are read against. */
     this._journeyPaintedFor = this._whenParts(Date.now()).ymd;
+    this._alertEdge = 0;
     const view = this._journeyView();
     const sig = view ? view.className + '\n' + view.html : '';
     const shown = this._plan.shown;
@@ -1331,7 +1343,7 @@ ${this._stopPinCss()}
       }
 
       .tl { list-style: none; margin: 0; padding: 0; }
-      .tl li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
+      .tl > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
       .tl .tl-t {
         font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
         text-align: right; padding-top: 1px;
@@ -1725,14 +1737,19 @@ ${this._stopPinCss()}
     const cfg = this._config || {};
     let state = cfg.nearEntity ? hass.states[cfg.nearEntity] : null;
     if (!cfg.nearEntity && hass.user && hass.user.id) {
-      /* The user's person, looked up once per user (hass changes often). */
+      /* The user's person, kept while it is still theirs (hass changes
+         often); a miss is looked up again at most every NEAR_RETRY_MS, a
+         person added later is found then. */
       const uid = hass.user.id;
-      if (this._nearPerson === undefined || this._nearPersonFor !== uid) {
-        const hit = Object.keys(hass.states).find((id) => (
-          id.indexOf('person.') === 0 && ((hass.states[id] || {}).attributes || {}).user_id === uid
-        ));
+      const mine = (id) => id && ((hass.states[id] || {}).attributes || {}).user_id === uid;
+      const kept = this._nearPersonFor === uid && (this._nearPerson
+        ? mine(this._nearPerson)
+        : Date.now() - (this._nearMissAt || 0) < NEAR_RETRY_MS);
+      if (!kept) {
+        const hit = Object.keys(hass.states).find((id) => id.indexOf('person.') === 0 && mine(id));
         this._nearPerson = hit || null;
         this._nearPersonFor = uid;
+        this._nearMissAt = hit ? 0 : Date.now();
       }
       state = this._nearPerson ? hass.states[this._nearPerson] : null;
     }
@@ -1748,6 +1765,8 @@ ${this._stopPinCss()}
     const box = this._planEl('phits');
     const here = this._nearPlace();
     if (!box || !here) return;
+    /* A typed search still waiting would run after this and take the box. */
+    if (this._searchTimer) { clearTimeout(this._searchTimer); this._searchTimer = null; }
     const seq = this._originSearch.bump();
     this._hint(box, 'plannerNearLoading');
     try {

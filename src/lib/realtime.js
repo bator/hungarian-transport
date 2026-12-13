@@ -287,6 +287,14 @@ register({
     if (!row || !hit || typeof hit !== 'object') return false;
     let changed = false;
     const now = nowSec == null ? Math.floor(Date.now() / 1000) : nowSec;
+    /* No live word on the trip, only the alerts about it, its route or the
+       stops: the row keeps its flags and times. */
+    if (hit.alerts_only === true) {
+      if (!Array.isArray(hit.alerts) || !hit.alerts.length) return false;
+      const before = (row.alerts || []).length;
+      row.alerts = BkkLib.mergeAlerts(row.alerts, BkkLib.rtAlerts(hit.alerts, now));
+      return row.alerts.length !== before;
+    }
     /* Whatever live data the row has (FUTÁR, ELVIRA, the planner board),
        the feed's cancellation and skipped stop are news to it. An answer
        without them clears what an earlier one said. */

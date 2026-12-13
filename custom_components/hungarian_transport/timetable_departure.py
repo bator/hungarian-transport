@@ -155,12 +155,16 @@ def board_rows(
     keep = {fold(r) for r in routes if fold(r)}
     today = datetime.fromtimestamp(now, TZ).date()
     rows: list[dict[str, Any]] = []
-    seen: set[tuple[str, int]] = set()
+    # One row per (route, minute, terminus): two stops of a name served by
+    # one trip are one departure, two trips to different ends are two.
+    seen: set[tuple[str, int, str]] = set()
     for off in (-1, 0, 1):
         day = today + timedelta(days=off)
         ymd, dow = day.strftime("%Y%m%d"), day.weekday()
         base = day_base(day)
-        earliest, latest = now - 60, now + minutes * 60
+        # From now on: a visit just gone would hide the trip's next one
+        # (a loop calling at the stop twice).
+        earliest, latest = now, now + minutes * 60
         for trip in board.trips:
             if keep and fold(trip.route) not in keep:
                 continue
@@ -176,16 +180,17 @@ def board_rows(
                 to = next((j for j in trip.dest if j > o), None) if trip.dest else None
                 if trip.dest and to is None:
                     continue
-                if (trip.route, dep) in seen:
-                    break
-                seen.add((trip.route, dep))
                 last = to if to is not None else len(trip.stops) - 1
+                headsign = trip.stops[last] if 0 <= last < len(trip.stops) else ""
+                if (trip.route, dep, headsign) in seen:
+                    break
+                seen.add((trip.route, dep, headsign))
                 arrival = base + trip.mins[to] * 60 if to is not None and to < len(trip.mins) else None
                 rows.append(
                     {
-                        "trip_id": f"gtfs:{trip.route}:{ymd}:{trip.mins[o]}",
+                        "trip_id": f"gtfs:{trip.route}:{ymd}:{trip.mins[o]}:{headsign}",
                         "route": trip.route,
-                        "headsign": trip.stops[last] if 0 <= last < len(trip.stops) else "",
+                        "headsign": headsign,
                         "sched": dep,
                         "dep": dep,
                         "delay": 0,
@@ -227,8 +232,12 @@ class TimetableDepartures:
             return None
         return st.st_mtime_ns, st.st_size
 
-    def _load(self, keys: list[tuple[str, str, str]]) -> None:
-        """Read the index (in the executor) for boards not yet extracted."""
+    def _load(
+        self, keys: list[tuple[str, str, str]]
+    ) -> dict[tuple[str, str, str], tuple[_Board | None, str | None]]:
+        """The boards of keys, read from the index (in the executor) when
+        not yet extracted. Returned under the lock: a reload by another
+        query after it cannot take them away."""
         with self._lock:
             stamp = self._stat()
             if stamp != self._stamp:
@@ -236,7 +245,7 @@ class TimetableDepartures:
                 self._stamp = stamp
             missing = [k for k in keys if k not in self._boards]
             if not missing or stamp is None:
-                return
+                return {k: self._boards[k] for k in keys if k in self._boards}
             if stamp[1] > MAX_INDEX_BYTES:
                 raise ValueError(f"{INDEX_NAME} is over {MAX_INDEX_BYTES} bytes")
             with gzip.open(self._path, "rt", encoding="utf-8") as fh:
@@ -245,8 +254,10 @@ class TimetableDepartures:
                 feed, origin, dest = key
                 self._boards[key] = extract(index, feed, origin, dest or None)
             del index
+            got = {k: self._boards[k] for k in keys}
             while len(self._boards) > MAX_BOARDS:
                 self._boards.pop(next(iter(self._boards)))
+            return got
 
     async def query(
         self,
@@ -263,11 +274,11 @@ class TimetableDepartures:
             return {**empty, "error": PLANNER_NO_FEED, "detail": f"{feed} has no timetable board"}
         key = (feed, origin, dest or "")
         try:
-            await self._run(self._load, [key])
+            boards = await self._run(self._load, [key])
         except (OSError, ValueError, EOFError) as err:
             _LOGGER.debug("City index not read: %s", err)
             return {**empty, "error": PLANNER_UNAVAILABLE, "detail": "the city timetable cannot be read"}
-        board, missing = self._boards.get(key, (None, "index"))
+        board, missing = boards.get(key, (None, "index"))
         if board is None:
             if missing in ("origin", "destination"):
                 return {**empty, "error": PLANNER_NO_STOP, "detail": f"the {missing} is not a stop of {feed}"}

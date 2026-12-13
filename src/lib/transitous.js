@@ -43,8 +43,9 @@ register({
       return await BkkLib.transitousGet(path, params);
     } catch (err) {
       const prefix = `/api/${MOTIS_API}/`;
-      if (!(err && err.status === 404) || String(path || '').indexOf(prefix) !== 0
-          || BkkLib._motisApi !== MOTIS_API) {
+      /* By the failed request's path, not the shared state: a second
+         request sent before the first 404 switched it is retried too. */
+      if (!(err && err.status === 404) || String(path || '').indexOf(prefix) !== 0) {
         throw err;
       }
       BkkLib._motisApi = MOTIS_API_OLD;

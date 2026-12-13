@@ -205,11 +205,17 @@ class GbfsClient:
             ) as resp:
                 if resp.status != 200:
                     raise GbfsError(f"HTTP {resp.status}")
-                body = await resp.content.read(MAX_BYTES + 1)
+                # read(n) may give a part: to the end, at most MAX_BYTES.
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in resp.content.iter_chunked(64 * 1024):
+                    size += len(chunk)
+                    if size > MAX_BYTES:
+                        raise GbfsError("answer too large")
+                    chunks.append(chunk)
+                body = b"".join(chunks)
         except (aiohttp.ClientError, TimeoutError) as err:
             raise GbfsError(str(err) or type(err).__name__) from err
-        if len(body) > MAX_BYTES:
-            raise GbfsError("answer too large")
         try:
             return json.loads(body)
         except ValueError as err:

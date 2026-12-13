@@ -115,14 +115,23 @@ register({
      descriptionText, url, impactPeriod / communicationPeriod
      [{ start, end }] as ISO times; no id or language of their own. */
   motisAlerts(list, nowSec) {
+    const now = nowSec == null ? Date.now() / 1000 : Number(nowSec);
+    const when = (iso) => {
+      const ms = iso ? Date.parse(iso) : NaN;
+      return Number.isFinite(ms) ? ms / 1000 : 0;
+    };
     return (Array.isArray(list) ? list : []).map((a) => {
       if (!a || typeof a !== 'object') return null;
-      const period = (Array.isArray(a.impactPeriod) && a.impactPeriod[0])
-        || (Array.isArray(a.communicationPeriod) && a.communicationPeriod[0]) || {};
-      const when = (iso) => {
-        const ms = iso ? Date.parse(iso) : NaN;
-        return Number.isFinite(ms) ? ms / 1000 : 0;
-      };
+      /* communicationPeriod is when to show it (impactPeriod when the
+         service is hit): any of its intervals in force will do. */
+      const comm = Array.isArray(a.communicationPeriod) && a.communicationPeriod.length
+        ? a.communicationPeriod : null;
+      const periods = (comm || (Array.isArray(a.impactPeriod) ? a.impactPeriod : []))
+        .filter((p) => p && typeof p === 'object')
+        .map((p) => ({ start: when(p.start), end: when(p.end) }));
+      const period = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end))
+        || (periods.length ? null : { start: 0, end: 0 });
+      if (!period) return null;
       return BkkLib.normAlert({
         id: '',
         header: a.headerText || '',
