@@ -45,8 +45,14 @@ every screen, step by step, with screenshots.
   current, with sensors and optional notifications.
 - **Next departure sensors:** the next departure between two stops as a
   timestamp sensor, for automations (BKK from FUTÁR; Volán, MÁV and the
-  city networks mavplusz.hu carries; Home Assistant 2025.3 or newer). See the
-  [manual][manual-en].
+  city networks mavplusz.hu carries; the other city networks from their
+  timetable; Home Assistant 2025.3 or newer), and the same board once with
+  the `get_departures` action. See the [manual][manual-en].
+- **Service changes:** disruptions from BKK FUTÁR, the GTFS-Realtime feeds
+  and Transitous, on the departure rows and the planner's rides.
+- **MOL Bubi:** bikes and free docks at a Budapest bike-sharing station, as
+  a sensor.
+- **Near me:** the planner offers the stops nearest to where you are.
 
 ## Install
 

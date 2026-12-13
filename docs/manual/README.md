@@ -221,6 +221,7 @@ You can try these under **Developer tools → Actions**.
 | `hungarian_transport.rebuild_mav_index` | Builds the train route index from `/config/hungarian-transport/mav-gtfs.zip` and checks every trip against it. |
 | `hungarian_transport.planner_board` | **Get a departure board from mavplusz.hu**: the departures of a Volán, city or MÁV card's stop (to its destination) from MÁV's journey planner, with live times. The cards use it first; see [Departure boards from mavplusz.hu](../realtime.md#departure-boards-from-mavpluszhu). |
 | `hungarian_transport.realtime` | **Get live delays and positions**: the delay at given stops and the vehicle's position for up to 40 trips of one operator, from its GTFS-Realtime feed. The cards use it; see [Live delays and positions](../realtime.md). |
+| `hungarian_transport.get_departures` | **Get the next departures** between two stops once, as a next departure sensor (see [3.5](#35-next-departure-sensors-automations)) would show them, without creating one: for scripts, notifications and voice assistants. Takes the operator, the stops, the look-ahead, the lines and how many (1–10). |
 
 ### 3.4 Train routes on the map (optional)
 
@@ -262,7 +263,8 @@ optional. The stops are checked with mavplusz.hu before the sensor is saved.
 Each sensor is a device of its own with one timestamp sensor: its state is
 the next departure (live when the planner has the delay), and its attributes
 are `line`, `train`, `headsign`, `platform`, `scheduled`, `delay` (minutes),
-`realtime`, `arrival`, `travel_time` (minutes) and `departures`, the next
+`realtime`, `arrival`, `travel_time` (minutes), `alerts` (BKK only: FUTÁR's
+service changes for the departure or the stop) and `departures`, the next
 five. It asks mavplusz.hu once a minute, through the same limit as the
 cards, and needs the **Ask mavplusz.hu** option on. While mavplusz.hu is busy
 or down, the departures already known stand in for up to 15 minutes; then the
@@ -279,6 +281,14 @@ its mavplusz.hu fallback answers as it does for the cards. A very busy stop's
 board ends after about 60 departures, so with a far look-ahead its last rows
 may be missing.
 
+**City networks mavplusz.hu does not carry** (Székesfehérvár, Hódmezővásárhely,
+Budaörs, Dombóvár, Kiskunhalas, Várpalota and the Kecskemét narrow-gauge
+railway, marked *timetable* in the list): the sensor reads the city
+timetable the cards use, kept current by the weekly timetables. Name the
+stops as the departure card's editor lists them (`Autóbusz-állomás`,
+`Városi uszoda`). These sensors have no live times and need neither a key
+nor the **Ask mavplusz.hu** option.
+
 ```yaml
 triggers:
   - trigger: template
@@ -292,6 +302,35 @@ actions:
         {{ state_attr('sensor.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_next_departure', 'line') }}
         leaves in 15 minutes.
 ```
+
+The same board without a sensor, for a script or a voice assistant:
+
+```yaml
+action: hungarian_transport.get_departures
+data:
+  feed: bkk
+  origin: Móricz Zsigmond körtér M
+  destination: Széll Kálmán tér M
+  limit: 3
+response_variable: board
+```
+
+`board.departures` lists the departures with the sensor's attributes; with no
+board it is empty and `board.error` says why (the action's description lists
+the codes).
+
+### 3.6 MOL Bubi stations
+
+From Home Assistant 2025.3, **Add MOL Bubi station** on the same page adds a
+sensor with the bikes available at one MOL Bubi (Budapest bike sharing)
+station. Type the station's name as the MOL Bubi app shows it (part of it is
+enough when only one station has it) or its station id. The state is the
+bikes there; the attributes are `ebikes`, `docks` (free docks), `capacity`,
+`renting`, `returning` and the station's `latitude` and `longitude`, so it
+shows on the map. The integration reads MOL Bubi's public GBFS feed
+(`gbfs.urbansharing.com`, no key) once a minute for all stations together;
+nothing but the requests is sent. A station that has not reported for 30
+minutes is unavailable.
 
 ---
 
@@ -440,6 +479,7 @@ From left to right:
 | 🚲 | Bikes allowed. |
 | **H** | Seat reservation required. The tooltip says when 2nd class needs none on a domestic section. |
 | **OB** | Next to **H**: the train is valid with the national pass (Országbérlet). |
+| ⚠ | A service change (disruption, diversion, replacement bus) for this departure. The tooltip names it; the yellow box above the rows lists the board's. |
 | Map pin | Opens the route map (see [section 6](#6-the-route-map)). Clicking anywhere on the row does the same. |
 | Time | Departure time. **Red** when late, with the scheduled time struck through; **green** when early. |
 | Countdown | Minutes until departure, or *now*. |
@@ -543,6 +583,13 @@ letter in front shows the network: **B** BKK, **M** MÁV, **V** Volán,
 - The list is stored per Home Assistant user, so your phone and tablet show
   the same suggestions, and other users do not see yours.
 - A new user sees no suggestions until they pick a stop.
+- **Near me** (first in the row) lists the stops within 1 km of where your
+  Home Assistant person is (the Companion app's location; or the card's
+  `nearEntity`), nearest first, with the distance. It shows only while that
+  place has coordinates.
+
+A ride of an itinerary with a service change (from Transitous) shows it in a
+yellow box under the ride, linked where the operator gives a link.
 
 ### 7.4 Now: the live board
 
@@ -776,6 +823,8 @@ minutesAfter: 180
 ```
 
 The planner takes the same `language`, `theme`, `name`, `apiKey` and `minutesAfter`
-options. Origin and destination can be set in the editor or left to the
+options. `nearEntity` (a `person.`, `device_tracker.` or `zone.` entity) is
+where **Near me** looks from; without it, the person of the user looking at
+the dashboard. Origin and destination can be set in the editor or left to the
 card. The planner spans every operator, so its editor does not offer
 *By operator*: pick one operator's colours or keep Home Assistant's.
