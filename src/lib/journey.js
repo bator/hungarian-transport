@@ -20,7 +20,8 @@ const alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
    (a feed failed) the answer's with the leg's own after them (a reworded
    one is the answer's). */
 const liveAlertsAfter = (before, got) => (got.partial === true
-  ? BkkLib.mergeAlerts(got.alerts, Array.isArray(before) ? before : [])
+  ? BkkLib.mergeAlerts(got.alerts, (Array.isArray(before) ? before : [])
+    .filter((a) => a && BkkLib.alertActive(a, Math.floor(Date.now() / 1000))))
   : got.alerts);
 
 register({
