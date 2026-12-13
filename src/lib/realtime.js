@@ -393,7 +393,14 @@ register({
       const answered = !out.error && !out.noFeed;
       group.rows.forEach((row, key) => {
         if (answered) row.rtAnswered = true;
-        if (BkkLib.applyRealtimeRow(row, out.trips[key], nowSec, ctx)) changed = true;
+        const hit = out.trips[key];
+        /* Answered with no word on the trip: its realtime alerts are gone
+           too (the rest of the row stays as it was). */
+        if (answered && !hit) {
+          if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
+          return;
+        }
+        if (BkkLib.applyRealtimeRow(row, hit, nowSec, ctx)) changed = true;
       });
     }));
     return changed;
