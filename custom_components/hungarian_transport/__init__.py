@@ -571,8 +571,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         answer = await departure.async_board(board, settings)
         # A refused FUTÁR key asks for a new one, as the futar action does,
         # also when the fallback answered for it.
-        if call.data["feed"] == departure.FEED_BKK and (
-            answer.get("error") == FUTAR_AUTH or getattr(board, "key_rejected", False)
+        # Only for the board still in use: one a reload replaced (a new key)
+        # speaks of the old key.
+        if (
+            call.data["feed"] == departure.FEED_BKK
+            and hass.data.get(DOMAIN, {}).get(departure.BKK) is board
+            and (answer.get("error") == FUTAR_AUTH or getattr(board, "key_rejected", False))
         ):
             entry.async_start_reauth(hass)
         if answer.get("error"):
