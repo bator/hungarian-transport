@@ -169,6 +169,36 @@ def test_a_trip_without_live_data_still_gets_its_stops_alerts() -> None:
     assert _answer(_cfg("trip"), loaded, trip_id="hkir_NOPE", stops=["hkir_1"]) is None
 
 
+def test_a_trip_without_live_data_gets_its_routes_alerts_by_the_feeds_route_id() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    loaded[0][1].alerts.append(realtime.Alert("route", {"hu": "Terelés"}, {}, "", [], (("", "R7", ""),)))
+    # The index's route carries the feed prefix, the alert's does not.
+    hit = _answer(_cfg("trip", "route_start"), loaded, trip_id="hkir_NOPE", route="hkir:R7", start=600)
+    assert hit is not None and [a["id"] for a in hit["alerts"]] == ["route"]
+
+
+def test_a_route_name_request_matches_route_alerts_by_the_planners_ids_not_its_name() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    src = realtime.Source("tu", "vp", "hkir:", "", True, ("hkir:hkir_V",))
+    loaded = [(src, *loaded[0][1:])]
+    loaded[0][1].alerts.append(realtime.Alert("named", {"hu": "x"}, {}, "", [], (("", "7", ""),)))
+    loaded[0][1].alerts.append(realtime.Alert("found", {"hu": "y"}, {}, "", [], (("", "hkir_R7", ""),)))
+    cfg = realtime.FeedConfig("t", (src,), frozenset({"route_name"}), 60, 60)
+    hit = _answer(cfg, loaded, route="7", start=600)
+    assert hit is None
+    hit = _answer(cfg, loaded, route="7", start=600, **{realtime.ROUTES: ["hkir:hkir_R7"]})
+    assert hit is not None and [a["id"] for a in hit["alerts"]] == ["found"]
+
+
+def test_an_answer_with_a_failed_feed_is_partial() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    assert realtime._with_partial({}, loaded) == {}
+    src, tu, _vp, trains = loaded[0]
+    assert realtime._with_partial({}, [(src, tu, None, trains)]) == {"partial": True}
+    bare = realtime.Source("tu", "", "hkir:", "")
+    assert realtime._with_partial({}, [(bare, tu, None, trains)]) == {}
+
+
 def test_an_open_start_stays_open_when_periods_are_joined() -> None:
     alert = realtime.Alert("a", {"hu": "x"}, {}, "", [(0, 200), (300, 0)], (("", "R", ""),))
     assert alert.active(100)

@@ -148,6 +148,9 @@ MAVPLUSZ_ROUTE_OUTAGE = "mavplusz route lists"
 # The key _query_mavplusz gives a route_name request the planner trips its
 # route + start resolved to, for _find_trip (never a service field).
 RESOLVED = "_resolved"
+# The route ids a route_name request's short name was found to be on the
+# planner (_query_mavplusz): its alerts about the route are about these.
+ROUTES = "_routes"
 # A route's trip list on mavplusz.hu (for route + start) is kept this long:
 # it is the day's timetable, not live data.
 ROUTE_INTERVAL = 3 * 3600
@@ -349,12 +352,16 @@ class Alert:
             return True
         return any((not a or a <= now) and (not b or now <= b) for a, b in self.periods)
 
-    def concerns(self, trip_id: str, route_id: str, stops: Iterable[str]) -> bool:
+    def concerns(self, trip_id: str, route_id: str | Iterable[str], stops: Iterable[str]) -> bool:
+        """route_id: the trip's route, or every id it may have (the card's
+        own, the same without the feed's prefix)."""
         stops = [s for s in stops if s]
+        routes = {route_id} if isinstance(route_id, str) else {str(r) for r in route_id}
+        routes.discard("")
         for trip, route, stop in self.selectors:
             if trip and trip != trip_id:
                 continue
-            if route and route != route_id:
+            if route and route not in routes:
                 continue
             if stop and not any(_stop_hit(stop, s) for s in stops):
                 continue
@@ -617,13 +624,14 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
 
 
 def trip_alerts(
-    loaded, trip_id: str | Iterable[str], route_id: str, stops: Iterable[str], now: float
+    loaded, trip_id: str | Iterable[str], route_id: str | Iterable[str], stops: Iterable[str], now: float
 ) -> list[dict[str, Any]]:
     """The alerts in force of the loaded feeds about this trip (any of
-    its ids), its route or the card's stops, as the realtime service
-    answers them."""
+    its ids), its route (any of its ids) or the card's stops, as the
+    realtime service answers them."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
+    route_id = route_id if isinstance(route_id, str) else tuple(dict.fromkeys(route_id))
     stops = [str(s) for s in stops or () if s]
     tids = [trip_id] if isinstance(trip_id, str) else list(dict.fromkeys(trip_id)) or [""]
     for entry in loaded:
@@ -1454,7 +1462,7 @@ class RealtimeHub:
             hit = _answer(cfg, loaded, req, now)
             if hit is not None:
                 out[req["key"]] = hit
-        return {"feed": feed_id, "updated": _updated(loaded, now), "trips": out}
+        return _with_partial({"feed": feed_id, "updated": _updated(loaded, now), "trips": out}, loaded)
 
     async def _query_mavplusz(
         self, feed_id: str, cfg: FeedConfig, trips: list[dict[str, Any]], now: float
@@ -1745,11 +1753,15 @@ class RealtimeHub:
             # call at the card's stops, the other may be the card's.
             strict = any(len(cands.get((i, n), ())) > 1 for i in mav_idx)
             if any((i, n) in name_rows for i in mav_idx):
-                req = {**req, RESOLVED: [k.gtfs_id for i in mav_idx for k in cands.get((i, n), ())]}
+                req = {
+                    **req,
+                    RESOLVED: [k.gtfs_id for i in mav_idx for k in cands.get((i, n), ())],
+                    ROUTES: [rk.gtfs_id for i in mav_idx for rk in name_routes.get((i, n), ())],
+                }
             hit = _answer(cfg, loaded, req, now, strict=strict)
             if hit is not None:
                 out[req["key"]] = hit
-        return {"feed": feed_id, "updated": _updated(used, now), "trips": out}
+        return _with_partial({"feed": feed_id, "updated": _updated(used, now), "trips": out}, jbb.values())
 
     async def _mav_post(
         self,
@@ -2622,6 +2634,23 @@ def _near(when: int | None, now: float) -> int | None:
     return int(when)
 
 
+def _partial(loaded) -> bool:
+    """A feed of a loaded source failed or went stale while another
+    answered: its alerts are missing from this answer, not withdrawn."""
+    return any(
+        (src.trip_updates and tu is None) or (src.vehicle_positions and vp is None)
+        for src, tu, vp, _t in loaded
+    )
+
+
+def _with_partial(answer: dict[str, Any], loaded) -> dict[str, Any]:
+    """partial: True when _partial (a card keeps the realtime alerts it
+    has and adds this answer's, rather than replacing them)."""
+    if _partial(loaded):
+        answer["partial"] = True
+    return answer
+
+
 def _updated(loaded, now: float) -> int | None:
     """The newest timestamp of the feeds answering, but for one further
     ahead of now than MAX_TIME_SKEW (_fresh only drops the old ones)."""
@@ -2735,6 +2764,22 @@ def _vehicle_json(v: Vehicle | None, now: float) -> dict[str, Any] | None:
     }
 
 
+def _request_routes(cfg: FeedConfig, loaded, req: dict[str, Any]) -> list[str]:
+    """The feed route ids a request's route may be, for its alerts when the
+    feeds say nothing of its trip: the card's route as the index has it
+    and without each source's prefix (the feeds' alerts are stripped). A
+    route_name request's route is a short name, no route id: the ids the
+    planner found it on (ROUTES), else none (a name matched as an id
+    would take another route's alerts)."""
+    if _by_name(cfg, req):
+        found = req.get(ROUTES) or ()
+        return list(dict.fromkeys(_strip(str(g), entry[0].prefix) for g in found for entry in loaded))
+    raw = str(req.get("route") or "")
+    if not raw:
+        return []
+    return list(dict.fromkeys([raw, *(_strip(raw, entry[0].prefix) for entry in loaded)]))
+
+
 def _answer(
     cfg: FeedConfig, loaded, req: dict[str, Any], now: float, *, strict: bool = False
 ) -> dict[str, Any] | None:
@@ -2744,7 +2789,7 @@ def _answer(
         # the card's stops (a scheduled departure the feed says nothing of).
         raw = str(req.get("trip_id") or "")
         tids = [raw] + [_strip(raw, entry[0].prefix) for entry in loaded] if raw else [""]
-        alerts = trip_alerts(loaded, tids, str(req.get("route") or ""), req.get("stops") or [], now)
+        alerts = trip_alerts(loaded, tids, _request_routes(cfg, loaded, req), req.get("stops") or [], now)
         if not alerts:
             return None
         # alerts_only: nothing else is known, so a card keeps what it had.
@@ -2778,8 +2823,8 @@ def _answer(
             delay = _current_delay(tu, vp if vehicle is not None else None)
             approx = delay is not None
     skipped = board_rel == 1 or dest_rel == 1
-    route_id = (vp.route_id if vp else "") or (tu.route_id if tu else "") or str(req.get("route") or "")
-    alerts = trip_alerts(loaded, tid, route_id, stops, now)
+    route_id = (vp.route_id if vp else "") or (tu.route_id if tu else "")
+    alerts = trip_alerts(loaded, tid, route_id or _request_routes(cfg, loaded, req), stops, now)
     if (
         delay is None and when is None and dest_delay is None and dest_when is None
         and vehicle is None and not canceled and not skipped and not alerts

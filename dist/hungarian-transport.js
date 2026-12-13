@@ -3678,6 +3678,7 @@ var LIVE_ALT_BACK_S = 30 * 60;
 var LIVE_ALT_AHEAD_S = 30 * 60;
 var LIVE_ALTS = 3;
 var alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
+var liveAlertsAfter = (before, got) => got.partial === true ? BkkLib.mergeAlerts(got.alerts, Array.isArray(before) ? before : []) : got.alerts;
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
      Each leg duration is milliseconds. */
@@ -4515,7 +4516,11 @@ register({
       }
       const alerts = Array.isArray(row.alerts) ? row.alerts : [];
       if (!row.rtDelay) {
-        if (row.rtAnswered) row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
+        if (row.rtAnswered) {
+          const hit2 = { timeless: true, alerts };
+          if (row.rtPartial) hit2.partial = true;
+          row.legs.forEach((leg) => out.set(leg, hit2));
+        }
         return;
       }
       const delay = Number(row.delay) || 0;
@@ -4528,6 +4533,7 @@ register({
         arrDelay: Math.max(row.dep + 60, arr) - row.schedArr
       };
       hit.alerts = alerts;
+      if (row.rtPartial) hit.partial = true;
       row.legs.forEach((leg) => out.set(leg, hit));
     });
     return out;
@@ -4593,8 +4599,9 @@ register({
         gone = true;
         break;
       }
-      if (got && Array.isArray(got.alerts) && alertSig(got.alerts) !== alertSig(leg.liveAlerts)) {
-        at.liveAlerts = got.alerts;
+      const liveNext = got && Array.isArray(got.alerts) ? liveAlertsAfter(leg.liveAlerts, got) : null;
+      if (liveNext && alertSig(liveNext) !== alertSig(leg.liveAlerts)) {
+        at.liveAlerts = liveNext;
       }
       const hit = got && !got.timeless ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
@@ -4655,7 +4662,7 @@ register({
     const timesOf = (leg) => {
       const hit = live.get(leg);
       if (hit && hit.gone) return null;
-      if (hit && hit.timeless) return { startMs: leg.startMs, endMs: leg.endMs, alerts: hit.alerts };
+      if (hit && hit.timeless) return { startMs: leg.startMs, endMs: leg.endMs, alerts: hit.alerts, partial: hit.partial };
       return hit || { startMs: leg.startMs, endMs: leg.endMs };
     };
     for (let i = 0; i < timed.legs.length; i++) {
@@ -4687,7 +4694,7 @@ register({
         leg.delay = pickAt.delay;
         leg.arrDelay = pickAt.arrDelay;
       }
-      if (Array.isArray(pickAt.alerts)) leg.liveAlerts = pickAt.alerts;
+      if (Array.isArray(pickAt.alerts)) leg.liveAlerts = liveAlertsAfter(pick.liveAlerts, pickAt);
       const dep = Math.round(leg.startMs / 1e3);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
@@ -8958,6 +8965,7 @@ register({
     const trips = payload.trips;
     const out = { trips: trips && typeof trips === "object" ? trips : {} };
     if (payload.error) out.error = String(payload.error);
+    if (payload.partial === true) out.partial = true;
     return out;
   },
   /* One service call per feed and set of trips, shared by the cards that
@@ -9070,11 +9078,14 @@ register({
   /* Copy one answer onto its row. True when something changed. */
   /* A row's alerts from the realtime feeds (src 'rt') replaced by this
      answer's, none too: a withdrawn or reworded one does not stay. The
-     other sources' are kept. True when they changed. */
+     other sources' are kept, and the row's own realtime ones too after a
+     partial answer (row.rtPartial: a failed feed's alerts are missing
+     from it, not withdrawn). True when they changed. */
   _rtSetAlerts(row, list, now) {
     const before = Array.isArray(row.alerts) ? row.alerts : [];
     const kept = before.filter((a) => a && a.src !== "rt");
-    const next = BkkLib.mergeAlerts(kept, BkkLib.rtAlerts(list, now));
+    const fresh = BkkLib.rtAlerts(list, now);
+    const next = row.rtPartial ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === "rt")) : BkkLib.mergeAlerts(kept, fresh);
     if (!next.length && !before.length) return false;
     if (JSON.stringify(next) === JSON.stringify(before)) return false;
     row.alerts = next;
@@ -9158,8 +9169,10 @@ register({
       const answered = !out.error && !out.noFeed;
       group.rows.forEach((row, key) => {
         if (answered) row.rtAnswered = true;
+        row.rtPartial = answered && out.partial === true;
         const hit = out.trips[key];
         if (answered && !hit) {
+          if (row.rtPartial) return;
           if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
           return;
         }
