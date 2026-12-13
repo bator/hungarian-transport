@@ -281,8 +281,7 @@ its mavplusz.hu fallback answers as it does for the cards. A very busy stop's
 board ends after about 60 departures, so with a far look-ahead its last rows
 may be missing.
 
-**City networks mavplusz.hu does not carry** (Székesfehérvár, Hódmezővásárhely,
-Budaörs, Dombóvár, Kiskunhalas, Várpalota and the Kecskemét narrow-gauge
+**City networks mavplusz.hu does not carry** (Hódmezővásárhely, Budaörs, Dombóvár, Kiskunhalas, Várpalota and the Kecskemét narrow-gauge
 railway, marked *timetable* in the list): the sensor reads the city
 timetable the cards use, kept current by the weekly timetables. Name the
 stops as the departure card's editor lists them (`Autóbusz-állomás`,

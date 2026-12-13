@@ -769,7 +769,7 @@ register({
   },
   /* The realtime service's alerts of one trip (realtime.py _alerts_json). */
   rtAlerts(list, nowSec) {
-    return (Array.isArray(list) ? list : []).map((a, i) => BkkLib.normAlert(a, `rt${i}`)).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+    return (Array.isArray(list) ? list : []).map((a) => BkkLib.normAlert(a)).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
   },
   /* MOTIS alerts (a leg's or a stop's Alert): headerText,
      descriptionText, url, impactPeriod / communicationPeriod
@@ -791,8 +791,8 @@ register({
         header: a.headerText || "",
         description: a.descriptionText || "",
         url: a.url,
-        start: when(period.start),
-        end: when(period.end)
+        start: period.start,
+        end: period.end
       });
     }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
   },
@@ -3662,7 +3662,7 @@ var LIVE_AHEAD_S = 3 * 3600;
 var LIVE_ALT_BACK_S = 30 * 60;
 var LIVE_ALT_AHEAD_S = 30 * 60;
 var LIVE_ALTS = 3;
-var alertSig = (list) => (Array.isArray(list) ? list : []).map((a) => a && (a.id || JSON.stringify(a.header)) || "").join("\n");
+var alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
      Each leg duration is milliseconds. */
@@ -4498,9 +4498,9 @@ register({
         row.legs.forEach((leg) => out.set(leg, gone));
         return;
       }
-      const alerts = Array.isArray(row.alerts) && row.alerts.length ? row.alerts : null;
+      const alerts = Array.isArray(row.alerts) ? row.alerts : [];
       if (!row.rtDelay) {
-        if (alerts) row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
+        row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
         return;
       }
       const delay = Number(row.delay) || 0;
@@ -4512,7 +4512,7 @@ register({
         delay,
         arrDelay: Math.max(row.dep + 60, arr) - row.schedArr
       };
-      if (alerts) hit.alerts = alerts;
+      hit.alerts = alerts;
       row.legs.forEach((leg) => out.set(leg, hit));
     });
     return out;
@@ -4578,9 +4578,8 @@ register({
         gone = true;
         break;
       }
-      if (got && got.alerts) {
-        const merged = BkkLib.mergeAlerts(leg.alerts, got.alerts);
-        if (alertSig(merged) !== alertSig(leg.alerts)) at.alerts = merged;
+      if (got && Array.isArray(got.alerts) && alertSig(got.alerts) !== alertSig(leg.liveAlerts)) {
+        at.liveAlerts = got.alerts;
       }
       const hit = got && !got.timeless ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
@@ -4612,7 +4611,7 @@ register({
     }
     legs.forEach((leg, i) => {
       Object.keys(out[i]).forEach((k) => {
-        if (k === "alerts" || leg[k] !== out[i][k]) moved = true;
+        if (k === "liveAlerts" || leg[k] !== out[i][k]) moved = true;
       });
     });
     if (!moved) return null;
@@ -4673,7 +4672,7 @@ register({
         leg.delay = pickAt.delay;
         leg.arrDelay = pickAt.arrDelay;
       }
-      if (pickAt.alerts) leg.alerts = BkkLib.mergeAlerts(leg.alerts, pickAt.alerts);
+      if (Array.isArray(pickAt.alerts)) leg.liveAlerts = pickAt.alerts;
       const dep = Math.round(leg.startMs / 1e3);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
@@ -13941,7 +13940,7 @@ var BKKPlannerCard = class extends BKKHopCard {
   _legAlertsHtml(leg, lang) {
     const esc = BkkLib.esc;
     const now = Date.now() / 1e3;
-    const alerts = (Array.isArray(leg && leg.alerts) ? leg.alerts : []).filter((a) => BkkLib.alertActive(a, now));
+    const alerts = BkkLib.mergeAlerts(leg && leg.alerts, leg && leg.liveAlerts).filter((a) => BkkLib.alertActive(a, now));
     alerts.forEach((a) => {
       const end = Number(a.end) || 0;
       if (end > now && (!this._alertEdge || end < this._alertEdge)) this._alertEdge = end;

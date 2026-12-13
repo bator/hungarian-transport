@@ -107,7 +107,8 @@ register({
   /* The realtime service's alerts of one trip (realtime.py _alerts_json). */
   rtAlerts(list, nowSec) {
     return (Array.isArray(list) ? list : [])
-      .map((a, i) => BkkLib.normAlert(a, `rt${i}`))
+      /* No id of its own: its texts are (rt0 of two rows would be one). */
+      .map((a) => BkkLib.normAlert(a))
       .filter((a) => a && BkkLib.alertActive(a, nowSec))
       .slice(0, MAX_ROW_ALERTS);
   },
@@ -137,8 +138,8 @@ register({
         header: a.headerText || '',
         description: a.descriptionText || '',
         url: a.url,
-        start: when(period.start),
-        end: when(period.end),
+        start: period.start,
+        end: period.end,
       });
     }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
   },

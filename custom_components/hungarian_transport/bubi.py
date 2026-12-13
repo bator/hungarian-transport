@@ -54,6 +54,8 @@ SCAN_INTERVAL = timedelta(seconds=60)
 # Station names and places, vehicle types: read again after so long.
 INFO_TTL = 3600
 STATUS_TTL = 45
+# A failed request is not repeated for the other stations this long.
+FAIL_HOLD = 30
 FETCH_TIMEOUT = 15
 MAX_BYTES = 4 * 1024 * 1024
 MAX_STATIONS = 2000
@@ -197,6 +199,10 @@ class GbfsClient:
         self._info_at: float | None = None
         self._status: dict[str, dict[str, Any]] = {}
         self._status_at: float | None = None
+        # After a failed request, until when every station gets that error
+        # again without asking (one outage, one request per FAIL_HOLD).
+        self._failed_until = 0.0
+        self._failure: GbfsError | None = None
 
     async def _get(self, url: str) -> Any:
         try:
@@ -240,21 +246,39 @@ class GbfsClient:
                 _LOGGER.debug("MOL Bubi vehicle types not read: %s", err)
         self._urls, self._info, self._electric, self._info_at = urls, info, electric, now
 
+    def _held(self) -> None:
+        if self._failure is not None and self._clock() < self._failed_until:
+            raise GbfsError(str(self._failure))
+
+    def _failed(self, err: GbfsError) -> None:
+        self._failure = err
+        self._failed_until = self._clock() + FAIL_HOLD
+
     async def known(self) -> dict[str, dict[str, Any]]:
         """station_id -> its information (names, places)."""
         async with self._lock:
-            await self._refresh_info()
+            self._held()
+            try:
+                await self._refresh_info()
+            except GbfsError as err:
+                self._failed(err)
+                raise
             return self._info
 
     async def station(self, station_id: str) -> dict[str, Any] | None:
         """A station's information and status, or None when the feed has
         no such station now."""
         async with self._lock:
-            await self._refresh_info()
-            now = self._clock()
-            if self._status_at is None or now - self._status_at >= STATUS_TTL:
-                self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
-                self._status_at = now
+            self._held()
+            try:
+                await self._refresh_info()
+                now = self._clock()
+                if self._status_at is None or now - self._status_at >= STATUS_TTL:
+                    self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
+                    self._status_at = now
+            except GbfsError as err:
+                self._failed(err)
+                raise
             info = self._info.get(station_id)
             status = self._status.get(station_id)
         if info is None or status is None:

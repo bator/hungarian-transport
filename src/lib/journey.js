@@ -13,9 +13,9 @@ const LIVE_AHEAD_S = 3 * 3600;
 const LIVE_ALT_BACK_S = 30 * 60;
 const LIVE_ALT_AHEAD_S = 30 * 60;
 const LIVE_ALTS = 3;
-/* The ids (or headers) of a list of alerts: whether a ride's changed. */
-const alertSig = (list) => (Array.isArray(list) ? list : [])
-  .map((a) => (a && (a.id || JSON.stringify(a.header))) || '').join('\n');
+/* A list of alerts as one string: whether a ride's changed (an alert
+   reworded under its id too). */
+const alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
 
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
@@ -885,11 +885,12 @@ register({
         row.legs.forEach((leg) => out.set(leg, gone));
         return;
       }
-      /* The feed's alerts of the ride ride along; one with alerts and no
-         delay keeps its timetable times (timeless). */
-      const alerts = Array.isArray(row.alerts) && row.alerts.length ? row.alerts : null;
+      /* The feed's alerts of the ride, this answer's whole list (none
+         too: a withdrawn one goes); one without a delay keeps its
+         timetable times (timeless). */
+      const alerts = Array.isArray(row.alerts) ? row.alerts : [];
       if (!row.rtDelay) {
-        if (alerts) row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
+        row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
         return;
       }
       const delay = Number(row.delay) || 0;
@@ -908,7 +909,7 @@ register({
         delay,
         arrDelay: Math.max(row.dep + 60, arr) - row.schedArr,
       };
-      if (alerts) hit.alerts = alerts;
+      hit.alerts = alerts;
       row.legs.forEach((leg) => out.set(leg, hit));
     });
     return out;
@@ -972,9 +973,10 @@ register({
       }
       const got = leg.live ? live.get(leg) : null;
       if (got && got.gone) { gone = true; break; }
-      if (got && got.alerts) {
-        const merged = BkkLib.mergeAlerts(leg.alerts, got.alerts);
-        if (alertSig(merged) !== alertSig(leg.alerts)) at.alerts = merged;
+      /* liveAlerts: the feeds' own, replaced by each answer; leg.alerts
+         (Transitous') are left alone. */
+      if (got && Array.isArray(got.alerts) && alertSig(got.alerts) !== alertSig(leg.liveAlerts)) {
+        at.liveAlerts = got.alerts;
       }
       const hit = got && !got.timeless ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
@@ -1004,8 +1006,8 @@ register({
     }
     legs.forEach((leg, i) => {
       Object.keys(out[i]).forEach((k) => {
-        /* at.alerts is set only when they changed. */
-        if (k === 'alerts' || leg[k] !== out[i][k]) moved = true;
+        /* at.liveAlerts is set only when they changed. */
+        if (k === 'liveAlerts' || leg[k] !== out[i][k]) moved = true;
       });
     });
     if (!moved) return null;
@@ -1067,7 +1069,7 @@ register({
         leg.delay = pickAt.delay;
         leg.arrDelay = pickAt.arrDelay;
       }
-      if (pickAt.alerts) leg.alerts = BkkLib.mergeAlerts(leg.alerts, pickAt.alerts);
+      if (Array.isArray(pickAt.alerts)) leg.liveAlerts = pickAt.alerts;
       const dep = Math.round(leg.startMs / 1000);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
