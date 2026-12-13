@@ -1,6 +1,7 @@
 import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
+import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { addMapTiles } from './lib/map-tiles.js';

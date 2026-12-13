@@ -1,3 +1,4 @@
+import './alerts.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* GTFS-Realtime delays and vehicle positions from the integration's
