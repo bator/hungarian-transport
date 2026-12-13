@@ -80,6 +80,9 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     if (prev.travel == null && row.travel != null) prev.travel = row.travel;
     if (row.wheelchair) prev.wheelchair = true;
     if (row.bikesAllowed) prev.bikesAllowed = true;
+    if (Array.isArray(row.alerts) && row.alerts.length) {
+      prev.alerts = BkkLib.mergeAlerts(prev.alerts, row.alerts);
+    }
   };
   const minuteOf = (row) => Math.round(Number((row && (row.sched || row.dep)) || 0) / 60);
   const numberKey = (number) => {
@@ -371,6 +374,7 @@ register({
       stopDistancePercent: r.stopDistancePercent,
       canceled,
       skipped,
+      alerts: Array.isArray(r.alerts) ? r.alerts : [],
     };
   },
 });

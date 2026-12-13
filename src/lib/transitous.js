@@ -554,6 +554,9 @@ register({
         travel,
         motisLive: !!leg.realTime,
         shape: BkkLib.decodePolyline(leg.legGeometry),
+        /* MOTIS (API v6) alerts of the ride and of its boarding stop. */
+        alerts: BkkLib.mergeAlerts(BkkLib.motisAlerts(leg.alerts),
+          BkkLib.motisAlerts(fromStop.alerts)),
       };
       BkkLib.applyRailBadge(row);
       out.push(row);
@@ -1080,6 +1083,9 @@ register({
         fromLon: Number.isFinite(fromLon) ? fromLon : undefined,
         toLat: Number.isFinite(toLat) ? toLat : undefined,
         toLon: Number.isFinite(toLon) ? toLon : undefined,
+        /* The ride's alerts and those of its stops (MOTIS API v6). */
+        alerts: walk ? [] : BkkLib.mergeAlerts(BkkLib.motisAlerts(leg.alerts),
+          BkkLib.motisAlerts(from.alerts), BkkLib.motisAlerts(to.alerts)),
       };
       if (!walk) {
         /* The rail default stands in for a missing colour on trains only; a

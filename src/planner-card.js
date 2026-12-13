@@ -464,7 +464,8 @@ export class BKKPlannerCard extends BKKHopCard {
         + `<div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>`
         + `<span class="tl-head">${esc(leg.headsign || leg.to || '')}</span>`
         + `<span class="tl-min">${esc(t(lang, 'plannerRide', leg.minutes))}</span></div>`
-        + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}</div></div></li>`);
+        + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}</div>`
+        + `${this._legAlertsHtml(leg, lang)}</div></li>`);
     });
     const last = legs[legs.length - 1];
     if (last) {
@@ -472,6 +473,24 @@ export class BKKPlannerCard extends BKKHopCard {
         + `<div class="tl-b"><div class="tl-stop">${esc(last.to || '')}</div></div></li>`);
     }
     return `<ol class="tl">${items.join('')}</ol>`;
+  }
+
+  /* A ride's disruptions (alerts.js, from Transitous): each header, its
+     description as the tooltip, linked where the source gives a link. */
+  _legAlertsHtml(leg, lang) {
+    const esc = BkkLib.esc;
+    const alerts = Array.isArray(leg && leg.alerts) ? leg.alerts : [];
+    if (!alerts.length) return '';
+    const items = alerts.map((a) => {
+      const head = BkkLib.alertText(a, lang);
+      const desc = BkkLib.alertText(a, lang, 'desc');
+      const tip = desc && desc !== head ? ` title="${esc(desc)}"` : '';
+      const text = a.url
+        ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>`
+        : esc(head);
+      return `<li${tip}>\u26a0 ${text}</li>`;
+    }).join('');
+    return `<ul class="tl-alerts" aria-label="${esc(t(lang, 'legAlerts', alerts.length))}">${items}</ul>`;
   }
 
   /* The rides of a journey as badges for its table row; a walk-only trip
@@ -1328,6 +1347,11 @@ ${this._stopPinCss()}
       .tl .tl-stop { font-weight: 700; overflow-wrap: anywhere; }
       .tl .tl-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
       .tl .tl-head { flex: 1 1 auto; min-width: 0; color: var(--secondary-text-color); }
+      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 3px 6px; border-radius: 3px;
+        font-size: 12px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
+        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+      .tl .tl-alerts a { color: inherit; }
       .tl .tl-min { font-weight: 700; font-size: 13px; }
       .tl .tl-off { font-size: 12px; color: var(--secondary-text-color); }
     `;

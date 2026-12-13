@@ -811,6 +811,9 @@ register({
             model: veh.model || '',
             vehicleStatus: veh.status || '',
             stopDistancePercent: veh.stopDistancePercent,
+            /* FUTÁR's disruptions of this departure and of the stop. */
+            alerts: BkkLib.futarAlerts(refs,
+              (st.alertIds || []).concat(entry.alertIds || []), now),
           });
         });
       });

@@ -680,6 +680,124 @@ register({
   }
 });
 
+// src/lib/alerts.js
+var MAX_ROW_ALERTS = 4;
+var MAX_TEXT = 600;
+var clip = (s) => {
+  const text = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
+};
+var translations = (value) => {
+  if (value == null) return {};
+  if (typeof value === "string") return value.trim() ? { "": clip(value) } : {};
+  const src = value && typeof value.translations === "object" && value.translations || value;
+  const out = {};
+  Object.keys(src || {}).forEach((lang) => {
+    const text = clip(src[lang]);
+    if (text) out[String(lang).toLowerCase().slice(0, 2)] = text;
+  });
+  return out;
+};
+var secs = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n >= 1e11 ? Math.floor(n / 1e3) : Math.floor(n);
+};
+register({
+  /* One alert in the common shape, or null when it says nothing. */
+  normAlert(raw, fallbackId) {
+    if (!raw || typeof raw !== "object") return null;
+    const header = translations(raw.header != null ? raw.header : raw.headerText);
+    const desc = translations(raw.description != null ? raw.description : raw.desc != null ? raw.desc : raw.descriptionText);
+    if (!Object.keys(header).length && !Object.keys(desc).length) return null;
+    const urlText = typeof raw.url === "string" ? raw.url : Object.values(translations(raw.url))[0] || "";
+    const url = /^https:\/\//i.test(urlText) ? urlText : "";
+    const id = String(raw.id || fallbackId || "");
+    return {
+      id: id || `${Object.values(header)[0] || ""}|${Object.values(desc)[0] || ""}`.slice(0, 120),
+      header,
+      desc,
+      url,
+      start: secs(raw.start),
+      end: secs(raw.end)
+    };
+  },
+  /* An alert in force at `nowSec` (no period: always). */
+  alertActive(alert, nowSec) {
+    if (!alert) return false;
+    const now = Number(nowSec) || Math.floor(Date.now() / 1e3);
+    if (alert.start && now < alert.start) return false;
+    if (alert.end && now > alert.end) return false;
+    return true;
+  },
+  /* The text of an alert's header (or description) in `lang`, else in the
+     other language, else whatever it has. */
+  alertText(alert, lang, part) {
+    const map = alert && alert[part || "header"] || {};
+    const want = lang === "en" ? ["en", "hu", ""] : ["hu", "", "en"];
+    for (let i = 0; i < want.length; i++) {
+      if (map[want[i]]) return map[want[i]];
+    }
+    const any = Object.values(map)[0];
+    return any || (part ? "" : BkkLib.alertText(alert, lang, "desc"));
+  },
+  /* Distinct alerts of several lists (by id), the order kept. */
+  mergeAlerts(...lists) {
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    lists.forEach((list) => {
+      (Array.isArray(list) ? list : []).forEach((a) => {
+        if (!a || !a.id || seen.has(a.id)) return;
+        seen.add(a.id);
+        out.push(a);
+      });
+    });
+    return out;
+  },
+  /* FUTÁR's references.alerts named by `ids`, in force now. */
+  futarAlerts(refs, ids, nowSec) {
+    const table = refs && refs.alerts || {};
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    (Array.isArray(ids) ? ids : []).forEach((id) => {
+      if (!id || seen.has(id) || out.length >= MAX_ROW_ALERTS) return;
+      seen.add(id);
+      const alert = BkkLib.normAlert(table[id], id);
+      if (alert && BkkLib.alertActive(alert, nowSec)) out.push(alert);
+    });
+    return out;
+  },
+  /* The realtime service's alerts of one trip (realtime.py _alerts_json). */
+  rtAlerts(list, nowSec) {
+    return (Array.isArray(list) ? list : []).map((a, i) => BkkLib.normAlert(a, `rt${i}`)).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+  },
+  /* MOTIS alerts (a leg's or a stop's Alert): headerText,
+     descriptionText, url, impactPeriod / communicationPeriod
+     [{ start, end }] as ISO times; no id or language of their own. */
+  motisAlerts(list, nowSec) {
+    return (Array.isArray(list) ? list : []).map((a) => {
+      if (!a || typeof a !== "object") return null;
+      const period = Array.isArray(a.impactPeriod) && a.impactPeriod[0] || Array.isArray(a.communicationPeriod) && a.communicationPeriod[0] || {};
+      const when = (iso) => {
+        const ms = iso ? Date.parse(iso) : NaN;
+        return Number.isFinite(ms) ? ms / 1e3 : 0;
+      };
+      return BkkLib.normAlert({
+        id: "",
+        header: a.headerText || "",
+        description: a.descriptionText || "",
+        url: a.url,
+        start: when(period.start),
+        end: when(period.end)
+      });
+    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+  },
+  /* The distinct alerts of the rows shown (a card's banner). */
+  rowsAlerts(rows) {
+    return BkkLib.mergeAlerts(...(rows || []).map((r) => r && r.alerts));
+  }
+});
+
 // src/retired-cities.js
 var RETIRED_CITIES = {
   "szekesfehervar": {
@@ -1669,6 +1787,9 @@ var I18N = {
     cardLoading: "Betöltés…",
     tipWheelchair: "Akadálymentes, alacsonypadlós jármű",
     tipBike: "Kerékpár szállítható",
+    alertsLabel: "Forgalmi változások",
+    alertsMore: (n) => `+${n} további forgalmi változás`,
+    legAlerts: (n) => `${n} forgalmi változás ezen a szakaszon`,
     tipBooking: "Helyjegy váltása kötelező",
     tipBookingFreeSection: "a kijelölt belföldi szakaszon 2. osztályon helyjegy nélkül is",
     tipNationalPass: "Országbérlettel igénybe vehető",
@@ -1886,6 +2007,9 @@ var I18N = {
     cardLoading: "Loading…",
     tipWheelchair: "Wheelchair accessible, low-floor vehicle",
     tipBike: "Bikes allowed",
+    alertsLabel: "Service changes",
+    alertsMore: (n) => `+${n} more service ${n === 1 ? "change" : "changes"}`,
+    legAlerts: (n) => `${n} service ${n === 1 ? "change" : "changes"} on this leg`,
     tipBooking: "Seat reservation required",
     tipBookingFreeSection: "not needed in 2nd class on the marked domestic section",
     tipNationalPass: "Valid with the national pass (Országbérlet)",
@@ -2853,7 +2977,12 @@ register({
         trainNumber,
         travel,
         motisLive: !!leg.realTime,
-        shape: BkkLib.decodePolyline(leg.legGeometry)
+        shape: BkkLib.decodePolyline(leg.legGeometry),
+        /* MOTIS (API v6) alerts of the ride and of its boarding stop. */
+        alerts: BkkLib.mergeAlerts(
+          BkkLib.motisAlerts(leg.alerts),
+          BkkLib.motisAlerts(fromStop.alerts)
+        )
       };
       BkkLib.applyRailBadge(row);
       out.push(row);
@@ -3359,7 +3488,13 @@ register({
         fromLat: Number.isFinite(fromLat) ? fromLat : void 0,
         fromLon: Number.isFinite(fromLon) ? fromLon : void 0,
         toLat: Number.isFinite(toLat) ? toLat : void 0,
-        toLon: Number.isFinite(toLon) ? toLon : void 0
+        toLon: Number.isFinite(toLon) ? toLon : void 0,
+        /* The ride's alerts and those of its stops (MOTIS API v6). */
+        alerts: walk ? [] : BkkLib.mergeAlerts(
+          BkkLib.motisAlerts(leg.alerts),
+          BkkLib.motisAlerts(from.alerts),
+          BkkLib.motisAlerts(to.alerts)
+        )
       };
       if (!walk) {
         const rail = BkkLib.motisRailMode(leg.mode);
@@ -8046,7 +8181,13 @@ register({
               licensePlate: veh.licensePlate || "",
               model: veh.model || "",
               vehicleStatus: veh.status || "",
-              stopDistancePercent: veh.stopDistancePercent
+              stopDistancePercent: veh.stopDistancePercent,
+              /* FUTÁR's disruptions of this departure and of the stop. */
+              alerts: BkkLib.futarAlerts(
+                refs,
+                (st.alertIds || []).concat(entry.alertIds || []),
+                now
+              )
             });
           });
         });
@@ -8832,6 +8973,11 @@ register({
     if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
     row.rtCanceled = canceled;
     row.rtSkipped = skipped;
+    if (Array.isArray(hit.alerts) && hit.alerts.length) {
+      const before = (row.alerts || []).length;
+      row.alerts = BkkLib.mergeAlerts(row.alerts, BkkLib.rtAlerts(hit.alerts, now));
+      if (row.alerts.length !== before) changed = true;
+    }
     const keys = BkkLib._rtFlagKeys(row, ctx);
     if (keys) {
       BkkLib._rtFlagSet(keys.cancel, canceled, now * 1e3);
@@ -9172,6 +9318,9 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     if (prev.travel == null && row.travel != null) prev.travel = row.travel;
     if (row.wheelchair) prev.wheelchair = true;
     if (row.bikesAllowed) prev.bikesAllowed = true;
+    if (Array.isArray(row.alerts) && row.alerts.length) {
+      prev.alerts = BkkLib.mergeAlerts(prev.alerts, row.alerts);
+    }
   };
   const minuteOf = (row) => Math.round(Number(row && (row.sched || row.dep) || 0) / 60);
   const numberKey = (number) => {
@@ -9420,7 +9569,8 @@ register({
       vehicleStatus: r.vehicleStatus || "",
       stopDistancePercent: r.stopDistancePercent,
       canceled,
-      skipped
+      skipped,
+      alerts: Array.isArray(r.alerts) ? r.alerts : []
     };
   }
 });
@@ -11673,6 +11823,7 @@ var NARROW_ROWS_PX = 440;
 var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
 var MAP_AT_STOP_M = 50;
+var MAX_BANNER_ALERTS = 2;
 var HEAD_BADGES_MAX = 4;
 var BKKHopCard = class extends HTMLElement {
   constructor() {
@@ -12123,6 +12274,15 @@ var BKKHopCard = class extends HTMLElement {
       .pictos { display: inline-flex; gap: 4px; align-items: center; }
       .picto { position: relative; font-size: 11px; line-height: 1.2; cursor: help; }
       .picto.booking { color: #c0392b; font-weight: 800; font-size: 13px; }
+      .picto.alert { color: var(--warning-color, #e6a100); font-size: 12px; }
+      ul.alerts { list-style: none; margin: 0 0 6px; padding: 6px 8px; border-radius: 4px;
+        font-size: 12px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
+        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+      ul.alerts li + li { margin-top: 3px; }
+      ul.alerts .alert-icon { color: var(--warning-color, #e6a100); }
+      ul.alerts a { color: inherit; }
+      ul.alerts .alert-more { color: var(--secondary-text-color); }
       .picto.pass {
         padding: 0 3px; border-radius: 2px; background: #2e7d32; color: #fff;
         font-size: 10px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.45;
@@ -12264,7 +12424,7 @@ var BKKHopCard = class extends HTMLElement {
     this._shownRows = rows;
     let html;
     if (rows.length) {
-      html = `<table><tbody>${rows.map((r, i) => this._rowHtml(r, lang, i)).join("")}</tbody></table>`;
+      html = `${this._alertsHtml(rows, lang)}<table><tbody>${rows.map((r, i) => this._rowHtml(r, lang, i)).join("")}</tbody></table>`;
     } else {
       const msg = this._emptyBodyMessage(lang, cfg);
       html = msg ? `<div class="msg">${BkkLib.esc(msg)}</div>` : "";
@@ -12314,6 +12474,24 @@ var BKKHopCard = class extends HTMLElement {
     const fg = hex(row.textcolor, "#fff");
     return `background:${bg};color:${fg}`;
   }
+  /* The disruptions of the rows shown (alerts.js), above the rows: the
+     first MAX_BANNER_ALERTS headers, their descriptions as tooltips, a link
+     where the source gives one, and how many more there are. */
+  _alertsHtml(rows, lang) {
+    const esc = BkkLib.esc;
+    const all = BkkLib.rowsAlerts(rows);
+    if (!all.length) return "";
+    const shown = all.slice(0, MAX_BANNER_ALERTS);
+    const items = shown.map((a) => {
+      const head = BkkLib.alertText(a, lang);
+      const desc = BkkLib.alertText(a, lang, "desc");
+      const tip = desc && desc !== head ? ` title="${esc(desc)}"` : "";
+      const text = a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>` : esc(head);
+      return `<li${tip}><span class="alert-icon" aria-hidden="true">⚠</span> ${text}</li>`;
+    });
+    const more = all.length > shown.length ? `<li class="alert-more">${esc(t(lang, "alertsMore", all.length - shown.length))}</li>` : "";
+    return `<ul class="alerts" role="note" aria-label="${esc(t(lang, "alertsLabel"))}">${items.join("")}${more}</ul>`;
+  }
   _picto(glyph, tip, cls) {
     const extra = cls ? ` ${cls}` : "";
     return `<span class="picto${extra}" tabindex="0" role="img" aria-label="${BkkLib.esc(tip)}" data-tip="${BkkLib.esc(tip)}">${BkkLib.esc(glyph)}</span>`;
@@ -12350,6 +12528,9 @@ var BKKHopCard = class extends HTMLElement {
     const pictos = [];
     if (r.wheelchair) pictos.push(this._picto("♿", t(lang, "tipWheelchair")));
     if (r.bikesAllowed) pictos.push(this._picto("🚲", t(lang, "tipBike")));
+    if (Array.isArray(r.alerts) && r.alerts.length) {
+      pictos.push(this._picto("⚠", r.alerts.map((a) => BkkLib.alertText(a, lang)).join(" · "), "alert"));
+    }
     if (r.booking) {
       const tip2 = r.reservationFreeSection ? `${t(lang, "tipBooking")} · ${t(lang, "tipBookingFreeSection")}` : t(lang, "tipBooking");
       pictos.push(this._picto("H", tip2, "booking"));
@@ -13647,13 +13828,28 @@ var BKKPlannerCard = class extends BKKHopCard {
       const dep = liveAt(leg.delay);
       const arr = liveAt(leg.arrDelay);
       const tipAttr = (x) => x.tip ? ` title="${esc(x.tip)}"` : "";
-      items.push(`<li class="tl-ride" style="--c:${esc(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-stop">${esc(leg.from || "")}</div><div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || "?")}</span><span class="tl-head">${esc(leg.headsign || leg.to || "")}</span><span class="tl-min">${esc(t(lang, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || "")}</div></div></li>`);
+      items.push(`<li class="tl-ride" style="--c:${esc(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-stop">${esc(leg.from || "")}</div><div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || "?")}</span><span class="tl-head">${esc(leg.headsign || leg.to || "")}</span><span class="tl-min">${esc(t(lang, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || "")}</div>${this._legAlertsHtml(leg, lang)}</div></li>`);
     });
     const last = legs[legs.length - 1];
     if (last) {
       items.push(`<li class="tl-end"><span class="tl-t">${esc(this._fmtClock(journey.endMs || last.endMs))}</span><div class="tl-b"><div class="tl-stop">${esc(last.to || "")}</div></div></li>`);
     }
     return `<ol class="tl">${items.join("")}</ol>`;
+  }
+  /* A ride's disruptions (alerts.js, from Transitous): each header, its
+     description as the tooltip, linked where the source gives a link. */
+  _legAlertsHtml(leg, lang) {
+    const esc = BkkLib.esc;
+    const alerts = Array.isArray(leg && leg.alerts) ? leg.alerts : [];
+    if (!alerts.length) return "";
+    const items = alerts.map((a) => {
+      const head = BkkLib.alertText(a, lang);
+      const desc = BkkLib.alertText(a, lang, "desc");
+      const tip = desc && desc !== head ? ` title="${esc(desc)}"` : "";
+      const text = a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>` : esc(head);
+      return `<li${tip}>⚠ ${text}</li>`;
+    }).join("");
+    return `<ul class="tl-alerts" aria-label="${esc(t(lang, "legAlerts", alerts.length))}">${items}</ul>`;
   }
   /* The rides of a journey as badges for its table row; a walk-only trip
      shows its walk. */
@@ -14434,6 +14630,11 @@ ${this._stopPinCss()}
       .tl .tl-stop { font-weight: 700; overflow-wrap: anywhere; }
       .tl .tl-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
       .tl .tl-head { flex: 1 1 auto; min-width: 0; color: var(--secondary-text-color); }
+      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 3px 6px; border-radius: 3px;
+        font-size: 12px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
+        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+      .tl .tl-alerts a { color: inherit; }
       .tl .tl-min { font-weight: 700; font-size: 13px; }
       .tl .tl-off { font-size: 12px; color: var(--secondary-text-color); }
     `;

@@ -1,0 +1,140 @@
+import { BkkLib, register } from '../lib/core.js';
+
+/* Service alerts (disruptions) on departure rows and planner legs, from
+   three sources, all brought to one shape:
+     { id, header: { hu, en, '': any }, desc: { … }, url, start, end }
+   (start and end in epoch seconds, 0 when open).
+   - BKK FUTÁR: references.alerts by the ids a stop time (alertIds) or the
+     board's entry lists (futarAlerts);
+   - GTFS-Realtime Alert entities, as the integration's realtime service
+     answers them per trip (realtime.py, rtAlerts);
+   - Transitous (MOTIS) alerts on a leg or a stop (motisAlerts).
+   A row keeps at most MAX_ROW_ALERTS; the card shows the distinct ones. */
+const MAX_ROW_ALERTS = 4;
+const MAX_TEXT = 600;
+
+const clip = (s) => {
+  const text = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
+};
+
+/* {hu, en} out of FUTÁR's { translations: { hu, en } }, a plain string, or
+   an already mapped object. */
+const translations = (value) => {
+  if (value == null) return {};
+  if (typeof value === 'string') return value.trim() ? { '': clip(value) } : {};
+  const src = (value && typeof value.translations === 'object' && value.translations) || value;
+  const out = {};
+  Object.keys(src || {}).forEach((lang) => {
+    const text = clip(src[lang]);
+    if (text) out[String(lang).toLowerCase().slice(0, 2)] = text;
+  });
+  return out;
+};
+
+const secs = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n >= 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+};
+
+register({
+  /* One alert in the common shape, or null when it says nothing. */
+  normAlert(raw, fallbackId) {
+    if (!raw || typeof raw !== 'object') return null;
+    const header = translations(raw.header != null ? raw.header : raw.headerText);
+    const desc = translations(raw.description != null ? raw.description
+      : (raw.desc != null ? raw.desc : raw.descriptionText));
+    if (!Object.keys(header).length && !Object.keys(desc).length) return null;
+    const urlText = typeof raw.url === 'string' ? raw.url
+      : (Object.values(translations(raw.url))[0] || '');
+    const url = /^https:\/\//i.test(urlText) ? urlText : '';
+    const id = String(raw.id || fallbackId || '');
+    return {
+      id: id || `${Object.values(header)[0] || ''}|${Object.values(desc)[0] || ''}`.slice(0, 120),
+      header,
+      desc,
+      url,
+      start: secs(raw.start),
+      end: secs(raw.end),
+    };
+  },
+  /* An alert in force at `nowSec` (no period: always). */
+  alertActive(alert, nowSec) {
+    if (!alert) return false;
+    const now = Number(nowSec) || Math.floor(Date.now() / 1000);
+    if (alert.start && now < alert.start) return false;
+    if (alert.end && now > alert.end) return false;
+    return true;
+  },
+  /* The text of an alert's header (or description) in `lang`, else in the
+     other language, else whatever it has. */
+  alertText(alert, lang, part) {
+    const map = (alert && alert[part || 'header']) || {};
+    const want = lang === 'en' ? ['en', 'hu', ''] : ['hu', '', 'en'];
+    for (let i = 0; i < want.length; i++) {
+      if (map[want[i]]) return map[want[i]];
+    }
+    const any = Object.values(map)[0];
+    return any || (part ? '' : BkkLib.alertText(alert, lang, 'desc'));
+  },
+  /* Distinct alerts of several lists (by id), the order kept. */
+  mergeAlerts(...lists) {
+    const out = [];
+    const seen = new Set();
+    lists.forEach((list) => {
+      (Array.isArray(list) ? list : []).forEach((a) => {
+        if (!a || !a.id || seen.has(a.id)) return;
+        seen.add(a.id);
+        out.push(a);
+      });
+    });
+    return out;
+  },
+  /* FUTÁR's references.alerts named by `ids`, in force now. */
+  futarAlerts(refs, ids, nowSec) {
+    const table = (refs && refs.alerts) || {};
+    const out = [];
+    const seen = new Set();
+    (Array.isArray(ids) ? ids : []).forEach((id) => {
+      if (!id || seen.has(id) || out.length >= MAX_ROW_ALERTS) return;
+      seen.add(id);
+      const alert = BkkLib.normAlert(table[id], id);
+      if (alert && BkkLib.alertActive(alert, nowSec)) out.push(alert);
+    });
+    return out;
+  },
+  /* The realtime service's alerts of one trip (realtime.py _alerts_json). */
+  rtAlerts(list, nowSec) {
+    return (Array.isArray(list) ? list : [])
+      .map((a, i) => BkkLib.normAlert(a, `rt${i}`))
+      .filter((a) => a && BkkLib.alertActive(a, nowSec))
+      .slice(0, MAX_ROW_ALERTS);
+  },
+  /* MOTIS alerts (a leg's or a stop's Alert): headerText,
+     descriptionText, url, impactPeriod / communicationPeriod
+     [{ start, end }] as ISO times; no id or language of their own. */
+  motisAlerts(list, nowSec) {
+    return (Array.isArray(list) ? list : []).map((a) => {
+      if (!a || typeof a !== 'object') return null;
+      const period = (Array.isArray(a.impactPeriod) && a.impactPeriod[0])
+        || (Array.isArray(a.communicationPeriod) && a.communicationPeriod[0]) || {};
+      const when = (iso) => {
+        const ms = iso ? Date.parse(iso) : NaN;
+        return Number.isFinite(ms) ? ms / 1000 : 0;
+      };
+      return BkkLib.normAlert({
+        id: '',
+        header: a.headerText || '',
+        description: a.descriptionText || '',
+        url: a.url,
+        start: when(period.start),
+        end: when(period.end),
+      });
+    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+  },
+  /* The distinct alerts of the rows shown (a card's banner). */
+  rowsAlerts(rows) {
+    return BkkLib.mergeAlerts(...(rows || []).map((r) => r && r.alerts));
+  },
+});

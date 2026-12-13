@@ -173,6 +173,8 @@ def describe(row: Mapping[str, Any]) -> dict[str, Any]:
         "platform": row.get("platform") or None,
         "arrival": _at(row.get("arrival")),
         "travel_time": row.get("travel"),
+        # BKK only: FUTÁR's disruptions of the departure or the stop.
+        "alerts": list(row["alerts"]) if row.get("alerts") else None,
     }
     return {key: value for key, value in out.items() if value is not None}
 
