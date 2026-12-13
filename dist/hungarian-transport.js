@@ -4500,7 +4500,7 @@ register({
       }
       const alerts = Array.isArray(row.alerts) ? row.alerts : [];
       if (!row.rtDelay) {
-        row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
+        if (row.rtAnswered) row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
         return;
       }
       const delay = Number(row.delay) || 0;
@@ -8941,7 +8941,9 @@ register({
     if (!payload || typeof payload !== "object") return null;
     if (payload.error === "rt_no_feed") return { noFeed: true, trips: {} };
     const trips = payload.trips;
-    return { trips: trips && typeof trips === "object" ? trips : {} };
+    const out = { trips: trips && typeof trips === "object" ? trips : {} };
+    if (payload.error) out.error = String(payload.error);
+    return out;
   },
   /* One service call per feed and set of trips, shared by the cards that
      ask the same within RT_CACHE_MS. Null when the call failed. */
@@ -9133,7 +9135,9 @@ register({
       const out = await BkkLib.realtimeFetch(hass, feed, group.trips);
       if (!out) return;
       const nowSec = Math.floor(Date.now() / 1e3);
+      const answered = !out.error && !out.noFeed;
       group.rows.forEach((row, key) => {
+        if (answered) row.rtAnswered = true;
         if (BkkLib.applyRealtimeRow(row, out.trips[key], nowSec, ctx)) changed = true;
       });
     }));
