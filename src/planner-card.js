@@ -492,7 +492,8 @@ export class BKKPlannerCard extends BKKHopCard {
     /* Those in force now: an itinerary kept on screen (a chosen time)
        outlives its alerts. The next end is when the tick paints again. */
     const now = Date.now() / 1000;
-    const alerts = (Array.isArray(leg && leg.alerts) ? leg.alerts : [])
+    /* Transitous' (alerts) and the realtime feeds' (liveAlerts). */
+    const alerts = BkkLib.mergeAlerts(leg && leg.alerts, leg && leg.liveAlerts)
       .filter((a) => BkkLib.alertActive(a, now));
     alerts.forEach((a) => {
       const end = Number(a.end) || 0;

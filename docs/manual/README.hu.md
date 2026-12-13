@@ -299,8 +299,7 @@ Amíg a FUTÁR hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak
 Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
 előretekintésnél az utolsó sorok hiányozhatnak.
 
-**A mavplusz.hu-n nem szereplő városi hálózatok** (Székesfehérvár,
-Hódmezővásárhely, Budaörs, Dombóvár, Kiskunhalas, Várpalota és a Kecskeméti
+**A mavplusz.hu-n nem szereplő városi hálózatok** (Hódmezővásárhely, Budaörs, Dombóvár, Kiskunhalas, Várpalota és a Kecskeméti
 Kisvasút, a listában *menetrend* jelöléssel): a szenzor a kártyák városi
 menetrendjét olvassa, amelyet a heti menetrendfrissítés tart naprakészen. A
 megállókat úgy add meg, ahogy az indulási kártya szerkesztője listázza őket

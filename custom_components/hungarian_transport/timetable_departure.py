@@ -34,7 +34,6 @@ _LOGGER = logging.getLogger(__name__)
 # sensor of theirs reads the timetable. Their labels are
 # selector.departure_feed's in translations/.
 FEEDS: tuple[str, ...] = (
-    "szekesfehervar",
     "hodmezovasarhely",
     "budaors",
     "dombovar",
