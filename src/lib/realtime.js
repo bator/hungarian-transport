@@ -286,6 +286,18 @@ register({
     return canceled || skipped ? { canceled, skipped } : null;
   },
   /* Copy one answer onto its row. True when something changed. */
+  /* A row's alerts from the realtime feeds (src 'rt') replaced by this
+     answer's, none too: a withdrawn or reworded one does not stay. The
+     other sources' are kept. True when they changed. */
+  _rtSetAlerts(row, list, now) {
+    const before = Array.isArray(row.alerts) ? row.alerts : [];
+    const kept = before.filter((a) => a && a.src !== 'rt');
+    const next = BkkLib.mergeAlerts(kept, BkkLib.rtAlerts(list, now));
+    if (!next.length && !before.length) return false;
+    if (JSON.stringify(next) === JSON.stringify(before)) return false;
+    row.alerts = next;
+    return true;
+  },
   applyRealtimeRow(row, hit, nowSec, ctx) {
     if (!row || !hit || typeof hit !== 'object') return false;
     let changed = false;
@@ -293,10 +305,7 @@ register({
     /* No live word on the trip, only the alerts about it, its route or the
        stops: the row keeps its flags and times. */
     if (hit.alerts_only === true) {
-      if (!Array.isArray(hit.alerts) || !hit.alerts.length) return false;
-      const before = (row.alerts || []).length;
-      row.alerts = BkkLib.mergeAlerts(row.alerts, BkkLib.rtAlerts(hit.alerts, now));
-      return row.alerts.length !== before;
+      return BkkLib._rtSetAlerts(row, hit.alerts, now);
     }
     /* Whatever live data the row has (FUTÁR, ELVIRA, the planner board),
        the feed's cancellation and skipped stop are news to it. An answer
@@ -307,12 +316,8 @@ register({
     row.rtCanceled = canceled;
     row.rtSkipped = skipped;
     /* The feed's service alerts of the trip (its route or stops), beside
-       any FUTÁR gave the row. */
-    if (Array.isArray(hit.alerts) && hit.alerts.length) {
-      const before = (row.alerts || []).length;
-      row.alerts = BkkLib.mergeAlerts(row.alerts, BkkLib.rtAlerts(hit.alerts, now));
-      if (row.alerts.length !== before) changed = true;
-    }
+       any FUTÁR or Transitous gave the row. */
+    if (BkkLib._rtSetAlerts(row, hit.alerts, now)) changed = true;
     const keys = BkkLib._rtFlagKeys(row, ctx);
     if (keys) {
       BkkLib._rtFlagSet(keys.cancel, canceled, now * 1000);

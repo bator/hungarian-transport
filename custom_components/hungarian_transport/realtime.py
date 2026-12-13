@@ -361,13 +361,27 @@ class Alert:
             return True
         return False
 
-    def as_json(self) -> dict[str, Any]:
-        start = min((a for a, _b in self.periods if a), default=0)
-        if any(not a for a, _b in self.periods):
-            start = 0
-        end = max((b for _a, b in self.periods if b), default=0)
-        if any(not b for _a, b in self.periods):
-            end = 0
+    def as_json(self, now: float | None = None) -> dict[str, Any]:
+        """start and end of the stretch in force at now (0 = open): the
+        periods joined where they touch or overlap, a gap kept out."""
+        start = end = 0
+        if self.periods and now is not None:
+            spans = sorted(((a or 0), (b or 0)) for a, b in self.periods)
+            for a, b in spans:
+                if (not a or a <= now) and (not b or now <= b):
+                    start, end = a, b
+                    break
+            # Later periods that carry it on (0 = open end).
+            grew = True
+            while grew and end:
+                grew = False
+                for a, b in spans:
+                    if a <= end and (not b or b > end):
+                        end, grew = b, True
+                        break
+        elif self.periods:
+            start = 0 if any(not a for a, _b in self.periods) else min(a for a, _b in self.periods)
+            end = 0 if any(not b for _a, b in self.periods) else max(b for _a, b in self.periods)
         return {
             "id": self.alert_id,
             "header": dict(self.header),
@@ -625,7 +639,7 @@ def trip_alerts(
                 ):
                     continue
                 seen.add(key)
-                out.append(alert.as_json())
+                out.append(alert.as_json(now))
                 if len(out) >= MAX_TRIP_ALERTS:
                     return out
     return out
