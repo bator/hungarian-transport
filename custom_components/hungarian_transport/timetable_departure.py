@@ -43,8 +43,10 @@ FEEDS: tuple[str, ...] = (
 )
 TZ = ZoneInfo("Europe/Budapest")
 INDEX_NAME = "city-index.json.gz"
-# The index compressed is ~1.5 MB; one far larger is not read.
-MAX_INDEX_BYTES = 32 * 1024 * 1024
+# The index compressed is ~1.5 MB; one far larger is not read. The same
+# ceiling as the weekly updater's (weekly_timetables.MAX_INDEX), so an index
+# it installs is one this reads.
+MAX_INDEX_BYTES = 48 * 1024 * 1024
 # Boards kept (one per sensor's stops), the least recently used dropped.
 MAX_BOARDS = 64
 
