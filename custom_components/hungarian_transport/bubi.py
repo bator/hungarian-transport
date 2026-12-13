@@ -74,14 +74,19 @@ class GbfsError(Exception):
 def _num(value: Any) -> int | None:
     if isinstance(value, bool):
         return int(value)
-    # Finite only: json reads 1e999 as inf, which int() refuses.
-    if isinstance(value, (int, float)) and math.isfinite(value):
+    if isinstance(value, int):
+        return value
+    # Finite only: json reads 1e999 as inf, which int() refuses (an int is
+    # checked apart: math.isfinite overflows on a huge one).
+    if isinstance(value, float) and math.isfinite(value):
         return int(value)
     return None
 
 
 def _coord(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    if isinstance(value, int) and not isinstance(value, bool) and -1000 < value < 1000:
         return float(value)
     return None
 

@@ -714,7 +714,9 @@ register({
     const url = /^https:\/\//i.test(urlText) ? urlText : "";
     const id = String(raw.id || fallbackId || "");
     return {
-      id: id || `${Object.values(header)[0] || ""}|${Object.values(desc)[0] || ""}`.slice(0, 120),
+      /* No id: the whole texts are one (two notices alike in their first
+         words stay two). */
+      id: id || `${Object.values(header)[0] || ""}|${Object.values(desc)[0] || ""}`,
       header,
       desc,
       url,
