@@ -3678,7 +3678,7 @@ var LIVE_ALT_BACK_S = 30 * 60;
 var LIVE_ALT_AHEAD_S = 30 * 60;
 var LIVE_ALTS = 3;
 var alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
-var liveAlertsAfter = (before, got) => got.partial === true ? BkkLib.mergeAlerts(got.alerts, Array.isArray(before) ? before : []) : got.alerts;
+var liveAlertsAfter = (before, got) => got.partial === true ? BkkLib.mergeAlerts(got.alerts, (Array.isArray(before) ? before : []).filter((a) => a && BkkLib.alertActive(a, Math.floor(Date.now() / 1e3)))) : got.alerts;
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
      Each leg duration is milliseconds. */
@@ -9085,7 +9085,7 @@ register({
     const before = Array.isArray(row.alerts) ? row.alerts : [];
     const kept = before.filter((a) => a && a.src !== "rt");
     const fresh = BkkLib.rtAlerts(list, now);
-    const next = row.rtPartial ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === "rt")) : BkkLib.mergeAlerts(kept, fresh);
+    const next = row.rtPartial ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === "rt" && BkkLib.alertActive(a, now))) : BkkLib.mergeAlerts(kept, fresh);
     if (!next.length && !before.length) return false;
     if (JSON.stringify(next) === JSON.stringify(before)) return false;
     row.alerts = next;
@@ -9172,7 +9172,6 @@ register({
         row.rtPartial = answered && out.partial === true;
         const hit = out.trips[key];
         if (answered && !hit) {
-          if (row.rtPartial) return;
           if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
           return;
         }

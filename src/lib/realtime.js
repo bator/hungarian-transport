@@ -299,8 +299,9 @@ register({
     const fresh = BkkLib.rtAlerts(list, now);
     /* After a partial answer the row's realtime ones stay behind the
        answer's (a reworded one is the answer's). */
+    /* An ended one goes, partial or not. */
     const next = row.rtPartial
-      ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === 'rt'))
+      ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === 'rt' && BkkLib.alertActive(a, now)))
       : BkkLib.mergeAlerts(kept, fresh);
     if (!next.length && !before.length) return false;
     if (JSON.stringify(next) === JSON.stringify(before)) return false;
@@ -408,7 +409,7 @@ register({
            too (the rest of the row stays as it was), unless a feed failed
            (rtPartial: they may be its). */
         if (answered && !hit) {
-          if (row.rtPartial) return;
+          /* After a partial answer only the ended ones go. */
           if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
           return;
         }
