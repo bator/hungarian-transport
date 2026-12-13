@@ -1,6 +1,7 @@
 import { clampMinutesAfter, pad2, tzDow, tzFields, tzShiftYmd } from '../config.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
+import './alerts.js';
 
 /* The city rides of a timetable journey asked of the realtime feeds: from
    this long ago (a ride under way) to this far ahead. */
@@ -12,6 +13,9 @@ const LIVE_AHEAD_S = 3 * 3600;
 const LIVE_ALT_BACK_S = 30 * 60;
 const LIVE_ALT_AHEAD_S = 30 * 60;
 const LIVE_ALTS = 3;
+/* The ids (or headers) of a list of alerts: whether a ride's changed. */
+const alertSig = (list) => (Array.isArray(list) ? list : [])
+  .map((a) => (a && (a.id || JSON.stringify(a.header))) || '').join('\n');
 
 register({
   /* FUTÁR plan-trip: itinerary duration and walkTime are seconds.
@@ -881,7 +885,13 @@ register({
         row.legs.forEach((leg) => out.set(leg, gone));
         return;
       }
-      if (!row.rtDelay) return;
+      /* The feed's alerts of the ride ride along; one with alerts and no
+         delay keeps its timetable times (timeless). */
+      const alerts = Array.isArray(row.alerts) && row.alerts.length ? row.alerts : null;
+      if (!row.rtDelay) {
+        if (alerts) row.legs.forEach((leg) => out.set(leg, { timeless: true, alerts }));
+        return;
+      }
       const delay = Number(row.delay) || 0;
       /* The departure card keys the boarding alone: its row on the board
          keeps this delay too. */
@@ -898,6 +908,7 @@ register({
         delay,
         arrDelay: Math.max(row.dep + 60, arr) - row.schedArr,
       };
+      if (alerts) hit.alerts = alerts;
       row.legs.forEach((leg) => out.set(leg, hit));
     });
     return out;
@@ -959,8 +970,13 @@ register({
         at.endMs = ready * 1000;
         continue;
       }
-      const hit = leg.live ? live.get(leg) : null;
-      if (hit && hit.gone) { gone = true; break; }
+      const got = leg.live ? live.get(leg) : null;
+      if (got && got.gone) { gone = true; break; }
+      if (got && got.alerts) {
+        const merged = BkkLib.mergeAlerts(leg.alerts, got.alerts);
+        if (alertSig(merged) !== alertSig(leg.alerts)) at.alerts = merged;
+      }
+      const hit = got && !got.timeless ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
       at.endMs = hit ? hit.endMs : leg.endMs;
       if (hit) {
@@ -988,7 +1004,8 @@ register({
     }
     legs.forEach((leg, i) => {
       Object.keys(out[i]).forEach((k) => {
-        if (leg[k] !== out[i][k]) moved = true;
+        /* at.alerts is set only when they changed. */
+        if (k === 'alerts' || leg[k] !== out[i][k]) moved = true;
       });
     });
     if (!moved) return null;
@@ -1017,6 +1034,7 @@ register({
     const timesOf = (leg) => {
       const hit = live.get(leg);
       if (hit && hit.gone) return null;
+      if (hit && hit.timeless) return { startMs: leg.startMs, endMs: leg.endMs, alerts: hit.alerts };
       return hit || { startMs: leg.startMs, endMs: leg.endMs };
     };
     for (let i = 0; i < timed.legs.length; i++) {
@@ -1049,6 +1067,7 @@ register({
         leg.delay = pickAt.delay;
         leg.arrDelay = pickAt.arrDelay;
       }
+      if (pickAt.alerts) leg.alerts = BkkLib.mergeAlerts(leg.alerts, pickAt.alerts);
       const dep = Math.round(leg.startMs / 1000);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
