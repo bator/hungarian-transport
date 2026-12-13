@@ -8,9 +8,9 @@ DISCOVERY = {
     "data": {
         "hu": {
             "feeds": [
-                {"name": "station_information", "url": "https://x.test/station_information.json"},
-                {"name": "station_status", "url": "https://x.test/station_status.json"},
-                {"name": "vehicle_types", "url": "https://x.test/vehicle_types.json"},
+                {"name": "station_information", "url": "https://gbfs.urbansharing.com/molbubi.hu/station_information.json"},
+                {"name": "station_status", "url": "https://gbfs.urbansharing.com/molbubi.hu/station_status.json"},
+                {"name": "vehicle_types", "url": "https://gbfs.urbansharing.com/molbubi.hu/vehicle_types.json"},
                 {"name": "bad", "url": "http://x.test/plain.json"},
             ]
         }
@@ -80,9 +80,9 @@ def test_no_station_feeds_is_an_error() -> None:
 async def test_the_client_asks_the_status_once_for_every_sensor(monkeypatch) -> None:
     answers = {
         bubi.DISCOVERY_URL: DISCOVERY,
-        "https://x.test/station_information.json": INFO,
-        "https://x.test/vehicle_types.json": TYPES,
-        "https://x.test/station_status.json": STATUS,
+        "https://gbfs.urbansharing.com/molbubi.hu/station_information.json": INFO,
+        "https://gbfs.urbansharing.com/molbubi.hu/vehicle_types.json": TYPES,
+        "https://gbfs.urbansharing.com/molbubi.hu/station_status.json": STATUS,
     }
     asked: list[str] = []
     now = [1000.0]
@@ -96,8 +96,18 @@ async def test_the_client_asks_the_status_once_for_every_sensor(monkeypatch) -> 
     got = await client.station("101")
     assert got["bikes"] == 7 and got["name"] == "Széll Kálmán tér" and got["station_id"] == "101"
     assert await client.station("102") is None
-    assert asked.count("https://x.test/station_status.json") == 1
+    assert asked.count("https://gbfs.urbansharing.com/molbubi.hu/station_status.json") == 1
     now[0] += bubi.STATUS_TTL
     await client.station("101")
-    assert asked.count("https://x.test/station_status.json") == 2
-    assert asked.count("https://x.test/station_information.json") == 1
+    assert asked.count("https://gbfs.urbansharing.com/molbubi.hu/station_status.json") == 2
+    assert asked.count("https://gbfs.urbansharing.com/molbubi.hu/station_information.json") == 1
+
+
+def test_feeds_on_another_host_are_not_asked() -> None:
+    other = {"data": {"hu": {"feeds": [
+        {"name": "station_information", "url": "https://evil.test/i.json"},
+        {"name": "station_status", "url": "https://gbfs.urbansharing.com/molbubi.hu/station_status.json"},
+    ]}}}
+    with pytest.raises(bubi.GbfsError):
+        bubi.feed_urls(other, "gbfs.urbansharing.com")
+    assert "station_information" in bubi.feed_urls(other)
