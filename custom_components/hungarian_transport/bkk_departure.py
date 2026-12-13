@@ -302,6 +302,11 @@ class BkkDepartures:
         self._proxy = proxy
         self._ready.set()
 
+    @property
+    def key_rejected(self) -> bool:
+        """The proxy's key was refused (its fallback may have answered)."""
+        return bool(getattr(self._proxy, "key_rejected", False))
+
     def close(self) -> None:
         """The entry unloads: a query still waiting for the proxy gives up."""
         self._closed = True
