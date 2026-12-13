@@ -986,9 +986,12 @@ take about 0.3 s on a laptop.
 
 A feed's Alert entities are kept with its trip updates (at most 500 a feed,
 200 informed entities each). The `realtime` service's answer for a trip
-carries, under `alerts`, up to four alerts in force now that name the trip,
-its route or one of the card's stops (an alert about an agency or a route
-type alone is left out): `id`, `header` and `description` by language,
+carries, under `alerts`, up to four alerts in force now that are about the
+trip, its route or one of the card's stops. Each informed entity is matched
+whole: one about route R at stop S is shown on R's trips at S only. An alert
+about an agency or a route type alone is left out. A trip the feed has no
+update or position for gets an answer with `alerts_only: true` and its
+alerts alone, so a card keeps the rest of what it knew. Each alert has `id`, `header` and `description` by language,
 `url` (https only), `start` and `end`. The departure card shows them with
 FUTÁR's and Transitous' (src/lib/alerts.js). Alerts come only with the
 GTFS-Realtime feeds: a trip mavplusz.hu answered alone carries none.

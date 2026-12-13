@@ -81,3 +81,18 @@ async def test_query_reads_the_index_once_per_change(tmp_path) -> None:
     assert boards._stamp is not None and len(boards._boards) == 1
     assert (await boards.query("pecs", "x", None, 180, limit=5))["error"] == PLANNER_NO_FEED
     assert (await boards.query("budaors", "Sehol", None, 180, limit=5))["error"] == PLANNER_NO_STOP
+
+
+def test_a_minute_keeps_two_ends_and_a_loop_its_next_visit() -> None:
+    index = _index()
+    index["t"] = [
+        [0, "288", [0, 2], [600, 620]],
+        [0, "288", [0, 1], [600, 615]],
+        # A loop at the stop at 10:00 and again at 11:05.
+        [0, "37", [0, 2, 0, 1], [600, 630, 665, 680]],
+    ]
+    board, _ = td.extract(index, "budaors", "Városi uszoda", None)
+    rows = td.board_rows(board, BASE + 600 * 60 + 30, 180, 10)
+    assert [(r["route"], r["dep"]) for r in rows] == [("37", BASE + 665 * 60)]
+    rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
+    assert sorted(r["headsign"] for r in rows if r["route"] == "288") == ["Budaörs, Kálvária", "Budaörsi lakótelep"]

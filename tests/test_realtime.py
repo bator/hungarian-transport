@@ -129,9 +129,11 @@ def test_alerts_are_read_and_deleted_entities_dropped() -> None:
     got = feed.alerts[0]
     assert got.alert_id == "a"
     assert got.header == {"en": "Detour", "hu": "Terelés"}
-    assert got.routes == {"R1"} and got.stops == {"S1"}
+    assert got.selectors == (("", "R1", "S1"),)
     assert got.active(NOW)
-    assert got.concerns("", "R1", []) and got.concerns("T9", "", ["S1"]) and not got.concerns("T9", "R2", ["S2"])
+    # Route R1 at stop S1: both must match, not either.
+    assert got.concerns("T9", "R1", ["S1"])
+    assert not got.concerns("", "R1", []) and not got.concerns("T9", "R2", ["S1"])
 
 
 def test_an_alert_about_nothing_a_card_asks_for_or_out_of_its_period_is_left_out() -> None:
@@ -149,13 +151,28 @@ def test_an_answer_carries_the_alerts_of_its_trip_route_or_stops() -> None:
     feed = loaded[0][1]
     texts = {"hu": "Terelés"}
     feed.alerts.extend([
-        realtime.Alert("trip", texts, {}, "", [], frozenset({"hkir_H6112_607-1"}), frozenset(), frozenset()),
-        realtime.Alert("stop", texts, {}, "", [], frozenset(), frozenset(), frozenset({"hkir_666060_2"})),
-        realtime.Alert("other", texts, {}, "", [], frozenset({"hkir_X"}), frozenset({"RX"}), frozenset({"hkir_1"})),
+        realtime.Alert("trip", texts, {}, "", [], (("hkir_H6112_607-1", "", ""),)),
+        realtime.Alert("stop", texts, {}, "", [], (("", "", "hkir_666060_2"),)),
+        realtime.Alert("other", texts, {}, "", [], (("hkir_X", "", ""), ("", "RX", ""), ("", "", "hkir_1"))),
     ])
     hit = _answer(_cfg("trip"), loaded, trip_id="hkir_H6112_607-1", stops=["hkir_666065", "hkir_666060"])
     assert [a["id"] for a in hit["alerts"]] == ["trip", "stop"]
     assert hit["alerts"][0] == {"id": "trip", "header": texts, "description": {}, "url": "", "start": 0, "end": 0}
+
+
+def test_a_trip_without_live_data_still_gets_its_stops_alerts() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    loaded[0][1].alerts.append(realtime.Alert("stop", {"hu": "Lezárás"}, {}, "", [], (("", "", "hkir_666060_2"),)))
+    hit = _answer(_cfg("trip"), loaded, trip_id="hkir_NOPE", stops=["hkir_666060"])
+    assert hit is not None and hit["alerts_only"] is True
+    assert [a["id"] for a in hit["alerts"]] == ["stop"]
+    assert _answer(_cfg("trip"), loaded, trip_id="hkir_NOPE", stops=["hkir_1"]) is None
+
+
+def test_an_open_start_stays_open_when_periods_are_joined() -> None:
+    alert = realtime.Alert("a", {"hu": "x"}, {}, "", [(0, 200), (300, 0)], (("", "R", ""),))
+    assert alert.active(100)
+    assert alert.as_json()["start"] == 0 and alert.as_json()["end"] == 0
 
 
 def test_train_numbers_from_static() -> None:

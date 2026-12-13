@@ -332,16 +332,17 @@ class Vehicle:
 @dataclass(slots=True)
 class Alert:
     """One GTFS-Realtime Alert: its texts by language ("" when the feed
-    names none), its active periods, and what it informs about."""
+    names none), its active periods, and what it informs about: one
+    (trip_id, route_id, stop_id) per EntitySelector, "" for a field it
+    leaves out. All of a selector's fields must match, any one selector
+    will do."""
 
     alert_id: str
     header: dict[str, str]
     description: dict[str, str]
     url: str
     periods: list[tuple[int, int]]
-    trips: frozenset[str]
-    routes: frozenset[str]
-    stops: frozenset[str]
+    selectors: tuple[tuple[str, str, str], ...]
 
     def active(self, now: float) -> bool:
         if not self.periods:
@@ -349,14 +350,21 @@ class Alert:
         return any((not a or a <= now) and (not b or now <= b) for a, b in self.periods)
 
     def concerns(self, trip_id: str, route_id: str, stops: Iterable[str]) -> bool:
-        if trip_id and trip_id in self.trips:
+        stops = [s for s in stops if s]
+        for trip, route, stop in self.selectors:
+            if trip and trip != trip_id:
+                continue
+            if route and route != route_id:
+                continue
+            if stop and not any(_stop_hit(stop, s) for s in stops):
+                continue
             return True
-        if route_id and route_id in self.routes:
-            return True
-        return any(_stop_hit(rt, s) for rt in self.stops for s in stops if s)
+        return False
 
     def as_json(self) -> dict[str, Any]:
         start = min((a for a, _b in self.periods if a), default=0)
+        if any(not a for a, _b in self.periods):
+            start = 0
         end = max((b for _a, b in self.periods if b), default=0)
         if any(not b for _a, b in self.periods):
             end = 0
@@ -549,9 +557,7 @@ def _translated(buf: bytes) -> dict[str, str]:
 
 def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
     periods: list[tuple[int, int]] = []
-    trips: set[str] = set()
-    routes: set[str] = set()
-    stops: set[str] = set()
+    selectors: dict[tuple[str, str, str], None] = {}
     header: dict[str, str] = {}
     description: dict[str, str] = {}
     url = ""
@@ -569,21 +575,19 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
             informed += 1
             if informed > MAX_INFORMED:
                 continue
+            trip = route = stop = ""
             for enum, ewire, eval_ in _fields(val):
                 if enum == 2 and ewire == 2:
-                    rid = _strip(_text(eval_), prefix)
-                    if rid:
-                        routes.add(rid)
+                    route = _strip(_text(eval_), prefix)
                 elif enum == 4 and ewire == 2:
                     desc = _trip_descriptor(eval_, prefix)
-                    if desc["trip_id"]:
-                        trips.add(desc["trip_id"])
-                    elif desc["route_id"]:
-                        routes.add(desc["route_id"])
+                    trip = desc["trip_id"]
+                    route = route or desc["route_id"]
                 elif enum == 5 and ewire == 2:
-                    sid = _strip(_text(eval_), prefix)
-                    if sid:
-                        stops.add(sid)
+                    stop = _strip(_text(eval_), prefix)
+            # One naming only an agency or a route type: no card asks.
+            if trip or route or stop:
+                selectors[(trip, route, stop)] = None
         elif num == 8 and wire == 2:
             link = next(iter(_translated(val).values()), "")
             url = link if link.startswith("https://") else ""
@@ -593,24 +597,32 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
             description = _translated(val)
     # One about nothing a card asks for (an agency or a route type only)
     # or without a word to show is left out.
-    if not (header or description) or not (trips or routes or stops):
+    if not (header or description) or not selectors:
         return None
-    return Alert(
-        alert_id, header, description, url, periods[:8], frozenset(trips), frozenset(routes), frozenset(stops)
-    )
+    return Alert(alert_id, header, description, url, periods[:8], tuple(selectors))
 
 
-def trip_alerts(loaded, trip_id: str, route_id: str, stops: Iterable[str], now: float) -> list[dict[str, Any]]:
-    """The alerts in force of the loaded feeds about this trip, its route
-    or the card's stops, as the realtime service answers them."""
+def trip_alerts(
+    loaded, trip_id: str | Iterable[str], route_id: str, stops: Iterable[str], now: float
+) -> list[dict[str, Any]]:
+    """The alerts in force of the loaded feeds about this trip (any of
+    its ids), its route or the card's stops, as the realtime service
+    answers them."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     stops = [str(s) for s in stops or () if s]
+    tids = [trip_id] if isinstance(trip_id, str) else list(dict.fromkeys(trip_id)) or [""]
     for entry in loaded:
         for feed in entry[1:3]:
             for alert in getattr(feed, "alerts", None) or ():
+                if not isinstance(alert, Alert):
+                    continue
                 key = alert.alert_id or repr(sorted(alert.header.items()))
-                if key in seen or not alert.active(now) or not alert.concerns(trip_id, route_id, stops):
+                if (
+                    key in seen
+                    or not alert.active(now)
+                    or not any(alert.concerns(tid, route_id, stops) for tid in tids)
+                ):
                     continue
                 seen.add(key)
                 out.append(alert.as_json())
@@ -2714,7 +2726,15 @@ def _answer(
 ) -> dict[str, Any] | None:
     found = _find_trip(cfg, loaded, req, now, strict)
     if found is None:
-        return None
+        # No live word on the trip: still the alerts about it, its route or
+        # the card's stops (a scheduled departure the feed says nothing of).
+        raw = str(req.get("trip_id") or "")
+        tids = [raw] + [_strip(raw, entry[0].prefix) for entry in loaded] if raw else [""]
+        alerts = trip_alerts(loaded, tids, str(req.get("route") or ""), req.get("stops") or [], now)
+        if not alerts:
+            return None
+        # alerts_only: nothing else is known, so a card keeps what it had.
+        return {"trip_id": raw, "alerts_only": True, "alerts": alerts}
     tid, tu, vp = found
     stops = req.get("stops") or []
     src = req.get("from")
