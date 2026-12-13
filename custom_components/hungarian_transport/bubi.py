@@ -24,6 +24,7 @@ import json
 import logging
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
@@ -83,9 +84,10 @@ def _coord(value: Any) -> float | None:
     return None
 
 
-def feed_urls(discovery: Any) -> dict[str, str]:
+def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
     """name -> https URL of a gbfs.json, its Hungarian feeds first, else
-    the first language's."""
+    the first language's. With host, only URLs on that host: the discovery
+    file does not choose whom the Home Assistant host asks."""
     data = discovery.get("data") if isinstance(discovery, Mapping) else None
     if not isinstance(data, Mapping) or not data:
         raise GbfsError("no data in gbfs.json")
@@ -101,6 +103,8 @@ def feed_urls(discovery: Any) -> dict[str, str]:
             if not isinstance(feed, Mapping):
                 continue
             name, url = str(feed.get("name") or ""), str(feed.get("url") or "")
+            if host is not None and (urlsplit(url).hostname or "").lower() != host:
+                continue
             if name and url.startswith("https://") and name not in out:
                 out[name] = url
     if "station_information" not in out or "station_status" not in out:
@@ -241,7 +245,7 @@ class GbfsClient:
         now = self._clock()
         if self._info_at is not None and now - self._info_at < INFO_TTL and self._info:
             return
-        urls = feed_urls(await self._get(self._discovery))
+        urls = feed_urls(await self._get(self._discovery), (urlsplit(self._discovery).hostname or "").lower())
         info = stations(await self._get(urls["station_information"]))
         electric = frozenset()
         if "vehicle_types" in urls:
