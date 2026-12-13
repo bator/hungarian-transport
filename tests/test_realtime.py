@@ -117,7 +117,7 @@ def _ld(num: int, body: bytes) -> bytes:
     return bytes([(num << 3) | 2, len(body)]) + body
 
 
-def test_alerts_are_skipped_and_deleted_entities_dropped() -> None:
+def test_alerts_are_read_and_deleted_entities_dropped() -> None:
     header = _ld(1, b"\x0a\x032.0")
     text = _ld(1, _ld(1, b"Detour") + _ld(2, b"en")) + _ld(1, _ld(1, "Terelés".encode()) + _ld(2, b"hu"))
     informed = _ld(5, _ld(2, b"hkir:R1") + _ld(5, b"hkir:S1"))
@@ -125,7 +125,37 @@ def test_alerts_are_skipped_and_deleted_entities_dropped() -> None:
     deleted = _ld(2, _ld(1, b"x") + b"\x10\x01" + _ld(4, _ld(1, _ld(1, b"hkir:T")) + _ld(2, b"\x0d\x00\x00\x3c\x42\x15\x00\x00\x98\x41")))
     feed = realtime.decode_feed(header + _ld(2, _ld(1, b"a") + alert) + deleted, "hkir:")
     assert not feed.vehicles and not feed.trip_updates
-    assert not hasattr(feed, "alerts")
+    assert len(feed.alerts) == 1
+    got = feed.alerts[0]
+    assert got.alert_id == "a"
+    assert got.header == {"en": "Detour", "hu": "Terelés"}
+    assert got.routes == {"R1"} and got.stops == {"S1"}
+    assert got.active(NOW)
+    assert got.concerns("", "R1", []) and got.concerns("T9", "", ["S1"]) and not got.concerns("T9", "R2", ["S2"])
+
+
+def test_an_alert_about_nothing_a_card_asks_for_or_out_of_its_period_is_left_out() -> None:
+    header = _ld(1, b"\x0a\x032.0")
+    text = _ld(10, _ld(1, _ld(1, b"Strike")))
+    agency_only = _ld(5, _ld(5, _ld(1, b"hkir")) + text)
+    over = _ld(5, _ld(1, b"\x08\x01\x10\x02") + _ld(5, _ld(2, b"hkir:R1")) + text)
+    feed = realtime.decode_feed(header + _ld(2, _ld(1, b"a") + agency_only) + _ld(2, _ld(1, b"b") + over), "hkir:")
+    assert [a.alert_id for a in feed.alerts] == ["b"]
+    assert not feed.alerts[0].active(NOW)
+
+
+def test_an_answer_carries_the_alerts_of_its_trip_route_or_stops() -> None:
+    loaded = _loaded("volan-szekesfehervar", "hkir:")
+    feed = loaded[0][1]
+    texts = {"hu": "Terelés"}
+    feed.alerts.extend([
+        realtime.Alert("trip", texts, {}, "", [], frozenset({"hkir_H6112_607-1"}), frozenset(), frozenset()),
+        realtime.Alert("stop", texts, {}, "", [], frozenset(), frozenset(), frozenset({"hkir_666060_2"})),
+        realtime.Alert("other", texts, {}, "", [], frozenset({"hkir_X"}), frozenset({"RX"}), frozenset({"hkir_1"})),
+    ])
+    hit = _answer(_cfg("trip"), loaded, trip_id="hkir_H6112_607-1", stops=["hkir_666065", "hkir_666060"])
+    assert [a["id"] for a in hit["alerts"]] == ["trip", "stop"]
+    assert hit["alerts"][0] == {"id": "trip", "header": texts, "description": {}, "url": "", "start": 0, "end": 0}
 
 
 def test_train_numbers_from_static() -> None:

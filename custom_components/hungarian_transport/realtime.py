@@ -78,6 +78,12 @@ MAX_STOP_UPDATES = 400
 # refused rather than kept.
 MAX_FEED_STOP_UPDATES = 200000
 MAX_STRING = 256
+# Service alerts: so many per feed, informed entities per alert, alerts per
+# trip in an answer, and characters of an alert's text (header, description).
+MAX_ALERTS = 500
+MAX_INFORMED = 200
+MAX_TRIP_ALERTS = 4
+MAX_ALERT_TEXT = 2000
 # Upstream fetches (cache misses only) per second and the burst on top: every
 # logged-in user can call the service, and a loop over feed ids must not
 # turn into a stream of requests to a volunteer's server.
@@ -324,8 +330,51 @@ class Vehicle:
 
 
 @dataclass(slots=True)
+class Alert:
+    """One GTFS-Realtime Alert: its texts by language ("" when the feed
+    names none), its active periods, and what it informs about."""
+
+    alert_id: str
+    header: dict[str, str]
+    description: dict[str, str]
+    url: str
+    periods: list[tuple[int, int]]
+    trips: frozenset[str]
+    routes: frozenset[str]
+    stops: frozenset[str]
+
+    def active(self, now: float) -> bool:
+        if not self.periods:
+            return True
+        return any((not a or a <= now) and (not b or now <= b) for a, b in self.periods)
+
+    def concerns(self, trip_id: str, route_id: str, stops: Iterable[str]) -> bool:
+        if trip_id and trip_id in self.trips:
+            return True
+        if route_id and route_id in self.routes:
+            return True
+        return any(_stop_hit(rt, s) for rt in self.stops for s in stops if s)
+
+    def as_json(self) -> dict[str, Any]:
+        start = min((a for a, _b in self.periods if a), default=0)
+        end = max((b for _a, b in self.periods if b), default=0)
+        if any(not b for _a, b in self.periods):
+            end = 0
+        return {
+            "id": self.alert_id,
+            "header": dict(self.header),
+            "description": dict(self.description),
+            "url": self.url,
+            "start": start,
+            "end": end,
+        }
+
+
+@dataclass(slots=True)
 class Feed:
     timestamp: int | None = None
+    # Service alerts (Alert entities), in feed order.
+    alerts: list[Alert] = field(default_factory=list)
     trip_updates: dict[str, TripUpdate] = field(default_factory=dict)
     vehicles: dict[str, Vehicle] = field(default_factory=dict)
     # A trip id with runs on two service days (last night's run past
@@ -478,6 +527,97 @@ def _vehicle_position(buf: bytes, prefix: str) -> Vehicle | None:
     )
 
 
+def _translated(buf: bytes) -> dict[str, str]:
+    """A TranslatedString: text by language (two letters, "" for none)."""
+    out: dict[str, str] = {}
+    for num, wire, val in _fields(buf):
+        if num != 1 or wire != 2:
+            continue
+        text = lang = ""
+        for tnum, twire, tval in _fields(val):
+            if twire != 2 or not isinstance(tval, bytes):
+                continue
+            if tnum == 1 and len(tval) <= MAX_ALERT_TEXT * 4:
+                text = " ".join(tval.decode("utf-8", "replace").split())[:MAX_ALERT_TEXT]
+            elif tnum == 2:
+                lang = _text(tval).strip().lower()[:2]
+        if text and lang not in out:
+            out[lang] = text
+    return out
+
+
+def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
+    periods: list[tuple[int, int]] = []
+    trips: set[str] = set()
+    routes: set[str] = set()
+    stops: set[str] = set()
+    header: dict[str, str] = {}
+    description: dict[str, str] = {}
+    url = ""
+    informed = 0
+    for num, wire, val in _fields(buf):
+        if num == 1 and wire == 2:
+            start = end = 0
+            for pnum, pwire, pval in _fields(val):
+                if pnum == 1 and pwire == 0:
+                    start = pval
+                elif pnum == 2 and pwire == 0:
+                    end = pval
+            periods.append((start, end))
+        elif num == 5 and wire == 2:
+            informed += 1
+            if informed > MAX_INFORMED:
+                continue
+            for enum, ewire, eval_ in _fields(val):
+                if enum == 2 and ewire == 2:
+                    rid = _strip(_text(eval_), prefix)
+                    if rid:
+                        routes.add(rid)
+                elif enum == 4 and ewire == 2:
+                    desc = _trip_descriptor(eval_, prefix)
+                    if desc["trip_id"]:
+                        trips.add(desc["trip_id"])
+                    elif desc["route_id"]:
+                        routes.add(desc["route_id"])
+                elif enum == 5 and ewire == 2:
+                    sid = _strip(_text(eval_), prefix)
+                    if sid:
+                        stops.add(sid)
+        elif num == 8 and wire == 2:
+            link = next(iter(_translated(val).values()), "")
+            url = link if link.startswith("https://") else ""
+        elif num == 10 and wire == 2:
+            header = _translated(val)
+        elif num == 11 and wire == 2:
+            description = _translated(val)
+    # One about nothing a card asks for (an agency or a route type only)
+    # or without a word to show is left out.
+    if not (header or description) or not (trips or routes or stops):
+        return None
+    return Alert(
+        alert_id, header, description, url, periods[:8], frozenset(trips), frozenset(routes), frozenset(stops)
+    )
+
+
+def trip_alerts(loaded, trip_id: str, route_id: str, stops: Iterable[str], now: float) -> list[dict[str, Any]]:
+    """The alerts in force of the loaded feeds about this trip, its route
+    or the card's stops, as the realtime service answers them."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    stops = [str(s) for s in stops or () if s]
+    for entry in loaded:
+        for feed in entry[1:3]:
+            for alert in getattr(feed, "alerts", None) or ():
+                key = alert.alert_id or repr(sorted(alert.header.items()))
+                if key in seen or not alert.active(now) or not alert.concerns(trip_id, route_id, stops):
+                    continue
+                seen.add(key)
+                out.append(alert.as_json())
+                if len(out) >= MAX_TRIP_ALERTS:
+                    return out
+    return out
+
+
 def decode_feed(data: bytes, prefix: str = "") -> Feed:
     """A FeedMessage's trip updates and vehicle positions, keyed by
     trip id with the feed's own prefix (hkir:, 1:) taken off. Raises
@@ -499,8 +639,11 @@ def decode_feed(data: bytes, prefix: str = "") -> Feed:
             if count > MAX_ENTITIES:
                 break
             deleted = False
+            entity_id = ""
             for enum, ewire, eval_ in _fields(val):
-                if enum == 2 and ewire == 0:
+                if enum == 1 and ewire == 2:
+                    entity_id = _text(eval_)
+                elif enum == 2 and ewire == 0:
                     deleted = bool(eval_)
                 elif deleted:
                     continue
@@ -515,7 +658,10 @@ def decode_feed(data: bytes, prefix: str = "") -> Feed:
                     vp = _vehicle_position(eval_, prefix)
                     if vp is not None:
                         feed.add_vehicle(vp)
-                # Alerts (5) are not read: no card shows them.
+                elif enum == 5 and ewire == 2 and len(feed.alerts) < MAX_ALERTS:
+                    alert = _alert(eval_, entity_id, prefix)
+                    if alert is not None:
+                        feed.alerts.append(alert)
     if not has_header:
         raise RtDecodeError("no FeedHeader")
     return feed
@@ -2597,12 +2743,14 @@ def _answer(
             delay = _current_delay(tu, vp if vehicle is not None else None)
             approx = delay is not None
     skipped = board_rel == 1 or dest_rel == 1
+    route_id = (vp.route_id if vp else "") or (tu.route_id if tu else "") or str(req.get("route") or "")
+    alerts = trip_alerts(loaded, tid, route_id, stops, now)
     if (
         delay is None and when is None and dest_delay is None and dest_when is None
-        and vehicle is None and not canceled and not skipped
+        and vehicle is None and not canceled and not skipped and not alerts
     ):
         return None
-    return {
+    answer = {
         "trip_id": tid,
         "delay": delay,
         "time": when,
@@ -2613,3 +2761,6 @@ def _answer(
         "skipped": skipped,
         "vehicle": vehicle,
     }
+    if alerts:
+        answer["alerts"] = alerts
+    return answer

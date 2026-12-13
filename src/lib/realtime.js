@@ -294,6 +294,13 @@ register({
     if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
     row.rtCanceled = canceled;
     row.rtSkipped = skipped;
+    /* The feed's service alerts of the trip (its route or stops), beside
+       any FUTÁR gave the row. */
+    if (Array.isArray(hit.alerts) && hit.alerts.length) {
+      const before = (row.alerts || []).length;
+      row.alerts = BkkLib.mergeAlerts(row.alerts, BkkLib.rtAlerts(hit.alerts, now));
+      if (row.alerts.length !== before) changed = true;
+    }
     const keys = BkkLib._rtFlagKeys(row, ctx);
     if (keys) {
       BkkLib._rtFlagSet(keys.cancel, canceled, now * 1000);

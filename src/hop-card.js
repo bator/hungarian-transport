@@ -21,6 +21,8 @@ const KEY_RETRY_MAX_MS = 15 * 60 * 1000;
 /* A vehicle this close (along the route) to the boarding stop is there:
    the map footer gives no distance. */
 const MAP_AT_STOP_M = 50;
+/* Disruptions spelled out above the rows; the rest are counted. */
+const MAX_BANNER_ALERTS = 2;
 
 /* Line badges beside the title (`headerBadges`) before the rest folds into "+N". */
 export const HEAD_BADGES_MAX = 4;
@@ -521,6 +523,15 @@ export class BKKHopCard extends HTMLElement {
       .pictos { display: inline-flex; gap: 4px; align-items: center; }
       .picto { position: relative; font-size: 11px; line-height: 1.2; cursor: help; }
       .picto.booking { color: #c0392b; font-weight: 800; font-size: 13px; }
+      .picto.alert { color: var(--warning-color, #e6a100); font-size: 12px; }
+      ul.alerts { list-style: none; margin: 0 0 6px; padding: 6px 8px; border-radius: 4px;
+        font-size: 12px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
+        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+      ul.alerts li + li { margin-top: 3px; }
+      ul.alerts .alert-icon { color: var(--warning-color, #e6a100); }
+      ul.alerts a { color: inherit; }
+      ul.alerts .alert-more { color: var(--secondary-text-color); }
       .picto.pass {
         padding: 0 3px; border-radius: 2px; background: #2e7d32; color: #fff;
         font-size: 10px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.45;
@@ -668,7 +679,7 @@ export class BKKHopCard extends HTMLElement {
     this._shownRows = rows;
     let html;
     if (rows.length) {
-      html = `<table><tbody>${
+      html = `${this._alertsHtml(rows, lang)}<table><tbody>${
         rows.map((r, i) => this._rowHtml(r, lang, i)).join('')
       }</tbody></table>`;
     } else {
@@ -728,6 +739,30 @@ export class BKKHopCard extends HTMLElement {
     return `background:${bg};color:${fg}`;
   }
 
+  /* The disruptions of the rows shown (alerts.js), above the rows: the
+     first MAX_BANNER_ALERTS headers, their descriptions as tooltips, a link
+     where the source gives one, and how many more there are. */
+  _alertsHtml(rows, lang) {
+    const esc = BkkLib.esc;
+    const all = BkkLib.rowsAlerts(rows);
+    if (!all.length) return '';
+    const shown = all.slice(0, MAX_BANNER_ALERTS);
+    const items = shown.map((a) => {
+      const head = BkkLib.alertText(a, lang);
+      const desc = BkkLib.alertText(a, lang, 'desc');
+      const tip = desc && desc !== head ? ` title="${esc(desc)}"` : '';
+      const text = a.url
+        ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>`
+        : esc(head);
+      return `<li${tip}><span class="alert-icon" aria-hidden="true">\u26a0</span> ${text}</li>`;
+    });
+    const more = all.length > shown.length
+      ? `<li class="alert-more">${esc(t(lang, 'alertsMore', all.length - shown.length))}</li>`
+      : '';
+    return `<ul class="alerts" role="note" aria-label="${esc(t(lang, 'alertsLabel'))}">${
+      items.join('')}${more}</ul>`;
+  }
+
   _picto(glyph, tip, cls) {
     const extra = cls ? ` ${cls}` : '';
     return `<span class="picto${extra}" tabindex="0" role="img" aria-label="${BkkLib.esc(tip)}"`
@@ -769,6 +804,9 @@ export class BKKHopCard extends HTMLElement {
     const pictos = [];
     if (r.wheelchair) pictos.push(this._picto('\u267f', t(lang, 'tipWheelchair')));
     if (r.bikesAllowed) pictos.push(this._picto('\ud83d\udeb2', t(lang, 'tipBike')));
+    if (Array.isArray(r.alerts) && r.alerts.length) {
+      pictos.push(this._picto('\u26a0', r.alerts.map((a) => BkkLib.alertText(a, lang)).join(' \u00b7 '), 'alert'));
+    }
     if (r.booking) {
       const tip = r.reservationFreeSection
         ? `${t(lang, 'tipBooking')} \u00b7 ${t(lang, 'tipBookingFreeSection')}`
