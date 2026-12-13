@@ -9,7 +9,19 @@ import { BkkLib, register } from '../lib/core.js';
 const MOTIS_BOARD_WALK_M = 250;
 const MOTIS_BOARD_WALK_S = 180;
 
+/* The MOTIS API version of plan, trip and stoptimes: v6 (MOTIS 2.10+, the
+   level of a place left out when OpenStreetMap has none, and alerts on
+   stops and legs). A server that answers v6 with 404 (an older MOTIS) is
+   asked v5 from then on; the answers are read the same way. */
+const MOTIS_API = 'v6';
+const MOTIS_API_OLD = 'v5';
+
 register({
+  _motisApi: MOTIS_API,
+  /* '/api/v6/plan' for 'plan': the version in use (_motisApi). */
+  motisPath(name) {
+    return `/api/${BkkLib._motisApi}/${name}`;
+  },
   /* FUTÁR plan-trip times are epoch milliseconds. Values below 1e11 are seconds. */
   epochMs(value) {
     const n = Number(value);
@@ -23,6 +35,19 @@ register({
     return Number.isFinite(n) && n > 0 ? n : 0;
   },
   async transitousFetch(path, params) {
+    try {
+      return await BkkLib.transitousGet(path, params);
+    } catch (err) {
+      const prefix = `/api/${MOTIS_API}/`;
+      if (!(err && err.status === 404) || String(path || '').indexOf(prefix) !== 0
+          || BkkLib._motisApi !== MOTIS_API) {
+        throw err;
+      }
+      BkkLib._motisApi = MOTIS_API_OLD;
+      return BkkLib.transitousGet(`/api/${MOTIS_API_OLD}/${String(path).slice(prefix.length)}`, params);
+    }
+  },
+  async transitousGet(path, params) {
     const q = new URLSearchParams();
     Object.keys(params || {}).forEach((key) => {
       const val = params[key];
@@ -41,7 +66,11 @@ register({
           Accept: 'application/json',
         },
       });
-      if (!res.ok) throw new Error(`Transitous HTTP ${res.status}`);
+      if (!res.ok) {
+        const err = new Error(`Transitous HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
       /* Awaited here, so the timeout also covers the body. */
       return await res.json();
     } catch (err) {
@@ -337,7 +366,7 @@ register({
     const mapped = BkkLib.bkkTransitousStopIds(stop && stop.id);
     for (let i = 0; i < mapped.length; i += 1) {
       try {
-        const data = await BkkLib.transitousFetch('/api/v5/stoptimes', {
+        const data = await BkkLib.transitousFetch(BkkLib.motisPath('stoptimes'), {
           stopId: mapped[i],
           n: '1',
         });
@@ -562,7 +591,7 @@ register({
       };
       if (opts.time) params.time = String(opts.time);
       else if (anchor > 0) params.time = new Date(Math.max(0, anchor - 120) * 1000).toISOString();
-      const data = await BkkLib.transitousFetch('/api/v5/plan', params);
+      const data = await BkkLib.transitousFetch(BkkLib.motisPath('plan'), params);
       const parseOpts = anchor > 0 ? { now: anchor, keepPast: true } : {};
       return BkkLib.rowsFromMotis(data, dest, opts.mode || 'all', horizon, parseOpts);
     } catch (_e) {
@@ -793,7 +822,7 @@ register({
     /* Each caller gets its own list to cut or extend. */
     const hit = cache.get(raw);
     if (hit) return hit.then((pts) => pts.slice());
-    const run = BkkLib.transitousFetch('/api/v5/trip', {
+    const run = BkkLib.transitousFetch(BkkLib.motisPath('trip'), {
       tripId: raw,
       joinInterlinedLegs: 'true',
     }).then((data) => {
@@ -834,7 +863,7 @@ register({
         board = BkkLib.mapGpsLatLon(ref.lat, ref.lon);
       }
       if (ref && ref.id) {
-        const data = await BkkLib.transitousFetch('/api/v5/stoptimes', {
+        const data = await BkkLib.transitousFetch(BkkLib.motisPath('stoptimes'), {
           stopId: ref.id,
           time: opts.time || undefined,
           n: '40',
@@ -1097,7 +1126,7 @@ register({
     };
     if (Number(opts.time) > 0) planParams.time = new Date(Number(opts.time)).toISOString();
     if (opts.arriveBy) planParams.arriveBy = 'true';
-    return BkkLib.transitousFetch('/api/v5/plan', planParams);
+    return BkkLib.transitousFetch(BkkLib.motisPath('plan'), planParams);
   },
   async transitousJourney(origin, dest, opts) {
     try {
