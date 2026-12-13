@@ -1,0 +1,320 @@
+"""MOL Bubi (Budapest's bike sharing) stations, as sensors.
+
+Each sensor is a subentry of the integration's entry (Home Assistant 2025.3
+or newer: Settings, Devices & services, Hungarian transport, "Add MOL Bubi
+station"): one station, named as the MOL Bubi app names it or by its
+station id. Its state is the bikes available there; the free docks, the
+e-bikes among the bikes, the capacity and the station's place are
+attributes.
+
+The data is MOL Bubi's public GBFS feed (version 2.3, no key): the
+discovery file names station_information (names, places; read once an
+hour), station_status (bikes and docks; read every SCAN_INTERVAL while a
+sensor exists) and vehicle_types (which bikes are electric). One client
+answers every station sensor, so N stations cost one status request a
+minute, not N. Only the feed's own URLs are asked, and nothing is sent but
+the requests themselves.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Mapping
+from datetime import timedelta
+import json
+import logging
+import time
+from typing import Any
+
+import aiohttp
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.update_coordinator import (
+    CoordinatorEntity,
+    DataUpdateCoordinator,
+    UpdateFailed,
+)
+
+from .const import DOMAIN
+from .planner_board import fold
+
+_LOGGER = logging.getLogger(__name__)
+
+SUBENTRY_BUBI = "bubi_station"
+# hass.data[DOMAIN][CLIENT]: the shared GbfsClient.
+CLIENT = "bubi_client"
+CONF_STATION = "station"
+# The station's id once found (the name may change, the id does not).
+CONF_STATION_ID = "station_id"
+TRANSLATION_KEY = "bubi_station"
+
+DISCOVERY_URL = "https://gbfs.urbansharing.com/molbubi.hu/gbfs.json"
+SCAN_INTERVAL = timedelta(seconds=60)
+# Station names and places, vehicle types: read again after so long.
+INFO_TTL = 3600
+STATUS_TTL = 45
+FETCH_TIMEOUT = 15
+MAX_BYTES = 4 * 1024 * 1024
+MAX_STATIONS = 2000
+# A station whose last report is older than this is stale: unavailable.
+STALE_FOR = 30 * 60
+# What the propulsion of an e-bike is called in GBFS 2.3 vehicle_types.
+ELECTRIC = frozenset({"electric_assist", "electric"})
+
+
+class GbfsError(Exception):
+    """The feed did not answer, or not with GBFS."""
+
+
+def _num(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, float)) and value == value:
+        return int(value)
+    return None
+
+
+def _coord(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+        return float(value)
+    return None
+
+
+def feed_urls(discovery: Any) -> dict[str, str]:
+    """name -> https URL of a gbfs.json, its Hungarian feeds first, else
+    the first language's."""
+    data = discovery.get("data") if isinstance(discovery, Mapping) else None
+    if not isinstance(data, Mapping) or not data:
+        raise GbfsError("no data in gbfs.json")
+    langs = [data[k] for k in ("hu", "en") if isinstance(data.get(k), Mapping)] or [
+        v for v in data.values() if isinstance(v, Mapping)
+    ]
+    out: dict[str, str] = {}
+    for lang in langs:
+        for feed in lang.get("feeds") or ():
+            if not isinstance(feed, Mapping):
+                continue
+            name, url = str(feed.get("name") or ""), str(feed.get("url") or "")
+            if name and url.startswith("https://") and name not in out:
+                out[name] = url
+    if "station_information" not in out or "station_status" not in out:
+        raise GbfsError("gbfs.json lists no station feeds")
+    return out
+
+
+def stations(info: Any) -> dict[str, dict[str, Any]]:
+    """station_id -> name, lat, lon, capacity of station_information."""
+    data = info.get("data") if isinstance(info, Mapping) else None
+    rows = data.get("stations") if isinstance(data, Mapping) else None
+    if not isinstance(rows, list):
+        raise GbfsError("station_information has no stations")
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows[:MAX_STATIONS]:
+        if not isinstance(row, Mapping) or not row.get("station_id"):
+            continue
+        out[str(row["station_id"])] = {
+            "name": " ".join(str(row.get("name") or "").split()),
+            "lat": _coord(row.get("lat")),
+            "lon": _coord(row.get("lon")),
+            "capacity": _num(row.get("capacity")),
+        }
+    return out
+
+
+def electric_types(types: Any) -> frozenset[str]:
+    data = types.get("data") if isinstance(types, Mapping) else None
+    rows = data.get("vehicle_types") if isinstance(data, Mapping) else None
+    return frozenset(
+        str(row.get("vehicle_type_id"))
+        for row in rows or ()
+        if isinstance(row, Mapping) and str(row.get("propulsion_type") or "") in ELECTRIC
+    )
+
+
+def statuses(status: Any, electric: frozenset[str]) -> dict[str, dict[str, Any]]:
+    """station_id -> bikes, e-bikes, docks, renting, returning, reported."""
+    data = status.get("data") if isinstance(status, Mapping) else None
+    rows = data.get("stations") if isinstance(data, Mapping) else None
+    if not isinstance(rows, list):
+        raise GbfsError("station_status has no stations")
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows[:MAX_STATIONS]:
+        if not isinstance(row, Mapping) or not row.get("station_id"):
+            continue
+        ebikes = None
+        kinds = row.get("vehicle_types_available")
+        if electric and isinstance(kinds, list):
+            ebikes = sum(
+                _num(k.get("count")) or 0
+                for k in kinds
+                if isinstance(k, Mapping) and str(k.get("vehicle_type_id")) in electric
+            )
+        out[str(row["station_id"])] = {
+            "bikes": _num(row.get("num_bikes_available")),
+            "ebikes": ebikes,
+            "docks": _num(row.get("num_docks_available")),
+            "renting": bool(row.get("is_renting", True)),
+            "returning": bool(row.get("is_returning", True)),
+            "reported": _num(row.get("last_reported")),
+        }
+    return out
+
+
+def find_station(known: Mapping[str, Mapping[str, Any]], name: str) -> str | None:
+    """The station id of name: an id, the exact name (folded), or the only
+    station whose name holds it."""
+    text = " ".join(str(name or "").split())
+    if text in known:
+        return text
+    want = fold(text)
+    if not want:
+        return None
+    exact = [sid for sid, st in known.items() if fold(st.get("name")) == want]
+    if len(exact) == 1:
+        return exact[0]
+    part = [sid for sid, st in known.items() if want in fold(st.get("name"))]
+    return part[0] if len(part) == 1 else None
+
+
+class GbfsClient:
+    """MOL Bubi's GBFS feeds, cached: one status request per STATUS_TTL
+    for every station sensor."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        discovery: str = DISCOVERY_URL,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._session = session
+        self._discovery = discovery
+        self._clock = clock
+        self._lock = asyncio.Lock()
+        self._urls: dict[str, str] = {}
+        self._info: dict[str, dict[str, Any]] = {}
+        self._electric: frozenset[str] = frozenset()
+        self._info_at: float | None = None
+        self._status: dict[str, dict[str, Any]] = {}
+        self._status_at: float | None = None
+
+    async def _get(self, url: str) -> Any:
+        try:
+            async with self._session.get(
+                url, timeout=aiohttp.ClientTimeout(total=FETCH_TIMEOUT), headers={"Accept": "application/json"}
+            ) as resp:
+                if resp.status != 200:
+                    raise GbfsError(f"HTTP {resp.status}")
+                body = await resp.content.read(MAX_BYTES + 1)
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise GbfsError(str(err) or type(err).__name__) from err
+        if len(body) > MAX_BYTES:
+            raise GbfsError("answer too large")
+        try:
+            return json.loads(body)
+        except ValueError as err:
+            raise GbfsError("not JSON") from err
+
+    async def _refresh_info(self) -> None:
+        now = self._clock()
+        if self._info_at is not None and now - self._info_at < INFO_TTL and self._info:
+            return
+        urls = feed_urls(await self._get(self._discovery))
+        info = stations(await self._get(urls["station_information"]))
+        electric = frozenset()
+        if "vehicle_types" in urls:
+            try:
+                electric = electric_types(await self._get(urls["vehicle_types"]))
+            except GbfsError as err:
+                _LOGGER.debug("MOL Bubi vehicle types not read: %s", err)
+        self._urls, self._info, self._electric, self._info_at = urls, info, electric, now
+
+    async def known(self) -> dict[str, dict[str, Any]]:
+        """station_id -> its information (names, places)."""
+        async with self._lock:
+            await self._refresh_info()
+            return self._info
+
+    async def station(self, station_id: str) -> dict[str, Any] | None:
+        """A station's information and status, or None when the feed has
+        no such station now."""
+        async with self._lock:
+            await self._refresh_info()
+            now = self._clock()
+            if self._status_at is None or now - self._status_at >= STATUS_TTL:
+                self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
+                self._status_at = now
+            info = self._info.get(station_id)
+            status = self._status.get(station_id)
+        if info is None or status is None:
+            return None
+        return {**info, **status, "station_id": station_id}
+
+
+class BubiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """One station's status, every SCAN_INTERVAL."""
+
+    def __init__(self, hass: HomeAssistant, client: GbfsClient, data: Mapping[str, Any]) -> None:
+        super().__init__(
+            hass, _LOGGER, name=f"{DOMAIN} MOL Bubi {data.get(CONF_STATION)}", update_interval=SCAN_INTERVAL
+        )
+        self._client = client
+        self.settings = dict(data)
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        sid = str(self.settings.get(CONF_STATION_ID) or "")
+        try:
+            got = await self._client.station(sid)
+        except GbfsError as err:
+            raise UpdateFailed(f"MOL Bubi: {err}") from err
+        if got is None:
+            raise UpdateFailed(f"MOL Bubi has no station {sid} now")
+        return got
+
+
+class BubiStationSensor(CoordinatorEntity[BubiCoordinator], SensorEntity):
+    """The bikes available at one MOL Bubi station."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = TRANSLATION_KEY
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self, coordinator: BubiCoordinator, entry: ConfigEntry, subentry_id: str, title: str
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_{subentry_id}_bubi"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_{subentry_id}")},
+            name=title,
+            manufacturer="MOL Bubi",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def available(self) -> bool:
+        data = self.coordinator.data or {}
+        reported = data.get("reported")
+        if reported and time.time() - reported > STALE_FOR:
+            return False
+        return super().available and data.get("bikes") is not None
+
+    @property
+    def native_value(self) -> int | None:
+        return (self.coordinator.data or {}).get("bikes")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.data or {}
+        out = {
+            "station_id": data.get("station_id"),
+            "station": data.get("name"),
+            "ebikes": data.get("ebikes"),
+            "docks": data.get("docks"),
+            "capacity": data.get("capacity"),
+            "renting": data.get("renting"),
+            "returning": data.get("returning"),
+            "latitude": data.get("lat"),
+            "longitude": data.get("lon"),
+        }
+        return {key: value for key, value in out.items() if value is not None}

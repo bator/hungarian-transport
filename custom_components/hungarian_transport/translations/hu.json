@@ -499,6 +499,35 @@
           },
           "departures": {
             "name": "Indulások"
+          },
+          "alerts": {
+            "name": "Forgalmi változások"
+          }
+        }
+      },
+      "bubi_station": {
+        "name": "Szabad kerékpárok",
+        "state_attributes": {
+          "station_id": {
+            "name": "Állomás azonosító"
+          },
+          "station": {
+            "name": "Állomás"
+          },
+          "ebikes": {
+            "name": "E-bringák"
+          },
+          "docks": {
+            "name": "Szabad dokkok"
+          },
+          "capacity": {
+            "name": "Férőhely"
+          },
+          "renting": {
+            "name": "Kölcsönözhető"
+          },
+          "returning": {
+            "name": "Visszaadható"
           }
         }
       }
@@ -545,6 +574,32 @@
         "not_loaded": "A Hungarian transport nincs betöltve. Előbb engedélyezd vagy töltsd újra.",
         "mavplusz_off": "A \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás ki van kapcsolva, és nincs BKK Open Data kulcs; a következő indulás szenzorokhoz az egyik kell.",
         "already_configured": "Ezekre a megállókra és járatokra már van szenzor."
+      }
+    },
+    "bubi_station": {
+      "initiate_flow": {
+        "user": "MOL Bubi állomás hozzáadása"
+      },
+      "entry_type": "MOL Bubi állomás",
+      "step": {
+        "user": {
+          "title": "MOL Bubi állomás",
+          "description": "Szenzor egy MOL Bubi (budapesti közbringa) állomás szabad kerékpárjaival, a MOL Bubi nyilvános adatfolyamából; a szabad dokkok és az e-bringák attribútumok.",
+          "data": {
+            "station": "Állomás"
+          },
+          "data_description": {
+            "station": "Az állomás neve, ahogy a MOL Bubi alkalmazás mutatja, egy része, ha csak egy állomásé, vagy az állomás azonosítója."
+          }
+        }
+      },
+      "error": {
+        "bubi_station_not_found": "A MOL Bubinak nincs ilyen nevű állomása (vagy több állomás is illik rá).",
+        "bubi_cannot_connect": "A MOL Bubi adatfolyama nem érhető el. Próbáld újra később."
+      },
+      "abort": {
+        "not_loaded": "A Hungarian transport nincs betöltve.",
+        "already_configured": "Ennek az állomásnak már van szenzora."
       }
     }
   }
