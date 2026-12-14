@@ -157,7 +157,7 @@
       "fields": {
         "system": {
           "name": "System",
-          "description": "molbubi (default) or donkey (Donkey Republic)."
+          "description": "molbubi (default), donkey (Donkey Republic), or the id (gbfs_...) of a GBFS system added by its URL."
         }
       }
     },
@@ -171,7 +171,7 @@
         },
         "system": {
           "name": "System",
-          "description": "molbubi (default) or donkey (Donkey Republic)."
+          "description": "molbubi (default), donkey (Donkey Republic), or the id (gbfs_...) of a GBFS system added by its URL."
         }
       }
     }
@@ -200,6 +200,9 @@
     },
     "bubi_station_unknown": {
       "message": "MOL Bubi has no station {station_id}."
+    },
+    "bubi_unknown_system": {
+      "message": "No station system {system}: molbubi, donkey, or a GBFS system added by its URL that has a station sensor."
     }
   },
   "options": {
@@ -749,6 +752,70 @@
       },
       "abort": {
         "not_loaded": "Hungarian transport is not loaded."
+      }
+    },
+    "gbfs_custom": {
+      "initiate_flow": {
+        "user": "Add another GBFS system (by URL)"
+      },
+      "entry_type": "GBFS system",
+      "step": {
+        "user": {
+          "title": "Another bike or scooter share (GBFS)",
+          "description": "Any bike or scooter sharing system that publishes a public GBFS feed (a city's bike share, Lime, Bolt, Tier, nextbike…): paste the URL of its gbfs.json. With stations, the next steps pick a station on a map; without stations (free-floating), a sensor counts the free vehicles near a pin.",
+          "data": {
+            "gbfs_url": "GBFS URL (gbfs.json)",
+            "system_name": "Name"
+          },
+          "data_description": {
+            "gbfs_url": "https:// address of the feed's discovery file, as the operator or the MobilityData GBFS catalogue gives it. No key or login in it.",
+            "system_name": "Optional, for the sensors' and the map card's names; without it the feed's host."
+          }
+        },
+        "place": {
+          "title": "Station: where?",
+          "description": "Drag the pin to where you want a station. The next step lists the system's stations nearest to it first, with their distance.",
+          "data": {
+            "location": "Place"
+          },
+          "data_description": {
+            "location": "The stations closest to this point come first in the next step's list."
+          }
+        },
+        "station": {
+          "title": "Station",
+          "description": "A sensor with the bikes available at one station of the feed; the free docks and e-bikes are attributes.",
+          "data": {
+            "station": "Station"
+          },
+          "data_description": {
+            "station": "Pick the station from the list (type to filter it), or type its name or station id."
+          }
+        },
+        "vehicles": {
+          "title": "Vehicles nearby",
+          "description": "The feed has no stations: a sensor with how many of its vehicles are free within the circle. Drag the pin and size the circle.",
+          "data": {
+            "name": "Name",
+            "location": "Place and radius"
+          },
+          "data_description": {
+            "name": "Optional, for the sensor's name (Home, Office); without it the place's coordinates.",
+            "location": "Vehicles inside this circle are counted (at most 5 km)."
+          }
+        }
+      },
+      "error": {
+        "gbfs_bad_url": "Give an https:// URL with no user, password or port of its own.",
+        "gbfs_cannot_connect": "Could not read stations or free vehicles from this feed (is it a gbfs.json?). Try again later.",
+        "bubi_station_not_found": "The feed has no station of this name (or more than one station matches it).",
+        "bubi_cannot_connect": "Could not reach the feed. Try again later.",
+        "dott_no_location": "Pick a place on the map.",
+        "dott_cannot_connect": "Could not reach the feed. Try again later."
+      },
+      "abort": {
+        "not_loaded": "Hungarian transport is not loaded.",
+        "already_configured": "This station already has a sensor."
       }
     }
   }

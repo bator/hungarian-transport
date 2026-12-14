@@ -157,7 +157,7 @@
       "fields": {
         "system": {
           "name": "Rendszer",
-          "description": "molbubi (alapértelmezett) vagy donkey (Donkey Republic)."
+          "description": "molbubi (alapértelmezés), donkey (Donkey Republic), vagy egy URL-lel felvett GBFS rendszer azonosítója (gbfs_...)."
         }
       }
     },
@@ -171,7 +171,7 @@
         },
         "system": {
           "name": "Rendszer",
-          "description": "molbubi (alapértelmezett) vagy donkey (Donkey Republic)."
+          "description": "molbubi (alapértelmezés), donkey (Donkey Republic), vagy egy URL-lel felvett GBFS rendszer azonosítója (gbfs_...)."
         }
       }
     }
@@ -200,6 +200,9 @@
     },
     "bubi_station_unknown": {
       "message": "A MOL Bubinak nincs {station_id} azonosítójú állomása."
+    },
+    "bubi_unknown_system": {
+      "message": "Nincs {system} nevű állomásos rendszer: molbubi, donkey, vagy egy URL-lel felvett GBFS rendszer, amelynek van állomás-szenzora."
     }
   },
   "options": {
@@ -749,6 +752,70 @@
       },
       "abort": {
         "not_loaded": "A Hungarian transport nincs betöltve."
+      }
+    },
+    "gbfs_custom": {
+      "initiate_flow": {
+        "user": "Másik GBFS rendszer hozzáadása (URL-lel)"
+      },
+      "entry_type": "GBFS rendszer",
+      "step": {
+        "user": {
+          "title": "Másik bringa- vagy rollermegosztó (GBFS)",
+          "description": "Bármelyik bringa- vagy rollermegosztó, amely nyilvános GBFS feedet ad (városi közbringa, Lime, Bolt, Tier, nextbike…): illeszd be a gbfs.json URL-jét. Ha vannak állomásai, a következő lépésekben térképen választasz állomást; ha nincsenek (szabadon parkoló járművek), a szenzor egy pont körüli szabad járműveket számolja.",
+          "data": {
+            "gbfs_url": "GBFS URL (gbfs.json)",
+            "system_name": "Név"
+          },
+          "data_description": {
+            "gbfs_url": "A feed discovery fájljának https:// címe, ahogy az üzemeltető vagy a MobilityData GBFS katalógusa megadja. Kulcs vagy belépés nélkül.",
+            "system_name": "Nem kötelező, a szenzorok és a térképkártya nevéhez; nélküle a feed hosztja."
+          }
+        },
+        "place": {
+          "title": "Állomás: hol?",
+          "description": "Húzd a jelölőt oda, ahol állomást keresel. A következő lépés a hozzá legközelebbi állomásokat sorolja előre, a távolságukkal.",
+          "data": {
+            "location": "Hely"
+          },
+          "data_description": {
+            "location": "Az ehhez a ponthoz legközelebbi állomások kerülnek a következő lépés listájának elejére."
+          }
+        },
+        "station": {
+          "title": "Állomás",
+          "description": "Szenzor a feed egy állomásán elérhető kerékpárokkal; a szabad dokkok és az e-bringák attribútumok.",
+          "data": {
+            "station": "Állomás"
+          },
+          "data_description": {
+            "station": "Válaszd ki az állomást a listából (gépeléssel szűrhető), vagy írd be a nevét vagy az azonosítóját."
+          }
+        },
+        "vehicles": {
+          "title": "Járművek a közelben",
+          "description": "A feednek nincsenek állomásai: a szenzor azt mutatja, hány járműve szabad a körön belül. Húzd a jelölőt, és állítsd be a kör méretét.",
+          "data": {
+            "name": "Név",
+            "location": "Hely és sugár"
+          },
+          "data_description": {
+            "name": "Nem kötelező, a szenzor nevéhez (Otthon, Iroda); nélküle a hely koordinátái.",
+            "location": "Az ezen a körön belüli járműveket számolja (legfeljebb 5 km)."
+          }
+        }
+      },
+      "error": {
+        "gbfs_bad_url": "Adj meg https:// címet, saját felhasználó, jelszó és port nélkül.",
+        "gbfs_cannot_connect": "Ebből a feedből nem sikerült állomásokat vagy szabad járműveket olvasni (biztos gbfs.json?). Próbáld később.",
+        "bubi_station_not_found": "A feedben nincs ilyen nevű állomás (vagy több is illik rá).",
+        "bubi_cannot_connect": "A feed nem érhető el. Próbáld később.",
+        "dott_no_location": "Válassz helyet a térképen.",
+        "dott_cannot_connect": "A feed nem érhető el. Próbáld később."
+      },
+      "abort": {
+        "not_loaded": "A Hungarian transport nincs betöltve.",
+        "already_configured": "Ehhez az állomáshoz már van szenzor."
       }
     }
   }

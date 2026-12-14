@@ -3,7 +3,8 @@
    own client and cache). A station's popup shows its bikes, e-bikes and
    free docks, and an admin can add a sensor for it from there
    (bubi_add_station). `system: donkey` shows Donkey Republic's Budapest
-   stations instead. */
+   stations instead, and `system: gbfs_...` a GBFS system added to the
+   integration by its URL (the editor lists those the integration names). */
 import { ASSET_BASE } from './config.js';
 import { BkkLib } from './lib/core.js';
 import { addMapTiles } from './lib/map-tiles.js';
@@ -18,6 +19,31 @@ const CENTER = [47.4979, 19.054];
 const LOW_BIKES = 3;
 /* The station systems of the bubi_stations action, by their names. */
 export const BUBI_SYSTEMS = { molbubi: 'MOL Bubi', donkey: 'Donkey Republic' };
+/* A GBFS system added by its URL: its id, as the integration makes it. */
+const CUSTOM_SYSTEM = /^gbfs_[0-9a-f]{10}$/;
+/* The names of the systems added by URL, from the action's answers. */
+const SYSTEM_NAMES = new Map();
+
+export function isBubiSystem(system) {
+  return Object.prototype.hasOwnProperty.call(BUBI_SYSTEMS, system) || (typeof system === 'string' && CUSTOM_SYSTEM.test(system));
+}
+
+/* The systems of a bubi_stations answer (an integration from before
+   them gives none): the names of those added by URL remembered. */
+export function rememberSystems(payload) {
+  const out = [];
+  for (const row of (payload && Array.isArray(payload.systems) ? payload.systems : [])) {
+    if (!row || !isBubiSystem(row.id)) continue;
+    const name = String(row.name || row.id).slice(0, 60);
+    if (CUSTOM_SYSTEM.test(row.id)) SYSTEM_NAMES.set(row.id, name);
+    out.push({ value: row.id, label: name });
+  }
+  return out;
+}
+
+function systemName(system) {
+  return BUBI_SYSTEMS[system] || SYSTEM_NAMES.get(system) || (CUSTOM_SYSTEM.test(system || '') ? 'GBFS' : BUBI_SYSTEMS.molbubi);
+}
 
 /* The action data for a system: none for MOL Bubi, so an integration
    from before the system option answers as ever. */
@@ -27,7 +53,7 @@ export function systemData(system, data = {}) {
 
 /* A text of TEXT with the system's name in place of MOL Bubi's. */
 function systemText(text, system) {
-  return typeof text === 'string' ? text.replace(/MOL Bubi/g, BUBI_SYSTEMS[system] || BUBI_SYSTEMS.molbubi) : text;
+  return typeof text === 'string' ? text.replace(/MOL Bubi/g, systemName(system)) : text;
 }
 
 const TEXT = {
@@ -155,7 +181,7 @@ export function normalizeBubiConfig(config) {
     ? [...new Set(cfg.stations.map((v) => String(v == null ? '' : v).trim()).filter(Boolean))]
     : [];
   return {
-    system: Object.prototype.hasOwnProperty.call(BUBI_SYSTEMS, cfg.system) ? cfg.system : 'molbubi',
+    system: isBubiSystem(cfg.system) ? cfg.system : 'molbubi',
     title: typeof cfg.title === 'string' && cfg.title.trim() ? cfg.title : null,
     stations,
     show_others: cfg.show_others === true,
@@ -417,6 +443,7 @@ export class BubiMapCard extends HTMLElement {
     try {
       const res = await BkkLib.callServiceResponse(hass, 'hungarian_transport', 'bubi_stations', systemData(this._config.system));
       const payload = BkkLib.servicePayload(res);
+      rememberSystems(payload);
       if (payload && payload.error) {
         this._status = this._t('unavailable');
       } else {
@@ -620,7 +647,9 @@ export class BubiMapCardEditor extends HTMLElement {
     try {
       const res = await BkkLib.callServiceResponse(this._hass, 'hungarian_transport', 'bubi_stations', systemData(system));
       if (normalizeBubiConfig(this._config).system !== system) return;
-      const rows = mappableStations(BkkLib.servicePayload(res));
+      const payload = BkkLib.servicePayload(res);
+      this._systems = rememberSystems(payload);
+      const rows = mappableStations(payload);
       this._options = rows
         .map((st) => ({ value: String(st.id), label: String(st.name || st.id) }))
         .sort((a, b) => a.label.localeCompare(b.label, 'hu'));
@@ -636,6 +665,9 @@ export class BubiMapCardEditor extends HTMLElement {
     /* A picked station the feed no longer lists stays removable. */
     const options = [...(this._options || []), ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
     const systems = Object.entries(BUBI_SYSTEMS).map(([value, label]) => ({ value, label }));
+    for (const row of this._systems || []) if (!systems.some((o) => o.value === row.value)) systems.push(row);
+    const current = normalizeBubiConfig(this._config).system;
+    if (!systems.some((o) => o.value === current)) systems.push({ value: current, label: systemName(current) });
     return [
       { name: 'system', selector: { select: { mode: 'dropdown', options: systems } } },
       { name: 'title', selector: { text: {} } },
