@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" width="760" height="520" font-family="system-ui,-apple-system,Segoe UI,sans-serif">
+<style>.t{font-size:14px;font-weight:600;fill:#111827}.a{font-size:11px;fill:#6b7280}.v{font-size:11px;font-weight:600}.g{stroke:#e5e7eb;stroke-width:1}@media (prefers-color-scheme:dark){.t{fill:#f3f4f6}.a{fill:#9ca3af}.g{stroke:#374151}}</style>
+<text x="56" y="26" class="t">Hungarian Transport: downloads and installs</text>
+<line x1="56" x2="736" y1="210.0" y2="210.0" class="g"/>
+<text x="48" y="214.0" class="a" text-anchor="end">0</text>
+<line x1="56" x2="736" y1="167.5" y2="167.5" class="g"/>
+<text x="48" y="171.5" class="a" text-anchor="end">250</text>
+<line x1="56" x2="736" y1="125.0" y2="125.0" class="g"/>
+<text x="48" y="129.0" class="a" text-anchor="end">500</text>
+<line x1="56" x2="736" y1="82.5" y2="82.5" class="g"/>
+<text x="48" y="86.5" class="a" text-anchor="end">750</text>
+<line x1="56" x2="736" y1="40.0" y2="40.0" class="g"/>
+<text x="48" y="44.0" class="a" text-anchor="end">1000</text>
+<text x="396.0" y="228" class="a" text-anchor="middle">12-14</text>
+<path d="M396.0,107.3" fill="none" stroke="#2563eb" stroke-width="2"/>
+<circle cx="396.0" cy="107.3" r="3" fill="#2563eb"/>
+<text x="390.0" y="99.3" class="v" fill="#2563eb" text-anchor="end">604</text>
+<rect x="56" y="238" width="10" height="10" fill="#2563eb" rx="2"/>
+<text x="70" y="247" class="a">zip downloads (all releases)</text>
+<path d="M396.0,126.2" fill="none" stroke="#16a34a" stroke-width="2"/>
+<circle cx="396.0" cy="126.2" r="3" fill="#16a34a"/>
+<text x="390.0" y="118.2" class="v" fill="#16a34a" text-anchor="end">493</text>
+<rect x="290" y="238" width="10" height="10" fill="#16a34a" rx="2"/>
+<text x="304" y="247" class="a">stable only</text>
+<path d="M396.0,208.0" fill="none" stroke="#ea580c" stroke-width="2"/>
+<circle cx="396.0" cy="208.0" r="3" fill="#ea580c"/>
+<text x="390.0" y="200.0" class="v" fill="#ea580c" text-anchor="end">12</text>
+<rect x="405" y="238" width="10" height="10" fill="#ea580c" rx="2"/>
+<text x="419" y="247" class="a">HA analytics installs</text>
+<text x="736" y="512" class="a" text-anchor="end">updated 2026-12-14</text>
+</svg>
