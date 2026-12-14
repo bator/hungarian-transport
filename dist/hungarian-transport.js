@@ -10836,6 +10836,7 @@ var MIN_REFRESH_S2 = 30;
 var CENTER = [47.4979, 19.054];
 var LOW_BIKES = 3;
 var BUBI_SYSTEMS = { molbubi: "MOL Bubi", donkey: "Donkey Republic" };
+var RETIRED_SYSTEMS = /* @__PURE__ */ new Set(["donkey"]);
 var CUSTOM_SYSTEM = /^gbfs_[0-9a-f]{10}$/;
 var SYSTEM_NAMES = /* @__PURE__ */ new Map();
 function isBubiSystem(system) {
@@ -11411,9 +11412,10 @@ var BubiMapCardEditor = class extends HTMLElement {
     const picked = (this._config.stations || []).map(String);
     const known = new Set((this._options || []).map((o) => o.value));
     const options = [...this._options || [], ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
-    const systems = Object.entries(BUBI_SYSTEMS).map(([value, label]) => ({ value, label }));
-    for (const row of this._systems || []) if (!systems.some((o) => o.value === row.value)) systems.push(row);
     const current = normalizeBubiConfig(this._config).system;
+    const offered = (value) => !RETIRED_SYSTEMS.has(value) || value === current;
+    const systems = Object.entries(BUBI_SYSTEMS).filter(([value]) => offered(value)).map(([value, label]) => ({ value, label }));
+    for (const row of this._systems || []) if (offered(row.value) && !systems.some((o) => o.value === row.value)) systems.push(row);
     if (!systems.some((o) => o.value === current)) systems.push({ value: current, label: systemName(current) });
     return [
       { name: "system", selector: { select: { mode: "dropdown", options: systems } } },

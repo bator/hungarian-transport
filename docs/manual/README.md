@@ -331,7 +331,9 @@ shows on the map. The integration reads MOL Bubi's public GBFS feed
 nothing but the requests is sent. A station that has not reported for 30
 minutes is unavailable.
 
-**Add Donkey Republic station** does the same for Donkey Republic's
+Donkey Republic's Budapest feed lists no station since December 2026, so
+**Add Donkey Republic station** is no longer offered; a sensor or card
+added before stays. It did the same for Donkey Republic's
 Budapest bike rental stations, from its public GBFS 3.0 feed
 (`stables.donkey.bike`, no key). The map card shows them with
 `system: donkey` (the editor's **System** field).

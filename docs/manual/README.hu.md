@@ -351,7 +351,9 @@ nélkül) percenként egyszer, az összes állomásnak együtt; a kéréseken k�
 semmit nem küld. Az az állomás, amely 30 perce nem jelentkezett, nem
 elérhető.
 
-A **Donkey Republic állomás hozzáadása** ugyanezt adja a Donkey Republic
+A Donkey Republic budapesti adatfolyama 2026 decembere óta egy állomást sem
+sorol fel, ezért a **Donkey Republic állomás hozzáadása** már nem
+választható; a korábban felvett szenzor és kártya megmarad. Ugyanezt adta a Donkey Republic
 budapesti bringabérlő állomásaira, a nyilvános GBFS 3.0 adatfolyamából
 (`stables.donkey.bike`, kulcs nélkül). A térképkártya `system: donkey`
 beállítással (a szerkesztő **Rendszer** mezője) ezeket mutatja.

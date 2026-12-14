@@ -248,7 +248,8 @@ class HungarianTransportConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return {
             departure.SUBENTRY_DEPARTURE: DepartureSubentryFlow,
             bubi.SUBENTRY_BUBI: BubiSubentryFlow,
-            bubi.SUBENTRY_DONKEY: DonkeySubentryFlow,
+            # Not bubi.SUBENTRY_DONKEY either: Donkey Republic's Budapest
+            # station_information lists no station (December 2026).
             # Not bubi.SUBENTRY_DOTT: Dott's Budapest feed answers "Forbidden:
             # ERR_REGION_OFFLINE" (December 2026), Dott does not run there.
             # Sensors added before keep working (sensor.py); a free-floating

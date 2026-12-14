@@ -19,6 +19,8 @@ const CENTER = [47.4979, 19.054];
 const LOW_BIKES = 3;
 /* The station systems of the bubi_stations action, by their names. */
 export const BUBI_SYSTEMS = { molbubi: 'MOL Bubi', donkey: 'Donkey Republic' };
+/* Systems a card editor no longer offers (their feeds list nothing now). */
+const RETIRED_SYSTEMS = new Set(['donkey']);
 /* A GBFS system added by its URL: its id, as the integration makes it. */
 const CUSTOM_SYSTEM = /^gbfs_[0-9a-f]{10}$/;
 /* The names of the systems added by URL, from the action's answers. */
@@ -664,9 +666,12 @@ export class BubiMapCardEditor extends HTMLElement {
     const known = new Set((this._options || []).map((o) => o.value));
     /* A picked station the feed no longer lists stays removable. */
     const options = [...(this._options || []), ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
-    const systems = Object.entries(BUBI_SYSTEMS).map(([value, label]) => ({ value, label }));
-    for (const row of this._systems || []) if (!systems.some((o) => o.value === row.value)) systems.push(row);
     const current = normalizeBubiConfig(this._config).system;
+    /* Donkey Republic lists no Budapest station (December 2026): offered
+       only to a card that already shows it. */
+    const offered = (value) => !RETIRED_SYSTEMS.has(value) || value === current;
+    const systems = Object.entries(BUBI_SYSTEMS).filter(([value]) => offered(value)).map(([value, label]) => ({ value, label }));
+    for (const row of this._systems || []) if (offered(row.value) && !systems.some((o) => o.value === row.value)) systems.push(row);
     if (!systems.some((o) => o.value === current)) systems.push({ value: current, label: systemName(current) });
     return [
       { name: 'system', selector: { select: { mode: 'dropdown', options: systems } } },
