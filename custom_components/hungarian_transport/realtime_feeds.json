@@ -5,7 +5,8 @@
   "match: trip = the card's static trip_id (index trip element 6) is the feed's trip_id without prefix;",
   "route_start = route_id (without prefix) and the HHMMSS start in the trip_id; train = the train number from the source's static GTFS (trip_short_name).",
   "mavplusz: true = ask mavplusz.hu (M\u00c1V's OpenTripPlanner) first for the trips a card names by trip_id, by route + start or by train number (resolved to trip ids by the static GTFS), these feeds only when it fails; remove the key to read only these feeds (docs/realtime.md).",
-  "route_name = a request without a trip_id (an index built without the feed's trip ids) is found on mavplusz.hu by its route's short name among the source's \"agencies\" (planner agency ids) and the trip's first scheduled departure; the planner alone answers it (docs/realtime.md)."
+  "route_name = a request without a trip_id (an index built without the feed's trip ids) is found on mavplusz.hu by its route's short name among the source's \"agencies\" (planner agency ids) and the trip's first scheduled departure; the planner alone answers it (docs/realtime.md).",
+  "alerts = the source's own GTFS-Realtime Service Alerts feed (jbb alerts.pb), read every ALERTS_INTERVAL even when mavplusz.hu answers the trips; its alerts join those of the trip updates (docs/realtime.md)."
  ],
  "aliases": {
   "dkv": "debrecen",
@@ -17,6 +18,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -36,6 +38,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06673/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06673/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06673/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -53,6 +56,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-03522/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-03522/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-03522/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -70,6 +74,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-13657/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-13657/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-13657/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -87,6 +92,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-21175/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-21175/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-21175/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -104,6 +110,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-02219/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-02219/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-02219/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -121,6 +128,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-02918/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-02918/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-02918/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -138,6 +146,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-08864/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-08864/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-08864/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -155,6 +164,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-33534/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-33534/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-33534/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -172,6 +182,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-15200/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-15200/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-15200/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -189,6 +200,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06497/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06497/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06497/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -206,6 +218,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05111/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05111/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05111/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -223,6 +236,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-21315/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-21315/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-21315/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -240,6 +254,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-03115/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-03115/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-03115/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -257,6 +272,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-20491/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-20491/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-20491/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -274,6 +290,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-23603/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-23603/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-23603/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -291,6 +308,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30988/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30988/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30988/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -308,6 +326,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25131/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25131/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25131/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -325,6 +344,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14632/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14632/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14632/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -342,6 +362,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-32559/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-32559/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-32559/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -359,6 +380,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05236/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05236/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05236/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -376,6 +398,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25584/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25584/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25584/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -393,6 +416,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05032/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05032/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05032/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -410,6 +434,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05175/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05175/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05175/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -427,6 +452,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-18209/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-18209/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-18209/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -444,6 +470,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04923/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04923/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04923/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -461,6 +488,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06691/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06691/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-06691/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -478,6 +506,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-18421/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-18421/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-18421/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -495,6 +524,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05449/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05449/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05449/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -512,6 +542,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-26408/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-26408/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-26408/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -529,6 +560,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-13532/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-13532/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-13532/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -546,6 +578,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-12575/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-12575/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-12575/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -563,6 +596,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-07357/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-07357/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-07357/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -580,6 +614,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-19433/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-19433/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-19433/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -597,6 +632,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04260/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04260/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04260/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -614,6 +650,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-23959/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-23959/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-23959/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -631,6 +668,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04349/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04349/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04349/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -648,6 +686,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04783/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04783/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-04783/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -665,6 +704,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17941/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17941/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17941/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -682,6 +722,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30933/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30933/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30933/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -699,6 +740,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17206/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17206/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17206/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -716,6 +758,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30766/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30766/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-30766/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -733,6 +776,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14492/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14492/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14492/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -750,6 +794,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-31945/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-31945/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-31945/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -767,6 +812,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25788/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25788/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-25788/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -784,6 +830,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05519/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05519/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-05519/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -801,6 +848,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17631/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17631/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-17631/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -818,6 +866,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-08518/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-08518/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-08518/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -835,6 +884,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-33367/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-33367/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-33367/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -852,6 +902,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14827/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14827/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14827/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -869,6 +920,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-22761/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-22761/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-22761/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -886,6 +938,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14456/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14456/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-14456/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -903,6 +956,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-26578/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-26578/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-26578/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -920,6 +974,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-27854/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-27854/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-27854/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -937,6 +992,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-20127/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-20127/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-20127/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -954,6 +1010,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-29726/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-29726/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-29726/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -971,6 +1028,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-28352/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-28352/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-28352/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -988,6 +1046,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-15291/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-15291/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-15291/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -1005,6 +1064,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-24934/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-24934/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-24934/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -1022,6 +1082,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-32054/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-32054/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/hkir_hkir_V-32054/alerts.pb",
      "prefix": "hkir:",
      "mavplusz": true,
      "agencies": [
@@ -1039,6 +1100,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/paks/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/paks/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/paks/alerts.pb",
      "prefix": "paks:",
      "mavplusz": true
     }
@@ -1052,6 +1114,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/VBUSZ/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/VBUSZ/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/VBUSZ/alerts.pb",
      "prefix": "VBUSZ:",
      "mavplusz": true
     }
@@ -1066,6 +1129,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/mvkzrt/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/mvkzrt/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/mvkzrt/alerts.pb",
      "prefix": "mvkzrt:",
      "mavplusz": true
     }
@@ -1080,6 +1144,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/debrecen/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/debrecen/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/debrecen/alerts.pb",
      "prefix": "debrecen:",
      "mavplusz": true
     }
@@ -1094,6 +1159,7 @@
     {
      "trip_updates": "https://gtfs.gpspositions.net/storage/realtime/OROSH_V_ONK/trip_updates.pb",
      "vehicle_positions": "https://gtfs.gpspositions.net/storage/realtime/OROSH_V_ONK/vehicle_positions.pb",
+     "alerts": "https://gtfs.gpspositions.net/storage/realtime/OROSH_V_ONK/service_alerts.pb",
      "prefix": ""
     }
    ],
@@ -1106,6 +1172,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/1_198/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/1_198/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/1_198/alerts.pb",
      "prefix": "1:",
      "static": "https://jbb.ghsq.de/gtfs/hu-m%C3%A1v_szem%C3%A9lysz%C3%A1ll%C3%ADt%C3%A1si_zrt..gtfs.zip",
      "mavplusz": true
@@ -1113,6 +1180,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/1_134/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/1_134/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/1_134/alerts.pb",
      "prefix": "1:",
      "static": "https://jbb.ghsq.de/gtfs/hu-gysev_zrt..gtfs.zip",
      "mavplusz": true
@@ -1127,6 +1195,7 @@
     {
      "trip_updates": "https://jbb.ghsq.de/gtfs/hu/1_134/trip-updates.pb",
      "vehicle_positions": "https://jbb.ghsq.de/gtfs/hu/1_134/vehicle-positions.pb",
+     "alerts": "https://jbb.ghsq.de/gtfs/hu/1_134/alerts.pb",
      "prefix": "1:",
      "static": "https://jbb.ghsq.de/gtfs/hu-gysev_zrt..gtfs.zip",
      "mavplusz": true

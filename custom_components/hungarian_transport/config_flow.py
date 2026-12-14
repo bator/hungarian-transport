@@ -8,7 +8,7 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
-from homeassistant.const import CONF_LOCATION
+from homeassistant.const import CONF_LOCATION, CONF_NAME
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -242,7 +242,12 @@ class HungarianTransportConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """The next departure sensors (departure.py), from Home Assistant 2025.3."""
         if ConfigSubentryFlow is None:
             return {}
-        return {departure.SUBENTRY_DEPARTURE: DepartureSubentryFlow, bubi.SUBENTRY_BUBI: BubiSubentryFlow}
+        return {
+            departure.SUBENTRY_DEPARTURE: DepartureSubentryFlow,
+            bubi.SUBENTRY_BUBI: BubiSubentryFlow,
+            bubi.SUBENTRY_DONKEY: DonkeySubentryFlow,
+            bubi.SUBENTRY_DOTT: DottSubentryFlow,
+        }
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -494,6 +499,7 @@ def _bubi_selector(
     entry: config_entries.ConfigEntry,
     known: Mapping[str, Mapping[str, Any]],
     near: tuple[float, float] | None = None,
+    subentry_type: str = bubi.SUBENTRY_BUBI,
 ) -> Any:
     """MOL Bubi's stations as a searchable list (the value is the station
     id, the label its name), those with a sensor already left out; with
@@ -505,7 +511,7 @@ def _bubi_selector(
     taken = {
         sub.data.get(bubi.CONF_STATION_ID)
         for sub in entry.subentries.values()
-        if sub.subentry_type == bubi.SUBENTRY_BUBI
+        if sub.subentry_type == subentry_type
     }
     if near is not None:
         options = []
@@ -632,9 +638,14 @@ if ConfigSubentryFlow is not None:
         a name or id typed in is looked up there too."""
 
         _near: tuple[float, float] | None = None
+        # The station system (bubi.SYSTEMS): DonkeySubentryFlow names its own.
+        system = bubi.SYSTEMS[bubi.MOLBUBI]
+
+        def _client(self) -> Any:
+            return (self.hass.data.get(DOMAIN, {}).get(bubi.CLIENTS) or {}).get(self.system.system_id)
 
         async def _known(self) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-            client = self.hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+            client = self._client()
             try:
                 return await client.known(), {}
             except bubi.GbfsError:
@@ -642,8 +653,7 @@ if ConfigSubentryFlow is not None:
 
         def _ready(self) -> bool:
             entry = self._get_entry()
-            client = self.hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
-            return client is not None and entry.state is config_entries.ConfigEntryState.LOADED
+            return self._client() is not None and entry.state is config_entries.ConfigEntryState.LOADED
 
         async def async_step_user(
             self, user_input: dict[str, Any] | None = None
@@ -692,16 +702,16 @@ if ConfigSubentryFlow is not None:
                 if sid is None:
                     errors[bubi.CONF_STATION] = "bubi_station_not_found"
                 elif any(
-                    sub.subentry_type == bubi.SUBENTRY_BUBI and sub.data.get(bubi.CONF_STATION_ID) == sid
+                    sub.subentry_type == self.system.subentry_type and sub.data.get(bubi.CONF_STATION_ID) == sid
                     for sub in entry.subentries.values()
                 ):
                     return self.async_abort(reason="already_configured")
                 else:
                     title = known[sid].get("name") or sid
                     return self.async_create_entry(
-                        title=f"MOL Bubi {title}",
+                        title=f"{self.system.name} {title}",
                         data={bubi.CONF_STATION: title, bubi.CONF_STATION_ID: sid},
-                        unique_id=f"bubi|{sid}",
+                        unique_id=f"{self.system.unique}|{sid}",
                     )
             return self.async_show_form(
                 step_id="station",
@@ -709,7 +719,64 @@ if ConfigSubentryFlow is not None:
                     {
                         vol.Required(
                             bubi.CONF_STATION, description={"suggested_value": name or None}
-                        ): _bubi_selector(entry, known, self._near),
+                        ): _bubi_selector(entry, known, self._near, self.system.subentry_type),
+                    }
+                ),
+                errors=errors,
+            )
+
+    class DonkeySubentryFlow(BubiSubentryFlow):
+        """Add a Donkey Republic (Budapest) station sensor: the MOL Bubi
+        flow on Donkey Republic's own GBFS feed."""
+
+        system = bubi.SYSTEMS[bubi.DONKEY]
+
+    class DottSubentryFlow(ConfigSubentryFlow):
+        """Add a sensor of Dott's free e-scooters and e-bikes within a
+        radius of a pin (bubi.py, VehiclesCoordinator)."""
+
+        async def async_step_user(
+            self, user_input: dict[str, Any] | None = None
+        ) -> SubentryFlowResult:
+            entry = self._get_entry()
+            client = (self.hass.data.get(DOMAIN, {}).get(bubi.CLIENTS) or {}).get(bubi.DOTT)
+            if client is None or entry.state is not config_entries.ConfigEntryState.LOADED:
+                return self.async_abort(reason="not_loaded")
+            errors: dict[str, str] = {}
+            name = ""
+            if user_input is not None:
+                loc = user_input.get(CONF_LOCATION) or {}
+                name = " ".join(str(user_input.get(CONF_NAME) or "").split())[:60]
+                try:
+                    lat, lon = float(loc["latitude"]), float(loc["longitude"])
+                    radius = int(min(bubi.MAX_RADIUS, max(10, float(loc.get("radius") or bubi.DEFAULT_RADIUS))))
+                except (KeyError, TypeError, ValueError):
+                    errors[CONF_LOCATION] = "dott_no_location"
+                else:
+                    try:
+                        await client.free_vehicles()
+                    except bubi.GbfsError:
+                        errors["base"] = "dott_cannot_connect"
+                    else:
+                        title = name or f"{lat:.4f}, {lon:.4f}"
+                        return self.async_create_entry(
+                            title=f"Dott {title}",
+                            data={
+                                bubi.CONF_LATITUDE: lat,
+                                bubi.CONF_LONGITUDE: lon,
+                                bubi.CONF_RADIUS: radius,
+                            },
+                        )
+            lat, lon = bubi.map_center(self.hass.config.latitude, self.hass.config.longitude)
+            return self.async_show_form(
+                step_id="user",
+                data_schema=vol.Schema(
+                    {
+                        vol.Optional(CONF_NAME, description={"suggested_value": name or None}): TextSelector(),
+                        vol.Required(
+                            CONF_LOCATION,
+                            default={"latitude": lat, "longitude": lon, "radius": bubi.DEFAULT_RADIUS},
+                        ): LocationSelector(LocationSelectorConfig(radius=True, icon="mdi:scooter")),
                     }
                 ),
                 errors=errors,

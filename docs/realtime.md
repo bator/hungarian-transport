@@ -1002,7 +1002,18 @@ have rather than replace them, since the failed feed's are missing, not
 withdrawn. Each alert has `id`, `header` and `description` by language,
 `url` (https only), `start` and `end`. The departure card shows them with
 FUTÁR's and Transitous' (src/lib/alerts.js). Alerts come only with the
-GTFS-Realtime feeds: a trip mavplusz.hu answered alone carries none.
+GTFS-Realtime feeds.
+
+Most sources also have a Service Alerts feed of their own, apart from the
+trip updates and positions: jbb serves `alerts.pb` beside them for MÁV,
+GYSEV, the Volán intercity coaches and every Volán town network, DKV, MVK,
+V-Busz and Paksbusz, Orosháza's publisher `service_alerts.pb` (the list is
+Transitous' `feeds/hu.json`). A source names it under `alerts` in
+`realtime_feeds.json`. It is read at most every 5 minutes
+(`ALERTS_INTERVAL`), also when mavplusz.hu answers the trips, which carry
+no alerts of their own; its alerts join those of the trip updates (the same
+id once) and are matched the same way. While it fails or is stale the
+answer is `partial`.
 
 ## Limits
 

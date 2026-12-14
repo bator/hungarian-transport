@@ -331,6 +331,19 @@ shows on the map. The integration reads MOL Bubi's public GBFS feed
 nothing but the requests is sent. A station that has not reported for 30
 minutes is unavailable.
 
+**Add Donkey Republic station** does the same for Donkey Republic's
+Budapest bike rental stations, from its public GBFS 3.0 feed
+(`stables.donkey.bike`, no key). The map card shows them with
+`system: donkey` (the editor's **System** field).
+
+**Add Dott vehicles nearby** counts Dott's free e-scooters and e-bikes
+within a circle: drag the pin and size the circle (at most 5 km), and
+optionally name it (Home, Office). The state is the vehicles inside; the
+attributes are `scooters`, `bikes`, `radius`, and the nearest one's
+distance (`nearest_m`), kind, range and place. It reads Dott's public GBFS
+feed for Hungary (`gbfs.api.ridedott.com`, no key) once a minute for every
+such sensor together; reserved and disabled vehicles are left out.
+
 ---
 
 ## 4. The departure card

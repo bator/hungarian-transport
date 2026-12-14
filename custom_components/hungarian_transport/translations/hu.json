@@ -153,7 +153,13 @@
     },
     "bubi_stations": {
       "name": "MOL Bubi állomások",
-      "description": "Az összes MOL Bubi állomás a helyével, a szabad kerékpárokkal, e-bringákkal, szabad dokkokkal és a kapacitással (a Bubi térkép kártya ezt olvassa), a MOL Bubi nyilvános adatfolyamából; a configured a szenzorral rendelkező állomásokat sorolja fel. Ha az adatfolyam nem olvasható, vagy a Hungarian transport éppen indul, a válaszban nincs állomás, és a hiba bubi_unavailable."
+      "description": "Az összes MOL Bubi állomás a helyével, a szabad kerékpárokkal, e-bringákkal, szabad dokkokkal és a kapacitással (a Bubi térkép kártya ezt olvassa), a MOL Bubi nyilvános adatfolyamából; a configured a szenzorral rendelkező állomásokat sorolja fel. Ha az adatfolyam nem olvasható, vagy a Hungarian transport éppen indul, a válaszban nincs állomás, és a hiba bubi_unavailable.",
+      "fields": {
+        "system": {
+          "name": "Rendszer",
+          "description": "molbubi (alapértelmezett) vagy donkey (Donkey Republic)."
+        }
+      }
     },
     "bubi_add_station": {
       "name": "MOL Bubi állomás szenzor hozzáadása",
@@ -162,6 +168,10 @@
         "station_id": {
           "name": "Állomás azonosító",
           "description": "Az állomás MOL Bubi azonosítója (a bubi_stations listázza)."
+        },
+        "system": {
+          "name": "Rendszer",
+          "description": "molbubi (alapértelmezett) vagy donkey (Donkey Republic)."
         }
       }
     }
@@ -559,6 +569,35 @@
             "name": "Visszaadható"
           }
         }
+      },
+      "shared_vehicles": {
+        "name": "Közeli járművek",
+        "state_attributes": {
+          "scooters": {
+            "name": "E-rollerek"
+          },
+          "bikes": {
+            "name": "Bringák"
+          },
+          "radius": {
+            "name": "Sugár"
+          },
+          "nearest_m": {
+            "name": "Legközelebbi (m)"
+          },
+          "nearest_kind": {
+            "name": "Legközelebbi fajtája"
+          },
+          "nearest_range": {
+            "name": "Legközelebbi hatótáv (m)"
+          },
+          "nearest_latitude": {
+            "name": "Legközelebbi szélesség"
+          },
+          "nearest_longitude": {
+            "name": "Legközelebbi hosszúság"
+          }
+        }
       }
     }
   },
@@ -647,6 +686,69 @@
       "abort": {
         "not_loaded": "A Hungarian transport nincs betöltve.",
         "already_configured": "Ennek az állomásnak már van szenzora."
+      }
+    },
+    "donkey_station": {
+      "initiate_flow": {
+        "user": "Donkey Republic állomás hozzáadása"
+      },
+      "entry_type": "Donkey Republic állomás",
+      "step": {
+        "user": {
+          "title": "Donkey Republic állomás: hol?",
+          "description": "Húzd a jelölőt oda, ahol állomást keresel (az otthonodnál vagy Budapest közepén indul). A következő lépés a hozzá legközelebbi budapesti Donkey Republic állomásokat listázza előre, a távolsággal együtt.",
+          "data": {
+            "location": "Hely"
+          },
+          "data_description": {
+            "location": "A következő lépés listájában az ehhez a ponthoz legközelebbi állomások jönnek először."
+          }
+        },
+        "station": {
+          "title": "Donkey Republic állomás",
+          "description": "Szenzor egy Donkey Republic (budapesti bringabérlés) állomás szabad kerékpárjaival, a Donkey Republic nyilvános GBFS adatfolyamából; a szabad dokkok és az e-bringák attribútumok.",
+          "data": {
+            "station": "Állomás"
+          },
+          "data_description": {
+            "station": "Válaszd ki az állomást a Donkey Republic listájából (gépeléssel szűrheted), vagy írd be a nevét, egy részét, ha csak egy állomásé, vagy az állomás azonosítóját."
+          }
+        }
+      },
+      "error": {
+        "bubi_station_not_found": "A Donkey Republicnak nincs ilyen nevű állomása (vagy több állomás is illik rá).",
+        "bubi_cannot_connect": "A Donkey Republic adatfolyama nem érhető el. Próbáld újra később."
+      },
+      "abort": {
+        "not_loaded": "A Hungarian transport nincs betöltve.",
+        "already_configured": "Ennek az állomásnak már van szenzora."
+      }
+    },
+    "dott_vehicles": {
+      "initiate_flow": {
+        "user": "Közeli Dott járművek hozzáadása"
+      },
+      "entry_type": "Közeli Dott járművek",
+      "step": {
+        "user": {
+          "title": "Közeli Dott járművek",
+          "description": "Szenzor azzal, hány szabad Dott e-roller és e-bringa van a körön belül, a Dott nyilvános GBFS adatfolyamából; a rollerek, a bringák és a legközelebbi jármű távolsága és helye attribútumok. Húzd a jelölőt, és állítsd be a kör méretét.",
+          "data": {
+            "name": "Név",
+            "location": "Hely és sugár"
+          },
+          "data_description": {
+            "name": "Nem kötelező, a szenzor nevébe kerül (Otthon, Iroda); nélküle a hely koordinátái.",
+            "location": "Az ezen a körön belüli járműveket számolja (legfeljebb 5 km)."
+          }
+        }
+      },
+      "error": {
+        "dott_no_location": "Válassz helyet a térképen.",
+        "dott_cannot_connect": "A Dott adatfolyama nem érhető el. Próbáld újra később."
+      },
+      "abort": {
+        "not_loaded": "A Hungarian transport nincs betöltve."
       }
     }
   }

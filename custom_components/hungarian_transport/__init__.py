@@ -310,14 +310,26 @@ def _entry_coming_up(hass: HomeAssistant) -> bool:
     )
 
 
-def _bubi_configured(hass: HomeAssistant) -> set[str]:
-    """The MOL Bubi station ids that have a sensor (subentry)."""
+def _bubi_configured(hass: HomeAssistant, system: str = bubi.MOLBUBI) -> set[str]:
+    """The station ids of a station system (MOL Bubi, Donkey Republic)
+    that have a sensor (subentry)."""
+    kind = bubi.SYSTEMS[system].subentry_type
     return {
         str(sub.data.get(bubi.CONF_STATION_ID))
         for e in hass.config_entries.async_entries(DOMAIN)
         for sub in getattr(e, "subentries", {}).values()
-        if sub.subentry_type == bubi.SUBENTRY_BUBI and sub.data.get(bubi.CONF_STATION_ID)
+        if sub.subentry_type == kind and sub.data.get(bubi.CONF_STATION_ID)
     }
+
+
+def _gbfs_client(hass: HomeAssistant, system: str) -> Any:
+    """The shared GbfsClient of a system, None before the entry is set up."""
+    return (hass.data.get(DOMAIN, {}).get(bubi.CLIENTS) or {}).get(system)
+
+
+# The system option of the station actions: MOL Bubi unless named.
+_SYSTEM_FIELD = vol.Optional(bubi.CONF_SYSTEM, default=bubi.MOLBUBI)
+_STATION_SYSTEM = vol.In(bubi.STATION_SYSTEMS)
 
 
 def _require_entry(hass: HomeAssistant) -> None:
@@ -531,8 +543,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # The stop names the next departure sensor's form offers, from the same
     # indexes in www/.
     hass.data[DOMAIN][departure.STOP_NAMES] = stop_names.StopNames(www_path, hass.async_add_executor_job)
-    # MOL Bubi's public GBFS feed, one client for every station sensor.
-    hass.data[DOMAIN][bubi.CLIENT] = bubi.GbfsClient(session)
+    # The public GBFS feeds (MOL Bubi, Donkey Republic, Dott), one client
+    # per system for every sensor of it.
+    hass.data[DOMAIN][bubi.CLIENTS] = bubi.clients(session)
+    hass.data[DOMAIN][bubi.CLIENT] = hass.data[DOMAIN][bubi.CLIENTS][bubi.MOLBUBI]
 
     @_card_service(
         hass,
@@ -660,20 +674,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         starting_detail=NOT_READY,
     )
     async def handle_bubi_stations(call: ServiceCall) -> dict[str, Any]:
-        # Every MOL Bubi station with its bikes and docks (the Bubi map
-        # card), from the sensors' own client and cache; configured: the
-        # stations that have a sensor.
-        client = hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+        # Every station of MOL Bubi (or the system named: donkey) with its
+        # bikes and docks (the Bubi map card), from the sensors' own client
+        # and cache; configured: the stations that have a sensor.
+        system = call.data.get(bubi.CONF_SYSTEM) or bubi.MOLBUBI
+        client = _gbfs_client(hass, system)
         if client is None:
             return error_answer({"stations": [], "configured": []}, BUBI_UNAVAILABLE, NOT_READY)
         rows = await client.all()
-        return {"stations": [bubi.describe(row) for row in rows], "configured": sorted(_bubi_configured(hass))}
+        return {
+            "stations": [bubi.describe(row) for row in rows],
+            "configured": sorted(_bubi_configured(hass, system)),
+        }
 
     hass.services.async_register(
         DOMAIN,
         SERVICE_BUBI_STATIONS,
         handle_bubi_stations,
-        schema=vol.Schema({}),
+        schema=vol.Schema({_SYSTEM_FIELD: _STATION_SYSTEM}),
         supports_response=SupportsResponse.ONLY,
     )
 
@@ -686,7 +704,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         entry = next(
             e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED
         )
-        client = hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+        system = bubi.SYSTEMS[call.data.get(bubi.CONF_SYSTEM) or bubi.MOLBUBI]
+        client = _gbfs_client(hass, system.system_id)
         if client is None or ConfigSubentry is None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="bubi_no_subentries")
         try:
@@ -705,15 +724,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 translation_placeholders={"station_id": sid},
             )
         title = known[sid].get("name") or sid
-        if sid in _bubi_configured(hass):
+        if sid in _bubi_configured(hass, system.system_id):
             return {"added": False, "station_id": sid, "station": title}
         hass.config_entries.async_add_subentry(
             entry,
             ConfigSubentry(
                 data=MappingProxyType({bubi.CONF_STATION: title, bubi.CONF_STATION_ID: sid}),
-                subentry_type=bubi.SUBENTRY_BUBI,
-                title=f"MOL Bubi {title}",
-                unique_id=f"bubi|{sid}",
+                subentry_type=system.subentry_type,
+                title=f"{system.name} {title}",
+                unique_id=f"{system.unique}|{sid}",
             ),
         )
         return {"added": True, "station_id": sid, "station": title}
@@ -722,7 +741,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         DOMAIN,
         SERVICE_BUBI_ADD_STATION,
         handle_bubi_add_station,
-        schema=vol.Schema({vol.Required(bubi.CONF_STATION_ID): vol.All(cv.string, vol.Length(min=1, max=64))}),
+        schema=vol.Schema(
+            {
+                vol.Required(bubi.CONF_STATION_ID): vol.All(cv.string, vol.Length(min=1, max=64)),
+                _SYSTEM_FIELD: _STATION_SYSTEM,
+            }
+        ),
         supports_response=SupportsResponse.OPTIONAL,
     )
 

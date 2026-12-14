@@ -1,4 +1,5 @@
-"""MOL Bubi (Budapest's bike sharing) stations, as sensors.
+"""Bike and scooter sharing (GBFS) as sensors: MOL Bubi and Donkey
+Republic stations, Dott's free-floating vehicles near a place.
 
 Each sensor is a subentry of the integration's entry (Home Assistant 2025.3
 or newer: Settings, Devices & services, Hungarian transport, "Add MOL Bubi
@@ -14,12 +15,20 @@ sensor exists) and vehicle_types (which bikes are electric). One client
 answers every station sensor, so N stations cost one status request a
 minute, not N. Only the feed's own URLs are asked, and nothing is sent but
 the requests themselves.
+
+Donkey Republic's Budapest stations (GBFS 3.0, no key) are sensors the
+same way ("Add Donkey Republic station"); GBFS 3.0 names are lists by
+language and its times ISO strings, read here as 2.3's. Dott's e-scooters
+and e-bikes (GBFS 2, no key, Hungary's feed) have no stations: a sensor
+counts the ones free within a radius of a pin ("Add Dott vehicles
+nearby"), from free_bike_status (vehicle_status in GBFS 3).
 """
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 import json
 import logging
 import math
@@ -52,6 +61,51 @@ CONF_STATION_ID = "station_id"
 TRANSLATION_KEY = "bubi_station"
 
 DISCOVERY_URL = "https://gbfs.urbansharing.com/molbubi.hu/gbfs.json"
+DONKEY_URL = "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_budapest/gbfs.json"
+DOTT_URL = "https://gbfs.api.ridedott.com/public/v2/countries/hu/gbfs.json"
+# hass.data[DOMAIN][CLIENTS]: system id -> its GbfsClient (CLIENT is
+# MOL Bubi's, the same object).
+CLIENTS = "gbfs_clients"
+CONF_SYSTEM = "system"
+MOLBUBI = "molbubi"
+DONKEY = "donkey"
+DOTT = "dott"
+SUBENTRY_DONKEY = "donkey_station"
+SUBENTRY_DOTT = "dott_vehicles"
+TRANSLATION_KEY_VEHICLES = "shared_vehicles"
+CONF_LATITUDE = "latitude"
+CONF_LONGITUDE = "longitude"
+CONF_RADIUS = "radius"
+DEFAULT_RADIUS = 300
+MAX_RADIUS = 5000
+
+
+@dataclass(frozen=True, slots=True)
+class System:
+    """A sharing system: its name (titles, the device's maker), its GBFS
+    discovery file, and for a station system its subentry type and the
+    prefix of its sensors' unique ids."""
+
+    system_id: str
+    name: str
+    discovery: str
+    subentry_type: str
+    unique: str
+    stations: bool = True
+
+
+SYSTEMS: dict[str, System] = {
+    MOLBUBI: System(MOLBUBI, "MOL Bubi", DISCOVERY_URL, SUBENTRY_BUBI, "bubi"),
+    DONKEY: System(DONKEY, "Donkey Republic", DONKEY_URL, SUBENTRY_DONKEY, "donkey"),
+    DOTT: System(DOTT, "Dott", DOTT_URL, SUBENTRY_DOTT, "dott", stations=False),
+}
+# The station systems (their subentries, the map card's system option).
+STATION_SYSTEMS = tuple(sid for sid, sy in SYSTEMS.items() if sy.stations)
+
+
+def system_of(subentry_type: str) -> System | None:
+    """The system whose subentries are of this type."""
+    return next((sy for sy in SYSTEMS.values() if sy.subentry_type == subentry_type), None)
 SCAN_INTERVAL = timedelta(seconds=60)
 # Station names and places, vehicle types: read again after so long.
 INFO_TTL = 3600
@@ -60,7 +114,10 @@ STATUS_TTL = 45
 FAIL_HOLD = 30
 FETCH_TIMEOUT = 15
 MAX_BYTES = 4 * 1024 * 1024
+# Dott's whole country in one free_bike_status: thousands of vehicles.
+MAX_VEHICLE_BYTES = 12 * 1024 * 1024
 MAX_STATIONS = 2000
+MAX_VEHICLES = 20000
 # A station whose last report is older than this is stale: unavailable.
 STALE_FOR = 30 * 60
 # What the propulsion of an e-bike is called in GBFS 2.3 vehicle_types.
@@ -91,6 +148,29 @@ def _coord(value: Any) -> float | None:
     return None
 
 
+def _name(value: Any) -> str:
+    """A GBFS name: 2.3's string, or 3.0's list of {text, language}, the
+    Hungarian one first, then English, then the first."""
+    if isinstance(value, list):
+        texts = {
+            str(v.get("language") or "").lower()[:2]: str(v.get("text") or "")
+            for v in value
+            if isinstance(v, Mapping) and v.get("text")
+        }
+        value = texts.get("hu") or texts.get("en") or next(iter(texts.values()), "")
+    return " ".join(str(value or "").split())
+
+
+def _reported(value: Any) -> int | None:
+    """last_reported: 2.3's POSIX seconds, or 3.0's RFC 3339 time."""
+    if isinstance(value, str) and value:
+        try:
+            return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            return None
+    return _num(value)
+
+
 def _host(url: str) -> str:
     """The URL's host, lower case; "" for a malformed one (urlsplit raises)."""
     try:
@@ -106,9 +186,13 @@ def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
     data = discovery.get("data") if isinstance(discovery, Mapping) else None
     if not isinstance(data, Mapping) or not data:
         raise GbfsError("no data in gbfs.json")
-    langs = [data[k] for k in ("hu", "en") if isinstance(data.get(k), Mapping)] or [
-        v for v in data.values() if isinstance(v, Mapping)
-    ]
+    if isinstance(data.get("feeds"), list):
+        # GBFS 3.0: one list of feeds, no language level.
+        langs = [data]
+    else:
+        langs = [data[k] for k in ("hu", "en") if isinstance(data.get(k), Mapping)] or [
+            v for v in data.values() if isinstance(v, Mapping)
+        ]
     out: dict[str, str] = {}
     for lang in langs:
         feeds = lang.get("feeds")
@@ -122,8 +206,10 @@ def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
                 continue
             if name and url.startswith("https://") and name not in out:
                 out[name] = url
-    if "station_information" not in out or "station_status" not in out:
-        raise GbfsError("gbfs.json lists no station feeds")
+    if "vehicle_status" in out and "free_bike_status" not in out:
+        out["free_bike_status"] = out["vehicle_status"]
+    if ("station_information" not in out or "station_status" not in out) and "free_bike_status" not in out:
+        raise GbfsError("gbfs.json lists no station or vehicle feeds")
     return out
 
 
@@ -138,7 +224,7 @@ def stations(info: Any) -> dict[str, dict[str, Any]]:
         if not isinstance(row, Mapping) or not row.get("station_id"):
             continue
         out[str(row["station_id"])] = {
-            "name": " ".join(str(row.get("name") or "").split()),
+            "name": _name(row.get("name")),
             "lat": _coord(row.get("lat")),
             "lon": _coord(row.get("lon")),
             "capacity": _num(row.get("capacity")),
@@ -146,16 +232,73 @@ def stations(info: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-def electric_types(types: Any) -> frozenset[str]:
+def _type_rows(types: Any) -> list[Mapping[str, Any]]:
     data = types.get("data") if isinstance(types, Mapping) else None
     rows = data.get("vehicle_types") if isinstance(data, Mapping) else None
     if not isinstance(rows, list):
         raise GbfsError("vehicle_types has no list")
+    return [row for row in rows if isinstance(row, Mapping)]
+
+
+def electric_types(types: Any) -> frozenset[str]:
     return frozenset(
         str(row.get("vehicle_type_id"))
-        for row in rows
-        if isinstance(row, Mapping) and str(row.get("propulsion_type") or "") in ELECTRIC
+        for row in _type_rows(types)
+        if str(row.get("propulsion_type") or "") in ELECTRIC
     )
+
+
+def form_factors(types: Any) -> dict[str, str]:
+    """vehicle_type_id -> form_factor (scooter, scooter_standing, bicycle,
+    ...), of vehicle_types."""
+    return {
+        str(row.get("vehicle_type_id")): str(row.get("form_factor") or "")
+        for row in _type_rows(types)
+        if row.get("vehicle_type_id") is not None
+    }
+
+
+def vehicles(status: Any, kinds: Mapping[str, str]) -> list[dict[str, Any]]:
+    """The free vehicles of free_bike_status (vehicle_status): lat, lon,
+    kind (scooter, bicycle or other), range in metres. Reserved, disabled
+    and docked ones are left out (a docked one is a station's)."""
+    data = status.get("data") if isinstance(status, Mapping) else None
+    rows = None
+    if isinstance(data, Mapping):
+        rows = data.get("bikes") if isinstance(data.get("bikes"), list) else data.get("vehicles")
+    if not isinstance(rows, list):
+        raise GbfsError("free_bike_status has no vehicles")
+    out: list[dict[str, Any]] = []
+    for row in rows[:MAX_VEHICLES]:
+        if not isinstance(row, Mapping) or row.get("is_reserved") or row.get("is_disabled") or row.get("station_id"):
+            continue
+        lat, lon = _coord(row.get("lat")), _coord(row.get("lon"))
+        if lat is None or lon is None:
+            continue
+        form = kinds.get(str(row.get("vehicle_type_id")), "")
+        kind = "scooter" if form.startswith("scooter") else "bicycle" if form in ("bicycle", "cargo_bicycle") else "other"
+        out.append({"lat": lat, "lon": lon, "kind": kind, "range": _num(row.get("current_range_meters"))})
+    return out
+
+
+def near(rows: list[Mapping[str, Any]], lat: float, lon: float, radius: float) -> dict[str, Any]:
+    """The vehicles within radius metres of (lat, lon): how many, of which
+    kind, and the nearest (its distance and place)."""
+    found = sorted(
+        ((distance_m(lat, lon, row["lat"], row["lon"]), row) for row in rows),
+        key=lambda pair: pair[0],
+    )
+    found = [(d, row) for d, row in found if d <= radius]
+    out: dict[str, Any] = {
+        "count": len(found),
+        "scooters": sum(1 for _d, r in found if r["kind"] == "scooter"),
+        "bikes": sum(1 for _d, r in found if r["kind"] == "bicycle"),
+    }
+    if found:
+        dist, first = found[0]
+        out.update(nearest_m=round(dist), nearest_lat=first["lat"], nearest_lon=first["lon"],
+                   nearest_kind=first["kind"], nearest_range=first["range"])
+    return out
 
 
 def statuses(status: Any, electric: frozenset[str]) -> dict[str, dict[str, Any]]:
@@ -176,13 +319,17 @@ def statuses(status: Any, electric: frozenset[str]) -> dict[str, dict[str, Any]]
                 for k in kinds
                 if isinstance(k, Mapping) and str(k.get("vehicle_type_id")) in electric
             )
+        bikes = row.get("num_bikes_available")
+        if bikes is None:
+            # GBFS 3.0's name.
+            bikes = row.get("num_vehicles_available")
         out[str(row["station_id"])] = {
-            "bikes": _num(row.get("num_bikes_available")),
+            "bikes": _num(bikes),
             "ebikes": ebikes,
             "docks": _num(row.get("num_docks_available")),
             "renting": bool(row.get("is_renting", True)),
             "returning": bool(row.get("is_returning", True)),
-            "reported": _num(row.get("last_reported")),
+            "reported": _reported(row.get("last_reported")),
         }
     return out
 
@@ -260,8 +407,8 @@ def describe(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class GbfsClient:
-    """MOL Bubi's GBFS feeds, cached: one status request per STATUS_TTL
-    for every station sensor."""
+    """A system's GBFS feeds (MOL Bubi's by default), cached: one status
+    request per STATUS_TTL for every sensor of the system."""
 
     def __init__(
         self,
@@ -279,12 +426,15 @@ class GbfsClient:
         self._info_at: float | None = None
         self._status: dict[str, dict[str, Any]] = {}
         self._status_at: float | None = None
+        self._kinds: dict[str, str] = {}
+        self._vehicles: list[dict[str, Any]] = []
+        self._vehicles_at: float | None = None
         # After a failed request, until when every station gets that error
         # again without asking (one outage, one request per FAIL_HOLD).
         self._failed_until = 0.0
         self._failure: GbfsError | None = None
 
-    async def _get(self, url: str) -> Any:
+    async def _get(self, url: str, cap: int = MAX_BYTES) -> Any:
         try:
             async with self._session.get(
                 url,
@@ -301,7 +451,7 @@ class GbfsClient:
                 size = 0
                 async for chunk in resp.content.iter_chunked(64 * 1024):
                     size += len(chunk)
-                    if size > MAX_BYTES:
+                    if size > cap:
                         raise GbfsError("answer too large")
                     chunks.append(chunk)
                 body = b"".join(chunks)
@@ -314,17 +464,20 @@ class GbfsClient:
 
     async def _refresh_info(self) -> None:
         now = self._clock()
-        if self._info_at is not None and now - self._info_at < INFO_TTL and self._info:
+        if self._info_at is not None and now - self._info_at < INFO_TTL and (self._info or self._urls):
             return
         urls = feed_urls(await self._get(self._discovery), _host(self._discovery))
-        info = stations(await self._get(urls["station_information"]))
-        electric = frozenset()
+        info = stations(await self._get(urls["station_information"])) if "station_information" in urls else {}
+        electric: frozenset[str] = frozenset()
+        kinds: dict[str, str] = {}
         if "vehicle_types" in urls:
             try:
-                electric = electric_types(await self._get(urls["vehicle_types"]))
+                types = await self._get(urls["vehicle_types"])
+                electric, kinds = electric_types(types), form_factors(types)
             except GbfsError as err:
-                _LOGGER.debug("MOL Bubi vehicle types not read: %s", err)
-        self._urls, self._info, self._electric, self._info_at = urls, info, electric, now
+                _LOGGER.debug("GBFS vehicle types of %s not read: %s", self._discovery, err)
+        self._urls, self._info, self._electric, self._kinds = urls, info, electric, kinds
+        self._info_at = now
 
     def _held(self) -> None:
         if self._failure is not None and self._clock() < self._failed_until:
@@ -352,6 +505,8 @@ class GbfsClient:
         try:
             await self._refresh_info()
             now = self._clock()
+            if "station_status" not in self._urls:
+                raise GbfsError("the system has no stations")
             if self._status_at is None or now - self._status_at >= STATUS_TTL:
                 self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
                 self._status_at = now
@@ -382,14 +537,43 @@ class GbfsClient:
         ]
 
 
+    async def free_vehicles(self) -> list[dict[str, Any]]:
+        """The system's free vehicles (free_bike_status), at most one
+        request per STATUS_TTL for every sensor."""
+        async with self._lock:
+            self._held()
+            try:
+                await self._refresh_info()
+                if "free_bike_status" not in self._urls:
+                    raise GbfsError("the system has no free-floating vehicles")
+                now = self._clock()
+                if self._vehicles_at is None or now - self._vehicles_at >= STATUS_TTL:
+                    self._vehicles = vehicles(
+                        await self._get(self._urls["free_bike_status"], MAX_VEHICLE_BYTES), self._kinds
+                    )
+                    self._vehicles_at = now
+            except GbfsError as err:
+                self._failed(err)
+                raise
+            return self._vehicles
+
+
+def clients(session: aiohttp.ClientSession) -> dict[str, GbfsClient]:
+    """One GbfsClient per system."""
+    return {sid: GbfsClient(session, sy.discovery) for sid, sy in SYSTEMS.items()}
+
+
 class BubiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """One station's status, every SCAN_INTERVAL."""
 
-    def __init__(self, hass: HomeAssistant, client: GbfsClient, data: Mapping[str, Any]) -> None:
+    def __init__(
+        self, hass: HomeAssistant, client: GbfsClient, data: Mapping[str, Any], system: System = SYSTEMS[MOLBUBI]
+    ) -> None:
         super().__init__(
-            hass, _LOGGER, name=f"{DOMAIN} MOL Bubi {data.get(CONF_STATION)}", update_interval=SCAN_INTERVAL
+            hass, _LOGGER, name=f"{DOMAIN} {system.name} {data.get(CONF_STATION)}", update_interval=SCAN_INTERVAL
         )
         self._client = client
+        self.system = system
         self.settings = dict(data)
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -397,14 +581,14 @@ class BubiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             got = await self._client.station(sid)
         except GbfsError as err:
-            raise UpdateFailed(f"MOL Bubi: {err}") from err
+            raise UpdateFailed(f"{self.system.name}: {err}") from err
         if got is None:
-            raise UpdateFailed(f"MOL Bubi has no station {sid} now")
+            raise UpdateFailed(f"{self.system.name} has no station {sid} now")
         return got
 
 
 class BubiStationSensor(CoordinatorEntity[BubiCoordinator], SensorEntity):
-    """The bikes available at one MOL Bubi station."""
+    """The bikes available at one MOL Bubi or Donkey Republic station."""
 
     _attr_has_entity_name = True
     _attr_translation_key = TRANSLATION_KEY
@@ -418,7 +602,7 @@ class BubiStationSensor(CoordinatorEntity[BubiCoordinator], SensorEntity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, f"{entry.entry_id}_{subentry_id}")},
             name=title,
-            manufacturer="MOL Bubi",
+            manufacturer=coordinator.system.name,
             entry_type=DeviceEntryType.SERVICE,
         )
 
@@ -448,4 +632,59 @@ class BubiStationSensor(CoordinatorEntity[BubiCoordinator], SensorEntity):
             "latitude": data.get("lat"),
             "longitude": data.get("lon"),
         }
+        return {key: value for key, value in out.items() if value is not None}
+
+
+class VehiclesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """The free vehicles near one place, every SCAN_INTERVAL."""
+
+    def __init__(self, hass: HomeAssistant, client: GbfsClient, data: Mapping[str, Any], system: System) -> None:
+        super().__init__(hass, _LOGGER, name=f"{DOMAIN} {system.name} near", update_interval=SCAN_INTERVAL)
+        self._client = client
+        self.system = system
+        self.settings = dict(data)
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        lat, lon = _coord(self.settings.get(CONF_LATITUDE)), _coord(self.settings.get(CONF_LONGITUDE))
+        if lat is None or lon is None:
+            raise UpdateFailed(f"{self.system.name}: no place set")
+        radius = min(MAX_RADIUS, max(10, _num(self.settings.get(CONF_RADIUS)) or DEFAULT_RADIUS))
+        try:
+            rows = await self._client.free_vehicles()
+        except GbfsError as err:
+            raise UpdateFailed(f"{self.system.name}: {err}") from err
+        return {**near(rows, lat, lon, radius), "radius": radius}
+
+
+class SharedVehiclesSensor(CoordinatorEntity[VehiclesCoordinator], SensorEntity):
+    """How many of a system's free vehicles (Dott's e-scooters and
+    e-bikes) are within the radius of a place."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = TRANSLATION_KEY_VEHICLES
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self, coordinator: VehiclesCoordinator, entry: ConfigEntry, subentry_id: str, title: str
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_{subentry_id}_{coordinator.system.unique}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_{subentry_id}")},
+            name=title,
+            manufacturer=coordinator.system.name,
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def native_value(self) -> int | None:
+        return (self.coordinator.data or {}).get("count")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.data or {}
+        keys = ("scooters", "bikes", "radius", "nearest_m", "nearest_kind", "nearest_range")
+        out = {key: data.get(key) for key in keys}
+        out["nearest_latitude"] = data.get("nearest_lat")
+        out["nearest_longitude"] = data.get("nearest_lon")
         return {key: value for key, value in out.items() if value is not None}
