@@ -351,12 +351,18 @@ nélkül) percenként egyszer, az összes állomásnak együtt; a kéréseken k�
 semmit nem küld. Az az állomás, amely 30 perce nem jelentkezett, nem
 elérhető.
 
-A **Donkey Republic állomás hozzáadása** ugyanezt adja a Donkey Republic
+A Donkey Republic budapesti adatfolyama 2026 decembere óta egy állomást sem
+sorol fel, ezért a **Donkey Republic állomás hozzáadása** már nem
+választható; a korábban felvett szenzor és kártya megmarad. Ugyanezt adta a Donkey Republic
 budapesti bringabérlő állomásaira, a nyilvános GBFS 3.0 adatfolyamából
 (`stables.donkey.bike`, kulcs nélkül). A térképkártya `system: donkey`
 beállítással (a szerkesztő **Rendszer** mezője) ezeket mutatja.
 
-A **Közeli Dott járművek hozzáadása** egy körön belüli szabad Dott
+A Dott budapesti adatfolyama 2026 decembere óta azt feleli, hogy a régió
+nem működik, ezért a **Közeli Dott járművek hozzáadása** már nem választható;
+a korábban felvett szenzor megmarad. Ugyanezt a szenzort bármely más
+szabadon lerakható GBFS adatfolyamhoz az URL-jével lehet felvenni. Egy körön
+belüli szabad
 e-rollereket és e-bringákat számolja: húzd a jelölőt, állítsd be a kör
 méretét (legfeljebb 5 km), és ha akarod, adj neki nevet (Otthon, Iroda). Az
 állapot a körön belüli járművek száma; az attribútumok `scooters`, `bikes`,

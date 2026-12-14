@@ -688,7 +688,9 @@
       },
       "abort": {
         "not_loaded": "A Hungarian transport nincs betöltve.",
-        "already_configured": "Ennek az állomásnak már van szenzora."
+        "already_configured": "Ennek az állomásnak már van szenzora.",
+        "bubi_cannot_connect": "A MOL Bubi adatfolyama nem olvasható, így nincs állomáslista, amiből választani lehetne. Próbáld újra később; az ok a Home Assistant naplójában áll.",
+        "bubi_no_stations": "A MOL Bubi adatfolyama most egy állomást sem sorol fel, így nincs miből választani. Lehet, hogy a rendszer megszűnt."
       }
     },
     "donkey_station": {
@@ -724,7 +726,9 @@
       },
       "abort": {
         "not_loaded": "A Hungarian transport nincs betöltve.",
-        "already_configured": "Ennek az állomásnak már van szenzora."
+        "already_configured": "Ennek az állomásnak már van szenzora.",
+        "bubi_cannot_connect": "A Donkey Republic adatfolyama nem olvasható, így nincs állomáslista, amiből választani lehetne. Próbáld újra később; az ok a Home Assistant naplójában áll.",
+        "bubi_no_stations": "A Donkey Republic adatfolyama most egy állomást sem sorol fel, így nincs miből választani. Lehet, hogy a rendszer megszűnt."
       }
     },
     "dott_vehicles": {
@@ -815,7 +819,9 @@
       },
       "abort": {
         "not_loaded": "A Hungarian transport nincs betöltve.",
-        "already_configured": "Ehhez az állomáshoz már van szenzor."
+        "already_configured": "Ehhez az állomáshoz már van szenzor.",
+        "bubi_cannot_connect": "A rendszer adatfolyama nem olvasható, így nincs állomáslista, amiből választani lehetne. Próbáld újra később; az ok a Home Assistant naplójában áll.",
+        "bubi_no_stations": "A rendszer adatfolyama most egy állomást sem sorol fel, így nincs miből választani. Lehet, hogy a rendszer megszűnt."
       }
     }
   }

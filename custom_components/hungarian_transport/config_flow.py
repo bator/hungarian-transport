@@ -1,5 +1,6 @@
 """Config flow for Hungarian transport."""
 
+import logging
 import unicodedata
 from collections.abc import Mapping
 from typing import Any
@@ -55,6 +56,8 @@ try:
     from homeassistant.config_entries import ConfigSubentryFlow, SubentryFlowResult
 except ImportError:  # Home Assistant before 2025.3: no next departure sensors
     ConfigSubentryFlow = None  # type: ignore[assignment,misc]
+
+_LOGGER = logging.getLogger(__name__)
 
 KEY_URL = "https://opendata.bkk.hu/data-sources"
 # Options flow: an empty key field keeps the stored key, this removes it.
@@ -245,8 +248,12 @@ class HungarianTransportConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return {
             departure.SUBENTRY_DEPARTURE: DepartureSubentryFlow,
             bubi.SUBENTRY_BUBI: BubiSubentryFlow,
-            bubi.SUBENTRY_DONKEY: DonkeySubentryFlow,
-            bubi.SUBENTRY_DOTT: DottSubentryFlow,
+            # Not bubi.SUBENTRY_DONKEY either: Donkey Republic's Budapest
+            # station_information lists no station (December 2026).
+            # Not bubi.SUBENTRY_DOTT: Dott's Budapest feed answers "Forbidden:
+            # ERR_REGION_OFFLINE" (December 2026), Dott does not run there.
+            # Sensors added before keep working (sensor.py); a free-floating
+            # feed is still added by URL (CustomGbfsSubentryFlow).
             bubi.SUBENTRY_CUSTOM: CustomGbfsSubentryFlow,
         }
 
@@ -661,9 +668,14 @@ if ConfigSubentryFlow is not None:
         async def _known(self) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
             client = self._client()
             try:
-                return await client.known(), {}
-            except bubi.GbfsError:
+                known = await client.known()
+            except bubi.GbfsError as err:
+                _LOGGER.warning("%s's GBFS feed could not be read: %s", self.system.name, err)
                 return {}, {"base": "bubi_cannot_connect"}
+            if not known:
+                _LOGGER.warning("%s's GBFS feed lists no stations", self.system.name)
+                return {}, {"base": "bubi_no_stations"}
+            return known, {}
 
         def _ready(self) -> bool:
             entry = self._get_entry()
@@ -679,9 +691,9 @@ if ConfigSubentryFlow is not None:
                 return self.async_abort(reason="not_loaded")
             known, errors = await self._known()
             if not known:
-                # No feed: no map to pick from; the station step's text
-                # field says why.
-                return await self.async_step_station(errors=errors)
+                # No stations to pick from: say why and stop, rather than
+                # ask for a name nobody can check.
+                return self.async_abort(reason=errors.get("base", "bubi_no_stations"))
             if user_input is not None:
                 loc = user_input.get(CONF_LOCATION) or {}
                 try:
@@ -709,9 +721,9 @@ if ConfigSubentryFlow is not None:
             entry = self._get_entry()
             errors = dict(errors or {})
             name = ""
-            known: dict[str, dict[str, Any]] = {}
-            if not errors:
-                known, errors = await self._known()
+            known, failed = await self._known()
+            if not known:
+                return self.async_abort(reason=failed.get("base", "bubi_no_stations"))
             if user_input is not None:
                 name = " ".join(str(user_input.get(bubi.CONF_STATION) or "").split())
             if user_input is not None and known:
@@ -777,7 +789,8 @@ if ConfigSubentryFlow is not None:
                 else:
                     try:
                         await client.free_vehicles()
-                    except bubi.GbfsError:
+                    except bubi.GbfsError as err:
+                        _LOGGER.warning("%s's GBFS feed could not be read: %s", self.system.name, err)
                         errors["base"] = "dott_cannot_connect"
                     else:
                         title = name or f"{lat:.4f}, {lon:.4f}"
