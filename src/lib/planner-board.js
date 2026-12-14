@@ -70,6 +70,9 @@ const PLANNER_MAX_STOPS = 8;
 /* A planner row and a timetable row of one departure: the same trip, else
    the same line within this many seconds. */
 const PLANNER_JOIN_SEC = 60;
+/* A planner departure is its Volán timetable trip within this much of
+   the trip's scheduled time at the card's stop (plannerRowsGeo). */
+const PLANNER_GEO_SEC = 90;
 /* A planner train and an ELVIRA train of one number within this long. */
 const PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 /* MÁV's train kinds as the planner writes them after the number
@@ -108,6 +111,35 @@ register({
     BkkLib._plannerNoStop.clear();
     BkkLib._plannerFails = { count: 0, downUntil: 0, warned: false };
   },
+  /* A planner trip's route from the integration (planner_trip): its
+     points ([lat, lon]) and stops, or null when there is none (no such
+     service, the option off, an outage). Kept for the page per trip. */
+  async plannerTripShape(hass, trip) {
+    const domain = hass && hass.services && hass.services.hungarian_transport;
+    if (!trip || !trip.id || !trip.date || !(domain && domain.planner_trip)) return null;
+    const key = trip.id + '@' + trip.date;
+    if (BkkLib._plannerTripShapes.has(key)) return BkkLib._plannerTripShapes.get(key);
+    const run = (async () => {
+      try {
+        const res = await BkkLib.callServiceResponse(hass, 'hungarian_transport', 'planner_trip',
+          { trip_id: trip.id, date: trip.date });
+        const payload = BkkLib.servicePayload(res);
+        const shape = payload && !payload.error ? BkkLib.validMapShape(BkkLib.decodePolyline(String(payload.points || ''))) : [];
+        if (shape.length < 2) {
+          BkkLib._plannerTripShapes.delete(key);
+          return null;
+        }
+        return { shape };
+      } catch (_e) {
+        BkkLib._plannerTripShapes.delete(key);
+        return null;
+      }
+    })();
+    BkkLib._plannerTripShapes.set(key, run);
+    while (BkkLib._plannerTripShapes.size > 64) BkkLib._plannerTripShapes.delete(BkkLib._plannerTripShapes.keys().next().value);
+    return run;
+  },
+  _plannerTripShapes: new Map(),
   _plannerCall(hass, data) {
     let timer = null;
     const timeout = new Promise((_resolve, reject) => {
@@ -243,12 +275,89 @@ register({
     if (names.length) data.routes = names;
     return data;
   },
+  /* Whether a planner departure's stop (its gtfsId: "pecs:27907",
+     "hkir:hkir_445031_1") is one of the card's origin stops (index ids:
+     "pecs:27907", "volan-bataszek:hkir_445031"): the same stop, or one of
+     a Volán stop's poles. A row without a stop, or a card without its
+     stops, counts as at the origin. */
+  plannerAtOrigin(stop, origin) {
+    const tail = (id) => {
+      const s = String(id || '');
+      const at = s.indexOf(':');
+      return at >= 0 ? s.slice(at + 1) : s;
+    };
+    const got = tail(stop);
+    const own = (origin || []).map(tail).filter(Boolean);
+    if (!got || !own.length) return true;
+    return own.some((id) => got === id || got.indexOf(id + '_') === 0);
+  },
+  /* Planner rows joined to no timetable row have no geometry of their own,
+     so their map came from Transitous's guess at the line, which on a
+     town's coaches ran past both of the card's stops. Such a row is the
+     Volán timetable's trip of its line that leaves the card's origin at
+     its scheduled time (within PLANNER_GEO_SEC) and then reaches its
+     destination: that trip's shapes.txt route and stops are put on it.
+     vidx: the Volán index; origin {id, name}: the card's stop, a Volán
+     (hkir_) stop or a Volán town network's ("volan-baja:hkir_…"). */
+  plannerRowsGeo(vidx, rows, origin, dest) {
+    const want = (rows || []).filter((r) => r && !r.gtfs && r.source === 'mavplusz' && r.label);
+    if (!vidx || !want.length || !origin) return rows;
+    const raw = String(origin.id || '');
+    const id = raw.indexOf(':') >= 0 ? raw.slice(raw.indexOf(':') + 1) : raw;
+    if (!/^hkir_\d+/i.test(id)) return rows;
+    const st = BkkLib.volanMatchStop(vidx, { id, name: origin.name || '' }, null);
+    if (!st) return rows;
+    const at = new Set((vidx.stops || []).filter((s) => s.key === st.key).map((s) => s.i));
+    at.add(st.i);
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
+    if (!destKey && !destFold) return rows;
+    let byLabel = BkkLib._plannerGeoTrips.get(vidx);
+    if (!byLabel) {
+      byLabel = new Map();
+      (vidx.t || []).forEach((t) => {
+        const k = String(t[1] || '').trim().toUpperCase();
+        if (!byLabel.has(k)) byLabel.set(k, []);
+        byLabel.get(k).push(t);
+      });
+      BkkLib._plannerGeoTrips.set(vidx, byLabel);
+    }
+    const bases = [-1, 0, 1].map((off) => BkkLib.volanDay(off).base);
+    want.forEach((row) => {
+      const sched = Number(row.sched);
+      if (!Number.isFinite(sched)) return;
+      const trips = byLabel.get(String(row.label).trim().toUpperCase()) || [];
+      for (let n = 0; n < trips.length; n++) {
+        const t = trips[n];
+        const ps = t[2] || [];
+        const mins = t[3] || [];
+        const o = ps.findIndex((p) => at.has(p));
+        if (o < 0) continue;
+        const base = bases.find((b) => Math.abs(b + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC);
+        if (base === undefined) continue;
+        let to = -1;
+        for (let j = o + 1; j < ps.length && to < 0; j++) {
+          if (BkkLib.volanDestHit(vidx.stops[ps[j]], destKey, destFold, destOpts)) to = j;
+        }
+        if (to < 0) continue;
+        row.gtfs = BkkLib.gtfsTripGeo(vidx, t, o, to, base);
+        break;
+      }
+    });
+    return rows;
+  },
+  _plannerGeoTrips: new WeakMap(),
   /* Planner rows over a Volán or city card's timetable rows (gtfsDepartures):
      the planner's list, times and delays; each joined to the timetable row
      of its trip (else of its line within PLANNER_JOIN_SEC) for that row's
      trip id, map geometry and realtime descriptor. look: the card's colours
      and vehicle kind ({color, text, vehicle, rawType}). */
-  mergePlannerGtfs(plannerRows, gtfsRows, look, dest, limit, nowSec) {
+  /* origin: the card's origin stop ids (plannerGtfsRequest's
+     origin.stops). The planner answers a stop's whole station, so a
+     departure from a sibling pole elsewhere in town (5650 at Bátaszék's
+     bus station for a Kossuth utca 57. card) comes back too; joined to no
+     timetable row, and leaving from none of the card's stops, it is left
+     out: its map would run past both of the card's stops. */
+  mergePlannerGtfs(plannerRows, gtfsRows, look, dest, limit, nowSec, origin) {
     const free = (gtfsRows || []).slice();
     const used = new Set();
     const byTrip = new Map();
@@ -284,6 +393,8 @@ register({
         if (best >= 0) at = best;
       }
       const live = { source: 'mavplusz', dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime };
+      /* The planner's own trip, for its route on the map (planner_trip). */
+      if (p.trip_id && p.date) live.plannerTrip = { id: String(p.trip_id), date: String(p.date) };
       const travel = p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null;
       if (at !== undefined) {
         used.add(at);
@@ -295,6 +406,7 @@ register({
         }));
         return;
       }
+      if (!BkkLib.plannerAtOrigin(p.stop, origin)) return;
       const kind = BkkLib.gtfsRouteKind(p.route_type, look.vehicle, look.rawType);
       out.push(Object.assign({
         tripId: 'mavplusz:' + String(p.trip_id || '') + ':' + String(p.date || ''),
@@ -328,7 +440,8 @@ register({
     const look = opts.city
       ? { color: '#0F6FC6', text: '#ffffff', vehicle: 'bus', rawType: 'BUS' }
       : { color: '#F9AB13', text: '#000000', vehicle: 'coach', rawType: 'COACH' };
-    const merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec);
+    const merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec,
+      data.origin && data.origin.stops);
     return merged.length ? merged : null;
   },
   /* A planner train's kind (ELVIRA's railKind), name and number from its

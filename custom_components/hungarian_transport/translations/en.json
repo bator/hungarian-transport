@@ -121,6 +121,20 @@
         }
       }
     },
+    "planner_trip": {
+      "name": "Get a trip's route from mavplusz.hu",
+      "description": "The route (an encoded polyline) and stops of one trip of a mavplusz.hu departure board, for the dashboard card's map of a Volán or city departure. When there is none, the response has empty points and stops and an error: planner_off (the Ask mavplusz.hu option is off), planner_no_trip (mavplusz.hu has no such trip on that date), planner_rate_limited (too many requests from this Home Assistant) or planner_unavailable (mavplusz.hu cannot be reached now or Hungarian transport is starting; the card draws the route from its timetables).",
+      "fields": {
+        "trip_id": {
+          "name": "Trip",
+          "description": "The trip's id as the departure board gave it: its feed, a colon and the trip (hkir:hkir_4477_1-3)."
+        },
+        "date": {
+          "name": "Service date",
+          "description": "The trip's service date, YYYYMMDD, as the departure board gave it."
+        }
+      }
+    },
     "get_departures": {
       "name": "Get the next departures",
       "description": "The next departures between two stops, once, as a next departure sensor would show them: for scripts, notifications and voice assistants. BKK's from FUTÁR (needs a BKK key), the city networks mavplusz.hu does not carry from their timetable, the others from mavplusz.hu (needs the Ask mavplusz.hu option). Each departure has departure, scheduled, delay (minutes), realtime, line, headsign, platform, arrival, travel_time and, for BKK, alerts (FUTÁR's service changes). When there is no board, the response has no departures and an error: planner_off (the Ask mavplusz.hu option is off), no_futar_key (BKK without a BKK key), planner_no_feed (the operator has no board), planner_no_stop (the origin or destination is not a stop of that name), planner_rate_limited or futar_rate_limited (too many requests; try again shortly), planner_unavailable or futar_unavailable (the source cannot be reached now, or Hungarian transport is starting), futar_auth (BKK rejects the key) or futar_bad_request (FUTÁR refused the request).",

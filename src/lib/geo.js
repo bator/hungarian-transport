@@ -190,6 +190,36 @@ register({
     }
     return best;
   },
+  /* A stop pin on the drawn line: a shapes.txt line runs along the road
+     while the timetable puts a bus station's stop on its building, 30-100
+     m off the line (Kecskemét, Népliget), and the map then showed two pins
+     the line never reached. A pin up to maxGap off the line moves to the
+     line's nearest point; one further off is another route's stop and
+     stays where it is. */
+  snapPinToShape(pin, shape, maxGap) {
+    const pts = BkkLib.validMapShape(shape);
+    const p = Array.isArray(pin) ? BkkLib.mapGpsLatLon(pin[0], pin[1]) : null;
+    if (!p || pts.length < 2) return p;
+    const far = Number.isFinite(maxGap) ? maxGap : 300;
+    const k = Math.cos((p[0] * Math.PI) / 180);
+    const xy = (q) => [(q[1] - p[1]) * k * 111320, (q[0] - p[0]) * 110540];
+    let best = Infinity;
+    let foot = null;
+    for (let i = 1; i < pts.length; i++) {
+      const a = xy(pts[i - 1]);
+      const b = xy(pts[i]);
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = dx * dx + dy * dy;
+      const t = len ? Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / len)) : 0;
+      const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
+      if (d < best) {
+        best = d;
+        foot = [pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1])];
+      }
+    }
+    return foot && best <= far ? foot : p;
+  },
   /* A stop pin belongs on the drawn route. When the chosen point is off it
      (a hand-kept or configured coordinate) and another source puts the stop
      on the route, that one wins. Without a better candidate the chosen

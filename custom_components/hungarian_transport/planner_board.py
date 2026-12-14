@@ -67,6 +67,7 @@ from .cache import CallLater, SharedTTLCache, TaskFactory
 from .responses import (
     PLANNER_NO_FEED,
     PLANNER_NO_STOP,
+    PLANNER_NO_TRIP,
     PLANNER_RATE_LIMITED,
     PLANNER_UNAVAILABLE,
     error_answer,
@@ -166,6 +167,17 @@ FAIL_BACKOFF = 30
 # error, one of the wrong shape) is not repeated for this long.
 REQUEST_FAIL_TTL = 600
 MAX_FAILING = 1024
+# A trip's route for a card's map (planner_trip): OTP2's tripGeometry (a
+# Google encoded polyline of 1e5) and its stops' places. A trip's shape
+# does not change within the day: kept this long for every card.
+TRIP_SHAPE_TTL = 6 * 3600
+MAX_TRIP_SHAPES = 256
+MAX_POLYLINE_CHARS = 100_000
+MAX_TRIP_STOPS = 200
+# A planner trip id: its feed, a colon and the feed's own id
+# ("hkir:hkir_4477_1-3", "pecs:12345"); a service date YYYYMMDD.
+TRIP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}:[A-Za-z0-9_.:+-]{1,96}$")
+TRIP_DATE_RE = re.compile(r"^\d{8}$")
 
 _STOP_TIME_FIELDS = (
     "scheduledDeparture realtimeDeparture departureDelay realtime realtimeState serviceDay headsign "
@@ -423,6 +435,56 @@ def parse_resolve(doc: Any, prefix: str, endpoints: Sequence[Endpoint]) -> list[
     return out
 
 
+class TripShape(NamedTuple):
+    """A planner trip's route: its encoded polyline ("" without one) and
+    its stops (id, name, lat, lon), in order; known False for a trip the
+    planner does not have."""
+
+    known: bool
+    points: str = ""
+    stops: tuple[tuple[str, str, float, float], ...] = ()
+
+
+def build_trip_shape_query(trip_id: str, date: str) -> dict[str, Any]:
+    """The request for one trip's route and its stops on date. The ids go in
+    as variables, never into the query text."""
+    return {
+        "query": (
+            "query($t: String!, $d: String) { trip(id: $t) { tripGeometry { points length } "
+            "stoptimesForDate(serviceDate: $d) { stop { gtfsId name lat lon } } } }"
+        ),
+        "variables": {"t": trip_id, "d": date},
+    }
+
+
+def parse_trip_shape(doc: Any) -> TripShape:
+    """build_trip_shape_query's answer: the trip's polyline and stops, or
+    known False when the planner has no such trip. An answer of the wrong
+    shape is a ValueError."""
+    data = mavplusz._data(doc)
+    trip = data.get("trip")
+    if trip is None:
+        return TripShape(False)
+    if not isinstance(trip, dict):
+        raise ValueError("trip is not an object")
+    geometry = trip.get("tripGeometry")
+    points = geometry.get("points") if isinstance(geometry, dict) else None
+    points = points if isinstance(points, str) and len(points) <= MAX_POLYLINE_CHARS else ""
+    calls = trip.get("stoptimesForDate")
+    stops: list[tuple[str, str, float, float]] = []
+    for call in calls if isinstance(calls, list) else ():
+        stop = call.get("stop") if isinstance(call, dict) else None
+        if not isinstance(stop, dict):
+            continue
+        lat, lon = _num(stop.get("lat")), _num(stop.get("lon"))
+        if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        stops.append((mavplusz._str(stop.get("gtfsId"))[:100], mavplusz._str(stop.get("name"))[:100], lat, lon))
+        if len(stops) >= MAX_TRIP_STOPS:
+            break
+    return TripShape(True, points, tuple(stops))
+
+
 def _partial(doc: dict[str, Any]) -> dict[str, Any]:
     """The data of an answer whose GraphQL errors each name one alias
     (those aliases are null then); an error naming none is a ValueError."""
@@ -651,6 +713,7 @@ class PlannerDepartures:
             lambda: _NotSent("over the boards' share of the rate limit"), boards=True
         )
         self._boards = SharedTTLCache(BOARD_TTL, MAX_BOARDS, task_factory, call_later, monotonic)
+        self._shapes = SharedTTLCache(TRIP_SHAPE_TTL, MAX_TRIP_SHAPES, task_factory, call_later, monotonic)
         # (feed, Endpoint) -> (monotonic expiry, the planner's stop ids).
         self._resolved: dict[tuple[str, Endpoint], tuple[float, tuple[str, ...]]] = {}
         self._resolving: dict[tuple[str, Endpoint], asyncio.Future[tuple[str, ...]]] = {}
@@ -665,6 +728,7 @@ class PlannerDepartures:
         """The board cache's timer goes; nothing is asked after this."""
         self._closed = True
         self._boards.close()
+        self._shapes.close()
         for fut in self._resolving.values():
             if not fut.done():
                 fut.cancel()
@@ -722,6 +786,41 @@ class PlannerDepartures:
             if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)
         ]
         return {"feed": feed, "departures": rows[:limit]}
+
+    async def trip_shape(self, trip_id: str, date: str) -> dict[str, Any]:
+        """A trip's route for a card's map: {"trip_id", "points", "stops"}
+        (points the encoded polyline, "" without one; stops [{id, name, lat,
+        lon}]), or the same empty with an "error" code and its "detail"."""
+        empty: dict[str, Any] = {"trip_id": trip_id, "points": "", "stops": []}
+        if not TRIP_ID_RE.match(trip_id or "") or not TRIP_DATE_RE.match(date or ""):
+            return error_answer(empty, PLANNER_NO_TRIP, "not a trip id and date of mavplusz.hu")
+        if self._closed:
+            return error_answer(empty, PLANNER_UNAVAILABLE, "closed")
+        key = ("trip", trip_id, date)
+        if self._is_failing(key):
+            return error_answer(empty, PLANNER_UNAVAILABLE, "the last such request failed")
+        try:
+            shape = await self._shapes.get(key, lambda: self._fetch_shape(key, trip_id, date))
+        except _Backoff as err:
+            return error_answer(empty, PLANNER_UNAVAILABLE, str(err))
+        except _NotSent as err:
+            return error_answer(empty, PLANNER_RATE_LIMITED, str(err))
+        except _Failed as err:
+            return error_answer(empty, PLANNER_UNAVAILABLE, str(err) or type(err).__name__)
+        if not shape.known:
+            return error_answer(empty, PLANNER_NO_TRIP, "mavplusz.hu has no such trip")
+        return {
+            "trip_id": trip_id,
+            "points": shape.points,
+            "stops": [{"id": i, "name": n, "lat": la, "lon": lo} for i, n, la, lo in shape.stops],
+        }
+
+    async def _fetch_shape(self, key: Any, trip_id: str, date: str) -> TripShape:
+        try:
+            return await self._post(build_trip_shape_query(trip_id, date), parse_trip_shape, "trip")
+        except _RequestFailed:
+            self._fail(key)
+            raise
 
     # Stop lookup
 
