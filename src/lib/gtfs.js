@@ -809,17 +809,21 @@ register({
     });
     return Array.from(best.values()).map((row) => row.stop);
   },
-  async citySearchStops(ix, q, city) {
+  async citySearchStops(ix, q, city, limit) {
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsSearchStops(idx, q, BkkLib.opIx(idx, city));
+    return BkkLib.gtfsSearchStops(idx, q, BkkLib.opIx(idx, city), limit);
   },
-  gtfsSearchStops(idx, q, opIx) {
+  /* An empty query lists one city's every stop (the editor shows them on
+     focus, so nobody has to know a name first); the national pool needs a
+     query. */
+  gtfsSearchStops(idx, q, opIx, limit) {
     const f = BkkLib.fold(q);
-    if (!f) return [];
-    const pool = opIx == null || opIx < 0 ? idx.stops : BkkLib.cityStops(idx, opIx);
-    const hits = pool.filter((s) => s.fold.indexOf(f) >= 0);
+    const city = !(opIx == null || opIx < 0);
+    if (!f && !city) return [];
+    const pool = city ? BkkLib.cityStops(idx, opIx) : idx.stops;
+    const hits = f ? pool.filter((s) => s.fold.indexOf(f) >= 0) : pool.slice();
     hits.sort((a, b) => {
       const ah = BkkLib.isCoachStationFold(a.fold) ? 0 : 1;
       const bh = BkkLib.isCoachStationFold(b.fold) ? 0 : 1;
@@ -829,7 +833,7 @@ register({
       if (as !== bs) return as - bs;
       return a.name.localeCompare(b.name, 'hu');
     });
-    return hits.slice(0, 20).map((s) => BkkLib.gtfsHit(idx, s, { label: s.name, type: 'BUS' }));
+    return hits.slice(0, limit || 20).map((s) => BkkLib.gtfsHit(idx, s, { label: s.name, type: 'BUS' }));
   },
   async volanReachableDests(ix, stop) {
     needIndexes(ix);

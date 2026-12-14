@@ -5130,8 +5130,33 @@ const deferred = () => {
   ed._search('', 'origin');
   pending.resolve([{ id: 'volan_8', name: 'Pápa' }]);
   await again;
-  check('clearing the editor’s origin field cancels its search', ed._el('hits').innerHTML === '',
+  check('clearing the editor’s origin field cancels its search and says what to type',
+    !ed._el('hits').innerHTML.includes('Pápa') && ed._el('hits').innerHTML.includes('két betűt'),
     ed._el('hits').innerHTML.slice(0, 80));
+  Lib.searchStops = keepSearch;
+  ed.remove();
+}
+{
+  /* A local card lists its city's every stop on focus, before any typing. */
+  const keepSearch = Lib.searchStops;
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  ed.hass = { states: {}, language: 'hu' };
+  ed._probeKey = () => {};
+  ed._loadDests = async () => {};
+  ed.setConfig({ language: 'hu', helyi: true, city: 'szeged' });
+  const asked = [];
+  Lib.searchStops = async (ix, key, q, mode, city) => {
+    asked.push([q, mode, city]);
+    return [{ id: 'c1', name: 'Anna-kút' }, { id: 'c2', name: 'Dugonics tér' }];
+  };
+  ed._el('q').dispatchEvent(new Event('focus'));
+  await tick(); await tick();
+  const html = ed._el('hits').innerHTML;
+  check('a local editor lists the city’s stops on focus without typing',
+    asked.length === 1 && asked[0][0] === '' && asked[0][1] === 'helyi' && asked[0][2] === 'szeged'
+    && html.includes('Anna-kút') && html.includes('Dugonics tér'),
+    JSON.stringify({ asked, html: html.slice(0, 120) }));
   Lib.searchStops = keepSearch;
   ed.remove();
 
@@ -5142,7 +5167,7 @@ const deferred = () => {
   document.body.appendChild(pc);
   pc.hass = { states: {}, language: 'hu' };
   pc.setConfig({ language: 'hu' });
-  pending = deferred();
+  const pending = deferred();
   Lib.searchPlannerStops = () => pending.p;
   const origin = pc._searchOrigin('Kele');
   await pc._pickOrigin({ id: 'BKK_F1', name: 'Fő tér' });
