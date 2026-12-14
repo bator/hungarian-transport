@@ -355,16 +355,43 @@ test('a planner train ELVIRA names a line (G43, Z30, S30) takes that line’s co
     ], error: '', detail: '' }),
   });
   await card.poll();
-  /* First painted as the planner gave them: Sz, grey. */
-  const first = card.shown.find((b) => b.phase === 'board');
-  assert.ok(first.rows.length >= 1);
-  assert.deepEqual(card.board.rows.map((r) => [r.label, r.color.toUpperCase(), r.text.toUpperCase()]), [
+  const painted = (rows) => rows.map((r) => [r.label, r.color.toUpperCase(), r.text.toUpperCase()]);
+  const lines = [
     ['G43', '#AACD46', '#FFFFFF'],
     ['Z30', '#FFCD28', '#3C3C3C'],
     ['S30', '#00AFF0', '#FFFFFF'],
     /* No line from ELVIRA either: it stays a személyvonat, grey. */
     ['Sz', '#5C6B7A', '#FFFFFF'],
-  ]);
+  ];
+  /* ELVIRA answered within the grace: the very first paint has the lines'
+     colours, with no grey Sz flashing before them. */
+  const boards = card.shown.filter((b) => b.phase === 'board');
+  assert.ok(boards.length >= 1);
+  boards.forEach((b) => assert.deepEqual(painted(b.rows), lines));
+  assert.deepEqual(painted(card.board.rows), lines);
+});
+
+test('a MÁV board keeps the line ELVIRA named last poll while this poll’s ELVIRA is slow', async () => {
+  const planned = [
+    { trip_id: '1:36103510', date: '20261206', train: '3536 személyvonat', headsign: 'Székesfehérvár',
+      trip_headsign: 'Székesfehérvár', sched: T0 + 600, dep: T0 + 600, delay: 0, realtime: true, platform: '', travel: 54 },
+  ];
+  let slow = false;
+  const card = mavScreen({
+    planner: async () => BkkLib.plannerMavRows(planned, T0, 40),
+    elvira: () => (slow
+      ? new Promise(() => {})
+      : Promise.resolve({ rows: [elviraTrain('g', '3536', 'G43', 10, { railKind: 'Sz' })], error: '', detail: '' })),
+  });
+  await card.poll();
+  assert.equal(card.board.rows[0].color.toUpperCase(), '#AACD46');
+  slow = true;
+  const before = card.shown.length;
+  card.poll();
+  await new Promise((resolve) => { setTimeout(resolve, 1700); });
+  const later = card.shown.slice(before).filter((b) => b.phase === 'board');
+  assert.ok(later.length >= 1);
+  later.forEach((b) => assert.deepEqual([b.rows[0].label, b.rows[0].color.toUpperCase()], ['G43', '#AACD46']));
 });
 
 test('a MÁV board is ELVIRA’s as today when the planner has nothing, and without the planner service', async () => {

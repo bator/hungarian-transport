@@ -23,6 +23,11 @@ const ELVIRA_FAIL_LIMIT = 3;
 const ELVIRA_FAIL_ROUND_MS = 15000;
 /* The service schema's own limit on dest_name. */
 const ELVIRA_DEST_NAME_MAX = 100;
+/* How long a MÁV board's planner trains wait for ELVIRA before they are
+   listed without it: ELVIRA names their line (G43, Z30, S30), and the
+   line gives the badge its colour. Listed first by the planner's kind
+   alone, a G43 showed as a grey Sz and turned green a moment later. */
+const ELVIRA_PAINT_GRACE_MS = 1500;
 
 /* ELVIRA through the integration's elvira_between, as {rows, error,
    detail}. error is '' for a full answer, else what went wrong: the
@@ -247,6 +252,23 @@ async function runBoard(poll, src, knownElvira) {
     src.sensors(hass(), merged);
     show(phase, Object.assign({ rows: merged, filled: false, banner: '', loading: false }, changes));
   };
+  /* Every poll lists the planner's trains anew, by their kind (Sz): the
+     line ELVIRA named on the last list (G43, S30) stays on the same trip
+     until this poll's ELVIRA answers, so its colour does not blink back to
+     the kind's on every poll, nor when ELVIRA is slow or fails. */
+  const keepPlannerLines = (list) => {
+    const prev = new Map();
+    (shown().rows || []).forEach((row) => {
+      if (row && row.tripId && BkkLib.rowSource(row) === 'mavplusz') prev.set(String(row.tripId), row);
+    });
+    if (!prev.size) return list;
+    return list.map((row) => {
+      const old = prev.get(String(row.tripId || ''));
+      const lab = old ? String(old.label || '').trim() : '';
+      if (!lab || lab === row.label || /^\d+$/.test(lab) || BkkLib.genericRailLabel(lab)) return row;
+      return Object.assign({}, row, { label: lab, railKind: old.railKind || row.railKind });
+    });
+  };
   /* A MÁV board ELVIRA did not refresh (an outage, the integration's rate
      limit, a failed or timed-out call, a destination board that did not
      arrive) keeps the trains still due from the last one, beside those
@@ -396,11 +418,25 @@ async function runBoard(poll, src, knownElvira) {
       /* The planner's trains are the board: listed now, ELVIRA's
          platforms and booking on them once it answers. Its failure is no
          banner over them. */
-      elviraRows = planned.slice(0, cap);
-      publish();
-      const answer = await elviraP;
+      elviraRows = keepPlannerLines(planned.slice(0, cap));
+      /* ELVIRA's line on them before the first paint when it answers
+         within the grace (it mostly does), so a badge does not change
+         colour under the reader; a slower ELVIRA fills them in after. */
+      let timer = null;
+      const early = await Promise.race([
+        elviraP,
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), ELVIRA_PAINT_GRACE_MS); }),
+      ]);
+      clearTimeout(timer);
       if (!live()) return;
-      if (!answer.error) elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+      if (early && !early.error) {
+        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, early.rows);
+      } else if (!early) {
+        publish();
+        const answer = await elviraP;
+        if (!live()) return;
+        if (!answer.error) elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+      }
     } else if (mavBoard) {
       const answer = await elviraP;
       if (!live()) return;
