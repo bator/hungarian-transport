@@ -394,6 +394,25 @@ test('a MÁV board keeps the line ELVIRA named last poll while this poll’s ELV
   later.forEach((b) => assert.deepEqual([b.rows[0].label, b.rows[0].color.toUpperCase()], ['G43', '#AACD46']));
 });
 
+test('a MÁV board opened again paints a train with the line ELVIRA named before, without waiting for it', async () => {
+  BkkLib.rememberTrainLines([{ trainNumber: '4636', label: 'S30' }, { trainNumber: '3399', label: '3399' }]);
+  const planned = [
+    { trip_id: '1:36103530', date: '20261207', train: '4636 személyvonat', headsign: 'Tárnok',
+      trip_headsign: 'Tárnok', sched: T0 + 1200, dep: T0 + 1200, delay: 0, realtime: true, platform: '', travel: 30 },
+    { trip_id: '1:36103540', date: '20261207', train: '3399 személyvonat', headsign: 'Pusztaszabolcs',
+      trip_headsign: 'Pusztaszabolcs', sched: T0 + 1500, dep: T0 + 1500, delay: 0, realtime: true, platform: '', travel: 40 },
+  ];
+  const card = mavScreen({
+    planner: async () => BkkLib.plannerMavRows(planned, T0, 40),
+    elvira: () => new Promise(() => {}),
+  });
+  card.poll();
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  const first = card.shown.find((b) => b.phase === 'board');
+  assert.ok(first, 'painted before ELVIRA answers');
+  assert.deepEqual(first.rows.map((r) => [r.label, r.color.toUpperCase()]), [['S30', '#00AFF0'], ['Sz', '#5C6B7A']]);
+});
+
 test('a MÁV board is ELVIRA’s as today when the planner has nothing, and without the planner service', async () => {
   const elvira = { rows: [elviraTrain('x', '746', 'BÉKÉS', 10), elviraTrain('z', '3316', '3316', 15, { railKind: 'Sz' })],
     error: '', detail: '' };
