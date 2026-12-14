@@ -53,10 +53,14 @@ every screen, step by step, with screenshots.
 - **MOL Bubi:** bikes and free docks at a Budapest bike-sharing station, as
   a sensor. Pick the station on a map: drop a pin and the nearest stations
   are listed first, with their distance.
-  The **MOL Bubi map card** (`type: custom:hungarian-transport-bubi-card`,
-  options `title`, `height`, `refresh`, `only_configured`) shows every
-  station with its free bikes (green, amber when under 3, red when empty,
-  grey when closed); an admin adds a station sensor from its popup.
+  The **MOL Bubi map card** (`type: custom:hungarian-transport-bubi-card`)
+  is set up in its own visual editor: pick the stations it shows (none:
+  every station), whether the others stay on the map, the map, the list of
+  the picked stations, grouping of nearby stations, height and refresh
+  (YAML: `stations`, `show_others`, `show_map`, `show_list`, `cluster`,
+  `height`, `refresh`, `title`). Pins show the free bikes (green, amber
+  under 3, red when empty, grey when closed); an admin can also add a
+  station sensor from a pin's popup.
 - **Near me:** the planner offers the stops nearest to where you are.
 
 ## Install
