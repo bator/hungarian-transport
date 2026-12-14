@@ -128,3 +128,13 @@ def test_the_map_opens_at_home_near_budapest_else_the_centre() -> None:
     assert bubi.map_center(47.52, 19.08) == (47.52, 19.08)
     assert bubi.map_center(46.25, 20.15) == bubi.CENTER  # Szeged
     assert bubi.map_center(None, None) == bubi.CENTER
+
+
+def test_a_station_as_the_map_card_gets_it(monkeypatch) -> None:
+    monkeypatch.setattr(bubi.time, "time", lambda: 10_000.0)
+    row = {"station_id": "7", "name": "Oktogon", "lat": 47.5, "lon": 19.06, "capacity": 20,
+           "bikes": 3, "ebikes": 1, "docks": 17, "renting": True, "returning": True, "reported": 9_900}
+    assert bubi.describe(row) == {"id": "7", "name": "Oktogon", "lat": 47.5, "lon": 19.06, "capacity": 20,
+                                  "bikes": 3, "ebikes": 1, "docks": 17, "renting": True, "returning": True,
+                                  "stale": False}
+    assert bubi.describe({**row, "reported": 10_000 - bubi.STALE_FOR - 1})["stale"] is True

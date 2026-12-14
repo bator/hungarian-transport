@@ -241,6 +241,24 @@ def nearest(
     return [(sid, dist) for _d, _n, sid, dist in rows]
 
 
+def describe(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A station as the bubi_stations action answers it (the map card)."""
+    reported = row.get("reported")
+    return {
+        "id": row.get("station_id"),
+        "name": row.get("name"),
+        "lat": row.get("lat"),
+        "lon": row.get("lon"),
+        "capacity": row.get("capacity"),
+        "bikes": row.get("bikes"),
+        "ebikes": row.get("ebikes"),
+        "docks": row.get("docks"),
+        "renting": row.get("renting"),
+        "returning": row.get("returning"),
+        "stale": bool(reported and time.time() - reported > STALE_FOR),
+    }
+
+
 class GbfsClient:
     """MOL Bubi's GBFS feeds, cached: one status request per STATUS_TTL
     for every station sensor."""
@@ -327,25 +345,41 @@ class GbfsClient:
                 raise
             return self._info
 
+    async def _refresh(self) -> None:
+        """Information and status, each as fresh as its TTL wants (under
+        the lock)."""
+        self._held()
+        try:
+            await self._refresh_info()
+            now = self._clock()
+            if self._status_at is None or now - self._status_at >= STATUS_TTL:
+                self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
+                self._status_at = now
+        except GbfsError as err:
+            self._failed(err)
+            raise
+
     async def station(self, station_id: str) -> dict[str, Any] | None:
         """A station's information and status, or None when the feed has
         no such station now."""
         async with self._lock:
-            self._held()
-            try:
-                await self._refresh_info()
-                now = self._clock()
-                if self._status_at is None or now - self._status_at >= STATUS_TTL:
-                    self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
-                    self._status_at = now
-            except GbfsError as err:
-                self._failed(err)
-                raise
+            await self._refresh()
             info = self._info.get(station_id)
             status = self._status.get(station_id)
         if info is None or status is None:
             return None
         return {**info, **status, "station_id": station_id}
+
+    async def all(self) -> list[dict[str, Any]]:
+        """Every station with its information and status (the map card's
+        bubi_stations action), from the same cache as the sensors."""
+        async with self._lock:
+            await self._refresh()
+            info, status = self._info, self._status
+        return [
+            {**st, **status.get(sid, {}), "station_id": sid}
+            for sid, st in info.items()
+        ]
 
 
 class BubiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
