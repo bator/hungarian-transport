@@ -333,21 +333,23 @@ minutes is unavailable.
 
 Donkey Republic's Budapest feed lists no station since December 2026, so
 **Add Donkey Republic station** is no longer offered; a sensor or card
-added before stays. It did the same for Donkey Republic's
-Budapest bike rental stations, from its public GBFS 3.0 feed
-(`stables.donkey.bike`, no key). The map card shows them with
-`system: donkey` (the editor's **System** field).
+added before stays. Such a sensor reads Donkey Republic's public GBFS 3.0
+feed (`stables.donkey.bike`, no key), and a map card with `system: donkey`
+still shows its stations. The editor's **System** field offers Donkey only
+on a card that already shows it, not on a new one.
 
 Dott's Budapest feed has answered "region offline" since December 2026, so
 **Add Dott vehicles nearby** is no longer offered; a sensor added before
 stays. The same sensor for any other free-floating GBFS feed is added by
 its URL. It counts the free e-scooters and e-bikes
-within a circle: drag the pin and size the circle (at most 5 km), and
+within a circle: drag the pin and size the circle (at most 5 km in radius), and
 optionally name it (Home, Office). The state is the vehicles inside; the
 attributes are `scooters`, `bikes`, `radius`, and the nearest one's
-distance (`nearest_m`), kind, range and place. It reads Dott's public GBFS
-feed for Hungary (`gbfs.api.ridedott.com`, no key) once a minute for every
-such sensor together; reserved and disabled vehicles are left out.
+distance (`nearest_m`), kind, range and place. A sensor added by URL reads
+that system's feed; one of the Dott sensors added before reads Dott's
+public GBFS feed for Hungary (`gbfs.api.ridedott.com`, no key). Each feed
+is read once a minute for all its sensors together; reserved and disabled
+vehicles are left out.
 
 ---
 
@@ -375,7 +377,7 @@ The editor fields, from top to bottom:
 | **MÁV / Volán / Local** | The mode. None ticked means Budapest BKK. Only one can be on. |
 | **City** | Only in Local mode: which city's network. |
 | **Origin stop** | Search box, with shortcut chips for the main hubs. In Local mode a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
-| **Destination stop** | Only stops that a vehicle from the origin actually reaches. A click lists them all; typing filters them. |
+| **Destination stop** | Only stops that a vehicle from the origin actually reaches. A click lists them, the first 50 when there are more; type a name to find the rest. |
 | **Look-ahead (minutes)** | How far ahead to list departures: pick a preset chip (30 to 480 minutes), default 180. In YAML any value from 15 to 480 works. |
 
 ### 4.2 The BKK key in the editor
@@ -561,7 +563,11 @@ stops by name.
 Add the card **Hungarian transit stop planner**. Its editor sets only the
 language, the theme and the name (the Theme list has no *By operator*).
 Origin, destination and look-ahead are picked on the card itself. In YAML,
-`stopId`, `destName` and `minutesAfter` still set what the card opens with.
+`stopId`, `destKey`, `destName` and `minutesAfter` still set what the card
+opens with. `destKey` is needed: without it the card waits for a
+destination and lists nothing. It is the key the card stores when you pick
+a destination; pick one once, then copy `destKey` from the card's YAML
+(**Show code editor**).
 
 ![The planner's editor](images/en/planner-editor.webp)
 
