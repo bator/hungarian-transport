@@ -538,6 +538,14 @@ register({
            the unpainted one, so the next paint gives the line's. */
         out.color = '#4477aa';
         out.text = '#ffffff';
+      } else if ((!lab || /^\d+$/.test(lab)) && out.plannerLabel != null && out.label !== out.plannerLabel) {
+        /* ELVIRA answered for this train and names it no line: the line
+           carried from before (keepPlannerLines) is wrong now, the
+           planner's kind goes back on it, unpainted. */
+        out.label = out.plannerLabel;
+        if (out.plannerRailKind) out.railKind = out.plannerRailKind;
+        out.color = '#4477aa';
+        out.text = '#ffffff';
       }
       if (best.railKind) out.railKind = String(best.railKind);
       if (!out.platform && best.platform) out.platform = String(best.platform);
