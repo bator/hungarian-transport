@@ -29,7 +29,7 @@ import asyncio
 import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 import json
 import logging
 import math
@@ -218,9 +218,14 @@ def _reported(value: Any) -> int | None:
     """last_reported: 2.3's POSIX seconds, or 3.0's RFC 3339 time."""
     if isinstance(value, str) and value:
         try:
-            return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError:
             return None
+        # RFC 3339 has an offset; a feed that leaves it out means UTC, not
+        # the Home Assistant host's own zone.
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        return int(when.timestamp())
     return _num(value)
 
 
@@ -324,7 +329,12 @@ def vehicles(status: Any, kinds: Mapping[str, str]) -> list[dict[str, Any]]:
     if not isinstance(rows, list):
         raise GbfsError("free_bike_status has no vehicles")
     out: list[dict[str, Any]] = []
-    for row in rows[:MAX_VEHICLES]:
+    # The cap counts the free vehicles kept, not the rows read: reserved,
+    # disabled and docked ones do not push free ones past it.
+    for row in rows:
+        if len(out) >= MAX_VEHICLES:
+            _LOGGER.debug("free_bike_status: more than %d free vehicles, the rest left out", MAX_VEHICLES)
+            break
         if not isinstance(row, Mapping) or row.get("is_reserved") or row.get("is_disabled") or row.get("station_id"):
             continue
         lat, lon = _coord(row.get("lat")), _coord(row.get("lon"))
@@ -339,11 +349,19 @@ def vehicles(status: Any, kinds: Mapping[str, str]) -> list[dict[str, Any]]:
 def near(rows: list[Mapping[str, Any]], lat: float, lon: float, radius: float) -> dict[str, Any]:
     """The vehicles within radius metres of (lat, lon): how many, of which
     kind, and the nearest (its distance and place)."""
-    found = sorted(
-        ((distance_m(lat, lon, row["lat"], row["lon"]), row) for row in rows),
-        key=lambda pair: pair[0],
-    )
-    found = [(d, row) for d, row in found if d <= radius]
+    # A box around the circle first (cheap), the distance only inside it,
+    # and only what is inside the circle sorted: a country's feed has
+    # thousands of vehicles, read on the event loop every minute.
+    dlat = radius / 111_320 + 1e-6
+    dlon = radius / (111_320 * max(math.cos(math.radians(lat)), 0.01)) + 1e-6
+    found = []
+    for row in rows:
+        if abs(row["lat"] - lat) > dlat or abs(row["lon"] - lon) > dlon:
+            continue
+        d = distance_m(lat, lon, row["lat"], row["lon"])
+        if d <= radius:
+            found.append((d, row))
+    found.sort(key=lambda pair: pair[0])
     out: dict[str, Any] = {
         "count": len(found),
         "scooters": sum(1 for _d, r in found if r["kind"] == "scooter"),
