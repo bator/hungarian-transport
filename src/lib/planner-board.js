@@ -323,7 +323,10 @@ register({
       });
       BkkLib._plannerGeoTrips.set(vidx, byLabel);
     }
-    const bases = [-1, 0, 1].map((off) => BkkLib.volanDay(off).base);
+    /* Yesterday, today and tomorrow, each with its date: a trip is taken
+       only on a day its calendar runs it (a Sunday variant of the same
+       line and time is another route). */
+    const days = [-1, 0, 1].map((off) => BkkLib.volanDay(off));
     want.forEach((row) => {
       const sched = Number(row.sched);
       if (!Number.isFinite(sched)) return;
@@ -334,8 +337,10 @@ register({
         const mins = t[3] || [];
         const o = ps.findIndex((p) => at.has(p));
         if (o < 0) continue;
-        const base = bases.find((b) => Math.abs(b + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC);
-        if (base === undefined) continue;
+        const day = days.find((d) => Math.abs(d.base + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC
+          && BkkLib.volanServiceOk(vidx, t[0], d.ymd, d.dow));
+        if (day === undefined) continue;
+        const base = day.base;
         let to = -1;
         for (let j = o + 1; j < ps.length && to < 0; j++) {
           if (BkkLib.volanDestHit(vidx.stops[ps[j]], destKey, destFold, destOpts)) to = j;
