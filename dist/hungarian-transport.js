@@ -10750,17 +10750,20 @@ async function rideGeometry(ride, src) {
   }
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
-  if (row && row.plannerTrip && src.plannerTrip) {
+  const ownShape = !!(gtfsGeo && gtfsGeo.shape && gtfsGeo.shape.length >= 2);
+  if (row && row.plannerTrip && src.plannerTrip && !ownShape) {
     const planned = await src.plannerTrip(row.plannerTrip).catch(() => null);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
       if (board && near(board) && near(alight)) {
+        const cut = !BkkLib.keepsFullLineShape(row) && alight ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
+        const line = cut && cut.length >= 2 ? cut : planned.shape;
         return {
-          shape: planned.shape,
+          shape: line,
           approx: false,
-          board: BkkLib.snapPinToShape(board, planned.shape),
-          alight: alight && BkkLib.snapPinToShape(alight, planned.shape)
+          board: BkkLib.snapPinToShape(board, line),
+          alight: alight && BkkLib.snapPinToShape(alight, line)
         };
       }
     }
@@ -11331,6 +11334,10 @@ var BubiMapCard = class extends HTMLElement {
     if (before !== JSON.stringify(this._config)) {
       this._fitted = false;
       if (this.shadowRoot) this.shadowRoot.innerHTML = "";
+      if (this._resize) {
+        this._resize.disconnect();
+        this._resize = null;
+      }
       if (this._map) {
         this._map.remove();
         this._map = null;
@@ -11478,7 +11485,9 @@ var BubiMapCard = class extends HTMLElement {
     this._map.on("zoomend moveend", () => this._drawMarkers());
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
     if (typeof ResizeObserver === "function") {
-      new ResizeObserver(() => this._map && this._map.invalidateSize()).observe(el);
+      if (this._resize) this._resize.disconnect();
+      this._resize = new ResizeObserver(() => this._map && this._map.invalidateSize());
+      this._resize.observe(el);
     }
     return this._map;
   }
@@ -12359,7 +12368,8 @@ var BKKHopCardEditor = class extends HTMLElement {
     }
     box.innerHTML = "";
     box.dataset.cur = signature;
-    MINUTES_AFTER_PRESETS.forEach((n) => {
+    const values = MINUTES_AFTER_PRESETS.includes(cur) ? MINUTES_AFTER_PRESETS : MINUTES_AFTER_PRESETS.concat([cur]).sort((x, y) => x - y);
+    values.forEach((n) => {
       const b = document.createElement("button");
       b.className = "chip" + (n === cur ? " on" : "");
       b.type = "button";
@@ -13629,7 +13639,8 @@ var BKKHopCard = class extends HTMLElement {
     const label = esc2(t(lang2, "alertsLabel"));
     const icon = `<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
     const first = BkkLib.alertText(all[0], lang2);
-    const hasMore = all.length > 1 || BkkLib.alertText(all[0], lang2, "desc") || all[0].url;
+    const firstDesc = BkkLib.alertText(all[0], lang2, "desc");
+    const hasMore = all.length > 1 || firstDesc && firstDesc !== first || all[0].url;
     if (!hasMore) {
       return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}<span class="alert-head">${esc2(first)}</span></div></div>`;
     }
