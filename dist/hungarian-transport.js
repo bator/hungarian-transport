@@ -13194,7 +13194,7 @@ var BKKHopCard = class extends HTMLElement {
         padding: 6px 10px; list-style: none; }
       .alerts summary { cursor: pointer; border-radius: 8px; }
       .alerts summary::-webkit-details-marker { display: none; }
-      .alerts summary:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+      .alerts summary:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; }
       .alerts svg { width: 18px; height: 18px; flex: none; fill: currentColor; }
       /* The icon in a round tinted chip, as HA's tile cards show theirs. */
       .alerts .alert-icon { flex: none; width: 28px; height: 28px; border-radius: 50%;
@@ -13215,7 +13215,7 @@ var BKKHopCard = class extends HTMLElement {
       .alerts li + li { margin-top: 8px; }
       .alerts li .alert-title { font-weight: 500; }
       .alerts li .alert-desc { color: var(--secondary-text-color); font-size: 12px; margin-top: 2px; }
-      .alerts a { color: var(--primary-color); }
+      .alerts a { color: var(--ht-ac); }
       .picto.pass {
         padding: 0 3px; border-radius: 2px; background: #2e7d32; color: #fff;
         font-size: 10px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.45;
