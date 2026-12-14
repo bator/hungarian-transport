@@ -351,6 +351,20 @@ nélkül) percenként egyszer, az összes állomásnak együtt; a kéréseken k�
 semmit nem küld. Az az állomás, amely 30 perce nem jelentkezett, nem
 elérhető.
 
+A **Donkey Republic állomás hozzáadása** ugyanezt adja a Donkey Republic
+budapesti bringabérlő állomásaira, a nyilvános GBFS 3.0 adatfolyamából
+(`stables.donkey.bike`, kulcs nélkül). A térképkártya `system: donkey`
+beállítással (a szerkesztő **Rendszer** mezője) ezeket mutatja.
+
+A **Közeli Dott járművek hozzáadása** egy körön belüli szabad Dott
+e-rollereket és e-bringákat számolja: húzd a jelölőt, állítsd be a kör
+méretét (legfeljebb 5 km), és ha akarod, adj neki nevet (Otthon, Iroda). Az
+állapot a körön belüli járművek száma; az attribútumok `scooters`, `bikes`,
+`radius`, valamint a legközelebbi jármű távolsága (`nearest_m`), fajtája,
+hatótávja és helye. A Dott magyarországi nyilvános GBFS adatfolyamát olvassa
+(`gbfs.api.ridedott.com`, kulcs nélkül) percenként egyszer, az összes ilyen
+szenzornak együtt; a lefoglalt és a hibás járműveket kihagyja.
+
 ---
 
 ## 4. Az indulási kártya

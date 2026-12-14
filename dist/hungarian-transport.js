@@ -10808,6 +10808,13 @@ var BUBI_REFRESH_S = 60;
 var MIN_REFRESH_S2 = 30;
 var CENTER = [47.4979, 19.054];
 var LOW_BIKES = 3;
+var BUBI_SYSTEMS = { molbubi: "MOL Bubi", donkey: "Donkey Republic" };
+function systemData(system, data = {}) {
+  return system && system !== "molbubi" ? { ...data, system } : { ...data };
+}
+function systemText(text, system) {
+  return typeof text === "string" ? text.replace(/MOL Bubi/g, BUBI_SYSTEMS[system] || BUBI_SYSTEMS.molbubi) : text;
+}
 var TEXT = {
   en: {
     title: "MOL Bubi stations",
@@ -10836,7 +10843,8 @@ var TEXT = {
     edRefresh: "Refresh (seconds)",
     edCluster: "Group nearby stations when zoomed out",
     edScroll: "Zoom with the mouse wheel",
-    edLoading: "Loading MOL Bubi’s stations…"
+    edLoading: "Loading MOL Bubi’s stations…",
+    edSystem: "System"
   },
   hu: {
     title: "MOL Bubi állomások",
@@ -10865,7 +10873,8 @@ var TEXT = {
     edRefresh: "Frissítés (másodperc)",
     edCluster: "Közeli állomások csoportosítása kicsinyítve",
     edScroll: "Nagyítás egérgörgővel",
-    edLoading: "A MOL Bubi állomások betöltése…"
+    edLoading: "A MOL Bubi állomások betöltése…",
+    edSystem: "Rendszer"
   }
 };
 function lang(hass) {
@@ -10922,6 +10931,7 @@ function normalizeBubiConfig(config) {
   const refresh = Number(cfg.refresh);
   const stations = Array.isArray(cfg.stations) ? [...new Set(cfg.stations.map((v) => String(v == null ? "" : v).trim()).filter(Boolean))] : [];
   return {
+    system: Object.prototype.hasOwnProperty.call(BUBI_SYSTEMS, cfg.system) ? cfg.system : "molbubi",
     title: typeof cfg.title === "string" && cfg.title.trim() ? cfg.title : null,
     stations,
     show_others: cfg.show_others === true,
@@ -10999,6 +11009,12 @@ var BubiMapCard = class extends HTMLElement {
         clearInterval(this._timer);
         this._timer = null;
       }
+      if (!before.includes(`"system":"${this._config.system}"`)) {
+        this._all = /* @__PURE__ */ new Map();
+        this._stations = /* @__PURE__ */ new Map();
+        this._configured = /* @__PURE__ */ new Set();
+        this._loaded = false;
+      }
     }
     this._render();
     if (this._hass && this.isConnected) this._start();
@@ -11027,7 +11043,7 @@ var BubiMapCard = class extends HTMLElement {
     this._timer = null;
   }
   _t(key) {
-    return TEXT[lang(this._hass)][key];
+    return systemText(TEXT[lang(this._hass)][key], this._config.system);
   }
   _render() {
     if (!this.shadowRoot || this.shadowRoot.querySelector("ha-card")) {
@@ -11083,7 +11099,7 @@ var BubiMapCard = class extends HTMLElement {
   _paintStatus() {
     const root = this.shadowRoot;
     if (!root || !root.querySelector(".bubi-title")) return;
-    root.querySelector(".bubi-title").textContent = this._config.title || (this._hass ? this._t("title") : TEXT.en.title);
+    root.querySelector(".bubi-title").textContent = this._config.title || (this._hass ? this._t("title") : systemText(TEXT.en.title, this._config.system));
     let msg = this._status;
     if (!msg && this._loaded && this._picked().length && !this._picked().some((id) => this._all.has(id))) {
       msg = this._t("noStations");
@@ -11146,7 +11162,7 @@ var BubiMapCard = class extends HTMLElement {
     }
     this._loading = true;
     try {
-      const res = await BkkLib.callServiceResponse(hass, "hungarian_transport", "bubi_stations", {});
+      const res = await BkkLib.callServiceResponse(hass, "hungarian_transport", "bubi_stations", systemData(this._config.system));
       const payload = BkkLib.servicePayload(res);
       if (payload && payload.error) {
         this._status = this._t("unavailable");
@@ -11214,7 +11230,12 @@ var BubiMapCard = class extends HTMLElement {
     this._note.delete(id);
     this._repaintPopup(id);
     try {
-      await BkkLib.callServiceResponse(this._hass, "hungarian_transport", "bubi_add_station", { station_id: id });
+      await BkkLib.callServiceResponse(
+        this._hass,
+        "hungarian_transport",
+        "bubi_add_station",
+        systemData(this._config.system, { station_id: id })
+      );
       this._configured.add(id);
     } catch (err) {
       this._note.set(id, `${this._t("failed")}: ${BkkLib.elviraErrText(err) || ""}`.replace(/: $/, ""));
@@ -11303,8 +11324,17 @@ var BubiMapCardEditor = class extends HTMLElement {
     this._asked = false;
   }
   setConfig(config) {
+    const system = normalizeBubiConfig(this._config).system;
     this._config = { ...config || {} };
+    if (this._asked && normalizeBubiConfig(this._config).system !== system) this._reload();
     this._paint();
+  }
+  /* The stations to pick from are another system's: asked again, the
+     form built anew once they are in. */
+  _reload() {
+    this._options = null;
+    this._form = null;
+    this._loadOptions();
   }
   set hass(hass) {
     this._hass = hass;
@@ -11315,11 +11345,13 @@ var BubiMapCardEditor = class extends HTMLElement {
     if (this._form) this._form.hass = hass;
   }
   _t(key) {
-    return TEXT[lang(this._hass)][key];
+    return systemText(TEXT[lang(this._hass)][key], normalizeBubiConfig(this._config).system);
   }
   async _loadOptions() {
+    const system = normalizeBubiConfig(this._config).system;
     try {
-      const res = await BkkLib.callServiceResponse(this._hass, "hungarian_transport", "bubi_stations", {});
+      const res = await BkkLib.callServiceResponse(this._hass, "hungarian_transport", "bubi_stations", systemData(system));
+      if (normalizeBubiConfig(this._config).system !== system) return;
       const rows = mappableStations(BkkLib.servicePayload(res));
       this._options = rows.map((st) => ({ value: String(st.id), label: String(st.name || st.id) })).sort((a, b) => a.label.localeCompare(b.label, "hu"));
     } catch (_e) {
@@ -11331,7 +11363,9 @@ var BubiMapCardEditor = class extends HTMLElement {
     const picked = (this._config.stations || []).map(String);
     const known = new Set((this._options || []).map((o) => o.value));
     const options = [...this._options || [], ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
+    const systems = Object.entries(BUBI_SYSTEMS).map(([value, label]) => ({ value, label }));
     return [
+      { name: "system", selector: { select: { mode: "dropdown", options: systems } } },
       { name: "title", selector: { text: {} } },
       { name: "stations", selector: { select: { multiple: true, mode: "dropdown", options, sort: false } } },
       {
@@ -11365,6 +11399,7 @@ var BubiMapCardEditor = class extends HTMLElement {
       this.textContent = "";
       this._form = document.createElement("ha-form");
       this._form.computeLabel = (s) => ({
+        system: this._t("edSystem"),
         title: this._t("edTitle"),
         stations: this._t("edStations"),
         show_others: this._t("edOthers"),
@@ -11381,8 +11416,14 @@ var BubiMapCardEditor = class extends HTMLElement {
           if (value[key] === "" || value[key] == null) delete value[key];
         }
         if (Array.isArray(value.stations) && !value.stations.length) delete value.stations;
+        if (value.system === "molbubi") delete value.system;
+        if ((value.system || "molbubi") !== (this._config.system || "molbubi")) {
+          delete value.stations;
+        }
+        const switched = (value.system || "molbubi") !== (this._config.system || "molbubi");
         this._config = value;
         this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: value }, bubbles: true, composed: true }));
+        if (switched) this._reload();
       });
       this.appendChild(this._form);
     }
@@ -11390,6 +11431,7 @@ var BubiMapCardEditor = class extends HTMLElement {
     this._form.hass = this._hass;
     this._form.schema = this._schema();
     this._form.data = {
+      system: cfg.system,
       title: this._config.title || "",
       stations: cfg.stations,
       show_others: cfg.show_others,

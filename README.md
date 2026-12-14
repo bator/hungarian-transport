@@ -61,6 +61,9 @@ every screen, step by step, with screenshots.
   `height`, `refresh`, `title`). Pins show the free bikes (green, amber
   under 3, red when empty, grey when closed); an admin can also add a
   station sensor from a pin's popup.
+- **Donkey Republic and Dott:** Donkey Republic's Budapest stations as
+  sensors and on the map card (`system: donkey`); Dott's free e-scooters
+  and e-bikes within a circle around a place, as a sensor.
 - **Near me:** the planner offers the stops nearest to where you are.
 
 ## Install

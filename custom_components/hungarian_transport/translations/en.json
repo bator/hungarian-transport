@@ -153,7 +153,13 @@
     },
     "bubi_stations": {
       "name": "MOL Bubi stations",
-      "description": "Every MOL Bubi station with its place, bikes, e-bikes, free docks and capacity (the Bubi map card reads it), from MOL Bubi's public feed; configured lists the stations that have a sensor. When the feed cannot be read, or Hungarian transport is starting, the response has no stations and the error bubi_unavailable."
+      "description": "Every MOL Bubi station with its place, bikes, e-bikes, free docks and capacity (the Bubi map card reads it), from MOL Bubi's public feed; configured lists the stations that have a sensor. When the feed cannot be read, or Hungarian transport is starting, the response has no stations and the error bubi_unavailable.",
+      "fields": {
+        "system": {
+          "name": "System",
+          "description": "molbubi (default) or donkey (Donkey Republic)."
+        }
+      }
     },
     "bubi_add_station": {
       "name": "Add MOL Bubi station sensor",
@@ -162,6 +168,10 @@
         "station_id": {
           "name": "Station id",
           "description": "MOL Bubi's id of the station (bubi_stations lists them)."
+        },
+        "system": {
+          "name": "System",
+          "description": "molbubi (default) or donkey (Donkey Republic)."
         }
       }
     }
@@ -559,6 +569,35 @@
             "name": "Returning"
           }
         }
+      },
+      "shared_vehicles": {
+        "name": "Vehicles nearby",
+        "state_attributes": {
+          "scooters": {
+            "name": "E-scooters"
+          },
+          "bikes": {
+            "name": "Bikes"
+          },
+          "radius": {
+            "name": "Radius"
+          },
+          "nearest_m": {
+            "name": "Nearest (m)"
+          },
+          "nearest_kind": {
+            "name": "Nearest kind"
+          },
+          "nearest_range": {
+            "name": "Nearest range (m)"
+          },
+          "nearest_latitude": {
+            "name": "Nearest latitude"
+          },
+          "nearest_longitude": {
+            "name": "Nearest longitude"
+          }
+        }
       }
     }
   },
@@ -647,6 +686,69 @@
       "abort": {
         "not_loaded": "Hungarian transport is not loaded.",
         "already_configured": "This station already has a sensor."
+      }
+    },
+    "donkey_station": {
+      "initiate_flow": {
+        "user": "Add Donkey Republic station"
+      },
+      "entry_type": "Donkey Republic station",
+      "step": {
+        "user": {
+          "title": "Donkey Republic station: where?",
+          "description": "Drag the pin to where you want a station (it starts at your home, or Budapest's centre). The next step lists Donkey Republic's Budapest stations nearest to it first, with their distance.",
+          "data": {
+            "location": "Place"
+          },
+          "data_description": {
+            "location": "The stations closest to this point come first in the next step's list."
+          }
+        },
+        "station": {
+          "title": "Donkey Republic station",
+          "description": "A sensor with the bikes available at one Donkey Republic (Budapest bike rental) station, from Donkey Republic's public GBFS feed; the free docks and e-bikes are attributes.",
+          "data": {
+            "station": "Station"
+          },
+          "data_description": {
+            "station": "Pick the station from Donkey Republic's list (type to filter it), or type its name, part of it if only one station has it, or its station id."
+          }
+        }
+      },
+      "error": {
+        "bubi_station_not_found": "Donkey Republic has no station of this name (or more than one station matches it).",
+        "bubi_cannot_connect": "Could not reach Donkey Republic's feed. Try again later."
+      },
+      "abort": {
+        "not_loaded": "Hungarian transport is not loaded.",
+        "already_configured": "This station already has a sensor."
+      }
+    },
+    "dott_vehicles": {
+      "initiate_flow": {
+        "user": "Add Dott vehicles nearby"
+      },
+      "entry_type": "Dott vehicles nearby",
+      "step": {
+        "user": {
+          "title": "Dott vehicles nearby",
+          "description": "A sensor with how many of Dott's e-scooters and e-bikes are free within the circle, from Dott's public GBFS feed; the scooters, the bikes and the nearest one's distance and place are attributes. Drag the pin and size the circle.",
+          "data": {
+            "name": "Name",
+            "location": "Place and radius"
+          },
+          "data_description": {
+            "name": "Optional, for the sensor's name (Home, Office); without it the place's coordinates.",
+            "location": "Vehicles inside this circle are counted (at most 5 km)."
+          }
+        }
+      },
+      "error": {
+        "dott_no_location": "Pick a place on the map.",
+        "dott_cannot_connect": "Could not reach Dott's feed. Try again later."
+      },
+      "abort": {
+        "not_loaded": "Hungarian transport is not loaded."
       }
     }
   }

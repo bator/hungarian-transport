@@ -252,15 +252,20 @@ async def async_setup_entry(
     # The next departure sensors (departure.py), one per subentry. Home
     # Assistant before 2025.3 has no subentries: none there.
     for subentry_id, subentry in getattr(entry, "subentries", {}).items():
-        if subentry.subentry_type == bubi.SUBENTRY_BUBI:
-            client = hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+        system = bubi.system_of(subentry.subentry_type)
+        if system is not None:
+            # A MOL Bubi or Donkey Republic station, or Dott's vehicles
+            # near a place (bubi.py).
+            client = (hass.data.get(DOMAIN, {}).get(bubi.CLIENTS) or {}).get(system.system_id)
             if client is None:
                 continue
-            station = bubi.BubiCoordinator(hass, client, subentry.data)
-            async_add_entities(
-                [bubi.BubiStationSensor(station, entry, subentry_id, subentry.title)],
-                config_subentry_id=subentry_id,
-            )
+            if system.stations:
+                station = bubi.BubiCoordinator(hass, client, subentry.data, system)
+                sensor = bubi.BubiStationSensor(station, entry, subentry_id, subentry.title)
+            else:
+                station = bubi.VehiclesCoordinator(hass, client, subentry.data, system)
+                sensor = bubi.SharedVehiclesSensor(station, entry, subentry_id, subentry.title)
+            async_add_entities([sensor], config_subentry_id=subentry_id)
             entry.async_create_background_task(
                 hass, station.async_refresh(), f"hungarian_transport_bubi_{subentry_id}"
             )

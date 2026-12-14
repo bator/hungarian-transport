@@ -41,6 +41,15 @@ futar:
         object:
 rebuild_mav_index:
 bubi_stations:
+  fields:
+    system:
+      required: false
+      default: molbubi
+      selector:
+        select:
+          options:
+            - molbubi
+            - donkey
 bubi_add_station:
   fields:
     station_id:
@@ -48,6 +57,14 @@ bubi_add_station:
       example: "1234"
       selector:
         text:
+    system:
+      required: false
+      default: molbubi
+      selector:
+        select:
+          options:
+            - molbubi
+            - donkey
 realtime:
   fields:
     feed:
