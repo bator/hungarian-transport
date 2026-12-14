@@ -5,6 +5,7 @@ from functools import partial
 import logging
 from pathlib import Path
 import time
+from types import MappingProxyType
 from typing import Any
 
 import voluptuous as vol
@@ -58,6 +59,8 @@ from .const import (
     DEFAULT_MAVPLUSZ,
     DEFAULT_PAGES_TIMETABLES,
     DOMAIN,
+    SERVICE_BUBI_ADD_STATION,
+    SERVICE_BUBI_STATIONS,
     SERVICE_ELVIRA_BETWEEN,
     SERVICE_FUTAR,
     SERVICE_GET_DEPARTURES,
@@ -81,6 +84,7 @@ from .futar import (
     FutarRateLimited,
 )
 from .responses import (
+    BUBI_UNAVAILABLE,
     DEPARTURES_NO_KEY,
     ELVIRA_RATE_LIMITED,
     ELVIRA_UNAVAILABLE,
@@ -93,6 +97,11 @@ from .responses import (
     RT_UNAVAILABLE,
     error_answer,
 )
+
+try:
+    from homeassistant.config_entries import ConfigSubentry
+except ImportError:  # Home Assistant before 2025.3: no MOL Bubi sensors
+    ConfigSubentry = None  # type: ignore[assignment,misc]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -299,6 +308,16 @@ def _entry_coming_up(hass: HomeAssistant) -> bool:
         )
         for entry in hass.config_entries.async_entries(DOMAIN)
     )
+
+
+def _bubi_configured(hass: HomeAssistant) -> set[str]:
+    """The MOL Bubi station ids that have a sensor (subentry)."""
+    return {
+        str(sub.data.get(bubi.CONF_STATION_ID))
+        for e in hass.config_entries.async_entries(DOMAIN)
+        for sub in getattr(e, "subentries", {}).values()
+        if sub.subentry_type == bubi.SUBENTRY_BUBI and sub.data.get(bubi.CONF_STATION_ID)
+    }
 
 
 def _require_entry(hass: HomeAssistant) -> None:
@@ -630,6 +649,80 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_REBUILD_MAV,
         handle_rebuild_mav,
         schema=vol.Schema({}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+    @_card_service(
+        hass,
+        lambda call: {"stations": [], "configured": []},
+        ((bubi.GbfsError, BUBI_UNAVAILABLE),),
+        starting=BUBI_UNAVAILABLE,
+        starting_detail=NOT_READY,
+    )
+    async def handle_bubi_stations(call: ServiceCall) -> dict[str, Any]:
+        # Every MOL Bubi station with its bikes and docks (the Bubi map
+        # card), from the sensors' own client and cache; configured: the
+        # stations that have a sensor.
+        client = hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+        if client is None:
+            return error_answer({"stations": [], "configured": []}, BUBI_UNAVAILABLE, NOT_READY)
+        rows = await client.all()
+        return {"stations": [bubi.describe(row) for row in rows], "configured": sorted(_bubi_configured(hass))}
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_BUBI_STATIONS,
+        handle_bubi_stations,
+        schema=vol.Schema({}),
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    async def handle_bubi_add_station(call: ServiceCall) -> dict[str, Any]:
+        # A MOL Bubi station sensor added from the map card: what the
+        # subentry flow saves, for a station picked on the map. Admins only,
+        # like the flow.
+        await _require_admin(hass, call)
+        _require_entry(hass)
+        entry = next(
+            e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED
+        )
+        client = hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+        if client is None or ConfigSubentry is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="bubi_no_subentries")
+        try:
+            known = await client.known()
+        except bubi.GbfsError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="bubi_unreachable",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        sid = str(call.data[bubi.CONF_STATION_ID])
+        if sid not in known:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="bubi_station_unknown",
+                translation_placeholders={"station_id": sid},
+            )
+        title = known[sid].get("name") or sid
+        if sid in _bubi_configured(hass):
+            return {"added": False, "station_id": sid, "station": title}
+        hass.config_entries.async_add_subentry(
+            entry,
+            ConfigSubentry(
+                data=MappingProxyType({bubi.CONF_STATION: title, bubi.CONF_STATION_ID: sid}),
+                subentry_type=bubi.SUBENTRY_BUBI,
+                title=f"MOL Bubi {title}",
+                unique_id=f"bubi|{sid}",
+            ),
+        )
+        return {"added": True, "station_id": sid, "station": title}
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_BUBI_ADD_STATION,
+        handle_bubi_add_station,
+        schema=vol.Schema({vol.Required(bubi.CONF_STATION_ID): vol.All(cv.string, vol.Length(min=1, max=64))}),
         supports_response=SupportsResponse.OPTIONAL,
     )
 
