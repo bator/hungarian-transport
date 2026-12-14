@@ -149,6 +149,16 @@ def subentry_system(subentry_type: str, data: Mapping[str, Any]) -> System | Non
     return custom_system(url, str(data.get(CONF_SYSTEM_NAME) or ""), bool(data.get(CONF_STATION_ID)))
 
 
+def probe_client(hass: HomeAssistant, system: System) -> GbfsClient | None:
+    """A client of its own for trying a typed URL in the flow, kept
+    nowhere: a typo or an unreachable host leaves nothing behind (the
+    shared one is made by client_for once the URL works)."""
+    clients = hass.data.get(DOMAIN, {}).get(CLIENTS)
+    if clients is None:
+        return None
+    return GbfsClient(clients[MOLBUBI].session, system.discovery)
+
+
 def client_for(hass: HomeAssistant, system: System) -> GbfsClient | None:
     """The shared GbfsClient of a system (made for a feed added by URL on
     first use), None before the entry is set up."""
@@ -560,6 +570,12 @@ class GbfsClient:
     def _failed(self, err: GbfsError) -> None:
         self._failure = err
         self._failed_until = self._clock() + FAIL_HOLD
+
+    def forget_failure(self) -> None:
+        """The next call asks again (the flow trying the vehicle feed after
+        the station feed failed: another URL of the same discovery)."""
+        self._failure = None
+        self._failed_until = 0.0
 
     async def known(self) -> dict[str, dict[str, Any]]:
         """station_id -> its information (names, places)."""

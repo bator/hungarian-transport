@@ -864,13 +864,17 @@ if ConfigSubentryFlow is not None:
                     errors[bubi.CONF_GBFS_URL] = "gbfs_bad_url"
                 else:
                     system = bubi.custom_system(checked, self._name)
-                    client = bubi.client_for(self.hass, system)
+                    client = bubi.probe_client(self.hass, system)
+                    if client is None:
+                        return self.async_abort(reason="not_loaded")
                     try:
                         if await client.known():
                             self.system = system
                             return await self.async_step_place()
                     except bubi.GbfsError:
-                        pass
+                        # A broken station feed holds the client's requests
+                        # back; the vehicle feed is another URL, tried now.
+                        client.forget_failure()
                     # A feed of free vehicles is one, also with none free
                     # right now (all reserved, a night): the sensor counts 0.
                     try:
