@@ -47,6 +47,7 @@ bubi_stations:
       default: molbubi
       selector:
         select:
+          custom_value: true
           options:
             - molbubi
             - donkey
@@ -62,6 +63,7 @@ bubi_add_station:
       default: molbubi
       selector:
         select:
+          custom_value: true
           options:
             - molbubi
             - donkey

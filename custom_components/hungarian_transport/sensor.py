@@ -252,11 +252,11 @@ async def async_setup_entry(
     # The next departure sensors (departure.py), one per subentry. Home
     # Assistant before 2025.3 has no subentries: none there.
     for subentry_id, subentry in getattr(entry, "subentries", {}).items():
-        system = bubi.system_of(subentry.subentry_type)
+        system = bubi.subentry_system(subentry.subentry_type, subentry.data)
         if system is not None:
-            # A MOL Bubi or Donkey Republic station, or Dott's vehicles
-            # near a place (bubi.py).
-            client = (hass.data.get(DOMAIN, {}).get(bubi.CLIENTS) or {}).get(system.system_id)
+            # A MOL Bubi or Donkey Republic station, Dott's vehicles near a
+            # place, or either of a GBFS feed added by its URL (bubi.py).
+            client = bubi.client_for(hass, system)
             if client is None:
                 continue
             if system.stations:

@@ -26,6 +26,7 @@ nearby"), from free_bike_status (vehicle_status in GBFS 3).
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -72,6 +73,12 @@ DONKEY = "donkey"
 DOTT = "dott"
 SUBENTRY_DONKEY = "donkey_station"
 SUBENTRY_DOTT = "dott_vehicles"
+# Any other GBFS system, by the URL of its gbfs.json ("Add another GBFS
+# system"): a station, or the free vehicles near a pin.
+SUBENTRY_CUSTOM = "gbfs_custom"
+CONF_GBFS_URL = "gbfs_url"
+CONF_SYSTEM_NAME = "system_name"
+MAX_URL = 400
 TRANSLATION_KEY_VEHICLES = "shared_vehicles"
 CONF_LATITUDE = "latitude"
 CONF_LONGITUDE = "longitude"
@@ -106,6 +113,52 @@ STATION_SYSTEMS = tuple(sid for sid, sy in SYSTEMS.items() if sy.stations)
 def system_of(subentry_type: str) -> System | None:
     """The system whose subentries are of this type."""
     return next((sy for sy in SYSTEMS.values() if sy.subentry_type == subentry_type), None)
+
+
+def check_url(url: Any) -> str | None:
+    """A gbfs.json URL as typed, trimmed: https, a host, no user or port
+    of its own; None for anything else."""
+    url = str(url or "").strip()
+    if len(url) > MAX_URL or not url.startswith("https://") or any(c.isspace() for c in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if not parts.hostname or parts.username or parts.password or port not in (None, 443):
+        return None
+    return url
+
+
+def custom_system(url: str, name: str = "", stations: bool = True) -> System:
+    """The System of a GBFS feed added by its URL: its id (and its sensors'
+    unique id prefix) from the URL, so two subentries of one feed share a
+    client and the map card names the system by that id."""
+    sid = "gbfs_" + hashlib.sha1(url.encode()).hexdigest()[:10]
+    return System(sid, name.strip()[:60] or _host(url) or "GBFS", url, SUBENTRY_CUSTOM, sid, stations)
+
+
+def subentry_system(subentry_type: str, data: Mapping[str, Any]) -> System | None:
+    """The system of a subentry: a built-in one, or the feed its data names."""
+    if subentry_type != SUBENTRY_CUSTOM:
+        return system_of(subentry_type)
+    url = check_url(data.get(CONF_GBFS_URL))
+    if url is None:
+        return None
+    return custom_system(url, str(data.get(CONF_SYSTEM_NAME) or ""), bool(data.get(CONF_STATION_ID)))
+
+
+def client_for(hass: HomeAssistant, system: System) -> GbfsClient | None:
+    """The shared GbfsClient of a system (made for a feed added by URL on
+    first use), None before the entry is set up."""
+    clients = hass.data.get(DOMAIN, {}).get(CLIENTS)
+    if clients is None:
+        return None
+    client = clients.get(system.system_id)
+    if client is None and system.subentry_type == SUBENTRY_CUSTOM:
+        client = clients[system.system_id] = GbfsClient(clients[MOLBUBI].session, system.discovery)
+    return client
 SCAN_INTERVAL = timedelta(seconds=60)
 # Station names and places, vehicle types: read again after so long.
 INFO_TTL = 3600
@@ -417,6 +470,7 @@ class GbfsClient:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._session = session
+        self.session = session
         self._discovery = discovery
         self._clock = clock
         self._lock = asyncio.Lock()

@@ -10836,11 +10836,29 @@ var MIN_REFRESH_S2 = 30;
 var CENTER = [47.4979, 19.054];
 var LOW_BIKES = 3;
 var BUBI_SYSTEMS = { molbubi: "MOL Bubi", donkey: "Donkey Republic" };
+var CUSTOM_SYSTEM = /^gbfs_[0-9a-f]{10}$/;
+var SYSTEM_NAMES = /* @__PURE__ */ new Map();
+function isBubiSystem(system) {
+  return Object.prototype.hasOwnProperty.call(BUBI_SYSTEMS, system) || typeof system === "string" && CUSTOM_SYSTEM.test(system);
+}
+function rememberSystems(payload) {
+  const out = [];
+  for (const row of payload && Array.isArray(payload.systems) ? payload.systems : []) {
+    if (!row || !isBubiSystem(row.id)) continue;
+    const name = String(row.name || row.id).slice(0, 60);
+    if (CUSTOM_SYSTEM.test(row.id)) SYSTEM_NAMES.set(row.id, name);
+    out.push({ value: row.id, label: name });
+  }
+  return out;
+}
+function systemName(system) {
+  return BUBI_SYSTEMS[system] || SYSTEM_NAMES.get(system) || (CUSTOM_SYSTEM.test(system || "") ? "GBFS" : BUBI_SYSTEMS.molbubi);
+}
 function systemData(system, data = {}) {
   return system && system !== "molbubi" ? { ...data, system } : { ...data };
 }
 function systemText(text, system) {
-  return typeof text === "string" ? text.replace(/MOL Bubi/g, BUBI_SYSTEMS[system] || BUBI_SYSTEMS.molbubi) : text;
+  return typeof text === "string" ? text.replace(/MOL Bubi/g, systemName(system)) : text;
 }
 var TEXT = {
   en: {
@@ -10958,7 +10976,7 @@ function normalizeBubiConfig(config) {
   const refresh = Number(cfg.refresh);
   const stations = Array.isArray(cfg.stations) ? [...new Set(cfg.stations.map((v) => String(v == null ? "" : v).trim()).filter(Boolean))] : [];
   return {
-    system: Object.prototype.hasOwnProperty.call(BUBI_SYSTEMS, cfg.system) ? cfg.system : "molbubi",
+    system: isBubiSystem(cfg.system) ? cfg.system : "molbubi",
     title: typeof cfg.title === "string" && cfg.title.trim() ? cfg.title : null,
     stations,
     show_others: cfg.show_others === true,
@@ -11191,6 +11209,7 @@ var BubiMapCard = class extends HTMLElement {
     try {
       const res = await BkkLib.callServiceResponse(hass, "hungarian_transport", "bubi_stations", systemData(this._config.system));
       const payload = BkkLib.servicePayload(res);
+      rememberSystems(payload);
       if (payload && payload.error) {
         this._status = this._t("unavailable");
       } else {
@@ -11379,7 +11398,9 @@ var BubiMapCardEditor = class extends HTMLElement {
     try {
       const res = await BkkLib.callServiceResponse(this._hass, "hungarian_transport", "bubi_stations", systemData(system));
       if (normalizeBubiConfig(this._config).system !== system) return;
-      const rows = mappableStations(BkkLib.servicePayload(res));
+      const payload = BkkLib.servicePayload(res);
+      this._systems = rememberSystems(payload);
+      const rows = mappableStations(payload);
       this._options = rows.map((st) => ({ value: String(st.id), label: String(st.name || st.id) })).sort((a, b) => a.label.localeCompare(b.label, "hu"));
     } catch (_e) {
       this._options = [];
@@ -11391,6 +11412,9 @@ var BubiMapCardEditor = class extends HTMLElement {
     const known = new Set((this._options || []).map((o) => o.value));
     const options = [...this._options || [], ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
     const systems = Object.entries(BUBI_SYSTEMS).map(([value, label]) => ({ value, label }));
+    for (const row of this._systems || []) if (!systems.some((o) => o.value === row.value)) systems.push(row);
+    const current = normalizeBubiConfig(this._config).system;
+    if (!systems.some((o) => o.value === current)) systems.push({ value: current, label: systemName(current) });
     return [
       { name: "system", selector: { select: { mode: "dropdown", options: systems } } },
       { name: "title", selector: { text: {} } },
