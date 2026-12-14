@@ -1,4 +1,4 @@
-import { DEFAULT_FAVORITES, DEFAULT_MINUTES_AFTER, MAX_MINUTES_AFTER, MINUTES_AFTER_PRESETS, MIN_MINUTES_AFTER, clampMinutesAfter, destRouteIds, normalizeCardConfig } from './config.js';
+import { DEFAULT_FAVORITES, DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, clampMinutesAfter, destRouteIds, normalizeCardConfig } from './config.js';
 import { codedError, errText, modeCopy, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import { BkkLib } from './lib/core.js';
@@ -238,7 +238,7 @@ export class BKKHopCardEditor extends HTMLElement {
       <style>
         .card-config { padding: 8px 0 4px; }
         .card-config .f { margin-bottom: 18px; }
-        .card-config label {
+        .card-config label, .card-config .lbl {
           display: block; font-weight: 500; margin-bottom: 8px;
           color: var(--primary-text-color);
         }
@@ -345,9 +345,8 @@ export class BKKHopCardEditor extends HTMLElement {
           <div class="list" id="destHits"></div>
         </div>
         <div class="f">
-          <label id="lblMinutesAfter" for="minutesAfter"></label>
-          <select id="minutesAfter"></select>
-          <div class="chips" id="minutesAfterChips"></div>
+          <div class="lbl" id="lblMinutesAfter"></div>
+          <div class="chips" id="minutesAfterChips" role="group" aria-labelledby="lblMinutesAfter"></div>
           <div class="hint" id="hintMinutesAfter"></div>
         </div>
         <div class="err" id="err"></div>
@@ -414,14 +413,6 @@ export class BKKHopCardEditor extends HTMLElement {
     this._el('dq').addEventListener('focus', () => {
       this._search(this._el('dq').value.trim(), 'dest');
     });
-    this._el('minutesAfter').addEventListener('change', (ev) => {
-      const next = clampMinutesAfter(ev.target.value);
-      if (next === clampMinutesAfter(this._config.minutesAfter)) {
-        this._syncMinutesAfter();
-        return;
-      }
-      this._emit({ minutesAfter: next });
-    });
     this._paintFav();
   }
 
@@ -474,21 +465,6 @@ export class BKKHopCardEditor extends HTMLElement {
 
   _syncMinutesAfter() {
     const cur = clampMinutesAfter(this._config.minutesAfter);
-    const sel = this._el('minutesAfter');
-    if (sel) {
-      const lang = this._lang();
-      const values = MINUTES_AFTER_PRESETS.slice();
-      if (values.indexOf(cur) < 0) values.push(cur);
-      values.sort((a, b) => a - b);
-      const sig = lang + ':' + values.join(',');
-      if (sel.dataset.opts !== sig) {
-        sel.innerHTML = values.map((n) => (
-          `<option value="${n}">${BkkLib.esc(t(lang, 'minutes', n))}</option>`
-        )).join('');
-        sel.dataset.opts = sig;
-      }
-      if (!this._isEditing(sel)) sel.value = String(cur);
-    }
     const box = this._el('minutesAfterChips');
     if (!box) return;
     const signature = String(cur);
@@ -633,7 +609,7 @@ export class BKKHopCardEditor extends HTMLElement {
     set('lblHelyi', t(lang, 'helyiLabel'));
     set('lblCity', t(lang, 'cityLabel'));
     set('lblMinutesAfter', t(lang, 'minutesAfterLabel'));
-    set('hintMinutesAfter', t(lang, 'minutesAfterHint', [MIN_MINUTES_AFTER, MAX_MINUTES_AFTER, DEFAULT_MINUTES_AFTER]));
+    set('hintMinutesAfter', t(lang, 'minutesAfterHint', DEFAULT_MINUTES_AFTER));
     this._syncMinutesAfter();
     const key = this._el('apiKey');
     if (key) key.placeholder = t(lang, 'apiKeyPlaceholder');

@@ -270,19 +270,16 @@ document.body.appendChild(editor);
 editor.hass = { states: {}, language: 'hu' };
 editor.setConfig({ language: 'hu', minutesAfter: 90 });
 const edHtml = editor.innerHTML;
-check('editor has a minutesAfter select', edHtml.includes('id="minutesAfter"') && edHtml.includes('<select'));
-const minSel = editor.querySelector('#minutesAfter');
-check('editor select shows 90', !!(minSel && minSel.value === '90'), minSel && minSel.value);
+check('editor has no minutesAfter select', !edHtml.includes('id="minutesAfter"'));
 const chips = editor.querySelectorAll('#minutesAfterChips .chip');
 check('editor has look-ahead chips', chips.length === 8, String(chips.length));
+const chip90 = editor.querySelector('#minutesAfterChips .chip.on');
+check('editor chip 90 is on', !!(chip90 && chip90.getAttribute('data-min') === '90'), chip90 && chip90.getAttribute('data-min'));
 let emitted = null;
 editor.addEventListener('config-changed', (ev) => { emitted = ev.detail.config.minutesAfter; });
 const chip180 = editor.querySelector('#minutesAfterChips .chip[data-min="180"]');
 if (chip180) chip180.click();
 check('chip click emits minutesAfter', emitted === 180, String(emitted));
-minSel.value = '60';
-minSel.dispatchEvent(new Event('change', { bubbles: true }));
-check('select change emits minutesAfter', emitted === 60, String(emitted));
 
 const Lib = globalThis.HungarianTransportLib;
 /* EMMA matching as enrichFromHass runs it: a row's keys against a vehicle's,
@@ -2306,7 +2303,9 @@ document.body.appendChild(ped);
 ped.hass = { states: {}, language: 'hu' };
 ped.setConfig({ language: 'hu', minutesAfter: 90 });
 const pedHtml = ped.innerHTML;
-check('planner editor has minutesAfter', pedHtml.includes('id="minutesAfter"') && pedHtml.includes('<select'));
+const pedHidden = (id) => { const f = ped.querySelector('#' + id); return !!(f && f.closest('.f').style.display === 'none'); };
+check('planner editor hides origin, destination and look-ahead: the card picks them',
+  pedHidden('q') && pedHidden('dq') && pedHidden('minutesAfterChips') && !pedHtml.includes('id="minutesAfter"'));
 check('planner editor hides mode toggles',
   ped.querySelector('#modeSwitches') && ped.querySelector('#modeSwitches').style.display === 'none');
 check('planner editor hides city select',
@@ -5315,9 +5314,9 @@ const deferred = () => {
   const hideLabel = show.textContent;
   show.click();
   ed.setConfig({ language: 'hu' });
-  check('the editor translates the city switch and the look-ahead range matches the clamp',
+  check('the editor translates the city switch and the look-ahead hint names the default',
     enLocal === 'Local' && ed._el('lblHelyi').textContent === 'Helyi'
-    && enHint.includes('15–480') && ed._el('hintMinutesAfter').textContent.includes('15–480 perc'),
+    && enHint.includes('Default: 180 minutes') && ed._el('hintMinutesAfter').textContent.includes('180 perc'),
     JSON.stringify({ enLocal, enHint }));
   check('the API key is a password field with a show/hide button',
     hidden === 'password' && shown === 'text' && key.type === 'password'
@@ -6702,7 +6701,7 @@ const settle = async (el) => {
   const labels = [...ed.querySelectorAll('label[id]')];
   const missing = labels.filter((l) => !l.htmlFor || !ed.querySelector('#' + l.htmlFor)).map((l) => l.id);
   ed.remove();
-  check('editor labels point at their fields', labels.length === 8 && missing.length === 0,
+  check('editor labels point at their fields', labels.length === 7 && missing.length === 0,
     JSON.stringify({ n: labels.length, missing }));
 }
 

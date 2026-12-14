@@ -1,5 +1,4 @@
 import { BKKHopCardEditor } from './editor.js';
-import { t } from './i18n.js';
 import { THEME_IDS, THEME_OPERATOR } from './themes.js';
 
 export class BKKPlannerCardEditor extends BKKHopCardEditor {
@@ -30,16 +29,19 @@ export class BKKPlannerCardEditor extends BKKHopCardEditor {
     const hb = this._el('headerBadges');
     const hbRow = hb && hb.closest('label');
     if (hbRow) hbRow.style.display = 'none';
+    /* Origin, destination and look-ahead are picked on the planner card
+       itself (its fields and its "3 h" select), so the editor does not
+       offer them. A YAML stopId/destName/minutesAfter still sets the pair
+       and look-ahead the card opens with. */
+    ['modeSwitches', 'q', 'dq', 'minutesAfterChips'].forEach((id) => {
+      const el = this._el(id);
+      const field = el && el.closest('.f');
+      if (field) field.style.display = 'none';
+    });
   }
 
   _syncMode() {
     super._syncMode();
     this._hideModeControls();
-    const hint = this._el('modeHint');
-    if (hint) hint.textContent = t(this._lang(), 'plannerPickAll');
-    const lblStop = this._el('lblStop');
-    if (lblStop) lblStop.textContent = t(this._lang(), 'plannerStep1');
-    const lblDest = this._el('lblDest');
-    if (lblDest) lblDest.textContent = t(this._lang(), 'plannerStep2');
   }
 }
