@@ -235,7 +235,9 @@ def _host(url: str) -> str:
 def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
     """name -> https URL of a gbfs.json, its Hungarian feeds first, else
     the first language's. With host, only URLs on that host: the discovery
-    file does not choose whom the Home Assistant host asks."""
+    file does not choose whom the Home Assistant host asks. Each is held to
+    check_url as the typed one is (no user, password or port of its own),
+    so a feed cannot point at another service of the same host."""
     data = discovery.get("data") if isinstance(discovery, Mapping) else None
     if not isinstance(data, Mapping) or not data:
         raise GbfsError("no data in gbfs.json")
@@ -257,7 +259,7 @@ def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
             name, url = str(feed.get("name") or ""), str(feed.get("url") or "")
             if host is not None and _host(url) != host:
                 continue
-            if name and url.startswith("https://") and name not in out:
+            if name and check_url(url) is not None and name not in out:
                 out[name] = url
     if "vehicle_status" in out and "free_bike_status" not in out:
         out["free_bike_status"] = out["vehicle_status"]

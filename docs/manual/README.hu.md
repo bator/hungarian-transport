@@ -353,10 +353,11 @@ elérhető.
 
 A Donkey Republic budapesti adatfolyama 2026 decembere óta egy állomást sem
 sorol fel, ezért a **Donkey Republic állomás hozzáadása** már nem
-választható; a korábban felvett szenzor és kártya megmarad. Ugyanezt adta a Donkey Republic
-budapesti bringabérlő állomásaira, a nyilvános GBFS 3.0 adatfolyamából
-(`stables.donkey.bike`, kulcs nélkül). A térképkártya `system: donkey`
-beállítással (a szerkesztő **Rendszer** mezője) ezeket mutatja.
+választható; a korábban felvett szenzor és kártya megmarad. A szenzor a Donkey Republic
+nyilvános GBFS 3.0 adatfolyamát olvassa (`stables.donkey.bike`, kulcs nélkül),
+a `system: donkey` beállítású térképkártya pedig továbbra is mutatja az
+állomásait. A szerkesztő **Rendszer** mezője a Donkeyt csak olyan kártyán
+kínálja, amely már azt mutatja, újon nem.
 
 A Dott budapesti adatfolyama 2026 decembere óta azt feleli, hogy a régió
 nem működik, ezért a **Közeli Dott járművek hozzáadása** már nem választható;
@@ -364,12 +365,14 @@ a korábban felvett szenzor megmarad. Ugyanezt a szenzort bármely más
 szabadon lerakható GBFS adatfolyamhoz az URL-jével lehet felvenni. Egy körön
 belüli szabad
 e-rollereket és e-bringákat számolja: húzd a jelölőt, állítsd be a kör
-méretét (legfeljebb 5 km), és ha akarod, adj neki nevet (Otthon, Iroda). Az
+méretét (legfeljebb 5 km sugárral), és ha akarod, adj neki nevet (Otthon, Iroda). Az
 állapot a körön belüli járművek száma; az attribútumok `scooters`, `bikes`,
 `radius`, valamint a legközelebbi jármű távolsága (`nearest_m`), fajtája,
-hatótávja és helye. A Dott magyarországi nyilvános GBFS adatfolyamát olvassa
-(`gbfs.api.ridedott.com`, kulcs nélkül) percenként egyszer, az összes ilyen
-szenzornak együtt; a lefoglalt és a hibás járműveket kihagyja.
+hatótávja és helye. Az URL-lel felvett szenzor annak a rendszernek az
+adatfolyamát olvassa; a korábban felvett Dott szenzor a Dott magyarországi
+nyilvános GBFS adatfolyamát (`gbfs.api.ridedott.com`, kulcs nélkül). Minden
+adatfolyamot percenként egyszer olvas, az összes szenzorának együtt; a
+lefoglalt és a hibás járműveket kihagyja.
 
 ---
 
@@ -398,7 +401,7 @@ A szerkesztő mezői fentről lefelé:
 | **MÁV / Volán / Helyi** | Az üzemmód. Ha egyik sincs bepipálva, budapesti BKK. Egyszerre csak egy lehet bekapcsolva. |
 | **Város** | Csak Helyi módban: melyik város hálózata. |
 | **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
-| **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. Egy kattintásra mind megjelenik, gépeléssel szűrhető. |
+| **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. |
 | **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz egy gyorsgombbal (30–480 perc), alapból 180. YAML-ben bármely érték 15 és 480 között megadható. |
 
 ### 4.2 A BKK kulcs a szerkesztőben
@@ -588,8 +591,12 @@ megtalálja név szerint.
 Add hozzá a **Hungarian transit stop planner** kártyát. A szerkesztőjében
 csak a nyelv, a téma és a név állítható (a **Téma** listájában nincs
 *Szolgáltató szerint*). Az indulást, a célt és az előretekintést magán a
-kártyán választod ki. YAML-ben a `stopId`, `destName` és `minutesAfter`
-továbbra is megadja, mivel nyíljon meg a kártya.
+kártyán választod ki. YAML-ben a `stopId`, `destKey`, `destName` és
+`minutesAfter` továbbra is megadja, mivel nyíljon meg a kártya. A `destKey`
+kell: nélküle a kártya célra vár, és nem listáz semmit. Ez az a kulcs, amit
+a kártya egy cél kiválasztásakor eltárol: válassz egyszer célt, aztán
+másold ki a `destKey` értékét a kártya YAML-jéből (**Kódszerkesztő
+megjelenítése**).
 
 ![A tervező szerkesztője](images/hu/planner-editor.webp)
 

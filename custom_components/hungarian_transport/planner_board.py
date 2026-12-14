@@ -785,6 +785,14 @@ class PlannerDepartures:
             dict(row) for row in board.rows
             if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)
         ]
+        # A row at a stop the lookup took for the card's own (by id or by
+        # name, not a station's pole): at the origin, whatever its id. The
+        # card cannot tell from the id alone where the planner numbers the
+        # stops anew (Miskolc's Népkert miskolc:638644 is mvkzrt:SP283).
+        own = frozenset(origin_ids)
+        for row in rows:
+            if row["stop"] in own:
+                row["at_origin"] = True
         return {"feed": feed, "departures": rows[:limit]}
 
     async def trip_shape(self, trip_id: str, date: str) -> dict[str, Any]:

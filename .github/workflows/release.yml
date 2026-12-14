@@ -258,7 +258,17 @@ jobs:
             echo "::error title=Release notes of another version::The first line of docs/releases/${tag#v}.md does not name ${tag#v}. This run resolved ${tag}; fix the notes and dispatch again."
             exit 1
           fi
-          emit "$tag" true "" "$latest"
+          # A stable release's indexes replace a stable or -rev one, never
+          # an -rc's: a feed an rc lost (a loss allowed for that one run)
+          # would otherwise be carried into the stable unseen, the rc being
+          # all the build compares with.
+          baseline="$latest"
+          if [ "$bump" != "rev" ] && [ "$bump" != "rc" ] && [[ "$latest" == *-rc.* ]]; then
+            baseline=$(awk -F'\t' '$1 !~ /-rc\./ { print $1; exit }' <<< "$releases")
+            baseline="${baseline:-$stable}"
+            echo "Stable ${tag}: baseline ${baseline}, not the pre-release ${latest}"
+          fi
+          emit "$tag" true "" "$baseline"
 
   test:
     name: Tests

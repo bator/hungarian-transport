@@ -919,7 +919,10 @@ data:
   at: 1793605797               # optional start (epoch), a day back to eight days ahead
 ```
 
-The answer is `feed` and its `departures`, at most `limit`. One that
+The answer is `feed` and its `departures`, at most `limit`. A departure
+at a stop the lookup took for the card's own (by id or name, not a
+station's pole) carries `at_origin: true`: the card keeps it although the
+planner's stop id is not the index's (Miskolc). One that
 cannot be given has no departures, an `error` and a `detail`:
 `planner_off` (the mavplusz.hu option is off), `planner_no_feed` (the
 operator is not in the planner), `planner_no_stop` (the origin or the

@@ -548,6 +548,8 @@ export class BKKHopCard extends HTMLElement {
         background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.2); }
       .alerts .alert-head { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
         white-space: nowrap; }
+      /* One alert with nothing to open: its whole header shows, wrapped. */
+      .alerts .alert-one .alert-head { white-space: normal; overflow: visible; }
       .alerts .alert-count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 11px;
         font-weight: 600; line-height: 18px; color: var(--secondary-text-color);
         background: var(--secondary-background-color, rgba(127, 127, 127, 0.15)); }
@@ -854,7 +856,13 @@ export class BKKHopCard extends HTMLElement {
     if (r.wheelchair) pictos.push(this._picto('\u267f', t(lang, 'tipWheelchair')));
     if (r.bikesAllowed) pictos.push(this._picto('\ud83d\udeb2', t(lang, 'tipBike')));
     if (Array.isArray(r.alerts) && r.alerts.length) {
-      pictos.push(this._alertPicto(r.alerts.map((a) => BkkLib.alertText(a, lang)).join(' \u00b7 ')));
+      /* Each alert's header, description and link: a trip's own alerts are
+         not in the banner, so the row's tooltip is where they are read. */
+      pictos.push(this._alertPicto(r.alerts.map((a) => {
+        const head = BkkLib.alertText(a, lang);
+        const desc = BkkLib.alertText(a, lang, 'desc');
+        return [head, desc && desc !== head ? desc : '', a.url || ''].filter(Boolean).join(' \u2013 ');
+      }).join(' \u00b7 ')));
     }
     if (r.booking) {
       const tip = r.reservationFreeSection

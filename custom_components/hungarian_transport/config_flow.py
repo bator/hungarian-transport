@@ -858,12 +858,15 @@ if ConfigSubentryFlow is not None:
                             return await self.async_step_place()
                     except bubi.GbfsError:
                         pass
+                    # A feed of free vehicles is one, also with none free
+                    # right now (all reserved, a night): the sensor counts 0.
                     try:
-                        if await client.free_vehicles():
-                            self.system = bubi.custom_system(checked, self._name, stations=False)
-                            return await self.async_step_vehicles()
+                        await client.free_vehicles()
                     except bubi.GbfsError:
                         pass
+                    else:
+                        self.system = bubi.custom_system(checked, self._name, stations=False)
+                        return await self.async_step_vehicles()
                     errors["base"] = "gbfs_cannot_connect"
             return self.async_show_form(
                 step_id="user",

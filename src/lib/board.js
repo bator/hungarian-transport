@@ -270,16 +270,20 @@ async function runBoard(poll, src, knownElvira) {
     const rows = list.map((row) => {
       const old = prev.get(String(row.tripId || ''));
       const oldLab = old ? String(old.label || '').trim() : '';
+      /* plannerLabel, plannerRailKind: the planner's own, which this
+         poll's ELVIRA puts back when it names the train no line. */
+      const carried = (label, railKind) => Object.assign({}, row, {
+        label, railKind, plannerLabel: row.label, plannerRailKind: row.railKind,
+      });
       if (old && branded(oldLab)) {
-        return oldLab === row.label ? row
-          : Object.assign({}, row, { label: oldLab, railKind: old.railKind || row.railKind });
+        return oldLab === row.label ? row : carried(oldLab, old.railKind || row.railKind);
       }
       const memo = BkkLib.knownTrainLine(row.trainNumber);
       if (memo == null) {
         if (!old) known = false;
         return row;
       }
-      return memo && memo !== row.label ? Object.assign({}, row, { label: memo }) : row;
+      return memo && memo !== row.label ? carried(memo, row.railKind) : row;
     });
     return { rows, known };
   };

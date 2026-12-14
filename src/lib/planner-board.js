@@ -279,7 +279,9 @@ register({
      "hkir:hkir_445031_1") is one of the card's origin stops (index ids:
      "pecs:27907", "volan-bataszek:hkir_445031"): the same stop, or one of
      a Volán stop's poles. A row without a stop, or a card without its
-     stops, counts as at the origin. */
+     stops, counts as at the origin. A row the service marks at_origin (its
+     stop is one it looked up as the card's, by id or name) is kept before
+     this is asked: Miskolc's planner ids are not the index's. */
   plannerAtOrigin(stop, origin) {
     const tail = (id) => {
       const s = String(id || '');
@@ -321,7 +323,10 @@ register({
       });
       BkkLib._plannerGeoTrips.set(vidx, byLabel);
     }
-    const bases = [-1, 0, 1].map((off) => BkkLib.volanDay(off).base);
+    /* Yesterday, today and tomorrow, each with its date: a trip is taken
+       only on a day its calendar runs it (a Sunday variant of the same
+       line and time is another route). */
+    const days = [-1, 0, 1].map((off) => BkkLib.volanDay(off));
     want.forEach((row) => {
       const sched = Number(row.sched);
       if (!Number.isFinite(sched)) return;
@@ -332,8 +337,10 @@ register({
         const mins = t[3] || [];
         const o = ps.findIndex((p) => at.has(p));
         if (o < 0) continue;
-        const base = bases.find((b) => Math.abs(b + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC);
-        if (base === undefined) continue;
+        const day = days.find((d) => Math.abs(d.base + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC
+          && BkkLib.volanServiceOk(vidx, t[0], d.ymd, d.dow));
+        if (day === undefined) continue;
+        const base = day.base;
         let to = -1;
         for (let j = o + 1; j < ps.length && to < 0; j++) {
           if (BkkLib.volanDestHit(vidx.stops[ps[j]], destKey, destFold, destOpts)) to = j;
@@ -406,7 +413,7 @@ register({
         }));
         return;
       }
-      if (!BkkLib.plannerAtOrigin(p.stop, origin)) return;
+      if (p.at_origin !== true && !BkkLib.plannerAtOrigin(p.stop, origin)) return;
       const kind = BkkLib.gtfsRouteKind(p.route_type, look.vehicle, look.rawType);
       out.push(Object.assign({
         tripId: 'mavplusz:' + String(p.trip_id || '') + ':' + String(p.date || ''),
@@ -534,6 +541,14 @@ register({
            answered, by the planner's kind: a személyvonat as Sz, grey. The
            line ELVIRA names (G43, Z30, S30) has a colour of its own: back to
            the unpainted one, so the next paint gives the line's. */
+        out.color = '#4477aa';
+        out.text = '#ffffff';
+      } else if ((!lab || /^\d+$/.test(lab)) && out.plannerLabel != null && out.label !== out.plannerLabel) {
+        /* ELVIRA answered for this train and names it no line: the line
+           carried from before (keepPlannerLines) is wrong now, the
+           planner's kind goes back on it, unpainted. */
+        out.label = out.plannerLabel;
+        if (out.plannerRailKind) out.railKind = out.plannerRailKind;
         out.color = '#4477aa';
         out.text = '#ffffff';
       }
