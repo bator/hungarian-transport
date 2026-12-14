@@ -39,6 +39,7 @@ from . import (
     mavplusz_board,
     planner_board,
     realtime,
+    stop_names,
     storage,
     timetable_departure,
     timetable_notify,
@@ -508,6 +509,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[DOMAIN][departure.TIMETABLE] = timetable_departure.TimetableDepartures(
         www_path, hass.async_add_executor_job
     )
+    # The stop names the next departure sensor's form offers, from the same
+    # indexes in www/.
+    hass.data[DOMAIN][departure.STOP_NAMES] = stop_names.StopNames(www_path, hass.async_add_executor_job)
     # MOL Bubi's public GBFS feed, one client for every station sensor.
     hass.data[DOMAIN][bubi.CLIENT] = bubi.GbfsClient(session)
 

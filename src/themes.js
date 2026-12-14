@@ -51,6 +51,7 @@ const CITY_THEMES = {
   varpalota: 'thury', budaors: 'homm', paks: 'paksbusz',
   tatabanya: 'tbusz', debrecen: 'dkv', kaposvar: 'kaposbusz',
   'budapest-siklo': 'bkv', 'budapest-libego': 'bkv', 'dunakeszi-komp': 'dunakomp',
+  'budapest-villamos-kiallas': 'bkv', 'balaton-komp': 'bahart',
   /* Székesfehérvár's buses are not the Volán coach yellow but the city's
      blue, also for the menetbrand feed key it replaced (retired-cities.js). */
   'volan-szekesfehervar': 'fehervar', szekesfehervar: 'fehervar',

@@ -64,6 +64,9 @@ BKK = "bkk_departures"
 # hass.data[DOMAIN][TIMETABLE]: the city timetable boards of the networks
 # mavplusz.hu does not carry (timetable_departure.py).
 TIMETABLE = "timetable_departures"
+# hass.data[DOMAIN][STOP_NAMES]: the stop names the subentry flow offers
+# (stop_names.StopNames).
+STOP_NAMES = "stop_names"
 
 CONF_FEED = "feed"
 CONF_ORIGIN = "origin"

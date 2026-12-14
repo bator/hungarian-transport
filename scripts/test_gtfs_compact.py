@@ -97,6 +97,8 @@ def main() -> int:
         "budapest-libego",
         "dunakeszi-komp",
         "szentendre-rev",
+        "balaton-komp",
+        "budapest-villamos-kiallas",
     ):
         failed |= not check(f"city feed {expected}", expected in ids)
     # Weekendbus: calendar ended 2025-12-31. GYSEV: its trains are in MÁV's feed.

@@ -244,10 +244,17 @@
         "mav": "MÁV / GYSEV",
         "hodmezovasarhely": "Hódmezővásárhely (HVSZ, timetable)",
         "budaors": "Budaörs (HOMM, timetable)",
-        "dombovar": "Dombóvár (PTKE, timetable)",
+        "dombovar": "Dombóvár (Inter Tan-Ker, timetable)",
         "kiskunhalas": "Kiskunhalas (Halasbusz, timetable)",
         "varpalota": "Várpalota (THURY-BUSZ, timetable)",
-        "kecskemet-kisvasut": "Kecskemét narrow-gauge railway (timetable)"
+        "kecskemet-kisvasut": "Kecskemét narrow-gauge railway (timetable)",
+        "oroshaza": "Orosháza (timetable)",
+        "urom": "Üröm (timetable)",
+        "budapest-siklo": "Budavári Sikló (timetable)",
+        "dunakeszi-komp": "Dunakeszi–Horány ferry (timetable)",
+        "szentendre-rev": "Pásztor ferry, Szentendre (timetable)",
+        "balaton-komp": "Szántód–Tihany ferry (timetable)",
+        "budapest-villamos-kiallas": "BKV tram depot trips (timetable)"
       }
     }
   },
@@ -541,17 +548,25 @@
       "step": {
         "user": {
           "title": "Next departure sensor",
-          "description": "A sensor with the next departure between two stops, for automations: BKK's from FUTÁR, the others' from mavplusz.hu (MÁV's journey planner). Name the stops as FUTÁR or mavplusz.hu does, e.g. \"Széll Kálmán tér M\", \"Székesfehérvár, autóbusz-állomás\" or \"Budapest-Kelenföld\". The city networks mavplusz.hu does not carry (marked timetable) read their timetable instead: name the stops as the departure card's editor lists them; they have no live times.",
+          "description": "A sensor with the next departure between two stops, for automations: BKK's from FUTÁR, the others' from mavplusz.hu (MÁV's journey planner). Pick the operator first; the next step lists its stops. The city networks mavplusz.hu does not carry (marked timetable) read their timetable instead; they have no live times.",
           "data": {
-            "feed": "Operator",
+            "feed": "Operator"
+          },
+          "data_description": {
+            "feed": "The network the stops belong to. BKK (Budapest) needs a BKK Open Data key in the integration's options."
+          }
+        },
+        "stops": {
+          "title": "Stops",
+          "description": "Pick the stops from the list (type to search), or type a name the list does not have: for BKK as FUTÁR names it, e.g. \"Széll Kálmán tér M\", otherwise as mavplusz.hu does, e.g. \"Székesfehérvár, autóbusz-állomás\" or \"Budapest-Kelenföld\".",
+          "data": {
             "origin": "From stop",
             "destination": "To stop",
             "minutes_after": "Look ahead",
             "routes": "Lines"
           },
           "data_description": {
-            "feed": "The network the stops belong to. BKK (Budapest) needs a BKK Open Data key in the integration's options.",
-            "origin": "The stop's full name. For BKK as FUTÁR (the BKK app) shows it, e.g. \"Móricz Zsigmond körtér M\", or its FUTÁR id (BKK_F00941). Otherwise as mavplusz.hu shows it: for a Volán or MÁV stop with the town (\"Veszprém, autóbusz-állomás\"); for a city network the town may be left out.",
+            "origin": "Pick the stop from the list (type to filter it). BKK has no list: name it as FUTÁR (the BKK app) shows it, e.g. \"Móricz Zsigmond körtér M\", or by its FUTÁR id (BKK_F00941). A name typed in for another operator is taken as mavplusz.hu shows it: for a Volán or MÁV stop with the town (\"Veszprém, autóbusz-állomás\").",
             "destination": "Optional: only departures that stop here later are counted, with the ride time.",
             "minutes_after": "How far ahead the board looks, 15 to 480 minutes.",
             "routes": "Optional: only these lines, comma-separated (e.g. 10, 26)."
@@ -588,7 +603,7 @@
             "station": "Station"
           },
           "data_description": {
-            "station": "The station's name as the MOL Bubi app shows it, part of it if only one station has it, or its station id."
+            "station": "Pick the station from MOL Bubi's list (type to filter it), or type its name, part of it if only one station has it, or its station id."
           }
         }
       },
