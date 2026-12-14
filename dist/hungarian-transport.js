@@ -11895,7 +11895,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       <style>
         .card-config { padding: 8px 0 4px; }
         .card-config .f { margin-bottom: 18px; }
-        .card-config label {
+        .card-config label, .card-config .lbl {
           display: block; font-weight: 500; margin-bottom: 8px;
           color: var(--primary-text-color);
         }
@@ -12002,7 +12002,7 @@ var BKKHopCardEditor = class extends HTMLElement {
           <div class="list" id="destHits"></div>
         </div>
         <div class="f">
-          <label id="lblMinutesAfter"></label>
+          <div class="lbl" id="lblMinutesAfter"></div>
           <div class="chips" id="minutesAfterChips" role="group" aria-labelledby="lblMinutesAfter"></div>
           <div class="hint" id="hintMinutesAfter"></div>
         </div>

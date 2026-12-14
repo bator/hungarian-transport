@@ -2303,7 +2303,8 @@ document.body.appendChild(ped);
 ped.hass = { states: {}, language: 'hu' };
 ped.setConfig({ language: 'hu', minutesAfter: 90 });
 const pedHtml = ped.innerHTML;
-check('planner editor has minutesAfter', pedHtml.includes('id="minutesAfter"') && pedHtml.includes('<select'));
+check('planner editor has look-ahead chips and no select',
+  ped.querySelectorAll('#minutesAfterChips .chip').length === 8 && !pedHtml.includes('id="minutesAfter"'));
 check('planner editor hides mode toggles',
   ped.querySelector('#modeSwitches') && ped.querySelector('#modeSwitches').style.display === 'none');
 check('planner editor hides city select',
@@ -5312,9 +5313,9 @@ const deferred = () => {
   const hideLabel = show.textContent;
   show.click();
   ed.setConfig({ language: 'hu' });
-  check('the editor translates the city switch and the look-ahead range matches the clamp',
+  check('the editor translates the city switch and the look-ahead hint names the default',
     enLocal === 'Local' && ed._el('lblHelyi').textContent === 'Helyi'
-    && enHint.includes('15–480') && ed._el('hintMinutesAfter').textContent.includes('15–480 perc'),
+    && enHint.includes('Default: 180 minutes') && ed._el('hintMinutesAfter').textContent.includes('180 perc'),
     JSON.stringify({ enLocal, enHint }));
   check('the API key is a password field with a show/hide button',
     hidden === 'password' && shown === 'text' && key.type === 'password'
@@ -6699,7 +6700,7 @@ const settle = async (el) => {
   const labels = [...ed.querySelectorAll('label[id]')];
   const missing = labels.filter((l) => !l.htmlFor || !ed.querySelector('#' + l.htmlFor)).map((l) => l.id);
   ed.remove();
-  check('editor labels point at their fields', labels.length === 8 && missing.length === 0,
+  check('editor labels point at their fields', labels.length === 7 && missing.length === 0,
     JSON.stringify({ n: labels.length, missing }));
 }
 
