@@ -101,8 +101,8 @@ if (!window.customCards.some((c) => c.type === BKK_PLANNER_TAG)) {
 if (!window.customCards.some((c) => c.type === BUBI_CARD_TAG)) {
   window.customCards.push({
     type: BUBI_CARD_TAG,
-    name: 'MOL Bubi stations map',
-    description: 'Every MOL Bubi station on a map with its bikes and free docks; add a station sensor from its popup',
+    name: 'Bike share stations map',
+    description: 'Every station of MOL Bubi or a GBFS system added by URL on a map, with its bikes and free docks; add a station sensor from its popup',
     preview: false,
   });
 }
