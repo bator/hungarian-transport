@@ -43,6 +43,7 @@ const TEXT = {
     edHeight: 'Map height (px)',
     edRefresh: 'Refresh (seconds)',
     edCluster: 'Group nearby stations when zoomed out',
+    edScroll: 'Zoom with the mouse wheel',
     edLoading: 'Loading MOL Bubi’s stations…',
   },
   hu: {
@@ -71,6 +72,7 @@ const TEXT = {
     edHeight: 'Térkép magassága (px)',
     edRefresh: 'Frissítés (másodperc)',
     edCluster: 'Közeli állomások csoportosítása kicsinyítve',
+    edScroll: 'Nagyítás egérgörgővel',
     edLoading: 'A MOL Bubi állomások betöltése…',
   },
 };
@@ -143,6 +145,7 @@ export function normalizeBubiConfig(config) {
     show_map: cfg.show_map !== false,
     show_list: cfg.show_list !== false,
     cluster: cfg.cluster !== false,
+    scroll_zoom: cfg.scroll_zoom !== false,
     height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : 420,
     refresh: Number.isFinite(refresh) && refresh >= MIN_REFRESH_S ? Math.round(refresh) : BUBI_REFRESH_S,
     /* Before the station picker: only the stations with a sensor. */
@@ -365,7 +368,7 @@ export class BubiMapCard extends HTMLElement {
     const el = this.shadowRoot.querySelector('.bubi-map');
     if (!el) return null;
     this._L = L;
-    this._map = L.map(el, { scrollWheelZoom: false }).setView(CENTER, 12);
+    this._map = L.map(el, { scrollWheelZoom: this._config.scroll_zoom }).setView(CENTER, 12);
     addMapTiles(L, this._map, this._hass);
     this._layer = L.layerGroup().addTo(this._map);
     this._map.on('zoomend moveend', () => this._drawMarkers());
@@ -605,6 +608,7 @@ export class BubiMapCardEditor extends HTMLElement {
           { name: 'show_list', selector: { boolean: {} } },
           { name: 'show_others', selector: { boolean: {} } },
           { name: 'cluster', selector: { boolean: {} } },
+          { name: 'scroll_zoom', selector: { boolean: {} } },
         ],
       },
       {
@@ -634,6 +638,7 @@ export class BubiMapCardEditor extends HTMLElement {
         show_map: this._t('edMap'),
         show_list: this._t('edList'),
         cluster: this._t('edCluster'),
+        scroll_zoom: this._t('edScroll'),
         height: this._t('edHeight'),
         refresh: this._t('edRefresh'),
       })[s.name] || s.name;
@@ -658,6 +663,7 @@ export class BubiMapCardEditor extends HTMLElement {
       show_map: cfg.show_map,
       show_list: cfg.show_list,
       cluster: cfg.cluster,
+      scroll_zoom: cfg.scroll_zoom,
       height: cfg.height,
       refresh: cfg.refresh,
     };

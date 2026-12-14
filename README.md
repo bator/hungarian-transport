@@ -57,7 +57,7 @@ every screen, step by step, with screenshots.
   is set up in its own visual editor: pick the stations it shows (none:
   every station), whether the others stay on the map, the map, the list of
   the picked stations, grouping of nearby stations, height and refresh
-  (YAML: `stations`, `show_others`, `show_map`, `show_list`, `cluster`,
+  (YAML: `stations`, `show_others`, `show_map`, `show_list`, `cluster`, `scroll_zoom`,
   `height`, `refresh`, `title`). Pins show the free bikes (green, amber
   under 3, red when empty, grey when closed); an admin can also add a
   station sensor from a pin's popup.
