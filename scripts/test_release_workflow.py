@@ -359,7 +359,7 @@ _pages = _wf_text[_wf_text.index("\n  pages:\n"):] if "\n  pages:\n" in _wf_text
 check("after a stable release the Pages timetables are rebuilt at once: mav-index-daily.yml on main with"
       " timetables=true, by a job of its own that may only start workflows and read the releases",
       "    needs: [resolve, publish]" in _pages
-      and "    if: needs.resolve.outputs.create == 'true' && !contains(needs.resolve.outputs.tag, '-rev.')" in _pages
+      and "    if: needs.resolve.outputs.create == 'true' && !contains(needs.resolve.outputs.tag, '-rev.') && !contains(needs.resolve.outputs.tag, '-rc.')" in _pages
       and re.search(r"^    permissions:\n      actions: write\n      contents: read\n    steps:", _pages, re.M) is not None
       and 'gh workflow run mav-index-daily.yml --ref main -f timetables=true -f release="$TAG"' in _pages
       and "::warning title=Pages timetables not started::" in _pages

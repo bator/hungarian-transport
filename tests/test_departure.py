@@ -171,6 +171,20 @@ def board(monkeypatch):
     return state
 
 
+async def _pick_feed(hass, entry, feed: str = "volan"):
+    """The flow opened and its operator picked: the stops form."""
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], {departure.CONF_FEED: feed})
+
+
+def _stops(data: dict) -> dict:
+    return {k: v for k, v in data.items() if k != departure.CONF_FEED}
+
+
 @needs_subentries
 async def test_flow_adds_a_sensor(hass, freezer, board) -> None:
     freezer.move_to(NOW)
@@ -179,11 +193,10 @@ async def test_flow_adds_a_sensor(hass, freezer, board) -> None:
         {"feed": "volan", "departures": [_row(4)]},
     ]
     entry = await _setup(hass)
-    result = await hass.config_entries.subentries.async_init(
-        (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _pick_feed(hass, entry)
     assert result["type"] is FlowResultType.FORM
-    user_input = {**DATA, departure.CONF_ROUTES: "7311, 7312"}
+    assert result["step_id"] == "stops"
+    user_input = {**_stops(DATA), departure.CONF_ROUTES: "7311, 7312"}
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {departure.CONF_DESTINATION: "stop_not_found"}
@@ -196,9 +209,7 @@ async def test_flow_adds_a_sensor(hass, freezer, board) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
 
     # The same stops and lines again: one sensor is enough.
-    result = await hass.config_entries.subentries.async_init(
-        (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _pick_feed(hass, entry)
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {**user_input, departure.CONF_ROUTES: "7312,7311"}
     )
@@ -210,11 +221,9 @@ async def test_flow_adds_a_sensor(hass, freezer, board) -> None:
 async def test_flow_refuses_the_same_stop_and_the_option_off(hass, board) -> None:
     board["answers"] = [{"feed": "volan", "departures": []}]
     entry = await _setup(hass)
-    result = await hass.config_entries.subentries.async_init(
-        (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _pick_feed(hass, entry)
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {**DATA, departure.CONF_DESTINATION: "székesfehérvár, AUTÓBUSZ-ÁLLOMÁS"}
+        result["flow_id"], {**_stops(DATA), departure.CONF_DESTINATION: "székesfehérvár, AUTÓBUSZ-ÁLLOMÁS"}
     )
     assert result["errors"] == {departure.CONF_DESTINATION: "same_stop"}
     assert board["calls"] == []
@@ -227,7 +236,8 @@ async def test_flow_refuses_the_same_stop_and_the_option_off(hass, board) -> Non
         (entry.entry_id, departure.SUBENTRY_DEPARTURE), context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] is FlowResultType.FORM
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], dict(DATA))
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {departure.CONF_FEED: "volan"})
+    assert result["step_id"] == "user"
     assert result["errors"] == {departure.CONF_FEED: "mavplusz_off"}
     assert board["calls"] == []
 
@@ -302,9 +312,10 @@ def test_departure_strings_are_translated(lang) -> None:
     )
     sub = data["config_subentries"][departure.SUBENTRY_DEPARTURE]
     assert sub["initiate_flow"]["user"]
-    for key in (departure.CONF_FEED, departure.CONF_ORIGIN, departure.CONF_DESTINATION,
+    assert sub["step"]["user"]["data"][departure.CONF_FEED]
+    for key in (departure.CONF_ORIGIN, departure.CONF_DESTINATION,
                 departure.CONF_MINUTES_AFTER, departure.CONF_ROUTES):
-        assert sub["step"]["user"]["data"][key]
+        assert sub["step"]["stops"]["data"][key]
     assert {"stop_not_found", "same_stop", "cannot_connect", "unknown_feed"} <= set(sub["error"])
     assert {"not_loaded", "mavplusz_off", "already_configured"} <= set(sub["abort"])
     assert set(data["selector"]["departure_feed"]["options"]) == set(departure.FEED_OPTIONS)
