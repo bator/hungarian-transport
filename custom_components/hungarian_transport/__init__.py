@@ -65,6 +65,7 @@ from .const import (
     SERVICE_FUTAR,
     SERVICE_GET_DEPARTURES,
     SERVICE_PLANNER_BOARD,
+    SERVICE_PLANNER_TRIP,
     SERVICE_REALTIME,
     SERVICE_REBUILD_MAV,
 )
@@ -233,6 +234,12 @@ PLANNER_ENDPOINT_SCHEMA = vol.Schema(
         ),
         vol.Optional("name", default=""): vol.All(cv.string, vol.Length(max=100)),
         vol.Optional("code", default=""): vol.All(cv.string, vol.Match(r"^(\d{9})?$")),
+    }
+)
+PLANNER_TRIP_SCHEMA = vol.Schema(
+    {
+        vol.Required("trip_id"): vol.All(cv.string, vol.Match(planner_board.TRIP_ID_RE)),
+        vol.Required("date"): vol.All(cv.string, vol.Match(planner_board.TRIP_DATE_RE)),
     }
 )
 PLANNER_SERVICE_SCHEMA = vol.Schema(
@@ -604,6 +611,32 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_PLANNER_BOARD,
         handle_planner_board,
         schema=PLANNER_SERVICE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    # A planner departure's route for the card's map (planner_board.py):
+    # the trip the board named, its polyline and stops, through the same
+    # limiter and option.
+    @_card_service(
+        hass,
+        lambda call: {"trip_id": call.data["trip_id"], "points": "", "stops": []},
+        starting=PLANNER_UNAVAILABLE,
+        starting_detail=NOT_READY,
+    )
+    async def handle_planner_trip(call: ServiceCall) -> dict[str, Any]:
+        if not _mavplusz_enabled(hass):
+            return error_answer(
+                {"trip_id": call.data["trip_id"], "points": "", "stops": []},
+                PLANNER_OFF,
+                "the Ask mavplusz.hu option is off",
+            )
+        return await planner.trip_shape(call.data["trip_id"], call.data["date"])
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_PLANNER_TRIP,
+        handle_planner_trip,
+        schema=PLANNER_TRIP_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
 

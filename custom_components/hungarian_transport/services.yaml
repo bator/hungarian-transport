@@ -117,6 +117,18 @@ planner_board:
         number:
           min: 0
           max: 4102444800
+planner_trip:
+  fields:
+    trip_id:
+      required: true
+      example: hkir:hkir_4477_1-3
+      selector:
+        text:
+    date:
+      required: true
+      example: "20261214"
+      selector:
+        text:
 get_departures:
   fields:
     feed:

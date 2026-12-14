@@ -17,6 +17,7 @@ from .const import (
     SERVICE_FUTAR,
     SERVICE_GET_DEPARTURES,
     SERVICE_PLANNER_BOARD,
+    SERVICE_PLANNER_TRIP,
     SERVICE_REALTIME,
 )
 
@@ -38,6 +39,7 @@ PLANNER_NO_FEED = "planner_no_feed"
 PLANNER_NO_STOP = "planner_no_stop"
 PLANNER_RATE_LIMITED = "planner_rate_limited"
 PLANNER_UNAVAILABLE = "planner_unavailable"
+PLANNER_NO_TRIP = "planner_no_trip"
 # get_departures: no FUTÁR key for a BKK board (the planner's and FUTÁR's
 # own codes otherwise).
 DEPARTURES_NO_KEY = "no_futar_key"
@@ -65,6 +67,12 @@ CODES: dict[str, tuple[str, ...]] = {
         PLANNER_OFF,
         PLANNER_NO_FEED,
         PLANNER_NO_STOP,
+        PLANNER_RATE_LIMITED,
+        PLANNER_UNAVAILABLE,
+    ),
+    SERVICE_PLANNER_TRIP: (
+        PLANNER_OFF,
+        PLANNER_NO_TRIP,
         PLANNER_RATE_LIMITED,
         PLANNER_UNAVAILABLE,
     ),

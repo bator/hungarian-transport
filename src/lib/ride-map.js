@@ -29,6 +29,9 @@ const TRAIN_MISS_M = 3000;
 const TRAIN_HIT_M = 1500;
 /* Board and alight closer than this are one spot: no approximate line. */
 const SAME_SPOT_M = 30;
+/* A planner trip's own route (planner_trip) is the ride's when it passes
+   both of the card's stops within this. */
+const PLANNER_SHAPE_NEAR_M = 300;
 /* A FUTÁR polyline with fewer points is no published line to keep whole. */
 const PUBLISHED_MIN_POINTS = 8;
 
@@ -92,9 +95,32 @@ export async function rideGeometry(ride, src) {
      route: no network beyond one shape shard, and no guessing. */
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
+  /* A planner departure: the planner's own route of the trip
+     (planner_trip), when it passes both of the card's stops; else the
+     timetable's below. */
+  if (row && row.plannerTrip && src.plannerTrip) {
+    const planned = await src.plannerTrip(row.plannerTrip).catch(() => null);
+    if (planned && planned.shape && planned.shape.length >= 2) {
+      const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
+      const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
+      if (board && near(board) && near(alight)) {
+        return {
+          shape: planned.shape,
+          approx: false,
+          board: BkkLib.snapPinToShape(board, planned.shape),
+          alight: alight && BkkLib.snapPinToShape(alight, planned.shape),
+        };
+      }
+    }
+  }
   if (gtfsGeo && gtfsGeo.shape.length >= 2) {
     const alight = await alightPoint(row, cfg, [gtfsGeo.dest], src);
-    return { shape: BkkLib.shapeThroughStops(gtfsGeo.shape, [board, alight]), approx: false, board, alight };
+    return {
+      shape: gtfsGeo.shape,
+      approx: false,
+      board: BkkLib.snapPinToShape(board, gtfsGeo.shape),
+      alight: alight && BkkLib.snapPinToShape(alight, gtfsGeo.shape),
+    };
   }
   const tripId = (row && row.tripId) || '';
   const canFutar = hasFutar && (
@@ -257,10 +283,15 @@ export async function rideGeometry(ride, src) {
   }
   const boardPin = BkkLib.pinOnRoute(board, [futarHop && futarHop.board, motisBoardPt], shape);
   const alightPin = destPt && BkkLib.pinOnRoute(destPt, [futarHop && futarHop.alight, motisMap && motisMap.dest], shape);
-  /* A coach's or city bus's line (Transitous, coach_shape) reaches its
-     stop pins too, as the timetable's own shapes do above. */
-  if (!approx && BkkLib.rowRole(row) === 'gtfs') shape = BkkLib.shapeThroughStops(shape, [boardPin, alightPin]);
-  return { shape, approx, board: boardPin, alight: alightPin };
+  /* A coach's or city bus's pins (Transitous, coach_shape) sit on its
+     line too, as on the timetable's own shapes above. */
+  const onLine = !approx && BkkLib.rowRole(row) === 'gtfs';
+  return {
+    shape,
+    approx,
+    board: onLine ? BkkLib.snapPinToShape(boardPin, shape) : boardPin,
+    alight: onLine && alightPin ? BkkLib.snapPinToShape(alightPin, shape) : alightPin,
+  };
 }
 
 register({
@@ -281,6 +312,7 @@ register({
       stopArea: (c) => BkkLib.stopArea(ix, c),
       motisHop: (row, origin, dest, hopOpts) => BkkLib.motisShapeForHop(row, origin, dest, hopOpts),
       coachShape: hass ? (route, headsign) => BkkLib.coachShape(hass, route, headsign) : null,
+      plannerTrip: hass ? (trip) => BkkLib.plannerTripShape(hass, trip) : null,
       stopRef: (stop, bucket) => BkkLib.transitousStopRef(stop, bucket),
     };
   },

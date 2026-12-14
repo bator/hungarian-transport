@@ -5081,44 +5081,35 @@ register({
     }
     return best;
   },
-  /* The route drawn through its stop pins: a shapes.txt line runs along
-     the road while the timetable puts a bus station's stop on its
-     building, 30-100 m off the line (Kecskemét, Népliget), and the map
-     then shows two pins the line never reaches. Each pin between
-     minGap and maxGap off the line gets a spur from its nearest point on
-     the line out to the pin and back; a pin further off is another
-     route's stop and is left alone. */
-  shapeThroughStops(shape, pins, maxGap, minGap) {
-    let pts = BkkLib.validMapShape(shape);
+  /* A stop pin on the drawn line: a shapes.txt line runs along the road
+     while the timetable puts a bus station's stop on its building, 30-100
+     m off the line (Kecskemét, Népliget), and the map then showed two pins
+     the line never reached. A pin up to maxGap off the line moves to the
+     line's nearest point; one further off is another route's stop and
+     stays where it is. */
+  snapPinToShape(pin, shape, maxGap) {
+    const pts = BkkLib.validMapShape(shape);
+    const p = Array.isArray(pin) ? BkkLib.mapGpsLatLon(pin[0], pin[1]) : null;
+    if (!p || pts.length < 2) return p;
     const far = Number.isFinite(maxGap) ? maxGap : 300;
-    const near = Number.isFinite(minGap) ? minGap : 15;
-    if (pts.length < 2) return pts;
-    (pins || []).forEach((pin) => {
-      const p = Array.isArray(pin) ? BkkLib.mapGpsLatLon(pin[0], pin[1]) : null;
-      if (!p) return;
-      const k = Math.cos(p[0] * Math.PI / 180);
-      const xy = (q) => [(q[1] - p[1]) * k * 111320, (q[0] - p[0]) * 110540];
-      let best = Infinity;
-      let at = -1;
-      let foot = null;
-      for (let i = 1; i < pts.length; i++) {
-        const a = xy(pts[i - 1]);
-        const b = xy(pts[i]);
-        const dx = b[0] - a[0];
-        const dy = b[1] - a[1];
-        const len = dx * dx + dy * dy;
-        const t2 = len ? Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / len)) : 0;
-        const d = Math.hypot(a[0] + t2 * dx, a[1] + t2 * dy);
-        if (d < best) {
-          best = d;
-          at = i;
-          foot = [pts[i - 1][0] + t2 * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t2 * (pts[i][1] - pts[i - 1][1])];
-        }
+    const k = Math.cos(p[0] * Math.PI / 180);
+    const xy = (q) => [(q[1] - p[1]) * k * 111320, (q[0] - p[0]) * 110540];
+    let best = Infinity;
+    let foot = null;
+    for (let i = 1; i < pts.length; i++) {
+      const a = xy(pts[i - 1]);
+      const b = xy(pts[i]);
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = dx * dx + dy * dy;
+      const t2 = len ? Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / len)) : 0;
+      const d = Math.hypot(a[0] + t2 * dx, a[1] + t2 * dy);
+      if (d < best) {
+        best = d;
+        foot = [pts[i - 1][0] + t2 * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t2 * (pts[i][1] - pts[i - 1][1])];
       }
-      if (at < 0 || best <= near || best > far) return;
-      pts = pts.slice(0, at).concat([foot, p, foot], pts.slice(at));
-    });
-    return pts;
+    }
+    return foot && best <= far ? foot : p;
   },
   /* A stop pin belongs on the drawn route. When the chosen point is off it
      (a hand-kept or configured coordinate) and another source puts the stop
@@ -7175,6 +7166,39 @@ register({
     BkkLib._plannerNoStop.clear();
     BkkLib._plannerFails = { count: 0, downUntil: 0, warned: false };
   },
+  /* A planner trip's route from the integration (planner_trip): its
+     points ([lat, lon]) and stops, or null when there is none (no such
+     service, the option off, an outage). Kept for the page per trip. */
+  async plannerTripShape(hass, trip) {
+    const domain = hass && hass.services && hass.services.hungarian_transport;
+    if (!trip || !trip.id || !trip.date || !(domain && domain.planner_trip)) return null;
+    const key = trip.id + "@" + trip.date;
+    if (BkkLib._plannerTripShapes.has(key)) return BkkLib._plannerTripShapes.get(key);
+    const run = (async () => {
+      try {
+        const res = await BkkLib.callServiceResponse(
+          hass,
+          "hungarian_transport",
+          "planner_trip",
+          { trip_id: trip.id, date: trip.date }
+        );
+        const payload = BkkLib.servicePayload(res);
+        const shape = payload && !payload.error ? BkkLib.validMapShape(BkkLib.decodePolyline(String(payload.points || ""))) : [];
+        if (shape.length < 2) {
+          BkkLib._plannerTripShapes.delete(key);
+          return null;
+        }
+        return { shape };
+      } catch (_e) {
+        BkkLib._plannerTripShapes.delete(key);
+        return null;
+      }
+    })();
+    BkkLib._plannerTripShapes.set(key, run);
+    while (BkkLib._plannerTripShapes.size > 64) BkkLib._plannerTripShapes.delete(BkkLib._plannerTripShapes.keys().next().value);
+    return run;
+  },
+  _plannerTripShapes: /* @__PURE__ */ new Map(),
   _plannerCall(hass, data) {
     let timer = null;
     const timeout = new Promise((_resolve, reject) => {
@@ -7425,6 +7449,7 @@ register({
         if (best >= 0) at = best;
       }
       const live = { source: "mavplusz", dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime };
+      if (p.trip_id && p.date) live.plannerTrip = { id: String(p.trip_id), date: String(p.date) };
       const travel = p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null;
       if (at !== void 0) {
         used.add(at);
@@ -10666,6 +10691,7 @@ var GPS_FAR_M = 4e3;
 var TRAIN_MISS_M = 3e3;
 var TRAIN_HIT_M = 1500;
 var SAME_SPOT_M = 30;
+var PLANNER_SHAPE_NEAR_M = 300;
 var PUBLISHED_MIN_POINTS = 8;
 async function alightPoint(row, cfg, own, src, transitous) {
   if (!cfg.destKey && !cfg.destName && !cfg.destStopId) return null;
@@ -10710,9 +10736,29 @@ async function rideGeometry(ride, src) {
   }
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
+  if (row && row.plannerTrip && src.plannerTrip) {
+    const planned = await src.plannerTrip(row.plannerTrip).catch(() => null);
+    if (planned && planned.shape && planned.shape.length >= 2) {
+      const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
+      const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
+      if (board && near(board) && near(alight)) {
+        return {
+          shape: planned.shape,
+          approx: false,
+          board: BkkLib.snapPinToShape(board, planned.shape),
+          alight: alight && BkkLib.snapPinToShape(alight, planned.shape)
+        };
+      }
+    }
+  }
   if (gtfsGeo && gtfsGeo.shape.length >= 2) {
     const alight = await alightPoint(row, cfg, [gtfsGeo.dest], src);
-    return { shape: BkkLib.shapeThroughStops(gtfsGeo.shape, [board, alight]), approx: false, board, alight };
+    return {
+      shape: gtfsGeo.shape,
+      approx: false,
+      board: BkkLib.snapPinToShape(board, gtfsGeo.shape),
+      alight: alight && BkkLib.snapPinToShape(alight, gtfsGeo.shape)
+    };
   }
   const tripId = row && row.tripId || "";
   const canFutar = hasFutar && (BkkLib.rowSource(row) !== "motis" || !!BkkLib.rowTrainNumber(row));
@@ -10858,8 +10904,13 @@ async function rideGeometry(ride, src) {
   }
   const boardPin = BkkLib.pinOnRoute(board, [futarHop && futarHop.board, motisBoardPt], shape);
   const alightPin = destPt && BkkLib.pinOnRoute(destPt, [futarHop && futarHop.alight, motisMap && motisMap.dest], shape);
-  if (!approx && BkkLib.rowRole(row) === "gtfs") shape = BkkLib.shapeThroughStops(shape, [boardPin, alightPin]);
-  return { shape, approx, board: boardPin, alight: alightPin };
+  const onLine = !approx && BkkLib.rowRole(row) === "gtfs";
+  return {
+    shape,
+    approx,
+    board: onLine ? BkkLib.snapPinToShape(boardPin, shape) : boardPin,
+    alight: onLine && alightPin ? BkkLib.snapPinToShape(alightPin, shape) : alightPin
+  };
 }
 register({
   /* The production adapters of a ride map (ctx: the card's context,
@@ -10879,6 +10930,7 @@ register({
       stopArea: (c) => BkkLib.stopArea(ix, c),
       motisHop: (row, origin, dest, hopOpts) => BkkLib.motisShapeForHop(row, origin, dest, hopOpts),
       coachShape: hass ? (route, headsign) => BkkLib.coachShape(hass, route, headsign) : null,
+      plannerTrip: hass ? (trip) => BkkLib.plannerTripShape(hass, trip) : null,
       stopRef: (stop, bucket) => BkkLib.transitousStopRef(stop, bucket)
     };
   },

@@ -111,6 +111,35 @@ register({
     BkkLib._plannerNoStop.clear();
     BkkLib._plannerFails = { count: 0, downUntil: 0, warned: false };
   },
+  /* A planner trip's route from the integration (planner_trip): its
+     points ([lat, lon]) and stops, or null when there is none (no such
+     service, the option off, an outage). Kept for the page per trip. */
+  async plannerTripShape(hass, trip) {
+    const domain = hass && hass.services && hass.services.hungarian_transport;
+    if (!trip || !trip.id || !trip.date || !(domain && domain.planner_trip)) return null;
+    const key = trip.id + '@' + trip.date;
+    if (BkkLib._plannerTripShapes.has(key)) return BkkLib._plannerTripShapes.get(key);
+    const run = (async () => {
+      try {
+        const res = await BkkLib.callServiceResponse(hass, 'hungarian_transport', 'planner_trip',
+          { trip_id: trip.id, date: trip.date });
+        const payload = BkkLib.servicePayload(res);
+        const shape = payload && !payload.error ? BkkLib.validMapShape(BkkLib.decodePolyline(String(payload.points || ''))) : [];
+        if (shape.length < 2) {
+          BkkLib._plannerTripShapes.delete(key);
+          return null;
+        }
+        return { shape };
+      } catch (_e) {
+        BkkLib._plannerTripShapes.delete(key);
+        return null;
+      }
+    })();
+    BkkLib._plannerTripShapes.set(key, run);
+    while (BkkLib._plannerTripShapes.size > 64) BkkLib._plannerTripShapes.delete(BkkLib._plannerTripShapes.keys().next().value);
+    return run;
+  },
+  _plannerTripShapes: new Map(),
   _plannerCall(hass, data) {
     let timer = null;
     const timeout = new Promise((_resolve, reject) => {
@@ -364,6 +393,8 @@ register({
         if (best >= 0) at = best;
       }
       const live = { source: 'mavplusz', dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime };
+      /* The planner's own trip, for its route on the map (planner_trip). */
+      if (p.trip_id && p.date) live.plannerTrip = { id: String(p.trip_id), date: String(p.date) };
       const travel = p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null;
       if (at !== undefined) {
         used.add(at);

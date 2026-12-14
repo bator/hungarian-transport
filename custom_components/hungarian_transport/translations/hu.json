@@ -121,6 +121,20 @@
         }
       }
     },
+    "planner_trip": {
+      "name": "Járat útvonala a mavplusz.hu-ról",
+      "description": "Egy mavplusz.hu-s indulási tábla egy járatának útvonala (kódolt vonallánc) és megállói, a kártya térképéhez egy Volán- vagy helyi indulásnál. Ha nincs, a válaszban üres points és stops van, és egy hibakód: planner_off (a mavplusz.hu lekérdezése opció ki van kapcsolva), planner_no_trip (a mavplusz.hu-n nincs ilyen járat azon a napon), planner_rate_limited (túl sok kérés ebből a Home Assistantból) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Hungarian transport még indul; a kártya a menetrendből rajzolja az útvonalat).",
+      "fields": {
+        "trip_id": {
+          "name": "Járat",
+          "description": "A járat azonosítója, ahogy az indulási tábla adta: a hálózat, kettőspont és a járat (hkir:hkir_4477_1-3)."
+        },
+        "date": {
+          "name": "Üzemnap",
+          "description": "A járat üzemnapja, ÉÉÉÉHHNN, ahogy az indulási tábla adta."
+        }
+      }
+    },
     "get_departures": {
       "name": "Következő indulások lekérése",
       "description": "A két megálló közti következő indulások egyszeri lekérése, ahogy egy következő indulás szenzor mutatná őket: szkriptekhez, értesítésekhez és hangasszisztensekhez. A BKK-é a FUTÁR-ból (BKK kulcs kell), a mavplusz.hu-n nem szereplő városi hálózatoké a menetrendjükből, a többi a mavplusz.hu-ról (az „Ask mavplusz.hu” beállítás kell). Minden indulásnál: departure, scheduled, delay (perc), realtime, line, headsign, platform, arrival, travel_time, BKK-nál alerts is (a FUTÁR forgalmi változásai). Ha nincs tábla, a válaszban nincs indulás, csak error: planner_off (az „Ask mavplusz.hu” beállítás ki van kapcsolva), no_futar_key (BKK, de nincs BKK kulcs), planner_no_feed (a szolgáltatónak nincs táblája), planner_no_stop (az induló vagy a célmegálló nem ilyen nevű megálló), planner_rate_limited vagy futar_rate_limited (túl sok kérés, próbáld újra kicsit később), planner_unavailable vagy futar_unavailable (a forrás most nem érhető el, vagy a Hungarian transport indul), futar_auth (a BKK elutasítja a kulcsot) vagy futar_bad_request (a FUTÁR elutasította a kérést).",
