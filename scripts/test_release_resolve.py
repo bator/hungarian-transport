@@ -219,10 +219,12 @@ check("rc dispatch: the next minor's first release candidate", code == 0 and o.g
       f"{code} {o} {log}")
 code, o, log = run([rel("v1.10.0-rc.2", "2026-10-22T10:00:00Z")] + tie, bump="rc", extra_notes=rc_notes)
 check("rc dispatch continues the open rc series", code == 0 and o.get("tag") == "v1.10.0-rc.3", f"{code} {o} {log}")
-code, o, log = run([rel("v1.10.0-rc.2", "2026-10-22T10:00:00Z")] + tie, bump="rc", extra_notes=rc_notes)
+# An rc published last (after the tie's v1.9.15, published 2026-10-26).
+last_rc = [rel("v1.10.0-rc.2", "2026-10-27T10:00:00Z")] + tie
+code, o, log = run(last_rc, bump="rc", extra_notes=rc_notes)
 check("rc dispatch: its baseline is the last release, the rc before it", code == 0
       and o.get("baseline") == "v1.10.0-rc.2", f"{code} {o} {log}")
-code, o, log = run([rel("v1.10.0-rc.2", "2026-10-22T10:00:00Z")] + tie, bump="minor")
+code, o, log = run(last_rc, bump="minor")
 check("minor dispatch after an rc: the baseline is the last release that is no rc", code == 0
       and o.get("tag") == "v1.10.0" and o.get("baseline") == "v1.9.15", f"{code} {o} {log}")
 code, o, log = run(tie, bump="rc")
