@@ -185,7 +185,7 @@
         },
         "system": {
           "name": "Rendszer",
-          "description": "molbubi (alapértelmezés), donkey (Donkey Republic), vagy egy URL-lel felvett GBFS rendszer azonosítója (gbfs_...)."
+          "description": "molbubi (alapértelmezés), vagy egy URL-lel felvett GBFS rendszer azonosítója (gbfs_...). A Donkey Republic megszűnt: új szenzor nem vehető fel."
         }
       }
     }
@@ -217,6 +217,9 @@
     },
     "bubi_unknown_system": {
       "message": "Nincs {system} nevű állomásos rendszer: molbubi, donkey, vagy egy URL-lel felvett GBFS rendszer, amelynek van állomás-szenzora."
+    },
+    "bubi_system_retired": {
+      "message": "A(z) {system} megszűnt: új állomásszenzor nem vehető fel hozzá. A korábban felvett szenzorok tovább működnek."
     }
   },
   "options": {
@@ -742,7 +745,8 @@
         "not_loaded": "A Hungarian transport nincs betöltve.",
         "already_configured": "Ennek az állomásnak már van szenzora.",
         "bubi_cannot_connect": "A Donkey Republic adatfolyama nem olvasható, így nincs állomáslista, amiből választani lehetne. Próbáld újra később; az ok a Home Assistant naplójában áll.",
-        "bubi_no_stations": "A Donkey Republic adatfolyama most egy állomást sem sorol fel, így nincs miből választani. Lehet, hogy a rendszer megszűnt."
+        "bubi_no_stations": "A Donkey Republic adatfolyama most egy állomást sem sorol fel, így nincs miből választani. Lehet, hogy a rendszer megszűnt.",
+        "system_retired": "A Donkey Republic budapesti adatfolyama 2026 decembere óta egy állomást sem sorol fel, ezért új állomás nem vehető fel. A korábban felvett szenzorok tovább működnek."
       }
     },
     "dott_vehicles": {
@@ -769,7 +773,8 @@
         "dott_cannot_connect": "A Dott adatfolyama nem érhető el. Próbáld újra később."
       },
       "abort": {
-        "not_loaded": "A Hungarian transport nincs betöltve."
+        "not_loaded": "A Hungarian transport nincs betöltve.",
+        "system_retired": "A Dott budapesti adatfolyama 2026 decembere óta azt feleli, hogy a régió nem működik, ezért új szenzor nem vehető fel. Más szabadon lerakható rendszert az URL-jével vehetsz fel. A korábban felvett szenzorok tovább működnek."
       }
     },
     "gbfs_custom": {

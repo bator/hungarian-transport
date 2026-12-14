@@ -768,6 +768,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED
         )
         system = _station_system(hass, call)
+        # Donkey Republic is retired (config_flow): its stations are still
+        # listed for the cards that show them, but no new sensor is added.
+        if system.system_id == bubi.DONKEY:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="bubi_system_retired",
+                translation_placeholders={"system": system.name},
+            )
         client = bubi.client_for(hass, system)
         if client is None or ConfigSubentry is None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="bubi_no_subentries")

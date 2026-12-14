@@ -245,17 +245,23 @@ class HungarianTransportConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """The next departure sensors (departure.py), from Home Assistant 2025.3."""
         if ConfigSubentryFlow is None:
             return {}
-        return {
+        types: dict[str, Any] = {
             departure.SUBENTRY_DEPARTURE: DepartureSubentryFlow,
             bubi.SUBENTRY_BUBI: BubiSubentryFlow,
-            # Not bubi.SUBENTRY_DONKEY either: Donkey Republic's Budapest
-            # station_information lists no station (December 2026).
-            # Not bubi.SUBENTRY_DOTT: Dott's Budapest feed answers "Forbidden:
-            # ERR_REGION_OFFLINE" (December 2026), Dott does not run there.
-            # Sensors added before keep working (sensor.py); a free-floating
-            # feed is still added by URL (CustomGbfsSubentryFlow).
             bubi.SUBENTRY_CUSTOM: CustomGbfsSubentryFlow,
         }
+        # Donkey Republic's Budapest station_information lists no station,
+        # and Dott's Budapest feed answers "Forbidden: ERR_REGION_OFFLINE"
+        # (December 2026): no new ones (their flows abort). Listed only for
+        # an entry that has such a sensor from a pre-release, so it still
+        # shows under the entry and can be deleted; it keeps working
+        # (sensor.py). A free-floating feed is added by URL.
+        have = {sub.subentry_type for sub in getattr(config_entry, "subentries", {}).values()}
+        if bubi.SUBENTRY_DONKEY in have:
+            types[bubi.SUBENTRY_DONKEY] = DonkeySubentryFlow
+        if bubi.SUBENTRY_DOTT in have:
+            types[bubi.SUBENTRY_DOTT] = DottSubentryFlow
+        return types
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -757,6 +763,12 @@ if ConfigSubentryFlow is not None:
 
         system = bubi.SYSTEMS[bubi.DONKEY]
 
+        async def async_step_user(
+            self, user_input: dict[str, Any] | None = None
+        ) -> SubentryFlowResult:
+            # Retired: listed only so the sensors added before show.
+            return self.async_abort(reason="system_retired")
+
     class DottSubentryFlow(ConfigSubentryFlow):
         """Add a sensor of Dott's free e-scooters and e-bikes within a
         radius of a pin (bubi.py, VehiclesCoordinator)."""
@@ -769,7 +781,8 @@ if ConfigSubentryFlow is not None:
         async def async_step_user(
             self, user_input: dict[str, Any] | None = None
         ) -> SubentryFlowResult:
-            return await self._vehicles(user_input, "user")
+            # Retired: listed only so the sensors added before show.
+            return self.async_abort(reason="system_retired")
 
         async def _vehicles(self, user_input: dict[str, Any] | None, step_id: str) -> SubentryFlowResult:
             entry = self._get_entry()
