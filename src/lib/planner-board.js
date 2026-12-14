@@ -17,6 +17,36 @@ import { BkkLib, register } from '../lib/core.js';
    train number; neither adds or removes a row. Every row is source
    'mavplusz'. */
 
+/* The line ELVIRA named for a train number (G43, Z30, S30; '' for none,
+   a személyvonat with its number only), kept in the browser between page
+   loads: the planner gives only the train's kind, and a board opened
+   again paints its trains with their line's colour before ELVIRA answers.
+   A number keeps its line for a timetable year: kept two months. */
+const TRAIN_LINES_KEY = 'hungarian_transport_train_lines';
+const TRAIN_LINES_MS = 60 * 86400000;
+const TRAIN_LINES_KEEP = 600;
+let trainLinesMemo = null;
+
+const trainLinesStored = () => {
+  if (trainLinesMemo) return trainLinesMemo;
+  let all = {};
+  try {
+    const raw = JSON.parse(globalThis.localStorage.getItem(TRAIN_LINES_KEY) || '{}');
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) all = raw;
+  } catch (_e) { /* private window or storage off: this page's memo only */ }
+  const now = Date.now();
+  trainLinesMemo = {};
+  Object.keys(all).forEach((k) => {
+    const e = all[k];
+    if (e && typeof e.ts === 'number' && typeof e.label === 'string' && now - e.ts < TRAIN_LINES_MS) {
+      trainLinesMemo[k] = e;
+    }
+  });
+  return trainLinesMemo;
+};
+
+const trainKey = (n) => String(n || '').trim().replace(/^0+/, '');
+
 /* The integration waits PLANNER_TIMEOUT for each of its requests (a stop
    lookup, then the board): the card a little longer. */
 const PLANNER_CALL_TIMEOUT_MS = 20000;
@@ -401,6 +431,37 @@ register({
       });
       return out;
     });
+  },
+  /* Keeps the line of every train ELVIRA listed (trainLinesStored). */
+  rememberTrainLines(elviraRows) {
+    const memo = trainLinesStored();
+    const now = Date.now();
+    let changed = false;
+    (elviraRows || []).forEach((e) => {
+      const num = trainKey(e && e.trainNumber);
+      if (!num) return;
+      const lab = String(e.label || '').trim();
+      const label = lab && !/^\d+$/.test(lab) ? lab : '';
+      const old = memo[num];
+      if (old && old.label === label && now - old.ts < 86400000) return;
+      memo[num] = { label, ts: now };
+      changed = true;
+    });
+    if (!changed) return;
+    try {
+      const out = {};
+      Object.keys(memo).sort((a, b) => memo[b].ts - memo[a].ts).slice(0, TRAIN_LINES_KEEP)
+        .forEach((k) => { out[k] = memo[k]; });
+      trainLinesMemo = out;
+      globalThis.localStorage.setItem(TRAIN_LINES_KEY, JSON.stringify(out));
+    } catch (_e) { /* private window or storage off: this page's memo still holds it */ }
+  },
+  /* The line kept for a train number: a string ('' for a train ELVIRA
+     names no line for), or null for one ELVIRA has not listed yet. */
+  knownTrainLine(trainNumber) {
+    const num = trainKey(trainNumber);
+    const hit = num ? trainLinesStored()[num] : null;
+    return hit ? hit.label : null;
   },
   /* A MÁV card's trains from the planner, or null: the stations' codes
      as ELVIRA's (names.js elviraResolveCode, memoised), its window, its

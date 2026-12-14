@@ -7059,6 +7059,29 @@ register({
 });
 
 // src/lib/planner-board.js
+var TRAIN_LINES_KEY = "hungarian_transport_train_lines";
+var TRAIN_LINES_MS = 60 * 864e5;
+var TRAIN_LINES_KEEP = 600;
+var trainLinesMemo = null;
+var trainLinesStored = () => {
+  if (trainLinesMemo) return trainLinesMemo;
+  let all = {};
+  try {
+    const raw = JSON.parse(globalThis.localStorage.getItem(TRAIN_LINES_KEY) || "{}");
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) all = raw;
+  } catch (_e) {
+  }
+  const now = Date.now();
+  trainLinesMemo = {};
+  Object.keys(all).forEach((k) => {
+    const e = all[k];
+    if (e && typeof e.ts === "number" && typeof e.label === "string" && now - e.ts < TRAIN_LINES_MS) {
+      trainLinesMemo[k] = e;
+    }
+  });
+  return trainLinesMemo;
+};
+var trainKey = (n) => String(n || "").trim().replace(/^0+/, "");
 var PLANNER_CALL_TIMEOUT_MS = 2e4;
 var PLANNER_CACHE_MS = 25e3;
 var PLANNER_CACHE_MAX = 32;
@@ -7422,6 +7445,39 @@ register({
       });
       return out;
     });
+  },
+  /* Keeps the line of every train ELVIRA listed (trainLinesStored). */
+  rememberTrainLines(elviraRows) {
+    const memo = trainLinesStored();
+    const now = Date.now();
+    let changed = false;
+    (elviraRows || []).forEach((e) => {
+      const num = trainKey(e && e.trainNumber);
+      if (!num) return;
+      const lab = String(e.label || "").trim();
+      const label = lab && !/^\d+$/.test(lab) ? lab : "";
+      const old = memo[num];
+      if (old && old.label === label && now - old.ts < 864e5) return;
+      memo[num] = { label, ts: now };
+      changed = true;
+    });
+    if (!changed) return;
+    try {
+      const out = {};
+      Object.keys(memo).sort((a, b) => memo[b].ts - memo[a].ts).slice(0, TRAIN_LINES_KEEP).forEach((k) => {
+        out[k] = memo[k];
+      });
+      trainLinesMemo = out;
+      globalThis.localStorage.setItem(TRAIN_LINES_KEY, JSON.stringify(out));
+    } catch (_e) {
+    }
+  },
+  /* The line kept for a train number: a string ('' for a train ELVIRA
+     names no line for), or null for one ELVIRA has not listed yet. */
+  knownTrainLine(trainNumber) {
+    const num = trainKey(trainNumber);
+    const hit = num ? trainLinesStored()[num] : null;
+    return hit ? hit.label : null;
   },
   /* A MÁV card's trains from the planner, or null: the stations' codes
      as ELVIRA's (names.js elviraResolveCode, memoised), its window, its
@@ -9750,7 +9806,7 @@ var ELVIRA_RETRY_MS = 3 * 6e4;
 var ELVIRA_FAIL_LIMIT = 3;
 var ELVIRA_FAIL_ROUND_MS = 15e3;
 var ELVIRA_DEST_NAME_MAX = 100;
-var ELVIRA_PAINT_GRACE_MS = 1500;
+var ELVIRA_PAINT_GRACE_MS = 4e3;
 function elviraSource(deps) {
   const st = {
     fails: 0,
@@ -9920,13 +9976,22 @@ async function runBoard(poll, src, knownElvira) {
     (shown().rows || []).forEach((row) => {
       if (row && row.tripId && BkkLib.rowSource(row) === "mavplusz") prev.set(String(row.tripId), row);
     });
-    if (!prev.size) return list;
-    return list.map((row) => {
+    const branded = (lab) => !!lab && !/^\d+$/.test(lab) && !BkkLib.genericRailLabel(lab);
+    let known = true;
+    const rows = list.map((row) => {
       const old = prev.get(String(row.tripId || ""));
-      const lab = old ? String(old.label || "").trim() : "";
-      if (!lab || lab === row.label || /^\d+$/.test(lab) || BkkLib.genericRailLabel(lab)) return row;
-      return Object.assign({}, row, { label: lab, railKind: old.railKind || row.railKind });
+      const oldLab = old ? String(old.label || "").trim() : "";
+      if (old && branded(oldLab)) {
+        return oldLab === row.label ? row : Object.assign({}, row, { label: oldLab, railKind: old.railKind || row.railKind });
+      }
+      const memo = BkkLib.knownTrainLine(row.trainNumber);
+      if (memo == null) {
+        if (!old) known = false;
+        return row;
+      }
+      return memo && memo !== row.label ? Object.assign({}, row, { label: memo }) : row;
     });
+    return { rows, known };
   };
   const keepMavRows = (fresh) => {
     const cur = shown();
@@ -10039,9 +10104,10 @@ async function runBoard(poll, src, knownElvira) {
     const planned = mavBoard ? await plannerP : null;
     if (!live()) return;
     if (planned && planned.length) {
-      elviraRows = keepPlannerLines(planned.slice(0, cap));
+      const kept = keepPlannerLines(planned.slice(0, cap));
+      elviraRows = kept.rows;
       let timer = null;
-      const early = await Promise.race([
+      const early = kept.known ? null : await Promise.race([
         elviraP,
         new Promise((resolve) => {
           timer = setTimeout(() => resolve(null), ELVIRA_PAINT_GRACE_MS);
@@ -10049,13 +10115,18 @@ async function runBoard(poll, src, knownElvira) {
       ]);
       clearTimeout(timer);
       if (!live()) return;
-      if (early && !early.error) {
-        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, early.rows);
-      } else if (!early) {
+      const enrich = (answer) => {
+        if (answer.error) return;
+        BkkLib.rememberTrainLines(answer.rows);
+        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+      };
+      if (early) {
+        enrich(early);
+      } else {
         publish();
         const answer = await elviraP;
         if (!live()) return;
-        if (!answer.error) elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+        enrich(answer);
       }
     } else if (mavBoard) {
       const answer = await elviraP;
