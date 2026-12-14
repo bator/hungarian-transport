@@ -279,7 +279,9 @@ register({
      "hkir:hkir_445031_1") is one of the card's origin stops (index ids:
      "pecs:27907", "volan-bataszek:hkir_445031"): the same stop, or one of
      a Volán stop's poles. A row without a stop, or a card without its
-     stops, counts as at the origin. */
+     stops, counts as at the origin. A row the service marks at_origin (its
+     stop is one it looked up as the card's, by id or name) is kept before
+     this is asked: Miskolc's planner ids are not the index's. */
   plannerAtOrigin(stop, origin) {
     const tail = (id) => {
       const s = String(id || '');
@@ -406,7 +408,7 @@ register({
         }));
         return;
       }
-      if (!BkkLib.plannerAtOrigin(p.stop, origin)) return;
+      if (p.at_origin !== true && !BkkLib.plannerAtOrigin(p.stop, origin)) return;
       const kind = BkkLib.gtfsRouteKind(p.route_type, look.vehicle, look.rawType);
       out.push(Object.assign({
         tripId: 'mavplusz:' + String(p.trip_id || '') + ':' + String(p.date || ''),
