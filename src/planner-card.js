@@ -507,7 +507,7 @@ export class BKKPlannerCard extends BKKHopCard {
       const text = a.url
         ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>`
         : esc(head);
-      return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/></svg><span>${text}</span></li>`;
+      return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z"/></svg><span>${text}</span></li>`;
     }).join('');
     return `<ul class="tl-alerts" aria-label="${esc(t(lang, 'legAlerts', alerts.length))}">${items}</ul>`;
   }

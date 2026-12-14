@@ -12732,7 +12732,7 @@ var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
 var MAP_AT_STOP_M = 50;
 var MAX_LISTED_ALERTS = 8;
-var ALERT_ICON = "M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16";
+var ALERT_ICON = "M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z";
 var CHEVRON_ICON = "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z";
 var HEAD_BADGES_MAX = 4;
 var BKKHopCard = class extends HTMLElement {
@@ -13190,13 +13190,17 @@ var BKKHopCard = class extends HTMLElement {
          the icon only; a tap opens the list with the descriptions. */
       .alerts { margin: 0 0 6px; border-radius: 8px; font-size: 13px; line-height: 1.35;
         background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.08); }
-      .alerts summary, .alerts .alert-one { display: flex; align-items: center; gap: 8px;
+      .alerts summary, .alerts .alert-one { display: flex; align-items: center; gap: 10px;
         padding: 6px 10px; list-style: none; }
       .alerts summary { cursor: pointer; border-radius: 8px; }
       .alerts summary::-webkit-details-marker { display: none; }
       .alerts summary:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
       .alerts svg { width: 18px; height: 18px; flex: none; fill: currentColor; }
-      .alerts .alert-icon { color: var(--warning-color, #ffa600); }
+      /* The icon in a round tinted chip, as HA's tile cards show theirs. */
+      .alerts .alert-icon { flex: none; width: 28px; height: 28px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        color: var(--warning-color, #ffa600);
+        background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.2); }
       .alerts .alert-head { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
         white-space: nowrap; }
       .alerts .alert-count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 11px;
@@ -13207,7 +13211,7 @@ var BKKHopCard = class extends HTMLElement {
       .alerts .alert-all { display: none; flex: 1; font-weight: 500; }
       .alerts[open] .alert-head, .alerts[open] .alert-count { display: none; }
       .alerts[open] .alert-all { display: block; }
-      .alerts ul { list-style: none; margin: 0; padding: 0 10px 8px 36px; }
+      .alerts ul { list-style: none; margin: 0; padding: 0 10px 8px 48px; }
       .alerts li + li { margin-top: 8px; }
       .alerts li .alert-title { font-weight: 500; }
       .alerts li .alert-desc { color: var(--secondary-text-color); font-size: 12px; margin-top: 2px; }
@@ -13412,7 +13416,7 @@ var BKKHopCard = class extends HTMLElement {
     const all = BkkLib.rowsAlerts(rows).filter((a) => !a.trip);
     if (!all.length) return "";
     const label = esc2(t(lang2, "alertsLabel"));
-    const icon = `<svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg>`;
+    const icon = `<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
     const first = BkkLib.alertText(all[0], lang2);
     const hasMore = all.length > 1 || BkkLib.alertText(all[0], lang2, "desc") || all[0].url;
     if (!hasMore) {
@@ -14807,7 +14811,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       const desc = BkkLib.alertText(a, lang2, "desc");
       const tip = desc && desc !== head ? ` title="${esc2(desc)}"` : "";
       const text = a.url ? `<a href="${esc2(a.url)}" target="_blank" rel="noopener noreferrer">${esc2(head)}</a>` : esc2(head);
-      return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/></svg><span>${text}</span></li>`;
+      return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z"/></svg><span>${text}</span></li>`;
     }).join("");
     return `<ul class="tl-alerts" aria-label="${esc2(t(lang2, "legAlerts", alerts.length))}">${items}</ul>`;
   }
