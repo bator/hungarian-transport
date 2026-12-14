@@ -1479,7 +1479,9 @@ class RealtimeHub:
             asyncio.gather(*(self._source(cfg, src, now) for src in cfg.sources)),
             asyncio.gather(*(self._alerts(src, now) for src in cfg.sources)),
         )
-        if all(tu is None and vp is None for _src, tu, vp, _tr in loaded):
+        # Every trip and position feed down: still an answer when an alerts
+        # feed has some (alerts_only rows, partial), so a card shows them.
+        if all(tu is None and vp is None for _src, tu, vp, _tr in loaded) and not any(extra):
             return error_answer({"feed": feed_id, "trips": {}}, RT_UNAVAILABLE)
         merged = _with_alerts(loaded, extra)
         out: dict[str, Any] = {}
@@ -1769,7 +1771,10 @@ class RealtimeHub:
             asyncio.gather(*(self._alerts(src, now) for src in cfg.sources)),
         )
         jbb = dict(zip(jbb_idx, got_jbb))
-        if not planner and jbb and all(tu is None and vp is None for _src, tu, vp, _tr in jbb.values()):
+        if (
+            not planner and jbb and all(tu is None and vp is None for _src, tu, vp, _tr in jbb.values())
+            and not any(extra)
+        ):
             return error_answer({"feed": feed_id, "trips": {}}, RT_UNAVAILABLE)
         used = [*planner.values(), *jbb.values()]
         out: dict[str, Any] = {}
@@ -1782,6 +1787,11 @@ class RealtimeHub:
                     loaded.append(mine)
                 elif theirs is not None:
                     loaded.append(theirs)
+                elif extra[i]:
+                    # Neither the planner nor the feeds read for this trip
+                    # (the planner found no such departure): the source's
+                    # own alerts still are about it, its route or stops.
+                    loaded.append((cfg.sources[i], None, None, None))
                 else:
                     continue
                 loaded_alerts.append(extra[i])
