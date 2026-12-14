@@ -1,0 +1,88 @@
+name: Install stats
+
+# HACS keeps no install counter. Once a day this records the proxies there
+# are (scripts/install_stats.py): downloads of hungarian-transport.zip per
+# release (HACS fetches it on every install and update), Home Assistant's
+# opt-in analytics count for the hungarian_transport domain, the stars and,
+# with the STATS_TOKEN secret (a token with push access: GITHUB_TOKEN cannot
+# read traffic), GitHub's 14-day clone and view counts. They go to the
+# orphan branch "stats" as installs.csv, traffic.csv and the chart
+# installs.svg, which the branch's README shows. Nothing on main changes.
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-stats
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    name: Snapshot downloads and installs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The stats branch in ./stats-data; a new orphan branch the first time.
+      - name: Stats branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$url" stats >/dev/null; then
+            git clone --quiet --depth 1 --branch stats "$url" stats-data
+          else
+            git init --quiet -b stats stats-data
+            git -C stats-data remote add origin "$url"
+          fi
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STATS_TOKEN: ${{ secrets.STATS_TOKEN }}
+        run: python3 scripts/install_stats.py --repo "$GITHUB_REPOSITORY" --dir stats-data
+
+      - name: README
+        run: |
+          cat > stats-data/README.md <<'EOF'
+          # Install statistics
+
+          Written once a day by `.github/workflows/install-stats.yml` on main.
+
+          ![Downloads and installs](installs.svg)
+
+          - `installs.csv`: one row a day. `downloads_*` are downloads of
+            `hungarian-transport.zip` (installs and updates through HACS, plus
+            manual downloads), `analytics_installs` is Home Assistant's opt-in
+            analytics count (installations, undercounted).
+          - `traffic.csv`: GitHub's daily clones and views, kept past their
+            14-day window.
+          EOF
+
+      - name: Commit
+        run: |
+          set -euo pipefail
+          cd stats-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No change."
+            exit 0
+          fi
+          git commit --quiet -m "Install stats $(date -u +%F)"
+          git push --quiet origin HEAD:stats
