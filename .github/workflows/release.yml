@@ -14,10 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: "rev = a -rev.N prerelease two patches up (1.9.2-rev.1 after stable 1.9.0; 1.9.1 stays free, as when weekly timetable releases took it, so existing beta installs stay ordered; HACS stable stays). patch = stable release of main, numbered as the open -rev series (else next patch). patch/minor/major: only when asked."
+        description: "rev = a -rev.N prerelease two patches up (1.9.2-rev.1 after stable 1.9.0; 1.9.1 stays free, as when weekly timetable releases took it, so existing beta installs stay ordered; HACS stable stays). patch = stable release of main, numbered as the open -rev series (else next patch). rc = a -rc.N pre-release of the next minor (1.11.0-rc.1 after stable 1.10.32, then -rc.2), published as a GitHub pre-release with the notes of docs/releases/<version>.md (first line '# vX.Y.Z-rc.N (… Pre-release)' is its title); HACS stable stays. patch/minor/major: only when asked."
         type: choice
         options:
           - rev
+          - rc
           - patch
           - minor
           - major
@@ -109,11 +110,12 @@ jobs:
               | sort -V | tail -n 1
           }
 
+          # The highest N of v<base>-<kind>.N (kind rev by default, or rc).
           latest_rev_n() {
-            local base="$1"
+            local base="$1" kind="${2:-rev}"
             local n=0 t r
             while IFS=$'\t' read -r t _; do
-              r="${t#"v${base}-rev."}"
+              r="${t#"v${base}-${kind}."}"
               if [[ "$r" =~ ^[0-9]+$ ]] && [ "$r" -gt "$n" ]; then n=$r; fi
             done <<< "$releases"
             echo "$n"
@@ -170,12 +172,12 @@ jobs:
           # tag to publish, the code to build (ref), the release whose
           # indexes the new ones replace (baseline) and the commit the new
           # tag points at (target). A tag that is not vX.Y.Z or
-          # vX.Y.Z-rev.N (a pushed v1.10, or a computed one gone wrong)
+          # vX.Y.Z-rev.N or vX.Y.Z-rc.N (a pushed v1.10, or a computed one gone wrong)
           # stops the run here, before anything is built; an empty tag is a
           # skip.
           emit() {
-            if [ -n "$1" ] && [[ ! "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rev\.[0-9]+)?$ ]]; then
-              echo "::error title=Bad tag::'${1}' is not vX.Y.Z or vX.Y.Z-rev.N; nothing is built or published."
+            if [ -n "$1" ] && [[ ! "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(rev|rc)\.[0-9]+)?$ ]]; then
+              echo "::error title=Bad tag::'${1}' is not vX.Y.Z, vX.Y.Z-rev.N or vX.Y.Z-rc.N; nothing is built or published."
               exit 1
             fi
             {
@@ -207,6 +209,14 @@ jobs:
             tag="v$((major + 1)).0.0"
           elif [ "$bump" = "minor" ]; then
             tag="v${major}.$((minor + 1)).0"
+          elif [ "$bump" = "rc" ]; then
+            # A release candidate of the next minor, for early testers: a
+            # GitHub pre-release (HACS beta), stable users stay on the
+            # latest stable. semver puts X.Y.0-rc.N below X.Y.0 and above
+            # every X.(Y-1).P, so the stable X.Y.0 replaces it.
+            base="${major}.$((minor + 1)).0"
+            n=$(latest_rev_n "$base" rc)
+            tag="v${base}-rc.$((n + 1))"
           elif [ "$bump" = "patch" ]; then
             # main as a stable release takes the number of the open -rev
             # series, so what beta users ran ships under its own number.
@@ -621,7 +631,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="$TAG"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rev\.[0-9]+)?$ ]]; then
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(rev|rc)\.[0-9]+)?$ ]]; then
             echo "refusing tag"
             exit 1
           fi
@@ -630,7 +640,7 @@ jobs:
           python3 <<'PY'
           import os, pathlib, re
           ver = os.environ["VER"]
-          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-rev\.[0-9]+)?", ver):
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-(rev|rc)\.[0-9]+)?", ver):
               raise SystemExit("bad ver")
           path = pathlib.Path("dist/hungarian-transport.js")
           text = path.read_text(encoding="utf-8")
@@ -795,7 +805,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="$TAG"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rev\.[0-9]+)?$ ]]; then
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(rev|rc)\.[0-9]+)?$ ]]; then
             echo "refusing tag"
             exit 1
           fi
@@ -820,9 +830,13 @@ jobs:
           ver="${tag#v}"
           notes="Hungarian transport ${ver}."
           extra=()
+          title="$tag"
           if [[ "$tag" == *-rev.* ]]; then
             extra+=(--prerelease)
             notes="${notes} Live Lovelace revision between HACS releases."
+          elif [[ "$tag" == *-rc.* ]]; then
+            extra+=(--prerelease)
+            notes="${notes} Release candidate for early testing; stable users stay on the latest stable release."
           else
             notes="${notes} Includes fresh GTFS indexes (Volán, city, MÁV when built)."
           fi
@@ -844,10 +858,20 @@ jobs:
           # packed by the build job) when there are any, else the line above.
           noteargs=(--notes "$notes")
           if [ -s release-notes.md ]; then
-            noteargs=(--notes-file release-notes.md)
+            # Notes that open with a '# ' heading (a pre-release's,
+            # "# v1.11.0-rc.1 (Stop pickers Pre-release)") give the
+            # release its title; the rest is the body.
+            first=$(head -n 1 release-notes.md)
+            if [[ "$first" == "# "* ]]; then
+              title="${first#"# "}"
+              tail -n +2 release-notes.md | sed '/./,$!d' > release-body.md
+              noteargs=(--notes-file release-body.md)
+            else
+              noteargs=(--notes-file release-notes.md)
+            fi
           fi
           # Tag the commit that was built (main's head on a dispatch).
-          gh release create "$tag" hungarian-transport.zip hungarian-transport-frontend.zip SHA256SUMS hungarian-transport-build.json --target "$TARGET" --title "$tag" "${noteargs[@]}" "${extra[@]}"
+          gh release create "$tag" hungarian-transport.zip hungarian-transport-frontend.zip SHA256SUMS hungarian-transport-build.json --target "$TARGET" --title "$title" "${noteargs[@]}" "${extra[@]}"
 
   # The daily Pages workflow builds the Volán and city indexes with the
   # latest stable release's builders, and each published index names the
@@ -876,7 +900,7 @@ jobs:
   pages:
     name: Rebuild the Pages timetables
     needs: [resolve, publish]
-    if: needs.resolve.outputs.create == 'true' && !contains(needs.resolve.outputs.tag, '-rev.')
+    if: needs.resolve.outputs.create == 'true' && !contains(needs.resolve.outputs.tag, '-rev.') && !contains(needs.resolve.outputs.tag, '-rc.')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -174,8 +174,9 @@ Tüke Busz, SZKT, Blaguss, V-Busz, Paksbusz, PTKE, Kecskeméti Kisvasút, HOMM,
 Bahart, HVSZ, KKZRT, Halasbusz, T-Busz, THURY-BUSZ,
 DKV (Debrecen), KeKo (Kecskemét) and Orosháza Önkormányzat (its
 gpspositions.net export). The timetables of the Budavári Sikló, the
-Zugligeti Libegő, the Dunakeszi–Horány and Pásztor (Szentendre–Szigetmonostor)
-ferries and the Üröm minibus are
+Zugligeti Libegő, the Dunakeszi–Horány, Pásztor (Szentendre–Szigetmonostor)
+and Szántód–Tihany ferries, the Üröm minibus, Dombóvár's buses (Inter
+Tan-Ker) and BKV's tram pull-outs and pull-ins (with their live updates) are
 [Máté Gyöngyösi's feeds](https://github.com/gy-mate/gtfs-feeds)
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Several city
 feeds are fetched through [menetbrand](https://gtfs.menetbrand.com/).

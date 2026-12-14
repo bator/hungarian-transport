@@ -1327,11 +1327,18 @@ https. Hódmezővásárhely's zip (HVSZ, via menetbrand) ran until 30 November
 one.
 
 The Budavári Sikló, the Zugligeti Libegő, the Dunakeszi–Horány ferry, the
-Pásztor ferry (Szentendre–Szigetmonostor) and the Üröm minibus come from
+Pásztor ferry (Szentendre–Szigetmonostor), the Szántód–Tihany ferry
+(`balaton-komp`; Bahart's own zip has only its ships), the Üröm minibus,
+Dombóvár's buses (Inter Tan-Ker since 1 October 2026; menetbrand's older
+PTKE zip is the fallback) and BKV's passenger-carrying tram pull-outs and
+pull-ins (`budapest-villamos-kiallas`, rebuilt hourly about three weeks
+ahead, with a TripUpdates feed) come from
 [Máté Gyöngyösi's feeds](https://github.com/gy-mate/gtfs-feeds) on
-`gy-mate.hu/gtfs`, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+`gy-mate.hu/gtfs` (its S3 bucket is the mirror): every Hungarian feed of
+that repository is in the index. They are under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
 credit them when you publish anything built on these files. BKK's own GTFS
-(and so FUTÁR) has neither the Sikló nor the Libegő.
+(and so FUTÁR) has neither the Sikló, the Libegő nor the depot trips.
 
 Not wired:
 

@@ -244,10 +244,17 @@
         "mav": "MÁV / GYSEV",
         "hodmezovasarhely": "Hódmezővásárhely (HVSZ, menetrend)",
         "budaors": "Budaörs (HOMM, menetrend)",
-        "dombovar": "Dombóvár (PTKE, menetrend)",
+        "dombovar": "Dombóvár (Inter Tan-Ker, menetrend)",
         "kiskunhalas": "Kiskunhalas (Halasbusz, menetrend)",
         "varpalota": "Várpalota (THURY-BUSZ, menetrend)",
-        "kecskemet-kisvasut": "Kecskeméti Kisvasút (menetrend)"
+        "kecskemet-kisvasut": "Kecskeméti Kisvasút (menetrend)",
+        "oroshaza": "Orosháza (menetrend)",
+        "urom": "Üröm (menetrend)",
+        "budapest-siklo": "Budavári Sikló (menetrend)",
+        "dunakeszi-komp": "Dunakeszi–Horány komp (menetrend)",
+        "szentendre-rev": "Pásztor rév, Szentendre (menetrend)",
+        "balaton-komp": "Szántód–Tihany komp (menetrend)",
+        "budapest-villamos-kiallas": "BKV villamos be- és kiállások (menetrend)"
       }
     }
   },
@@ -541,17 +548,25 @@
       "step": {
         "user": {
           "title": "Következő indulás szenzor",
-          "description": "Szenzor a két megálló közti következő indulással, automatizálásokhoz: a BKK-é a FUTÁR-ból, a többi a mavplusz.hu-ról (a MÁV útvonaltervezője). A megállókat úgy add meg, ahogy a FUTÁR vagy a mavplusz.hu nevezi őket, pl. \"Széll Kálmán tér M\", \"Székesfehérvár, autóbusz-állomás\" vagy \"Budapest-Kelenföld\". A mavplusz.hu-n nem szereplő városi hálózatok (menetrend jelöléssel) a menetrendjükből olvasnak: a megállókat úgy add meg, ahogy az indulási kártya szerkesztője listázza őket; élő időadat nincs hozzájuk.",
+          "description": "Szenzor a két megálló közti következő indulással, automatizálásokhoz: a BKK-é a FUTÁR-ból, a többi a mavplusz.hu-ról (a MÁV útvonaltervezője). Előbb a szolgáltatót válaszd ki; a következő lépés listázza a megállóit. A mavplusz.hu-n nem szereplő városi hálózatok (menetrend jelöléssel) a menetrendjükből olvasnak; élő időadat nincs hozzájuk.",
           "data": {
-            "feed": "Szolgáltató",
+            "feed": "Szolgáltató"
+          },
+          "data_description": {
+            "feed": "A hálózat, amelyhez a megállók tartoznak. A BKK-hoz (Budapest) BKK Open Data kulcs kell az integráció beállításaiban."
+          }
+        },
+        "stops": {
+          "title": "Megállók",
+          "description": "Válaszd ki a megállókat a listából (gépeléssel kereshetsz benne), vagy írj be olyan nevet, ami nincs a listában: BKK-nál ahogy a FUTÁR nevezi, pl. \"Széll Kálmán tér M\", egyébként ahogy a mavplusz.hu, pl. \"Székesfehérvár, autóbusz-állomás\" vagy \"Budapest-Kelenföld\".",
+          "data": {
             "origin": "Induló megálló",
             "destination": "Célmegálló",
             "minutes_after": "Előretekintés",
             "routes": "Járatok"
           },
           "data_description": {
-            "feed": "A hálózat, amelyhez a megállók tartoznak. A BKK-hoz (Budapest) BKK Open Data kulcs kell az integráció beállításaiban.",
-            "origin": "A megálló teljes neve. BKK-nál ahogy a FUTÁR (a BKK alkalmazás) mutatja, pl. \"Móricz Zsigmond körtér M\", vagy a FUTÁR-azonosítója (BKK_F00941). Egyébként ahogy a mavplusz.hu mutatja: Volán- és MÁV-megállónál a településsel együtt (\"Veszprém, autóbusz-állomás\"); városi hálózatnál a település elhagyható.",
+            "origin": "Válaszd ki a megállót a listából (gépeléssel szűrheted). A BKK-nak nincs listája: add meg úgy, ahogy a FUTÁR (a BKK alkalmazás) mutatja, pl. \"Móricz Zsigmond körtér M\", vagy a FUTÁR-azonosítójával (BKK_F00941). Más szolgáltatónál a beírt nevet úgy veszi, ahogy a mavplusz.hu mutatja: Volán- és MÁV-megállónál a településsel együtt (\"Veszprém, autóbusz-állomás\").",
             "destination": "Nem kötelező: csak azok az indulások számítanak, amelyek később itt megállnak, a menetidővel.",
             "minutes_after": "Milyen messzire néz előre a tábla, 15–480 perc.",
             "routes": "Nem kötelező: csak ezek a járatok, vesszővel elválasztva (pl. 10, 26)."
@@ -588,7 +603,7 @@
             "station": "Állomás"
           },
           "data_description": {
-            "station": "Az állomás neve, ahogy a MOL Bubi alkalmazás mutatja, egy része, ha csak egy állomásé, vagy az állomás azonosítója."
+            "station": "Válaszd ki az állomást a MOL Bubi listájából (gépeléssel szűrheted), vagy írd be a nevét, egy részét, ha csak egy állomásé, vagy az állomás azonosítóját."
           }
         }
       },

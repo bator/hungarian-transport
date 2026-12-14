@@ -32,6 +32,7 @@ Jonah Brüchert and served from his server at `jbb.ghsq.de`:
 | Paks (`paks`) | `jbb.ghsq.de/gtfs/hu/paks/` | trip_id | 4 of 4 |
 | Debrecen, DKV (`debrecen`, alias `dkv`) | `jbb.ghsq.de/gtfs/hu/debrecen/` | trip_id, else route + start | 56 of 56 trip ids are in menetbrand's `debrecen` GTFS |
 | Orosháza (`oroshaza`) | `gtfs.gpspositions.net/storage/realtime/OROSH_V_ONK/` | trip_id | 1 of 1 (its own GTFS) |
+| BKV tram pull-outs and pull-ins (`budapest-villamos-kiallas`) | `gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/` (TripUpdates only) | trip_id | its trip ids are always the static zip's (gy-mate/gtfs-feeds) |
 | Veszprém, V-Busz (`veszprem`) | `jbb.ghsq.de/gtfs/hu/VBUSZ/` | trip_id, else route + start (the card's trip ids are not the feed's: route + start in practice) | 10 of 11 |
 | Miskolc, MVK (`miskolc`) | `jbb.ghsq.de/gtfs/hu/mvkzrt/` | trip_id, else route + start (the card's trip ids are not the feed's: route + start in practice) | 29 of 40; the delay is the vehicle's current one, none without the vehicle |
 | MÁV trains (`mav`) | `jbb.ghsq.de/gtfs/hu/1_198/`, `…/1_134/` (GYSEV) | train number | 137 of 151 running trains |
