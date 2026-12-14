@@ -507,7 +507,7 @@ export class BKKPlannerCard extends BKKHopCard {
       const text = a.url
         ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>`
         : esc(head);
-      return `<li${tip}>\u26a0 ${text}</li>`;
+      return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/></svg><span>${text}</span></li>`;
     }).join('');
     return `<ul class="tl-alerts" aria-label="${esc(t(lang, 'legAlerts', alerts.length))}">${items}</ul>`;
   }
@@ -1369,10 +1369,13 @@ ${this._stopPinCss()}
       .tl .tl-stop { font-weight: 700; overflow-wrap: anywhere; }
       .tl .tl-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
       .tl .tl-head { flex: 1 1 auto; min-width: 0; color: var(--secondary-text-color); }
-      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 3px 6px; border-radius: 3px;
+      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 4px 8px;
         font-size: 12px; line-height: 1.35;
         background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
-        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+        border-radius: 8px; }
+      .tl .tl-alerts li { display: flex; align-items: flex-start; gap: 6px; }
+      .tl .tl-alert-icon { flex: none; width: 14px; height: 14px; margin-top: 1px;
+        fill: var(--warning-color, #e6a100); }
       .tl .tl-alerts a { color: inherit; }
       .tl .tl-min { font-weight: 700; font-size: 13px; }
       .tl .tl-off { font-size: 12px; color: var(--secondary-text-color); }

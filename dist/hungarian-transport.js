@@ -721,7 +721,10 @@ register({
       desc,
       url,
       start: secs(raw.start),
-      end: secs(raw.end)
+      end: secs(raw.end),
+      /* About one trip alone (a train's delay reason): its row shows it,
+         the card's banner does not (realtime.py). */
+      ...raw.trip === true ? { trip: true } : {}
     };
   },
   /* An alert in force at `nowSec` (no period: always). */
@@ -1807,6 +1810,7 @@ var I18N = {
     tipWheelchair: "Akadálymentes, alacsonypadlós jármű",
     tipBike: "Kerékpár szállítható",
     alertsLabel: "Forgalmi változások",
+    alertsLink: "Részletek",
     plannerNearMe: "Közelben",
     plannerNearTip: (who) => `A legközelebbi megállók ${who} helyzetéhez`,
     plannerNearLoading: "Közeli megállók keresése…",
@@ -2032,6 +2036,7 @@ var I18N = {
     tipWheelchair: "Wheelchair accessible, low-floor vehicle",
     tipBike: "Bikes allowed",
     alertsLabel: "Service changes",
+    alertsLink: "Details",
     plannerNearMe: "Near me",
     plannerNearTip: (who) => `The stops nearest to ${who}`,
     plannerNearLoading: "Finding nearby stops…",
@@ -12726,7 +12731,9 @@ var NARROW_ROWS_PX = 440;
 var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
 var MAP_AT_STOP_M = 50;
-var MAX_BANNER_ALERTS = 2;
+var MAX_LISTED_ALERTS = 8;
+var ALERT_ICON = "M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16";
+var CHEVRON_ICON = "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z";
 var HEAD_BADGES_MAX = 4;
 var BKKHopCard = class extends HTMLElement {
   constructor() {
@@ -13177,15 +13184,34 @@ var BKKHopCard = class extends HTMLElement {
       .pictos { display: inline-flex; gap: 4px; align-items: center; }
       .picto { position: relative; font-size: 11px; line-height: 1.2; cursor: help; }
       .picto.booking { color: #c0392b; font-weight: 800; font-size: 13px; }
-      .picto.alert { color: var(--warning-color, #e6a100); font-size: 12px; }
-      ul.alerts { list-style: none; margin: 0 0 6px; padding: 6px 8px; border-radius: 4px;
-        font-size: 12px; line-height: 1.35;
-        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
-        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
-      ul.alerts li + li { margin-top: 3px; }
-      ul.alerts .alert-icon { color: var(--warning-color, #e6a100); }
-      ul.alerts a { color: inherit; }
-      ul.alerts .alert-more { color: var(--secondary-text-color); }
+      .picto.alert { color: var(--warning-color, #ffa600); display: inline-flex; }
+      .picto.alert svg { width: 14px; height: 14px; fill: currentColor; }
+      /* Service changes: one quiet line, Home Assistant's warning colour on
+         the icon only; a tap opens the list with the descriptions. */
+      .alerts { margin: 0 0 6px; border-radius: 8px; font-size: 13px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.08); }
+      .alerts summary, .alerts .alert-one { display: flex; align-items: center; gap: 8px;
+        padding: 6px 10px; list-style: none; }
+      .alerts summary { cursor: pointer; border-radius: 8px; }
+      .alerts summary::-webkit-details-marker { display: none; }
+      .alerts summary:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+      .alerts svg { width: 18px; height: 18px; flex: none; fill: currentColor; }
+      .alerts .alert-icon { color: var(--warning-color, #ffa600); }
+      .alerts .alert-head { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+        white-space: nowrap; }
+      .alerts .alert-count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 11px;
+        font-weight: 600; line-height: 18px; color: var(--secondary-text-color);
+        background: var(--secondary-background-color, rgba(127, 127, 127, 0.15)); }
+      .alerts .alert-chevron { color: var(--secondary-text-color); transition: transform 0.15s; }
+      .alerts[open] .alert-chevron { transform: rotate(180deg); }
+      .alerts .alert-all { display: none; flex: 1; font-weight: 500; }
+      .alerts[open] .alert-head, .alerts[open] .alert-count { display: none; }
+      .alerts[open] .alert-all { display: block; }
+      .alerts ul { list-style: none; margin: 0; padding: 0 10px 8px 36px; }
+      .alerts li + li { margin-top: 8px; }
+      .alerts li .alert-title { font-weight: 500; }
+      .alerts li .alert-desc { color: var(--secondary-text-color); font-size: 12px; margin-top: 2px; }
+      .alerts a { color: var(--primary-color); }
       .picto.pass {
         padding: 0 3px; border-radius: 2px; background: #2e7d32; color: #fff;
         font-size: 10px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.45;
@@ -13377,23 +13403,37 @@ var BKKHopCard = class extends HTMLElement {
     const fg = hex(row.textcolor, "#fff");
     return `background:${bg};color:${fg}`;
   }
-  /* The disruptions of the rows shown (alerts.js), above the rows: the
-     first MAX_BANNER_ALERTS headers, their descriptions as tooltips, a link
-     where the source gives one, and how many more there are. */
+  /* The disruptions of the rows shown (alerts.js), above the rows, but
+     for those about one trip alone (a train's delay reason: its row's
+     icon tells it). One line: an icon, the first header and how many
+     more; a tap opens every one with its description and link. */
   _alertsHtml(rows, lang2) {
     const esc2 = BkkLib.esc;
-    const all = BkkLib.rowsAlerts(rows);
+    const all = BkkLib.rowsAlerts(rows).filter((a) => !a.trip);
     if (!all.length) return "";
-    const shown = all.slice(0, MAX_BANNER_ALERTS);
-    const items = shown.map((a) => {
+    const label = esc2(t(lang2, "alertsLabel"));
+    const icon = `<svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg>`;
+    const first = BkkLib.alertText(all[0], lang2);
+    const hasMore = all.length > 1 || BkkLib.alertText(all[0], lang2, "desc") || all[0].url;
+    if (!hasMore) {
+      return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}<span class="alert-head">${esc2(first)}</span></div></div>`;
+    }
+    const items = all.slice(0, MAX_LISTED_ALERTS).map((a) => {
       const head = BkkLib.alertText(a, lang2);
       const desc = BkkLib.alertText(a, lang2, "desc");
-      const tip = desc && desc !== head ? ` title="${esc2(desc)}"` : "";
-      const text = a.url ? `<a href="${esc2(a.url)}" target="_blank" rel="noopener noreferrer">${esc2(head)}</a>` : esc2(head);
-      return `<li${tip}><span class="alert-icon" aria-hidden="true">⚠</span> ${text}</li>`;
+      const more = desc && desc !== head ? `<div class="alert-desc">${esc2(desc)}</div>` : "";
+      const link = a.url ? ` <a href="${esc2(a.url)}" target="_blank" rel="noopener noreferrer">${esc2(t(lang2, "alertsLink"))}</a>` : "";
+      return `<li><div class="alert-title">${esc2(head)}${link}</div>${more}</li>`;
     });
-    const more = all.length > shown.length ? `<li class="alert-more">${esc2(t(lang2, "alertsMore", all.length - shown.length))}</li>` : "";
-    return `<ul class="alerts" role="note" aria-label="${esc2(t(lang2, "alertsLabel"))}">${items.join("")}${more}</ul>`;
+    const count = all.length > 1 ? `<span class="alert-count" title="${esc2(t(lang2, "alertsMore", all.length - 1))}">+${all.length - 1}</span>` : "";
+    const chevron = `<svg class="alert-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${CHEVRON_ICON}"/></svg>`;
+    return `<details class="alerts" role="note" aria-label="${label}"${this._alertsOpen ? " open" : ""}><summary>${icon}<span class="alert-head">${esc2(first)}</span><span class="alert-all">${label} (${all.length})</span>${count}${chevron}</summary><ul>${items.join("")}</ul></details>`;
+  }
+  /* An alert pictogram: the same icon as the banner's, its headers as the
+     tooltip. */
+  _alertPicto(tip) {
+    const esc2 = BkkLib.esc;
+    return `<span class="picto alert" tabindex="0" role="img" aria-label="${esc2(tip)}" data-tip="${esc2(tip)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
   }
   _picto(glyph, tip, cls) {
     const extra = cls ? ` ${cls}` : "";
@@ -13432,7 +13472,7 @@ var BKKHopCard = class extends HTMLElement {
     if (r.wheelchair) pictos.push(this._picto("♿", t(lang2, "tipWheelchair")));
     if (r.bikesAllowed) pictos.push(this._picto("🚲", t(lang2, "tipBike")));
     if (Array.isArray(r.alerts) && r.alerts.length) {
-      pictos.push(this._picto("⚠", r.alerts.map((a) => BkkLib.alertText(a, lang2)).join(" · "), "alert"));
+      pictos.push(this._alertPicto(r.alerts.map((a) => BkkLib.alertText(a, lang2)).join(" · ")));
     }
     if (r.booking) {
       const tip2 = r.reservationFreeSection ? `${t(lang2, "tipBooking")} · ${t(lang2, "tipBookingFreeSection")}` : t(lang2, "tipBooking");
@@ -13483,6 +13523,12 @@ var BKKHopCard = class extends HTMLElement {
     return (this._shownRows || [])[idx] || null;
   }
   _onRowClick(ev) {
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+    const summary = path.find((n) => n && n.tagName === "SUMMARY");
+    if (summary && summary.parentNode && summary.parentNode.classList.contains("alerts")) {
+      this._alertsOpen = !summary.parentNode.open;
+      return;
+    }
     const row = this._rowFromClick(ev);
     if (!row) return;
     ev.preventDefault();
@@ -14761,7 +14807,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       const desc = BkkLib.alertText(a, lang2, "desc");
       const tip = desc && desc !== head ? ` title="${esc2(desc)}"` : "";
       const text = a.url ? `<a href="${esc2(a.url)}" target="_blank" rel="noopener noreferrer">${esc2(head)}</a>` : esc2(head);
-      return `<li${tip}>⚠ ${text}</li>`;
+      return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/></svg><span>${text}</span></li>`;
     }).join("");
     return `<ul class="tl-alerts" aria-label="${esc2(t(lang2, "legAlerts", alerts.length))}">${items}</ul>`;
   }
@@ -15547,10 +15593,13 @@ ${this._stopPinCss()}
       .tl .tl-stop { font-weight: 700; overflow-wrap: anywhere; }
       .tl .tl-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
       .tl .tl-head { flex: 1 1 auto; min-width: 0; color: var(--secondary-text-color); }
-      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 3px 6px; border-radius: 3px;
+      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 4px 8px;
         font-size: 12px; line-height: 1.35;
         background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
-        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
+        border-radius: 8px; }
+      .tl .tl-alerts li { display: flex; align-items: flex-start; gap: 6px; }
+      .tl .tl-alert-icon { flex: none; width: 14px; height: 14px; margin-top: 1px;
+        fill: var(--warning-color, #e6a100); }
       .tl .tl-alerts a { color: inherit; }
       .tl .tl-min { font-weight: 700; font-size: 13px; }
       .tl .tl-off { font-size: 12px; color: var(--secondary-text-color); }

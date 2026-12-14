@@ -157,7 +157,11 @@ def test_an_answer_carries_the_alerts_of_its_trip_route_or_stops() -> None:
     ])
     hit = _answer(_cfg("trip"), loaded, trip_id="hkir_H6112_607-1", stops=["hkir_666065", "hkir_666060"])
     assert [a["id"] for a in hit["alerts"]] == ["trip", "stop"]
-    assert hit["alerts"][0] == {"id": "trip", "header": texts, "description": {}, "url": "", "start": 0, "end": 0}
+    assert hit["alerts"][0] == {
+        "id": "trip", "header": texts, "description": {}, "url": "", "start": 0, "end": 0, "trip": True,
+    }
+    # About a stop, not one trip alone: the card's banner shows it.
+    assert "trip" not in hit["alerts"][1]
 
 
 def test_a_trip_without_live_data_still_gets_its_stops_alerts() -> None:
