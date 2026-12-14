@@ -1044,6 +1044,32 @@ register({
     };
     return { destKey, destFold, destOpts };
   },
+  /* The lines (trip labels, upper case) whose timetable trips board at a
+     card's origin and then reach its destination (any day). */
+  gtfsPairRoutes(idx, stopId, dest, originName, opIx) {
+    const out = new Set();
+    const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx == null ? null : opIx);
+    if (!origin) return out;
+    const wanted = new Set(opIx == null
+      ? [origin.i]
+      : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || '' }, opIx));
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
+    const hasDest = !!(destKey || destFold);
+    const trips = idx.t || [];
+    for (let i = 0; i < trips.length; i++) {
+      const label = String(trips[i][1] || '').trim().toUpperCase();
+      if (!label || out.has(label)) continue;
+      const ps = trips[i][2] || [];
+      const first = ps.findIndex((p) => wanted.has(p));
+      if (first < 0) continue;
+      let hit = !hasDest;
+      for (let j = first + 1; !hit && j < ps.length; j++) {
+        hit = BkkLib.volanDestHit(idx.stops[ps[j]], destKey, destFold, destOpts);
+      }
+      if (hit) out.add(label);
+    }
+    return out;
+  },
   gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter) {
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx == null ? null : opIx);
     if (!origin) return [];

@@ -248,7 +248,13 @@ register({
      of its trip (else of its line within PLANNER_JOIN_SEC) for that row's
      trip id, map geometry and realtime descriptor. look: the card's colours
      and vehicle kind ({color, text, vehicle, rawType}). */
-  mergePlannerGtfs(plannerRows, gtfsRows, look, dest, limit, nowSec) {
+  /* lines: for a city card, the lines of its own timetable between its two
+     stops (gtfsPairRoutes); a planner departure on none of them and joined
+     to no timetable row is left out. The planner answers a stop's whole
+     station, so a Volán coach that stops only at a sibling pole across
+     town (5650 at Bátaszék's bus station for Kossuth utca 57.) would
+     otherwise be listed, its map drawn past both of the card's stops. */
+  mergePlannerGtfs(plannerRows, gtfsRows, look, dest, limit, nowSec, lines) {
     const free = (gtfsRows || []).slice();
     const used = new Set();
     const byTrip = new Map();
@@ -295,6 +301,7 @@ register({
         }));
         return;
       }
+      if (lines && !lines.has(label(p.route || p.train))) return;
       const kind = BkkLib.gtfsRouteKind(p.route_type, look.vehicle, look.rawType);
       out.push(Object.assign({
         tripId: 'mavplusz:' + String(p.trip_id || '') + ':' + String(p.date || ''),
@@ -328,7 +335,8 @@ register({
     const look = opts.city
       ? { color: '#0F6FC6', text: '#ffffff', vehicle: 'bus', rawType: 'BUS' }
       : { color: '#F9AB13', text: '#000000', vehicle: 'coach', rawType: 'COACH' };
-    const merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec);
+    const lines = opts.city ? BkkLib.gtfsPairRoutes(idx, opts.stopId, opts.dest, opts.originName, opIx) : null;
+    const merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec, lines);
     return merged.length ? merged : null;
   },
   /* A planner train's kind (ELVIRA's railKind), name and number from its

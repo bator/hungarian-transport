@@ -93,7 +93,8 @@ export async function rideGeometry(ride, src) {
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
   if (gtfsGeo && gtfsGeo.shape.length >= 2) {
-    return { shape: gtfsGeo.shape, approx: false, board, alight: await alightPoint(row, cfg, [gtfsGeo.dest], src) };
+    const alight = await alightPoint(row, cfg, [gtfsGeo.dest], src);
+    return { shape: BkkLib.shapeThroughStops(gtfsGeo.shape, [board, alight]), approx: false, board, alight };
   }
   const tripId = (row && row.tripId) || '';
   const canFutar = hasFutar && (
@@ -254,12 +255,12 @@ export async function rideGeometry(ride, src) {
     shape = [board, destPt];
     approx = true;
   }
-  return {
-    shape,
-    approx,
-    board: BkkLib.pinOnRoute(board, [futarHop && futarHop.board, motisBoardPt], shape),
-    alight: destPt && BkkLib.pinOnRoute(destPt, [futarHop && futarHop.alight, motisMap && motisMap.dest], shape),
-  };
+  const boardPin = BkkLib.pinOnRoute(board, [futarHop && futarHop.board, motisBoardPt], shape);
+  const alightPin = destPt && BkkLib.pinOnRoute(destPt, [futarHop && futarHop.alight, motisMap && motisMap.dest], shape);
+  /* A coach's or city bus's line (Transitous, coach_shape) reaches its
+     stop pins too, as the timetable's own shapes do above. */
+  if (!approx && BkkLib.rowRole(row) === 'gtfs') shape = BkkLib.shapeThroughStops(shape, [boardPin, alightPin]);
+  return { shape, approx, board: boardPin, alight: alightPin };
 }
 
 register({
