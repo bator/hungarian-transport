@@ -9750,6 +9750,7 @@ var ELVIRA_RETRY_MS = 3 * 6e4;
 var ELVIRA_FAIL_LIMIT = 3;
 var ELVIRA_FAIL_ROUND_MS = 15e3;
 var ELVIRA_DEST_NAME_MAX = 100;
+var ELVIRA_PAINT_GRACE_MS = 1500;
 function elviraSource(deps) {
   const st = {
     fails: 0,
@@ -9914,6 +9915,19 @@ async function runBoard(poll, src, knownElvira) {
     src.sensors(hass(), merged);
     show(phase, Object.assign({ rows: merged, filled: false, banner: "", loading: false }, changes));
   };
+  const keepPlannerLines = (list) => {
+    const prev = /* @__PURE__ */ new Map();
+    (shown().rows || []).forEach((row) => {
+      if (row && row.tripId && BkkLib.rowSource(row) === "mavplusz") prev.set(String(row.tripId), row);
+    });
+    if (!prev.size) return list;
+    return list.map((row) => {
+      const old = prev.get(String(row.tripId || ""));
+      const lab = old ? String(old.label || "").trim() : "";
+      if (!lab || lab === row.label || /^\d+$/.test(lab) || BkkLib.genericRailLabel(lab)) return row;
+      return Object.assign({}, row, { label: lab, railKind: old.railKind || row.railKind });
+    });
+  };
   const keepMavRows = (fresh) => {
     const cur = shown();
     if (cur.filled) return fresh;
@@ -10025,11 +10039,24 @@ async function runBoard(poll, src, knownElvira) {
     const planned = mavBoard ? await plannerP : null;
     if (!live()) return;
     if (planned && planned.length) {
-      elviraRows = planned.slice(0, cap);
-      publish();
-      const answer = await elviraP;
+      elviraRows = keepPlannerLines(planned.slice(0, cap));
+      let timer = null;
+      const early = await Promise.race([
+        elviraP,
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), ELVIRA_PAINT_GRACE_MS);
+        })
+      ]);
+      clearTimeout(timer);
       if (!live()) return;
-      if (!answer.error) elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+      if (early && !early.error) {
+        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, early.rows);
+      } else if (!early) {
+        publish();
+        const answer = await elviraP;
+        if (!live()) return;
+        if (!answer.error) elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+      }
     } else if (mavBoard) {
       const answer = await elviraP;
       if (!live()) return;
