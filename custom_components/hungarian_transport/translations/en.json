@@ -185,7 +185,7 @@
         },
         "system": {
           "name": "System",
-          "description": "molbubi (default), donkey (Donkey Republic), or the id (gbfs_...) of a GBFS system added by its URL."
+          "description": "molbubi (default), or the id (gbfs_...) of a GBFS system added by its URL. Donkey Republic is retired: no new sensor."
         }
       }
     }
@@ -217,6 +217,9 @@
     },
     "bubi_unknown_system": {
       "message": "No station system {system}: molbubi, donkey, or a GBFS system added by its URL that has a station sensor."
+    },
+    "bubi_system_retired": {
+      "message": "{system} is retired: no new station sensor is added for it. The sensors added before keep working."
     }
   },
   "options": {
@@ -742,7 +745,8 @@
         "not_loaded": "Hungarian transport is not loaded.",
         "already_configured": "This station already has a sensor.",
         "bubi_cannot_connect": "Could not read the Donkey Republic feed, so there is no station list to pick from. Try again later; the reason is in Home Assistant's log.",
-        "bubi_no_stations": "The Donkey Republic feed lists no stations now, so there is nothing to pick. The system may have stopped running."
+        "bubi_no_stations": "The Donkey Republic feed lists no stations now, so there is nothing to pick. The system may have stopped running.",
+        "system_retired": "Donkey Republic's Budapest feed lists no station since December 2026, so no new station can be added. Sensors added before keep working."
       }
     },
     "dott_vehicles": {
@@ -769,7 +773,8 @@
         "dott_cannot_connect": "Could not reach Dott's feed. Try again later."
       },
       "abort": {
-        "not_loaded": "Hungarian transport is not loaded."
+        "not_loaded": "Hungarian transport is not loaded.",
+        "system_retired": "Dott's Budapest feed answers \"region offline\" since December 2026, so no new sensor can be added. Add another free-floating feed by its URL instead. Sensors added before keep working."
       }
     },
     "gbfs_custom": {

@@ -29,7 +29,7 @@ import asyncio
 import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 import json
 import logging
 import math
@@ -149,6 +149,16 @@ def subentry_system(subentry_type: str, data: Mapping[str, Any]) -> System | Non
     return custom_system(url, str(data.get(CONF_SYSTEM_NAME) or ""), bool(data.get(CONF_STATION_ID)))
 
 
+def probe_client(hass: HomeAssistant, system: System) -> GbfsClient | None:
+    """A client of its own for trying a typed URL in the flow, kept
+    nowhere: a typo or an unreachable host leaves nothing behind (the
+    shared one is made by client_for once the URL works)."""
+    clients = hass.data.get(DOMAIN, {}).get(CLIENTS)
+    if clients is None:
+        return None
+    return GbfsClient(clients[MOLBUBI].session, system.discovery)
+
+
 def client_for(hass: HomeAssistant, system: System) -> GbfsClient | None:
     """The shared GbfsClient of a system (made for a feed added by URL on
     first use), None before the entry is set up."""
@@ -218,9 +228,14 @@ def _reported(value: Any) -> int | None:
     """last_reported: 2.3's POSIX seconds, or 3.0's RFC 3339 time."""
     if isinstance(value, str) and value:
         try:
-            return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError:
             return None
+        # RFC 3339 has an offset; a feed that leaves it out means UTC, not
+        # the Home Assistant host's own zone.
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        return int(when.timestamp())
     return _num(value)
 
 
@@ -235,7 +250,9 @@ def _host(url: str) -> str:
 def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
     """name -> https URL of a gbfs.json, its Hungarian feeds first, else
     the first language's. With host, only URLs on that host: the discovery
-    file does not choose whom the Home Assistant host asks."""
+    file does not choose whom the Home Assistant host asks. Each is held to
+    check_url as the typed one is (no user, password or port of its own),
+    so a feed cannot point at another service of the same host."""
     data = discovery.get("data") if isinstance(discovery, Mapping) else None
     if not isinstance(data, Mapping) or not data:
         raise GbfsError("no data in gbfs.json")
@@ -257,7 +274,7 @@ def feed_urls(discovery: Any, host: str | None = None) -> dict[str, str]:
             name, url = str(feed.get("name") or ""), str(feed.get("url") or "")
             if host is not None and _host(url) != host:
                 continue
-            if name and url.startswith("https://") and name not in out:
+            if name and check_url(url) is not None and name not in out:
                 out[name] = url
     if "vehicle_status" in out and "free_bike_status" not in out:
         out["free_bike_status"] = out["vehicle_status"]
@@ -322,7 +339,12 @@ def vehicles(status: Any, kinds: Mapping[str, str]) -> list[dict[str, Any]]:
     if not isinstance(rows, list):
         raise GbfsError("free_bike_status has no vehicles")
     out: list[dict[str, Any]] = []
-    for row in rows[:MAX_VEHICLES]:
+    # The cap counts the free vehicles kept, not the rows read: reserved,
+    # disabled and docked ones do not push free ones past it.
+    for row in rows:
+        if len(out) >= MAX_VEHICLES:
+            _LOGGER.debug("free_bike_status: more than %d free vehicles, the rest left out", MAX_VEHICLES)
+            break
         if not isinstance(row, Mapping) or row.get("is_reserved") or row.get("is_disabled") or row.get("station_id"):
             continue
         lat, lon = _coord(row.get("lat")), _coord(row.get("lon"))
@@ -337,11 +359,19 @@ def vehicles(status: Any, kinds: Mapping[str, str]) -> list[dict[str, Any]]:
 def near(rows: list[Mapping[str, Any]], lat: float, lon: float, radius: float) -> dict[str, Any]:
     """The vehicles within radius metres of (lat, lon): how many, of which
     kind, and the nearest (its distance and place)."""
-    found = sorted(
-        ((distance_m(lat, lon, row["lat"], row["lon"]), row) for row in rows),
-        key=lambda pair: pair[0],
-    )
-    found = [(d, row) for d, row in found if d <= radius]
+    # A box around the circle first (cheap), the distance only inside it,
+    # and only what is inside the circle sorted: a country's feed has
+    # thousands of vehicles, read on the event loop every minute.
+    dlat = radius / 111_320 + 1e-6
+    dlon = radius / (111_320 * max(math.cos(math.radians(lat)), 0.01)) + 1e-6
+    found = []
+    for row in rows:
+        if abs(row["lat"] - lat) > dlat or abs(row["lon"] - lon) > dlon:
+            continue
+        d = distance_m(lat, lon, row["lat"], row["lon"])
+        if d <= radius:
+            found.append((d, row))
+    found.sort(key=lambda pair: pair[0])
     out: dict[str, Any] = {
         "count": len(found),
         "scooters": sum(1 for _d, r in found if r["kind"] == "scooter"),
@@ -540,6 +570,12 @@ class GbfsClient:
     def _failed(self, err: GbfsError) -> None:
         self._failure = err
         self._failed_until = self._clock() + FAIL_HOLD
+
+    def forget_failure(self) -> None:
+        """The next call asks again (the flow trying the vehicle feed after
+        the station feed failed: another URL of the same discovery)."""
+        self._failure = None
+        self._failed_until = 0.0
 
     async def known(self) -> dict[str, dict[str, Any]]:
         """station_id -> its information (names, places)."""

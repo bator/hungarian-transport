@@ -7335,7 +7335,9 @@ register({
      "hkir:hkir_445031_1") is one of the card's origin stops (index ids:
      "pecs:27907", "volan-bataszek:hkir_445031"): the same stop, or one of
      a Volán stop's poles. A row without a stop, or a card without its
-     stops, counts as at the origin. */
+     stops, counts as at the origin. A row the service marks at_origin (its
+     stop is one it looked up as the card's, by id or name) is kept before
+     this is asked: Miskolc's planner ids are not the index's. */
   plannerAtOrigin(stop, origin) {
     const tail = (id) => {
       const s = String(id || "");
@@ -7377,7 +7379,7 @@ register({
       });
       BkkLib._plannerGeoTrips.set(vidx, byLabel);
     }
-    const bases = [-1, 0, 1].map((off) => BkkLib.volanDay(off).base);
+    const days = [-1, 0, 1].map((off) => BkkLib.volanDay(off));
     want.forEach((row) => {
       const sched = Number(row.sched);
       if (!Number.isFinite(sched)) return;
@@ -7388,8 +7390,9 @@ register({
         const mins = t2[3] || [];
         const o = ps.findIndex((p) => at.has(p));
         if (o < 0) continue;
-        const base = bases.find((b) => Math.abs(b + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC);
-        if (base === void 0) continue;
+        const day = days.find((d) => Math.abs(d.base + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC && BkkLib.volanServiceOk(vidx, t2[0], d.ymd, d.dow));
+        if (day === void 0) continue;
+        const base = day.base;
         let to = -1;
         for (let j = o + 1; j < ps.length && to < 0; j++) {
           if (BkkLib.volanDestHit(vidx.stops[ps[j]], destKey, destFold, destOpts)) to = j;
@@ -7461,7 +7464,7 @@ register({
         }));
         return;
       }
-      if (!BkkLib.plannerAtOrigin(p.stop, origin)) return;
+      if (p.at_origin !== true && !BkkLib.plannerAtOrigin(p.stop, origin)) return;
       const kind = BkkLib.gtfsRouteKind(p.route_type, look.vehicle, look.rawType);
       out.push(Object.assign({
         tripId: "mavplusz:" + String(p.trip_id || "") + ":" + String(p.date || ""),
@@ -7597,6 +7600,11 @@ register({
       const lab = String(best.label || "").trim();
       if (lab && !/^\d+$/.test(lab) && lab !== out.label) {
         out.label = lab;
+        out.color = "#4477aa";
+        out.text = "#ffffff";
+      } else if ((!lab || /^\d+$/.test(lab)) && out.plannerLabel != null && out.label !== out.plannerLabel) {
+        out.label = out.plannerLabel;
+        if (out.plannerRailKind) out.railKind = out.plannerRailKind;
         out.color = "#4477aa";
         out.text = "#ffffff";
       }
@@ -10152,15 +10160,21 @@ async function runBoard(poll, src, knownElvira) {
     const rows = list.map((row) => {
       const old = prev.get(String(row.tripId || ""));
       const oldLab = old ? String(old.label || "").trim() : "";
+      const carried = (label, railKind) => Object.assign({}, row, {
+        label,
+        railKind,
+        plannerLabel: row.label,
+        plannerRailKind: row.railKind
+      });
       if (old && branded(oldLab)) {
-        return oldLab === row.label ? row : Object.assign({}, row, { label: oldLab, railKind: old.railKind || row.railKind });
+        return oldLab === row.label ? row : carried(oldLab, old.railKind || row.railKind);
       }
       const memo = BkkLib.knownTrainLine(row.trainNumber);
       if (memo == null) {
         if (!old) known = false;
         return row;
       }
-      return memo && memo !== row.label ? Object.assign({}, row, { label: memo }) : row;
+      return memo && memo !== row.label ? carried(memo, row.railKind) : row;
     });
     return { rows, known };
   };
@@ -10736,17 +10750,20 @@ async function rideGeometry(ride, src) {
   }
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
-  if (row && row.plannerTrip && src.plannerTrip) {
+  const ownShape = !!(gtfsGeo && gtfsGeo.shape && gtfsGeo.shape.length >= 2);
+  if (row && row.plannerTrip && src.plannerTrip && !ownShape) {
     const planned = await src.plannerTrip(row.plannerTrip).catch(() => null);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
       if (board && near(board) && near(alight)) {
+        const cut = !BkkLib.keepsFullLineShape(row) && alight ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
+        const line = cut && cut.length >= 2 ? cut : planned.shape;
         return {
-          shape: planned.shape,
+          shape: line,
           approx: false,
-          board: BkkLib.snapPinToShape(board, planned.shape),
-          alight: alight && BkkLib.snapPinToShape(alight, planned.shape)
+          board: BkkLib.snapPinToShape(board, line),
+          alight: alight && BkkLib.snapPinToShape(alight, line)
         };
       }
     }
@@ -11211,9 +11228,10 @@ function stationLevel(st) {
   if (bikes <= 0) return "empty";
   return bikes < LOW_BIKES ? "low" : "ok";
 }
+var coord = (v) => v == null || v === "" || typeof v === "boolean" ? NaN : Number(v);
 function mappableStations(payload) {
   const rows = payload && Array.isArray(payload.stations) ? payload.stations : [];
-  return rows.filter((st) => st && st.id != null && Number.isFinite(Number(st.lat)) && Number.isFinite(Number(st.lon)) && Math.abs(Number(st.lat)) <= 90 && Math.abs(Number(st.lon)) <= 180);
+  return rows.filter((st) => st && st.id != null && Number.isFinite(coord(st.lat)) && Number.isFinite(coord(st.lon)) && Math.abs(coord(st.lat)) <= 90 && Math.abs(coord(st.lon)) <= 180);
 }
 var leafletPromise = null;
 function loadLeaflet() {
@@ -11236,6 +11254,8 @@ function loadLeaflet() {
   });
   leafletPromise.catch(() => {
     leafletPromise = null;
+    const el = document.getElementById("hungarian-transport-leaflet-js");
+    if (el && !isLeaflet(window.L)) el.remove();
   });
   return leafletPromise;
 }
@@ -11314,6 +11334,10 @@ var BubiMapCard = class extends HTMLElement {
     if (before !== JSON.stringify(this._config)) {
       this._fitted = false;
       if (this.shadowRoot) this.shadowRoot.innerHTML = "";
+      if (this._resize) {
+        this._resize.disconnect();
+        this._resize = null;
+      }
       if (this._map) {
         this._map.remove();
         this._map = null;
@@ -11461,7 +11485,9 @@ var BubiMapCard = class extends HTMLElement {
     this._map.on("zoomend moveend", () => this._drawMarkers());
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
     if (typeof ResizeObserver === "function") {
-      new ResizeObserver(() => this._map && this._map.invalidateSize()).observe(el);
+      if (this._resize) this._resize.disconnect();
+      this._resize = new ResizeObserver(() => this._map && this._map.invalidateSize());
+      this._resize.observe(el);
     }
     return this._map;
   }
@@ -11475,8 +11501,14 @@ var BubiMapCard = class extends HTMLElement {
       return;
     }
     this._loading = true;
+    const system = this._config.system;
+    let stale = false;
     try {
-      const res = await BkkLib.callServiceResponse(hass, "hungarian_transport", "bubi_stations", systemData(this._config.system));
+      const res = await BkkLib.callServiceResponse(hass, "hungarian_transport", "bubi_stations", systemData(system));
+      if (system !== this._config.system) {
+        stale = true;
+        return;
+      }
       const payload = BkkLib.servicePayload(res);
       rememberSystems(payload);
       if (payload && payload.error) {
@@ -11492,12 +11524,16 @@ var BubiMapCard = class extends HTMLElement {
         if (picked.size && !this._config.show_others) shown = rows.filter((st) => picked.has(String(st.id)));
         else if (this._config.only_configured) shown = rows.filter((st) => this._configured.has(String(st.id)));
         this._stations = new Map(shown.map((st) => [String(st.id), st]));
+        this._shownSystem = system;
       }
     } catch (_e) {
-      this._status = this._t("unavailable");
+      if (system !== this._config.system) stale = true;
+      else this._status = this._t("unavailable");
     } finally {
       this._loading = false;
+      if (stale) this._refresh();
     }
+    if (stale) return;
     this._paintStatus();
     if (!this._config.show_map) return;
     if (!this._map) {
@@ -11541,6 +11577,8 @@ var BubiMapCard = class extends HTMLElement {
   }
   async _add(id) {
     if (this._busy.has(id) || !this._hass) return;
+    const system = this._shownSystem;
+    if (system === void 0 || system !== this._config.system) return;
     this._busy.add(id);
     this._note.delete(id);
     this._repaintPopup(id);
@@ -11549,9 +11587,9 @@ var BubiMapCard = class extends HTMLElement {
         this._hass,
         "hungarian_transport",
         "bubi_add_station",
-        systemData(this._config.system, { station_id: id })
+        systemData(system, { station_id: id })
       );
-      this._configured.add(id);
+      if (system === this._config.system) this._configured.add(id);
     } catch (err) {
       this._note.set(id, `${this._t("failed")}: ${BkkLib.elviraErrText(err) || ""}`.replace(/: $/, ""));
     } finally {
@@ -12330,7 +12368,8 @@ var BKKHopCardEditor = class extends HTMLElement {
     }
     box.innerHTML = "";
     box.dataset.cur = signature;
-    MINUTES_AFTER_PRESETS.forEach((n) => {
+    const values = MINUTES_AFTER_PRESETS.includes(cur) ? MINUTES_AFTER_PRESETS : MINUTES_AFTER_PRESETS.concat([cur]).sort((x, y) => x - y);
+    values.forEach((n) => {
       const b = document.createElement("button");
       b.className = "chip" + (n === cur ? " on" : "");
       b.type = "button";
@@ -13383,6 +13422,8 @@ var BKKHopCard = class extends HTMLElement {
         background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.2); }
       .alerts .alert-head { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
         white-space: nowrap; }
+      /* One alert with nothing to open: its whole header shows, wrapped. */
+      .alerts .alert-one .alert-head { white-space: normal; overflow: visible; }
       .alerts .alert-count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 11px;
         font-weight: 600; line-height: 18px; color: var(--secondary-text-color);
         background: var(--secondary-background-color, rgba(127, 127, 127, 0.15)); }
@@ -13598,7 +13639,8 @@ var BKKHopCard = class extends HTMLElement {
     const label = esc2(t(lang2, "alertsLabel"));
     const icon = `<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
     const first = BkkLib.alertText(all[0], lang2);
-    const hasMore = all.length > 1 || BkkLib.alertText(all[0], lang2, "desc") || all[0].url;
+    const firstDesc = BkkLib.alertText(all[0], lang2, "desc");
+    const hasMore = all.length > 1 || firstDesc && firstDesc !== first || all[0].url;
     if (!hasMore) {
       return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}<span class="alert-head">${esc2(first)}</span></div></div>`;
     }
@@ -13656,7 +13698,11 @@ var BKKHopCard = class extends HTMLElement {
     if (r.wheelchair) pictos.push(this._picto("♿", t(lang2, "tipWheelchair")));
     if (r.bikesAllowed) pictos.push(this._picto("🚲", t(lang2, "tipBike")));
     if (Array.isArray(r.alerts) && r.alerts.length) {
-      pictos.push(this._alertPicto(r.alerts.map((a) => BkkLib.alertText(a, lang2)).join(" · ")));
+      pictos.push(this._alertPicto(r.alerts.map((a) => {
+        const head = BkkLib.alertText(a, lang2);
+        const desc = BkkLib.alertText(a, lang2, "desc");
+        return [head, desc && desc !== head ? desc : "", a.url || ""].filter(Boolean).join(" – ");
+      }).join(" · ")));
     }
     if (r.booking) {
       const tip2 = r.reservationFreeSection ? `${t(lang2, "tipBooking")} · ${t(lang2, "tipBookingFreeSection")}` : t(lang2, "tipBooking");

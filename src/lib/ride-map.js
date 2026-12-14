@@ -95,20 +95,26 @@ export async function rideGeometry(ride, src) {
      route: no network beyond one shape shard, and no guessing. */
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
-  /* A planner departure: the planner's own route of the trip
-     (planner_trip), when it passes both of the card's stops; else the
-     timetable's below. */
-  if (row && row.plannerTrip && src.plannerTrip) {
+  /* A planner departure the timetable has no route for (joined to no
+     timetable trip): the planner's own route of the trip (planner_trip),
+     when it passes both of the card's stops, cut to the ride as the
+     timetable's is; else the timetable's below. A joined row keeps its
+     timetable route and asks the planner nothing. */
+  const ownShape = !!(gtfsGeo && gtfsGeo.shape && gtfsGeo.shape.length >= 2);
+  if (row && row.plannerTrip && src.plannerTrip && !ownShape) {
     const planned = await src.plannerTrip(row.plannerTrip).catch(() => null);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
       if (board && near(board) && near(alight)) {
+        const cut = !BkkLib.keepsFullLineShape(row) && alight
+          ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
+        const line = cut && cut.length >= 2 ? cut : planned.shape;
         return {
-          shape: planned.shape,
+          shape: line,
           approx: false,
-          board: BkkLib.snapPinToShape(board, planned.shape),
-          alight: alight && BkkLib.snapPinToShape(alight, planned.shape),
+          board: BkkLib.snapPinToShape(board, line),
+          alight: alight && BkkLib.snapPinToShape(alight, line),
         };
       }
     }

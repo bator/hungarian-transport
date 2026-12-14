@@ -142,11 +142,14 @@ export function stationLevel(st) {
 }
 
 /* The stations of a bubi_stations answer that can go on the map. */
+/* A coordinate as a number; NaN for none (null, "", a boolean), which
+   Number() would take for 0 and put the pin in the Gulf of Guinea. */
+const coord = (v) => (v == null || v === '' || typeof v === 'boolean' ? NaN : Number(v));
 export function mappableStations(payload) {
   const rows = payload && Array.isArray(payload.stations) ? payload.stations : [];
   return rows.filter((st) => st && st.id != null
-    && Number.isFinite(Number(st.lat)) && Number.isFinite(Number(st.lon))
-    && Math.abs(Number(st.lat)) <= 90 && Math.abs(Number(st.lon)) <= 180);
+    && Number.isFinite(coord(st.lat)) && Number.isFinite(coord(st.lon))
+    && Math.abs(coord(st.lat)) <= 90 && Math.abs(coord(st.lon)) <= 180);
 }
 
 let leafletPromise = null;
@@ -169,7 +172,13 @@ function loadLeaflet() {
     script.onerror = reject;
     document.head.appendChild(script);
   });
-  leafletPromise.catch(() => { leafletPromise = null; });
+  /* A failed script goes too: one left in the page has fired its error
+     already, so the next try would wait on it forever. */
+  leafletPromise.catch(() => {
+    leafletPromise = null;
+    const el = document.getElementById('hungarian-transport-leaflet-js');
+    if (el && !isLeaflet(window.L)) el.remove();
+  });
   return leafletPromise;
 }
 
@@ -262,6 +271,10 @@ export class BubiMapCard extends HTMLElement {
     if (before !== JSON.stringify(this._config)) {
       this._fitted = false;
       if (this.shadowRoot) this.shadowRoot.innerHTML = '';
+      if (this._resize) {
+        this._resize.disconnect();
+        this._resize = null;
+      }
       if (this._map) {
         this._map.remove();
         this._map = null;
@@ -427,7 +440,10 @@ export class BubiMapCard extends HTMLElement {
     /* Laid out after the card is: Leaflet measured it at 0 × 0. */
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
     if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(() => this._map && this._map.invalidateSize()).observe(el);
+      /* One per map, gone with it (a settings change rebuilds the map). */
+      if (this._resize) this._resize.disconnect();
+      this._resize = new ResizeObserver(() => this._map && this._map.invalidateSize());
+      this._resize.observe(el);
     }
     return this._map;
   }
@@ -442,8 +458,16 @@ export class BubiMapCard extends HTMLElement {
       return;
     }
     this._loading = true;
+    /* The system asked: an answer for it is dropped once the card shows
+       another (the editor switched it meanwhile), and the new one asked. */
+    const system = this._config.system;
+    let stale = false;
     try {
-      const res = await BkkLib.callServiceResponse(hass, 'hungarian_transport', 'bubi_stations', systemData(this._config.system));
+      const res = await BkkLib.callServiceResponse(hass, 'hungarian_transport', 'bubi_stations', systemData(system));
+      if (system !== this._config.system) {
+        stale = true;
+        return;
+      }
       const payload = BkkLib.servicePayload(res);
       rememberSystems(payload);
       if (payload && payload.error) {
@@ -459,12 +483,16 @@ export class BubiMapCard extends HTMLElement {
         if (picked.size && !this._config.show_others) shown = rows.filter((st) => picked.has(String(st.id)));
         else if (this._config.only_configured) shown = rows.filter((st) => this._configured.has(String(st.id)));
         this._stations = new Map(shown.map((st) => [String(st.id), st]));
+        this._shownSystem = system;
       }
     } catch (_e) {
-      this._status = this._t('unavailable');
+      if (system !== this._config.system) stale = true;
+      else this._status = this._t('unavailable');
     } finally {
       this._loading = false;
+      if (stale) this._refresh();
     }
+    if (stale) return;
     this._paintStatus();
     if (!this._config.show_map) return;
     if (!this._map) {
@@ -512,14 +540,18 @@ export class BubiMapCard extends HTMLElement {
 
   async _add(id) {
     if (this._busy.has(id) || !this._hass) return;
+    /* The station is the one of the system the map shows: none while the
+       card waits for another system's stations. */
+    const system = this._shownSystem;
+    if (system === undefined || system !== this._config.system) return;
     this._busy.add(id);
     this._note.delete(id);
     this._repaintPopup(id);
     try {
       await BkkLib.callServiceResponse(
-        this._hass, 'hungarian_transport', 'bubi_add_station', systemData(this._config.system, { station_id: id }),
+        this._hass, 'hungarian_transport', 'bubi_add_station', systemData(system, { station_id: id }),
       );
-      this._configured.add(id);
+      if (system === this._config.system) this._configured.add(id);
     } catch (err) {
       this._note.set(id, `${this._t('failed')}: ${BkkLib.elviraErrText(err) || ''}`.replace(/: $/, ''));
     } finally {

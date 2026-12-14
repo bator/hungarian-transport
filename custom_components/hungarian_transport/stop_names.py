@@ -30,9 +30,11 @@ CITY_INDEX = "city-index.json.gz"
 MAV_INDEX = "mav-index.json.gz"
 # An index far larger than any release ships is not read for a list.
 MAX_INDEX_BYTES = 48 * 1024 * 1024
-# A list this long is cut: the frontend's combo box filters as one types,
-# but every option travels with the form.
-MAX_NAMES = 20000
+# A list longer than this is not offered (the free text field stays):
+# the frontend's combo box filters as one types, but every option travels
+# with the form. Cut alphabetically, it would silently lack the stops late
+# in the alphabet (Zalaegerszeg). Well above the Volán network's names.
+MAX_NAMES = 40000
 
 
 def index_for(feed: str, city_operators: frozenset[str] | None = None) -> tuple[str, str | None] | None:
@@ -69,7 +71,12 @@ def _names_of(index: Any, operator: str | None, file: str) -> list[str]:
         key = fold(text)
         if key and key not in seen:
             seen[key] = text
-    return [seen[k] for k in sorted(seen)][:MAX_NAMES]
+    if len(seen) > MAX_NAMES:
+        _LOGGER.warning(
+            "%s has %d stop names, over the %d a list takes: the stop is typed in", file, len(seen), MAX_NAMES
+        )
+        return []
+    return [seen[k] for k in sorted(seen)]
 
 
 def _operators(index: Any) -> frozenset[str]:
@@ -113,12 +120,16 @@ class StopNames:
                 self._city_ops = None
                 for key in [k for k in self._names if k[0] == CITY_INDEX]:
                     del self._names[key]
-            if self._city_ops is None and city_stamp is not None:
-                index, stamp = self._read(CITY_INDEX)
-                self._city_ops = _operators(index)
-                self._stamps[CITY_INDEX] = stamp
-                del index
-            where = index_for(feed, self._city_ops if self._city_ops is not None else frozenset())
+            # The Volán and rail lists need no city index: one that cannot
+            # be read leaves them as they are.
+            where = index_for(feed, frozenset())
+            if where is None:
+                if self._city_ops is None and city_stamp is not None:
+                    index, stamp = self._read(CITY_INDEX)
+                    self._city_ops = _operators(index)
+                    self._stamps[CITY_INDEX] = stamp
+                    del index
+                where = index_for(feed, self._city_ops if self._city_ops is not None else frozenset())
             if where is None:
                 return []
             file, operator = where
