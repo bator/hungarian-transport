@@ -1799,6 +1799,7 @@ var I18N = {
     cardTitle: "Hungarian transport",
     helyiLabel: "Helyi",
     destLoading: "Elérhető célok betöltése...",
+    stopTypeHint: "Írj be legalább két betűt a település vagy a megálló nevéből.",
     destEmptySuggest: (list) => "Nincs közvetlen járat erre a célra. Elérhető célok: " + list + ".",
     tipPlatform: (p) => `Vágány ${p}`,
     tipStand: (p) => `Megállóhely ${p}`,
@@ -2025,6 +2026,7 @@ var I18N = {
     cardTitle: "Hungarian transport",
     helyiLabel: "Local",
     destLoading: "Loading reachable destinations...",
+    stopTypeHint: "Type at least two letters of the town or the stop.",
     destEmptySuggest: (list) => "No direct service to that destination. Reachable destinations: " + list + ".",
     tipPlatform: (p) => `Platform ${p}`,
     tipStand: (p) => `Stop ${p}`,
@@ -6549,17 +6551,21 @@ register({
     });
     return Array.from(best.values()).map((row) => row.stop);
   },
-  async citySearchStops(ix, q, city) {
+  async citySearchStops(ix, q, city, limit) {
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsSearchStops(idx, q, BkkLib.opIx(idx, city));
+    return BkkLib.gtfsSearchStops(idx, q, BkkLib.opIx(idx, city), limit);
   },
-  gtfsSearchStops(idx, q, opIx) {
+  /* An empty query lists one city's every stop (the editor shows them on
+     focus, so nobody has to know a name first); the national pool needs a
+     query. */
+  gtfsSearchStops(idx, q, opIx, limit) {
     const f = BkkLib.fold(q);
-    if (!f) return [];
-    const pool = opIx == null || opIx < 0 ? idx.stops : BkkLib.cityStops(idx, opIx);
-    const hits = pool.filter((s) => s.fold.indexOf(f) >= 0);
+    const city = !(opIx == null || opIx < 0);
+    if (!f && !city) return [];
+    const pool = city ? BkkLib.cityStops(idx, opIx) : idx.stops;
+    const hits = f ? pool.filter((s) => s.fold.indexOf(f) >= 0) : pool.slice();
     hits.sort((a, b) => {
       const ah = BkkLib.isCoachStationFold(a.fold) ? 0 : 1;
       const bh = BkkLib.isCoachStationFold(b.fold) ? 0 : 1;
@@ -6569,7 +6575,7 @@ register({
       if (as !== bs) return as - bs;
       return a.name.localeCompare(b.name, "hu");
     });
-    return hits.slice(0, 20).map((s) => BkkLib.gtfsHit(idx, s, { label: s.name, type: "BUS" }));
+    return hits.slice(0, limit || 20).map((s) => BkkLib.gtfsHit(idx, s, { label: s.name, type: "BUS" }));
   },
   async volanReachableDests(ix, stop) {
     needIndexes(ix);
@@ -7611,6 +7617,7 @@ function routePatternStore(deps) {
 
 // src/lib/departures.js
 var BOARD_CAP_ROWS = 55;
+var CITY_LIST_MAX = 1500;
 var FUTAR_LASTING_ERRORS = /* @__PURE__ */ new Set([
   "errNoApiKey",
   "futar_auth",
@@ -7694,11 +7701,14 @@ register({
       }
     }
     if (mode === "helyi") {
+      const limit = q ? 20 : CITY_LIST_MAX;
       try {
-        (await BkkLib.citySearchStops(ix, q, city)).forEach((s) => byId.set(s.id, s));
+        (await BkkLib.citySearchStops(ix, q, city, limit)).forEach((s) => byId.set(s.id, s));
       } catch (_e) {
       }
-      return BkkLib.groupStops(Array.from(byId.values())).slice(0, 20);
+      const grouped = BkkLib.groupStops(Array.from(byId.values()));
+      if (!q) grouped.sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, "hu"));
+      return grouped.slice(0, limit);
     }
     if (BkkLib.hasFutar(apiKey)) {
       const queries = [q].concat(BkkLib.aliasQueries(q));
@@ -11920,7 +11930,7 @@ var BKKHopCardEditor = class extends HTMLElement {
           padding: 10px 8px; cursor: pointer;
         }
         .card-config .hit:hover { background: var(--secondary-background-color); }
-        .card-config .list { max-height: 200px; overflow: auto; }
+        .card-config .list { max-height: 280px; overflow: auto; }
         .card-config .picked { font-weight: 600; margin-top: 6px; }
         .card-config .err { color: var(--error-color, #e66); font-size: 12px; margin-top: 8px; }
         .card-config .switch {
@@ -12066,6 +12076,15 @@ var BKKHopCardEditor = class extends HTMLElement {
     this._el("dq").addEventListener("input", () => {
       clearTimeout(this._destTimer);
       this._destTimer = setTimeout(() => this._search(this._el("dq").value.trim(), "dest"), 280);
+    });
+    this._el("q").addEventListener("focus", () => {
+      const q = this._el("q");
+      if (this._mode() === "helyi" && this._config.city) {
+        if (q.value) q.select();
+        this._search("", "origin");
+        return;
+      }
+      this._search(q.value.trim(), "origin");
     });
     this._el("dq").addEventListener("focus", () => {
       this._search(this._el("dq").value.trim(), "dest");
@@ -12457,8 +12476,9 @@ var BKKHopCardEditor = class extends HTMLElement {
       return;
     }
     const seq = this._stopSearch.bump();
-    if (!q || q.length < 2) {
-      box.innerHTML = "";
+    const wholeCity = this._mode() === "helyi" && !!this._config.city;
+    if (!wholeCity && (!q || q.length < 2)) {
+      box.innerHTML = '<span class="hint">' + BkkLib.esc(t(this._lang(), "stopTypeHint")) + "</span>";
       return;
     }
     try {

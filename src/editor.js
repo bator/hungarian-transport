@@ -263,7 +263,7 @@ export class BKKHopCardEditor extends HTMLElement {
           padding: 10px 8px; cursor: pointer;
         }
         .card-config .hit:hover { background: var(--secondary-background-color); }
-        .card-config .list { max-height: 200px; overflow: auto; }
+        .card-config .list { max-height: 280px; overflow: auto; }
         .card-config .picked { font-weight: 600; margin-top: 6px; }
         .card-config .err { color: var(--error-color, #e66); font-size: 12px; margin-top: 8px; }
         .card-config .switch {
@@ -409,6 +409,18 @@ export class BKKHopCardEditor extends HTMLElement {
     this._el('dq').addEventListener('input', () => {
       clearTimeout(this._destTimer);
       this._destTimer = setTimeout(() => this._search(this._el('dq').value.trim(), 'dest'), 280);
+    });
+    /* The list opens on focus: a city's every stop, or how to search. */
+    this._el('q').addEventListener('focus', () => {
+      const q = this._el('q');
+      /* A local card starts from the whole list; the picked name stays
+         selected, so typing replaces it as a filter. */
+      if (this._mode() === 'helyi' && this._config.city) {
+        if (q.value) q.select();
+        this._search('', 'origin');
+        return;
+      }
+      this._search(q.value.trim(), 'origin');
     });
     this._el('dq').addEventListener('focus', () => {
       this._search(this._el('dq').value.trim(), 'dest');
@@ -826,10 +838,13 @@ export class BKKHopCardEditor extends HTMLElement {
       this._paintDestHits(q);
       return;
     }
-    /* A cleared or too short query also cancels the search still running. */
+    /* A cleared or too short query also cancels the search still running.
+       A local card lists its city's stops without one; the national
+       networks are too big for that, so they say what to type. */
     const seq = this._stopSearch.bump();
-    if (!q || q.length < 2) {
-      box.innerHTML = '';
+    const wholeCity = this._mode() === 'helyi' && !!this._config.city;
+    if (!wholeCity && (!q || q.length < 2)) {
+      box.innerHTML = '<span class="hint">' + BkkLib.esc(t(this._lang(), 'stopTypeHint')) + '</span>';
       return;
     }
     try {

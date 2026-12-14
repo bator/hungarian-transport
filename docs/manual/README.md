@@ -374,8 +374,8 @@ The editor fields, from top to bottom:
 | **Line badges beside the title** | A switch under the name: shows the board's lines as badges next to the card title. Off by default. |
 | **MÁV / Volán / Local** | The mode. None ticked means Budapest BKK. Only one can be on. |
 | **City** | Only in Local mode: which city's network. |
-| **Origin stop** | Search box, with shortcut chips for the main hubs. |
-| **Destination stop** | Only stops that a vehicle from the origin actually reaches. |
+| **Origin stop** | Search box, with shortcut chips for the main hubs. In Local mode a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
+| **Destination stop** | Only stops that a vehicle from the origin actually reaches. A click lists them all; typing filters them. |
 | **Look-ahead (minutes)** | How far ahead to list departures: pick a preset chip (30 to 480 minutes), default 180. In YAML any value from 15 to 480 works. |
 
 ### 4.2 The BKK key in the editor

@@ -8,6 +8,8 @@ import { routePatternStore } from '../lib/route-patterns.js';
 /* FUTÁR cuts a busy board off at about 60 rows; a few under that, ending
    well before the horizon, is taken as cut off too. */
 const BOARD_CAP_ROWS = 55;
+/* The editor lists a whole city on focus; the largest networks stay under this. */
+const CITY_LIST_MAX = 1500;
 /* FUTÁR failures that another try would only repeat (lib/futar.js): no
    access, a refused key, or a request the integration did not send. */
 const FUTAR_LASTING_ERRORS = new Set([
@@ -87,10 +89,14 @@ register({
       } catch (_e) { /* city index optional */ }
     }
     if (mode === 'helyi') {
+      /* No query: the city's whole stop list, for the editor's focus. */
+      const limit = q ? 20 : CITY_LIST_MAX;
       try {
-        (await BkkLib.citySearchStops(ix, q, city)).forEach((s) => byId.set(s.id, s));
+        (await BkkLib.citySearchStops(ix, q, city, limit)).forEach((s) => byId.set(s.id, s));
       } catch (_e) { /* GTFS index optional */ }
-      return BkkLib.groupStops(Array.from(byId.values())).slice(0, 20);
+      const grouped = BkkLib.groupStops(Array.from(byId.values()));
+      if (!q) grouped.sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, 'hu'));
+      return grouped.slice(0, limit);
     }
     if (BkkLib.hasFutar(apiKey)) {
       const queries = [q].concat(BkkLib.aliasQueries(q));

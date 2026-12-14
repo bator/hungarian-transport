@@ -397,8 +397,8 @@ A szerkesztő mezői fentről lefelé:
 | **Járatjelvények a cím mellett** | Kapcsoló a Név alatt: a kártya címe mellé kiteszi a táblán szereplő járatok jelvényeit. Alapból kikapcsolva. |
 | **MÁV / Volán / Helyi** | Az üzemmód. Ha egyik sincs bepipálva, budapesti BKK. Egyszerre csak egy lehet bekapcsolva. |
 | **Város** | Csak Helyi módban: melyik város hálózata. |
-| **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. |
-| **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. |
+| **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
+| **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. Egy kattintásra mind megjelenik, gépeléssel szűrhető. |
 | **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz egy gyorsgombbal (30–480 perc), alapból 180. YAML-ben bármely érték 15 és 480 között megadható. |
 
 ### 4.2 A BKK kulcs a szerkesztőben
