@@ -40,6 +40,13 @@ FEEDS: tuple[str, ...] = (
     "kiskunhalas",
     "varpalota",
     "kecskemet-kisvasut",
+    "oroshaza",
+    "urom",
+    "budapest-siklo",
+    "dunakeszi-komp",
+    "szentendre-rev",
+    "balaton-komp",
+    "budapest-villamos-kiallas",
 )
 TZ = ZoneInfo("Europe/Budapest")
 INDEX_NAME = "city-index.json.gz"

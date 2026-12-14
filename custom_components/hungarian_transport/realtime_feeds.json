@@ -1136,6 +1136,17 @@
     "trip",
     "train"
    ]
+  },
+  "budapest-villamos-kiallas": {
+   "sources": [
+    {
+     "trip_updates": "https://gy-mate.hu/gtfs/rt/hu_bkv_depot-trips/TripUpdates.pb",
+     "prefix": ""
+    }
+   ],
+   "match": [
+    "trip"
+   ]
   }
  }
 }

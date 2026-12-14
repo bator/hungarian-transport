@@ -71,14 +71,15 @@ exit 2
 def rel(tag: str, created: str, published: str | None = None) -> dict:
     return {
         "tagName": tag,
-        "isPrerelease": "-rev." in tag,
+        "isPrerelease": "-rev." in tag or "-rc." in tag,
         "createdAt": created,
         "publishedAt": published or created,
     }
 
 
 def run(releases: list[dict], event: str = "workflow_dispatch", bump: str = "rev", ref_type: str = "branch",
-        ref_name: str = "main", fail: bool = False, bare: str = "", notes: str = "all") -> tuple[int, dict, str]:
+        ref_name: str = "main", fail: bool = False, bare: str = "", notes: str = "all",
+        extra_notes: dict[str, str] | None = None) -> tuple[int, dict, str]:
     """Run the step; releases are in gh's own order (createdAt, newest first).
     notes: the docs/releases/<version>.md files in the checkout: "all" writes
     one for every version a stable dispatch could resolve to, its first
@@ -95,6 +96,9 @@ def run(releases: list[dict], event: str = "workflow_dispatch", bump: str = "rev
                         named = f"{major}.{minor}.{patch if notes == 'all' else patch - 1}"
                         (tmpdir / "docs" / "releases" / f"{major}.{minor}.{patch}.md").write_text(
                             f"Hungarian transport {named}. Includes fresh Volán and city GTFS indexes.\n\nnotes\n")
+        for version, first in (extra_notes or {}).items():
+            (tmpdir / "docs" / "releases").mkdir(parents=True, exist_ok=True)
+            (tmpdir / "docs" / "releases" / f"{version}.md").write_text(f"{first}\n\nnotes\n")
         bindir = tmpdir / "bin"
         bindir.mkdir()
         for name, body in (("gh", GH_STUB), ("git", GIT_STUB)):
@@ -202,9 +206,23 @@ check("a bare tag on the resolved version stops the run", code != 0 and "tag" no
 for bad in ("v1.10", "v1.9.16-beta.1", "v1.9.16-rev.", "1.9.16", "v1.9.16\nv2.0.0"):
     code, o, log = run(tie, event="push", ref_type="tag", ref_name=bad)
     check(f"a pushed tag {bad!r} that is not vX.Y.Z(-rev.N) stops the run before any output",
-          code != 0 and o == {} and "is not vX.Y.Z or vX.Y.Z-rev.N" in log, f"{code} {o} {log}")
+          code != 0 and o == {} and "is not vX.Y.Z, vX.Y.Z-rev.N or vX.Y.Z-rc.N" in log, f"{code} {o} {log}")
 code, o, log = run(tie, event="push", ref_type="tag", ref_name="v1.9.17-rev.2")
 check("a pushed -rev.N tag passes the tag check", code == 0 and o.get("tag") == "v1.9.17-rev.2", f"{code} {o} {log}")
+code, o, log = run(tie, event="push", ref_type="tag", ref_name="v1.10.0-rc.1")
+check("a pushed -rc.N tag passes the tag check", code == 0 and o.get("tag") == "v1.10.0-rc.1", f"{code} {o} {log}")
+
+# rc: a pre-release of the next minor, with its own notes; an open rc series continues.
+rc_notes = {"1.10.0-rc.1": "# v1.10.0-rc.1 (Test Pre-release)", "1.10.0-rc.3": "# v1.10.0-rc.3 (Test Pre-release)"}
+code, o, log = run(tie, bump="rc", extra_notes=rc_notes)
+check("rc dispatch: the next minor's first release candidate", code == 0 and o.get("tag") == "v1.10.0-rc.1",
+      f"{code} {o} {log}")
+code, o, log = run([rel("v1.10.0-rc.2", "2026-10-22T10:00:00Z")] + tie, bump="rc", extra_notes=rc_notes)
+check("rc dispatch continues the open rc series", code == 0 and o.get("tag") == "v1.10.0-rc.3", f"{code} {o} {log}")
+code, o, log = run(tie, bump="rc")
+check("rc dispatch without notes for its version fails early", code != 0 and "No release notes" in log
+      and not o.get("tag"), f"{code} {o} {log}")
+
 code, o, log = run([rel("v1.9.16-rev.1", T)])
 check("no stable release: nothing to release", code == 0 and o.get("tag") == "" and o.get("create") == "false",
       f"{code} {o} {log}")

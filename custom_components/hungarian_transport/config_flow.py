@@ -396,9 +396,8 @@ class HungarianTransportOptionsFlow(config_entries.OptionsFlow):
         )
 
 
-def _departure_schema(values: Mapping[str, Any]) -> vol.Schema:
-    """A next departure sensor's form: the operator, the stops as
-    mavplusz.hu names them, the look-ahead and the lines to keep."""
+def _feed_schema(values: Mapping[str, Any]) -> vol.Schema:
+    """A next departure sensor's first form: the operator."""
     return vol.Schema(
         {
             vol.Required(departure.CONF_FEED, default=values.get(departure.CONF_FEED, "volan")): SelectSelector(
@@ -408,12 +407,37 @@ def _departure_schema(values: Mapping[str, Any]) -> vol.Schema:
                     translation_key=departure.FEED_SELECTOR,
                 )
             ),
+        }
+    )
+
+
+def _stop_selector(names: list[str]) -> Any:
+    """A searchable list of the operator's stops (a name typed in by hand
+    is taken too), or the free text field when there is no list."""
+    if not names:
+        return TextSelector()
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[SelectOptionDict(value=n, label=n) for n in names],
+            mode=SelectSelectorMode.DROPDOWN,
+            custom_value=True,
+        )
+    )
+
+
+def _departure_schema(values: Mapping[str, Any], names: list[str] | None = None) -> vol.Schema:
+    """A next departure sensor's second form: the stops (picked from the
+    operator's list, or as mavplusz.hu names them), the look-ahead and the
+    lines to keep."""
+    names = names or []
+    return vol.Schema(
+        {
             vol.Required(
                 departure.CONF_ORIGIN, description={"suggested_value": values.get(departure.CONF_ORIGIN)}
-            ): TextSelector(),
+            ): _stop_selector(names),
             vol.Optional(
                 departure.CONF_DESTINATION, description={"suggested_value": values.get(departure.CONF_DESTINATION)}
-            ): TextSelector(),
+            ): _stop_selector(names),
             vol.Optional(
                 departure.CONF_MINUTES_AFTER,
                 default=values.get(departure.CONF_MINUTES_AFTER, departure.DEFAULT_MINUTES_AFTER),
@@ -463,15 +487,41 @@ def _departure_key(data: Mapping[str, Any]) -> str:
     )
 
 
+def _bubi_selector(entry: config_entries.ConfigEntry, known: Mapping[str, Mapping[str, Any]]) -> Any:
+    """MOL Bubi's stations as a searchable list (the value is the station
+    id, the label its name), those with a sensor already left out; a name or
+    id typed in by hand is taken too. The free text field when the feed
+    could not be read."""
+    if not known:
+        return TextSelector()
+    taken = {
+        sub.data.get(bubi.CONF_STATION_ID)
+        for sub in entry.subentries.values()
+        if sub.subentry_type == bubi.SUBENTRY_BUBI
+    }
+    rows = sorted(
+        ((str(st.get("name") or sid), sid) for sid, st in known.items() if sid not in taken),
+        key=lambda row: (planner_board.fold(row[0]), row[1]),
+    )
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[SelectOptionDict(value=sid, label=label) for label, sid in rows],
+            mode=SelectSelectorMode.DROPDOWN,
+            custom_value=True,
+        )
+    )
+
+
 if ConfigSubentryFlow is not None:
 
     class DepartureSubentryFlow(ConfigSubentryFlow):
-        """Add a next departure sensor: its stops are checked with
-        mavplusz.hu (with FUTÁR for BKK) before it is saved."""
+        """Add a next departure sensor: the operator first, then its stops
+        (picked from the operator's stop list where the indexes have one),
+        checked with mavplusz.hu (with FUTÁR for BKK) before it is saved."""
 
-        async def async_step_user(
-            self, user_input: dict[str, Any] | None = None
-        ) -> SubentryFlowResult:
+        _feed: str = ""
+
+        def _not_ready(self) -> SubentryFlowResult | None:
             entry = self._get_entry()
             domain_data = self.hass.data.get(DOMAIN, {})
             if domain_data.get(departure.PLANNER) is None or entry.state is not config_entries.ConfigEntryState.LOADED:
@@ -480,15 +530,47 @@ if ConfigSubentryFlow is not None:
             timetable = domain_data.get(departure.TIMETABLE) is not None
             if not bkk and not timetable and not bool(entry.options.get(CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ)):
                 return self.async_abort(reason="mavplusz_off")
+            return None
+
+        async def async_step_user(
+            self, user_input: dict[str, Any] | None = None
+        ) -> SubentryFlowResult:
+            if (stop := self._not_ready()) is not None:
+                return stop
             errors: dict[str, str] = {}
             values: dict[str, Any] = {}
             if user_input is not None:
-                data = _clean_departure(user_input)
+                feed = str(user_input.get(departure.CONF_FEED) or "")
+                values = {departure.CONF_FEED: feed}
+                if feed not in departure.FEED_OPTIONS:
+                    errors[departure.CONF_FEED] = "unknown_feed"
+                else:
+                    _board, why = departure.source(self.hass, self._get_entry(), feed)
+                    if why == "not_loaded":
+                        return self.async_abort(reason="not_loaded")
+                    if why:
+                        # BKK without a FUTÁR key, another operator with
+                        # mavplusz.hu off: the form stays for another one.
+                        errors[departure.CONF_FEED] = why
+                    else:
+                        self._feed = feed
+                        return await self.async_step_stops()
+            return self.async_show_form(step_id="user", data_schema=_feed_schema(values), errors=errors)
+
+        async def async_step_stops(
+            self, user_input: dict[str, Any] | None = None
+        ) -> SubentryFlowResult:
+            if (stop := self._not_ready()) is not None:
+                return stop
+            entry = self._get_entry()
+            feed = self._feed
+            errors: dict[str, str] = {}
+            values: dict[str, Any] = {}
+            if user_input is not None:
+                data = _clean_departure({**user_input, departure.CONF_FEED: feed})
                 values = {**data, departure.CONF_ROUTES: ", ".join(data.get(departure.CONF_ROUTES, ()))}
                 key = _departure_key(data)
-                if data[departure.CONF_FEED] not in departure.FEED_OPTIONS:
-                    errors[departure.CONF_FEED] = "unknown_feed"
-                elif not data[departure.CONF_ORIGIN]:
+                if not data[departure.CONF_ORIGIN]:
                     errors[departure.CONF_ORIGIN] = "stop_not_found"
                 elif planner_board.fold(data[departure.CONF_ORIGIN]) == planner_board.fold(
                     data.get(departure.CONF_DESTINATION)
@@ -500,14 +582,13 @@ if ConfigSubentryFlow is not None:
                 ):
                     return self.async_abort(reason="already_configured")
                 else:
-                    is_bkk = data[departure.CONF_FEED] == departure.FEED_BKK
-                    board, why = departure.source(self.hass, entry, data[departure.CONF_FEED])
+                    is_bkk = feed == departure.FEED_BKK
+                    board, why = departure.source(self.hass, entry, feed)
                     answer = await departure.async_board(board, data) if board is not None else {}
                     error = answer.get("error")
                     if why:
-                        # BKK without a FUTÁR key, another operator with
-                        # mavplusz.hu off: the form stays for another one.
-                        errors[departure.CONF_FEED] = why
+                        # The option changed while the form was open.
+                        errors["base"] = why
                     elif error == PLANNER_NO_STOP:
                         field = (
                             departure.CONF_DESTINATION
@@ -521,15 +602,18 @@ if ConfigSubentryFlow is not None:
                         errors["base"] = "futar_cannot_connect" if is_bkk else "cannot_connect"
                     else:
                         return self.async_create_entry(title=departure.title(data), data=data, unique_id=key)
+            names_source = self.hass.data.get(DOMAIN, {}).get(departure.STOP_NAMES)
+            names = await names_source.names(feed) if names_source is not None else []
             return self.async_show_form(
-                step_id="user",
-                data_schema=_departure_schema(values),
+                step_id="stops",
+                data_schema=_departure_schema(values, names),
                 errors=errors,
             )
 
     class BubiSubentryFlow(ConfigSubentryFlow):
-        """Add a MOL Bubi station sensor (bubi.py): the station is looked up
-        in MOL Bubi's feed by name or id before it is saved."""
+        """Add a MOL Bubi station sensor (bubi.py): the station is picked
+        from MOL Bubi's own station list (read from its feed when the form
+        opens), or typed in by name or id and looked up there."""
 
         async def async_step_user(
             self, user_input: dict[str, Any] | None = None
@@ -540,33 +624,37 @@ if ConfigSubentryFlow is not None:
                 return self.async_abort(reason="not_loaded")
             errors: dict[str, str] = {}
             name = ""
-            if user_input is not None:
+            known: dict[str, dict[str, Any]] = {}
+            try:
+                known = await client.known()
+            except bubi.GbfsError:
+                errors["base"] = "bubi_cannot_connect"
+            if user_input is not None and known:
                 name = " ".join(str(user_input.get(bubi.CONF_STATION) or "").split())
-                try:
-                    known = await client.known()
-                except bubi.GbfsError:
-                    errors["base"] = "bubi_cannot_connect"
+                sid = bubi.find_station(known, name)
+                if sid is None:
+                    errors[bubi.CONF_STATION] = "bubi_station_not_found"
+                elif any(
+                    sub.subentry_type == bubi.SUBENTRY_BUBI and sub.data.get(bubi.CONF_STATION_ID) == sid
+                    for sub in entry.subentries.values()
+                ):
+                    return self.async_abort(reason="already_configured")
                 else:
-                    sid = bubi.find_station(known, name)
-                    if sid is None:
-                        errors[bubi.CONF_STATION] = "bubi_station_not_found"
-                    elif any(
-                        sub.subentry_type == bubi.SUBENTRY_BUBI and sub.data.get(bubi.CONF_STATION_ID) == sid
-                        for sub in entry.subentries.values()
-                    ):
-                        return self.async_abort(reason="already_configured")
-                    else:
-                        title = known[sid].get("name") or sid
-                        return self.async_create_entry(
-                            title=f"MOL Bubi {title}",
-                            data={bubi.CONF_STATION: title, bubi.CONF_STATION_ID: sid},
-                            unique_id=f"bubi|{sid}",
-                        )
+                    title = known[sid].get("name") or sid
+                    return self.async_create_entry(
+                        title=f"MOL Bubi {title}",
+                        data={bubi.CONF_STATION: title, bubi.CONF_STATION_ID: sid},
+                        unique_id=f"bubi|{sid}",
+                    )
+            elif user_input is not None:
+                name = " ".join(str(user_input.get(bubi.CONF_STATION) or "").split())
             return self.async_show_form(
                 step_id="user",
                 data_schema=vol.Schema(
                     {
-                        vol.Required(bubi.CONF_STATION, description={"suggested_value": name or None}): TextSelector(),
+                        vol.Required(
+                            bubi.CONF_STATION, description={"suggested_value": name or None}
+                        ): _bubi_selector(entry, known),
                     }
                 ),
                 errors=errors,

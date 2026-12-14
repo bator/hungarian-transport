@@ -88,9 +88,12 @@ MAX_FEED_AHEAD_DAYS = 400
 # filename (Kaposvár), a CAPTCHA (Kiskunhalas), a login (Kecskemét KeKo, DKV),
 # no host any more (dombovar.ptke.hu stopped resolving in November 2026), or
 # until a keyed URL is in .env.
-# gy-mate.hu: Máté Gyöngyösi's hand-made feeds (CC BY 4.0) of the Budavári
-# Sikló, the Zugliget Libegő, two Danube ferries and the Üröm minibus; the
-# first three run from frequencies.txt (load_parts expands it).
+# gy-mate.hu: Máté Gyöngyösi's feeds (CC BY 4.0,
+# https://github.com/gy-mate/gtfs-feeds, every Hungarian one of it) of the
+# Budavári Sikló, the Zugliget Libegő, the Dunakeszi, Szentendre and Tihany
+# ferries, the Üröm minibus, Dombóvár's buses and BKV's tram depot trips;
+# the funicular, chairlift and ferries run from frequencies.txt (load_parts
+# expands it). Their S3 bucket, which gy-mate.hu serves, is the mirror.
 # Bahart: official NAP URL via BAHART_GTFS_URL; Transitland / Mobility Database
 # as catalog fallback; menetbrand if neither is set.
 # "insecure": the publisher still serves plain http. HTTPS is tried first;
@@ -406,9 +409,16 @@ CITY_FEEDS = [
         "file": "paks.zip",
     },
     {
+        # Inter Tan-Ker runs the town's buses since 1 October 2026; Máté
+        # Gyöngyösi's feed has its timetable (same stop ids as PTKE's).
+        # menetbrand still serves PTKE's last zip: the fallback.
         "id": "dombovar",
-        "name": "Dombóvár — PTKE",
-        "url": "https://gtfs.menetbrand.com/download/dombovar/",
+        "name": "Dombóvár — Inter Tan-Ker",
+        "url": "https://gy-mate.hu/gtfs/gtfs_hu_dombovar.zip",
+        "mirrors": [
+            "https://gtfs-gy-mate.s3.amazonaws.com/gtfs_hu_dombovar.zip",
+            "https://gtfs.menetbrand.com/download/dombovar/",
+        ],
         "file": "dombovar.zip",
     },
     {
@@ -508,6 +518,25 @@ CITY_FEEDS = [
         "name": "Szentendre — Pásztor rév",
         "url": "https://gy-mate.hu/gtfs/gtfs_hu_pasztor-ferry.zip",
         "file": "szentendre-rev.zip",
+    },
+    {
+        # The Szántód–Tihany ferry: Bahart's own zip (bahart above) has only
+        # its ships.
+        "id": "balaton-komp",
+        "name": "Balaton — Tihanyi komp",
+        "url": "https://gy-mate.hu/gtfs/gtfs_hu_bahart-ferry.zip",
+        "mirrors": ["https://gtfs-gy-mate.s3.amazonaws.com/gtfs_hu_bahart-ferry.zip"],
+        "file": "balaton-komp.zip",
+    },
+    {
+        # BKV's passenger-carrying tram pull-outs and pull-ins, which BKK's
+        # feed (and FUTÁR's boards) leave out; rebuilt hourly from BKV's
+        # depot run plans, about three weeks ahead.
+        "id": "budapest-villamos-kiallas",
+        "name": "Budapest — BKV villamos be- és kiállások",
+        "url": "https://gy-mate.hu/gtfs/gtfs_hu_bkv_depot-trips.zip",
+        "mirrors": ["https://gtfs-gy-mate.s3.amazonaws.com/gtfs_hu_bkv_depot-trips.zip"],
+        "file": "budapest-villamos-kiallas.zip",
     },
 ]
 
