@@ -33,6 +33,17 @@ const TEXT = {
     unavailable: 'MOL Bubi’s feed cannot be read now.',
     noService: 'Update Hungarian transport: this version has no MOL Bubi stations action.',
     summary: (n, b) => `${n} stations, ${b} bikes`,
+    noStations: 'Pick stations in the card editor, or leave the list empty to show every station.',
+    cluster: (n, b) => `${n} stations, ${b} bikes: zoom in`,
+    edTitle: 'Title',
+    edStations: 'Stations (empty: every station)',
+    edOthers: 'Show the other stations on the map too',
+    edMap: 'Show the map',
+    edList: 'Show the list of the picked stations',
+    edHeight: 'Map height (px)',
+    edRefresh: 'Refresh (seconds)',
+    edCluster: 'Group nearby stations when zoomed out',
+    edLoading: 'Loading MOL Bubi’s stations…',
   },
   hu: {
     title: 'MOL Bubi állomások',
@@ -50,6 +61,17 @@ const TEXT = {
     unavailable: 'A MOL Bubi adatfolyama most nem olvasható.',
     noService: 'Frissítsd a Hungarian transportot: ebben a verzióban nincs MOL Bubi állomás művelet.',
     summary: (n, b) => `${n} állomás, ${b} bringa`,
+    noStations: 'Válassz állomásokat a kártya szerkesztőjében, vagy hagyd üresen a listát, és minden állomás látszik.',
+    cluster: (n, b) => `${n} állomás, ${b} bringa: nagyíts rá`,
+    edTitle: 'Cím',
+    edStations: 'Állomások (üres: az összes)',
+    edOthers: 'A többi állomás is látsszon a térképen',
+    edMap: 'Térkép mutatása',
+    edList: 'A kiválasztott állomások listája',
+    edHeight: 'Térkép magassága (px)',
+    edRefresh: 'Frissítés (másodperc)',
+    edCluster: 'Közeli állomások csoportosítása kicsinyítve',
+    edLoading: 'A MOL Bubi állomások betöltése…',
   },
 };
 
@@ -105,39 +127,105 @@ function loadLeaflet() {
   return leafletPromise;
 }
 
+/* A card config as the card uses it: every option checked, defaults
+   filled in. `stations`: the picked station ids (empty: every station). */
+export function normalizeBubiConfig(config) {
+  const cfg = config && typeof config === 'object' ? config : {};
+  const height = Number(cfg.height);
+  const refresh = Number(cfg.refresh);
+  const stations = Array.isArray(cfg.stations)
+    ? [...new Set(cfg.stations.map((v) => String(v == null ? '' : v).trim()).filter(Boolean))]
+    : [];
+  return {
+    title: typeof cfg.title === 'string' && cfg.title.trim() ? cfg.title : null,
+    stations,
+    show_others: cfg.show_others === true,
+    show_map: cfg.show_map !== false,
+    show_list: cfg.show_list !== false,
+    cluster: cfg.cluster !== false,
+    height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : 420,
+    refresh: Number.isFinite(refresh) && refresh >= MIN_REFRESH_S ? Math.round(refresh) : BUBI_REFRESH_S,
+    /* Before the station picker: only the stations with a sensor. */
+    only_configured: cfg.only_configured === true,
+  };
+}
+
+/* Stations close on screen as one group: [{lat, lon, items}]. `toPx`
+   projects a station to screen pixels; `cell`: the group's size in px. */
+export function clusterStations(rows, toPx, cell) {
+  const cells = new Map();
+  for (const st of rows) {
+    const p = toPx(st);
+    const key = `${Math.floor(p.x / cell)}:${Math.floor(p.y / cell)}`;
+    let c = cells.get(key);
+    if (!c) {
+      c = { items: [] };
+      cells.set(key, c);
+    }
+    c.items.push(st);
+  }
+  return [...cells.values()].map((c) => ({
+    lat: c.items.reduce((a, st) => a + Number(st.lat), 0) / c.items.length,
+    lon: c.items.reduce((a, st) => a + Number(st.lon), 0) / c.items.length,
+    items: c.items,
+  }));
+}
+
+/* Zoomed in this far, every station has its own pin. */
+const CLUSTER_UNTIL_ZOOM = 15;
+const CLUSTER_PX = 44;
+
+function bikesOf(st) {
+  return Number.isFinite(Number(st.bikes)) ? Number(st.bikes) : 0;
+}
+
 export class BubiMapCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
-    this._config = {};
+    this._config = normalizeBubiConfig({});
     this._hass = null;
     this._map = null;
-    this._markers = new Map();
+    this._layer = null;
+    this._all = new Map();
     this._stations = new Map();
     this._configured = new Set();
     this._timer = null;
     this._fitted = false;
     this._loading = false;
+    this._loaded = false;
     this._status = '';
     this._busy = new Set();
     this._note = new Map();
+    this._open = null;
   }
 
   static getStubConfig() {
-    return {};
+    return { stations: [] };
+  }
+
+  static getConfigElement() {
+    return document.createElement(BUBI_EDITOR_TAG);
   }
 
   setConfig(config) {
-    const cfg = config && typeof config === 'object' ? config : {};
-    const height = Number(cfg.height);
-    const refresh = Number(cfg.refresh);
-    this._config = {
-      title: typeof cfg.title === 'string' ? cfg.title : null,
-      height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : 420,
-      refresh: Number.isFinite(refresh) && refresh >= MIN_REFRESH_S ? Math.round(refresh) : BUBI_REFRESH_S,
-      only_configured: cfg.only_configured === true,
-    };
+    const before = JSON.stringify(this._config);
+    this._config = normalizeBubiConfig(config);
+    if (before !== JSON.stringify(this._config)) {
+      this._fitted = false;
+      if (this.shadowRoot) this.shadowRoot.innerHTML = '';
+      if (this._map) {
+        this._map.remove();
+        this._map = null;
+        this._layer = null;
+      }
+      if (this._timer) {
+        clearInterval(this._timer);
+        this._timer = null;
+      }
+    }
     this._render();
+    if (this._hass && this.isConnected) this._start();
   }
 
   set hass(hass) {
@@ -150,11 +238,14 @@ export class BubiMapCard extends HTMLElement {
   }
 
   getCardSize() {
-    return Math.ceil(this._config.height / 50) + 1;
+    const list = this._config.show_list ? Math.ceil(this._config.stations.length / 2) : 0;
+    return (this._config.show_map ? Math.ceil(this._config.height / 50) : 0) + list + 1;
   }
 
   getGridOptions() {
-    return { columns: 12, min_columns: 6, rows: Math.ceil(this._config.height / 56) + 1, min_rows: 4 };
+    const rows = (this._config.show_map ? Math.ceil(this._config.height / 56) : 0)
+      + (this._config.show_list ? this._config.stations.length : 0) + 1;
+    return { columns: 12, min_columns: 4, rows: Math.max(2, rows), min_rows: 2 };
   }
 
   connectedCallback() {
@@ -171,13 +262,12 @@ export class BubiMapCard extends HTMLElement {
   }
 
   _render() {
-    if (!this.shadowRoot) return;
-    if (this.shadowRoot.querySelector('.bubi-map')) {
-      this.shadowRoot.querySelector('.bubi-map').style.height = `${this._config.height}px`;
+    if (!this.shadowRoot || this.shadowRoot.querySelector('ha-card')) {
       this._paintStatus();
       return;
     }
     const css = new URL('leaflet/leaflet.css', ASSET_BASE).href;
+    const map = this._config.show_map ? '<div class="bubi-map"></div>' : '';
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="${esc(css)}">
       <style>
@@ -185,12 +275,22 @@ export class BubiMapCard extends HTMLElement {
         .bubi-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:12px 16px 8px}
         .bubi-title{font-size:1.15em;font-weight:600}
         .bubi-sum{color:var(--secondary-text-color);font-size:.9em}
-        .bubi-msg{padding:0 16px 8px;color:var(--error-color,#c62828);font-size:.9em}
+        .bubi-msg{padding:0 16px 8px;color:var(--secondary-text-color);font-size:.9em}
         .bubi-msg:empty{display:none}
         .bubi-map{width:100%;height:${this._config.height}px}
+        .bubi-list{padding:4px 8px 8px}
+        .bubi-list:empty{display:none}
+        .bubi-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;cursor:pointer}
+        .bubi-row:hover{background:var(--secondary-background-color)}
+        .bubi-row .bubi-pin{flex:none}
+        .bubi-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .bubi-row-num{color:var(--secondary-text-color);font-size:.92em;white-space:nowrap}
         .bubi-pin{width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font:700 12px/1 sans-serif;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45)}
         .bubi-ok{background:#2e7d32}.bubi-low{background:#ef8f00}.bubi-empty{background:#c62828}.bubi-off{background:#757575}
         .bubi-mine{border-color:#1565c0;border-width:3px}
+        .bubi-picked{width:32px;height:32px;border-color:#ffd600;border-width:3px;font-size:13px}
+        .bubi-group{border-radius:50%;background:rgba(21,101,192,.88);color:#fff;border:2px solid #fff;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px/1.05 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+        .bubi-group small{font-weight:400;font-size:10px;opacity:.9}
         .bubi-pop{font:13px/1.45 var(--paper-font-body1_-_font-family,sans-serif);min-width:170px}
         .bubi-pop b{font-size:14px}
         .bubi-pop .bubi-warn{color:#c62828}
@@ -200,42 +300,80 @@ export class BubiMapCard extends HTMLElement {
       <ha-card>
         <div class="bubi-head"><span class="bubi-title"></span><span class="bubi-sum"></span></div>
         <div class="bubi-msg"></div>
-        <div class="bubi-map"></div>
+        ${map}
+        <div class="bubi-list"></div>
       </ha-card>`;
+    this.shadowRoot.querySelector('.bubi-list').addEventListener('click', (ev) => {
+      const row = ev.target && ev.target.closest ? ev.target.closest('[data-id]') : null;
+      if (row) this._focus(row.getAttribute('data-id'));
+    });
     this._paintStatus();
+  }
+
+  _picked() {
+    return this._config.stations;
   }
 
   _paintStatus() {
     const root = this.shadowRoot;
     if (!root || !root.querySelector('.bubi-title')) return;
     root.querySelector('.bubi-title').textContent = this._config.title || (this._hass ? this._t('title') : TEXT.en.title);
-    root.querySelector('.bubi-msg').textContent = this._status;
-    const shown = [...this._stations.values()];
-    const bikes = shown.reduce((n, st) => n + (Number.isFinite(Number(st.bikes)) ? Number(st.bikes) : 0), 0);
+    let msg = this._status;
+    if (!msg && this._loaded && this._picked().length && !this._picked().some((id) => this._all.has(id))) {
+      msg = this._t('noStations');
+    }
+    root.querySelector('.bubi-msg').textContent = msg;
+    const shown = this._picked().length ? this._picked().map((id) => this._all.get(id)).filter(Boolean) : [...this._stations.values()];
+    const bikes = shown.reduce((n, st) => n + bikesOf(st), 0);
     root.querySelector('.bubi-sum').textContent = shown.length && this._hass ? this._t('summary')(shown.length, bikes) : '';
+    this._paintList();
+  }
+
+  _paintList() {
+    const el = this.shadowRoot && this.shadowRoot.querySelector('.bubi-list');
+    if (!el) return;
+    if (!this._config.show_list || !this._picked().length || !this._hass) {
+      el.innerHTML = '';
+      return;
+    }
+    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : '–');
+    el.innerHTML = this._picked().map((id) => {
+      const st = this._all.get(id);
+      if (!st) return '';
+      const eb = st.ebikes != null ? ` · ⚡ ${num(st.ebikes)}` : '';
+      return `<div class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}`
+        + `<span class="bubi-row-name">${esc(st.name || id)}</span>`
+        + `<span class="bubi-row-num">🚲 ${num(st.bikes)}${eb} · 🅿️ ${num(st.docks)}</span></div>`;
+    }).join('');
   }
 
   async _start() {
     if (this._timer || !this._hass) return;
     this._timer = setInterval(() => this._refresh(), this._config.refresh * 1000);
-    try {
-      const L = await loadLeaflet();
-      this._ensureMap(L);
-    } catch (_e) {
-      /* No Leaflet (offline for a moment): the next refresh tries again. */
+    if (this._config.show_map) {
+      try {
+        this._ensureMap(await loadLeaflet());
+      } catch (_e) {
+        /* No Leaflet (offline for a moment): the next refresh tries again. */
+      }
     }
     this._refresh();
   }
 
   _ensureMap(L) {
-    if (this._map) return this._map;
+    if (this._map || !this._config.show_map) return this._map;
     const el = this.shadowRoot.querySelector('.bubi-map');
     if (!el) return null;
     this._L = L;
     this._map = L.map(el, { scrollWheelZoom: false }).setView(CENTER, 12);
     addMapTiles(L, this._map, this._hass);
+    this._layer = L.layerGroup().addTo(this._map);
+    this._map.on('zoomend moveend', () => this._drawMarkers());
     /* Laid out after the card is: Leaflet measured it at 0 × 0. */
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => this._map && this._map.invalidateSize()).observe(el);
+    }
     return this._map;
   }
 
@@ -256,10 +394,15 @@ export class BubiMapCard extends HTMLElement {
         this._status = this._t('unavailable');
       } else {
         this._status = '';
+        this._loaded = true;
         this._configured = new Set((payload.configured || []).map(String));
-        let rows = mappableStations(payload);
-        if (this._config.only_configured) rows = rows.filter((st) => this._configured.has(String(st.id)));
-        this._stations = new Map(rows.map((st) => [String(st.id), st]));
+        const rows = mappableStations(payload);
+        this._all = new Map(rows.map((st) => [String(st.id), st]));
+        let shown = rows;
+        const picked = new Set(this._picked());
+        if (picked.size && !this._config.show_others) shown = rows.filter((st) => picked.has(String(st.id)));
+        else if (this._config.only_configured) shown = rows.filter((st) => this._configured.has(String(st.id)));
+        this._stations = new Map(shown.map((st) => [String(st.id), st]));
       }
     } catch (_e) {
       this._status = this._t('unavailable');
@@ -267,6 +410,7 @@ export class BubiMapCard extends HTMLElement {
       this._loading = false;
     }
     this._paintStatus();
+    if (!this._config.show_map) return;
     if (!this._map) {
       try {
         this._ensureMap(await loadLeaflet());
@@ -277,10 +421,12 @@ export class BubiMapCard extends HTMLElement {
     this._drawMarkers();
   }
 
-  _pinHtml(st) {
-    const mine = this._configured.has(String(st.id)) ? ' bubi-mine' : '';
+  _pinHtml(st, onMap = true) {
+    const id = String(st.id);
+    const mine = this._configured.has(id) ? ' bubi-mine' : '';
+    const picked = onMap && this._config.show_others && this._picked().includes(id) ? ' bubi-picked' : '';
     const bikes = Number.isFinite(Number(st.bikes)) ? String(st.bikes) : '–';
-    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}">${esc(bikes)}</div>`;
+    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}">${esc(bikes)}</div>`;
   }
 
   _popupHtml(st) {
@@ -302,19 +448,17 @@ export class BubiMapCard extends HTMLElement {
     return `<div class="bubi-pop">${lines.join('<br>')}</div>`;
   }
 
-  _bindPopup(marker, id) {
-    marker.on('popupopen', (ev) => {
-      const el = ev.popup && ev.popup.getElement && ev.popup.getElement();
-      const btn = el && el.querySelector('button[data-add]');
-      if (btn) btn.addEventListener('click', () => this._add(id, marker));
-    });
+  _wirePopup(popup, id) {
+    const el = popup && popup.getElement && popup.getElement();
+    const btn = el && el.querySelector('button[data-add]');
+    if (btn) btn.addEventListener('click', () => this._add(id));
   }
 
-  async _add(id, marker) {
+  async _add(id) {
     if (this._busy.has(id) || !this._hass) return;
     this._busy.add(id);
     this._note.delete(id);
-    marker.setPopupContent(this._popupHtml(this._stations.get(id)));
+    this._repaintPopup(id);
     try {
       await BkkLib.callServiceResponse(this._hass, 'hungarian_transport', 'bubi_add_station', { station_id: id });
       this._configured.add(id);
@@ -323,51 +467,199 @@ export class BubiMapCard extends HTMLElement {
     } finally {
       this._busy.delete(id);
     }
-    const st = this._stations.get(id);
-    if (st) {
-      marker.setIcon(this._icon(st));
-      marker.setPopupContent(this._popupHtml(st));
-      if (marker.isPopupOpen && marker.isPopupOpen()) {
-        const el = marker.getPopup().getElement();
-        const btn = el && el.querySelector('button[data-add]');
-        if (btn) btn.addEventListener('click', () => this._add(id, marker));
-      }
-    }
+    this._repaintPopup(id);
+    this._drawMarkers();
   }
 
-  _icon(st) {
-    return this._L.divIcon({ className: '', html: this._pinHtml(st), iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
+  _repaintPopup(id) {
+    const open = this._open;
+    const st = this._all.get(id);
+    if (!open || open.id !== id || !st) return;
+    open.popup.setContent(this._popupHtml(st));
+    this._wirePopup(open.popup, id);
+  }
+
+  /* Opens a station's popup (a list row, or a pin). */
+  _focus(id) {
+    const st = this._all.get(String(id));
+    const L = this._L;
+    if (!st || !this._map || !L) return;
+    const ll = [Number(st.lat), Number(st.lon)];
+    this._map.setView(ll, Math.max(this._map.getZoom(), CLUSTER_UNTIL_ZOOM + 1));
+    const popup = L.popup({ offset: [0, -12] }).setLatLng(ll).setContent(this._popupHtml(st));
+    popup.openOn(this._map);
+    this._open = { id: String(id), popup };
+    this._wirePopup(popup, String(id));
+    this._map.once('popupclose', () => { if (this._open && this._open.popup === popup) this._open = null; });
   }
 
   _drawMarkers() {
     const L = this._L;
     const map = this._map;
-    if (!L || !map) return;
-    for (const [id, marker] of this._markers) {
-      if (!this._stations.has(id)) {
-        map.removeLayer(marker);
-        this._markers.delete(id);
-      }
-    }
-    for (const [id, st] of this._stations) {
-      const ll = [Number(st.lat), Number(st.lon)];
-      let marker = this._markers.get(id);
-      if (!marker) {
-        marker = L.marker(ll, { icon: this._icon(st), title: String(st.name || id) });
-        marker.bindPopup(this._popupHtml(st));
-        this._bindPopup(marker, id);
-        marker.addTo(map);
-        this._markers.set(id, marker);
-      } else {
-        marker.setLatLng(ll);
-        marker.setIcon(this._icon(st));
-        if (!(marker.isPopupOpen && marker.isPopupOpen())) marker.setPopupContent(this._popupHtml(st));
-      }
-    }
-    if (!this._fitted && this._stations.size) {
-      const pts = [...this._stations.values()].map((st) => [Number(st.lat), Number(st.lon)]);
-      map.fitBounds(L.latLngBounds(pts), { padding: [20, 20], maxZoom: 16 });
+    if (!L || !map || !this._layer) return;
+    const rows = [...this._stations.values()];
+    if (!this._fitted && rows.length) {
+      /* The picked stations when there are any, else all shown. */
+      const own = this._picked().map((id) => this._all.get(id)).filter(Boolean);
+      const pts = (own.length ? own : rows).map((st) => [Number(st.lat), Number(st.lon)]);
       this._fitted = true;
+      map.fitBounds(L.latLngBounds(pts), { padding: [24, 24], maxZoom: 16 });
     }
+    this._layer.clearLayers();
+    const picked = new Set(this._picked());
+    const groupable = this._config.cluster && map.getZoom() < CLUSTER_UNTIL_ZOOM;
+    /* Picked stations keep their own pins, never grouped. */
+    const loose = groupable ? rows.filter((st) => !picked.has(String(st.id))) : [];
+    const single = groupable ? rows.filter((st) => picked.has(String(st.id))) : rows;
+    const groups = groupable
+      ? clusterStations(loose, (st) => map.latLngToLayerPoint([Number(st.lat), Number(st.lon)]), CLUSTER_PX)
+      : [];
+    for (const g of groups) {
+      if (g.items.length === 1) {
+        single.push(g.items[0]);
+        continue;
+      }
+      const bikes = g.items.reduce((n, st) => n + bikesOf(st), 0);
+      const size = Math.min(52, 30 + Math.round(Math.sqrt(g.items.length) * 3));
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="bubi-group" style="width:${size}px;height:${size}px">${bikes}<small>${g.items.length}</small></div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+      });
+      const m = L.marker([g.lat, g.lon], { icon, title: this._t('cluster')(g.items.length, bikes) });
+      m.on('click', () => {
+        map.fitBounds(L.latLngBounds(g.items.map((st) => [Number(st.lat), Number(st.lon)])), { padding: [30, 30], maxZoom: CLUSTER_UNTIL_ZOOM + 1 });
+      });
+      m.addTo(this._layer);
+    }
+    for (const st of single) {
+      const id = String(st.id);
+      const big = st && this._config.show_others && picked.has(id);
+      const px = big ? 32 : 28;
+      const icon = L.divIcon({ className: '', html: this._pinHtml(st), iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
+      const m = L.marker([Number(st.lat), Number(st.lon)], { icon, title: String(st.name || id), zIndexOffset: big ? 500 : 0 });
+      m.on('click', () => this._focus(id));
+      m.addTo(this._layer);
+    }
+  }
+}
+
+export const BUBI_EDITOR_TAG = 'hungarian-transport-bubi-card-editor';
+
+/* The card's visual editor: Home Assistant's own form, the stations from
+   the bubi_stations action (searchable, several at once). */
+export class BubiMapCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this._config = {};
+    this._hass = null;
+    this._options = null;
+    this._asked = false;
+  }
+
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    this._paint();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._asked) {
+      this._asked = true;
+      this._loadOptions();
+    }
+    if (this._form) this._form.hass = hass;
+  }
+
+  _t(key) {
+    return TEXT[lang(this._hass)][key];
+  }
+
+  async _loadOptions() {
+    try {
+      const res = await BkkLib.callServiceResponse(this._hass, 'hungarian_transport', 'bubi_stations', {});
+      const rows = mappableStations(BkkLib.servicePayload(res));
+      this._options = rows
+        .map((st) => ({ value: String(st.id), label: String(st.name || st.id) }))
+        .sort((a, b) => a.label.localeCompare(b.label, 'hu'));
+    } catch (_e) {
+      this._options = [];
+    }
+    this._paint();
+  }
+
+  _schema() {
+    const picked = (this._config.stations || []).map(String);
+    const known = new Set((this._options || []).map((o) => o.value));
+    /* A picked station the feed no longer lists stays removable. */
+    const options = [...(this._options || []), ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
+    return [
+      { name: 'title', selector: { text: {} } },
+      { name: 'stations', selector: { select: { multiple: true, mode: 'dropdown', options, sort: false } } },
+      {
+        type: 'grid',
+        name: '',
+        schema: [
+          { name: 'show_map', selector: { boolean: {} } },
+          { name: 'show_list', selector: { boolean: {} } },
+          { name: 'show_others', selector: { boolean: {} } },
+          { name: 'cluster', selector: { boolean: {} } },
+        ],
+      },
+      {
+        type: 'grid',
+        name: '',
+        schema: [
+          { name: 'height', selector: { number: { min: 200, max: 1200, step: 10, mode: 'box', unit_of_measurement: 'px' } } },
+          { name: 'refresh', selector: { number: { min: MIN_REFRESH_S, max: 3600, step: 5, mode: 'box', unit_of_measurement: 's' } } },
+        ],
+      },
+    ];
+  }
+
+  _paint() {
+    if (!this._hass) return;
+    if (this._options === null) {
+      this.textContent = this._t('edLoading');
+      return;
+    }
+    if (!this._form) {
+      this.textContent = '';
+      this._form = document.createElement('ha-form');
+      this._form.computeLabel = (s) => ({
+        title: this._t('edTitle'),
+        stations: this._t('edStations'),
+        show_others: this._t('edOthers'),
+        show_map: this._t('edMap'),
+        show_list: this._t('edList'),
+        cluster: this._t('edCluster'),
+        height: this._t('edHeight'),
+        refresh: this._t('edRefresh'),
+      })[s.name] || s.name;
+      this._form.addEventListener('value-changed', (ev) => {
+        const value = { ...this._config, ...(ev.detail && ev.detail.value) };
+        for (const key of Object.keys(value)) {
+          if (value[key] === '' || value[key] == null) delete value[key];
+        }
+        if (Array.isArray(value.stations) && !value.stations.length) delete value.stations;
+        this._config = value;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: value }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._form);
+    }
+    const cfg = normalizeBubiConfig(this._config);
+    this._form.hass = this._hass;
+    this._form.schema = this._schema();
+    this._form.data = {
+      title: this._config.title || '',
+      stations: cfg.stations,
+      show_others: cfg.show_others,
+      show_map: cfg.show_map,
+      show_list: cfg.show_list,
+      cluster: cfg.cluster,
+      height: cfg.height,
+      refresh: cfg.refresh,
+    };
   }
 }

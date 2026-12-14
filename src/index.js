@@ -20,7 +20,7 @@ import './lib/board.js';
 import './lib/journey-plan.js';
 import './lib/ride-map.js';
 import { BKK_PLANNER_TAG, BKK_PLANNER_TAG_ALIAS, CARD_VERSION } from './config.js';
-import { BUBI_CARD_TAG, BubiMapCard } from './bubi-card.js';
+import { BUBI_CARD_TAG, BUBI_EDITOR_TAG, BubiMapCard, BubiMapCardEditor } from './bubi-card.js';
 import { BKKHopCardEditor } from './editor.js';
 import { BKKHopCard } from './hop-card.js';
 import { BkkLib } from './lib/core.js';
@@ -42,6 +42,7 @@ const ELEMENTS = [
   [BKK_HOP_TAG_ALIAS, class extends BKKHopCard {}],
   [BKK_PLANNER_TAG, BKKPlannerCard],
   [BKK_PLANNER_TAG_ALIAS, class extends BKKPlannerCard {}],
+  [BUBI_EDITOR_TAG, BubiMapCardEditor],
   [BUBI_CARD_TAG, BubiMapCard],
 ];
 
