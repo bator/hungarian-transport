@@ -688,7 +688,9 @@
       },
       "abort": {
         "not_loaded": "Hungarian transport is not loaded.",
-        "already_configured": "This station already has a sensor."
+        "already_configured": "This station already has a sensor.",
+        "bubi_cannot_connect": "Could not read the MOL Bubi feed, so there is no station list to pick from. Try again later; the reason is in Home Assistant's log.",
+        "bubi_no_stations": "The MOL Bubi feed lists no stations now, so there is nothing to pick. The system may have stopped running."
       }
     },
     "donkey_station": {
@@ -724,7 +726,9 @@
       },
       "abort": {
         "not_loaded": "Hungarian transport is not loaded.",
-        "already_configured": "This station already has a sensor."
+        "already_configured": "This station already has a sensor.",
+        "bubi_cannot_connect": "Could not read the Donkey Republic feed, so there is no station list to pick from. Try again later; the reason is in Home Assistant's log.",
+        "bubi_no_stations": "The Donkey Republic feed lists no stations now, so there is nothing to pick. The system may have stopped running."
       }
     },
     "dott_vehicles": {
@@ -815,7 +819,9 @@
       },
       "abort": {
         "not_loaded": "Hungarian transport is not loaded.",
-        "already_configured": "This station already has a sensor."
+        "already_configured": "This station already has a sensor.",
+        "bubi_cannot_connect": "Could not read the system's feed, so there is no station list to pick from. Try again later; the reason is in Home Assistant's log.",
+        "bubi_no_stations": "The system's feed lists no stations now, so there is nothing to pick. The system may have stopped running."
       }
     }
   }

@@ -61,14 +61,13 @@ every screen, step by step, with screenshots.
   `height`, `refresh`, `title`). Pins show the free bikes (green, amber
   under 3, red when empty, grey when closed); an admin can also add a
   station sensor from a pin's popup.
-- **Donkey Republic and Dott:** Donkey Republic's Budapest stations as
-  sensors and on the map card (`system: donkey`); Dott's free e-scooters
-  and e-bikes within a circle around a place, as a sensor.
+- **Donkey Republic:** Donkey Republic's Budapest stations as sensors and
+  on the map card (`system: donkey`).
 - **Any other GBFS system:** "Add another GBFS system (by URL)" takes the
   `gbfs.json` URL of any public GBFS feed (a city's bike share, Lime,
   nextbike…). With stations, pick one on the map as for MOL Bubi, and the
   map card shows the system (`system: gbfs_…`, listed in its editor);
-  without stations, the free vehicles near a pin are counted, as for Dott.
+  without stations, the free vehicles within a circle around a pin are counted.
   Outside Budapest no Hungarian system publishes an open feed yet (MOL
   Bubi is Budapest's only), so this is for the feeds an operator gives you.
 - **Near me:** the planner offers the stops nearest to where you are.
