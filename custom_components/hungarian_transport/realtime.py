@@ -60,6 +60,9 @@ FAIL_BACKOFF = 60
 # service_alerts.pb): a disruption is announced for hours, not minutes, so
 # every few minutes is enough, whatever the source's interval.
 ALERTS_INTERVAL = 300
+# How long an answer waits for an alerts feed being fetched: past it the
+# answer goes without them (partial) and the fetch goes on for the next one.
+ALERTS_WAIT = 3.0
 # A decoded feed no card has asked for in this many of its intervals is
 # dropped from memory (the Volán intercity one is tens of MB of objects);
 # the next ask fetches it anew. Not the static feeds' train numbers (keep).
@@ -1446,7 +1449,15 @@ class RealtimeHub:
         one, None while it fails or is stale (an answer is then partial)."""
         if not src.alerts:
             return []
-        feed = _fresh(await self._feed(src.alerts, src.prefix, ALERTS_INTERVAL), now)
+        # A slow or hanging alerts feed does not hold up the trips' answer
+        # (the planner's, often ready at once): it is waited for ALERTS_WAIT
+        # at most, the fetch left running so the next answer has it.
+        fetch = asyncio.ensure_future(self._feed(src.alerts, src.prefix, ALERTS_INTERVAL))
+        fetch.add_done_callback(_consume)
+        try:
+            feed = _fresh(await asyncio.wait_for(asyncio.shield(fetch), ALERTS_WAIT), now)
+        except TimeoutError:
+            return None
         return None if feed is None else list(feed.alerts)
 
     async def _trains(self, src: Source) -> TrainMap | None:
@@ -1761,15 +1772,19 @@ class RealtimeHub:
             if (i not in planner and (i not in by_src or any(k not in name_only for k in by_src[i])))
             or any(needs_feeds(i, n) for n in range(len(trips)))
         ]
-        if not jbb_idx and name_rows and not planner and (names is None or listed is None or answered is None):
-            # Only route_name requests, and the planner did not answer
-            # them: nothing else can (the card keeps its timetable).
-            return error_answer({"feed": feed_id, "trips": {}}, RT_UNAVAILABLE)
+        # Only route_name requests, and the planner did not answer them:
+        # nothing else can give their times (the card keeps its timetable),
+        # but the sources' alerts feeds still give their alerts.
+        names_down = bool(
+            not jbb_idx and name_rows and not planner and (names is None or listed is None or answered is None)
+        )
         # The sources' own alerts feeds always: the planner answers no alerts.
         got_jbb, extra = await asyncio.gather(
             asyncio.gather(*(self._source(cfg, cfg.sources[i], now) for i in jbb_idx)),
             asyncio.gather(*(self._alerts(src, now) for src in cfg.sources)),
         )
+        if names_down and not any(extra):
+            return error_answer({"feed": feed_id, "trips": {}}, RT_UNAVAILABLE)
         jbb = dict(zip(jbb_idx, got_jbb))
         if (
             not planner and jbb and all(tu is None and vp is None for _src, tu, vp, _tr in jbb.values())
@@ -1809,7 +1824,9 @@ class RealtimeHub:
             if hit is not None:
                 out[req["key"]] = hit
         return _with_partial(
-            {"feed": feed_id, "updated": _updated(used, now), "trips": out}, jbb.values(), any(a is None for a in extra)
+            {"feed": feed_id, "updated": _updated(used, now), "trips": out},
+            jbb.values(),
+            names_down or any(a is None for a in extra),
         )
 
     async def _mav_post(
@@ -2681,6 +2698,13 @@ def _near(when: int | None, now: float) -> int | None:
     if when is None or not -MAX_TIME_SKEW <= when - now <= MAX_TIME_SKEW:
         return None
     return int(when)
+
+
+def _consume(task: asyncio.Future[Any]) -> None:
+    """Reads a background fetch's outcome, so a failure of one no answer
+    waited for is not logged as never retrieved."""
+    if not task.cancelled():
+        task.exception()
 
 
 def _with_alerts(loaded, extra) -> list:
