@@ -1884,7 +1884,7 @@ var I18N = {
     cityLabel: "Város",
     cityPlaceholder: "Válassz várost",
     minutesAfterLabel: "Előretekintés (perc)",
-    minutesAfterHint: ([lo, hi, def]) => `Hány percet nézzen előre az indulásokból. ${lo}–${hi} perc, alapértelmezés ${def}.`,
+    minutesAfterHint: (def) => `Hány percet nézzen előre az indulásokból. Alapértelmezés: ${def} perc.`,
     plannerTitle: "Tervező",
     plannerStep1: "Forrás",
     plannerStep2: "Cél",
@@ -2110,7 +2110,7 @@ var I18N = {
     cityLabel: "City",
     cityPlaceholder: "Pick a city",
     minutesAfterLabel: "Look-ahead (minutes)",
-    minutesAfterHint: ([lo, hi, def]) => `How far ahead to list departures. ${lo}–${hi} minutes, default ${def}.`,
+    minutesAfterHint: (def) => `How far ahead to list departures. Default: ${def} minutes.`,
     plannerTitle: "Planner",
     plannerStep1: "Origin",
     plannerStep2: "Destination",
@@ -12002,9 +12002,8 @@ var BKKHopCardEditor = class extends HTMLElement {
           <div class="list" id="destHits"></div>
         </div>
         <div class="f">
-          <label id="lblMinutesAfter" for="minutesAfter"></label>
-          <select id="minutesAfter"></select>
-          <div class="chips" id="minutesAfterChips"></div>
+          <label id="lblMinutesAfter"></label>
+          <div class="chips" id="minutesAfterChips" role="group" aria-labelledby="lblMinutesAfter"></div>
           <div class="hint" id="hintMinutesAfter"></div>
         </div>
         <div class="err" id="err"></div>
@@ -12071,14 +12070,6 @@ var BKKHopCardEditor = class extends HTMLElement {
     this._el("dq").addEventListener("focus", () => {
       this._search(this._el("dq").value.trim(), "dest");
     });
-    this._el("minutesAfter").addEventListener("change", (ev) => {
-      const next = clampMinutesAfter(ev.target.value);
-      if (next === clampMinutesAfter(this._config.minutesAfter)) {
-        this._syncMinutesAfter();
-        return;
-      }
-      this._emit({ minutesAfter: next });
-    });
     this._paintFav();
   }
   _el(id) {
@@ -12127,19 +12118,6 @@ var BKKHopCardEditor = class extends HTMLElement {
   }
   _syncMinutesAfter() {
     const cur = clampMinutesAfter(this._config.minutesAfter);
-    const sel = this._el("minutesAfter");
-    if (sel) {
-      const lang2 = this._lang();
-      const values = MINUTES_AFTER_PRESETS.slice();
-      if (values.indexOf(cur) < 0) values.push(cur);
-      values.sort((a, b) => a - b);
-      const sig = lang2 + ":" + values.join(",");
-      if (sel.dataset.opts !== sig) {
-        sel.innerHTML = values.map((n) => `<option value="${n}">${BkkLib.esc(t(lang2, "minutes", n))}</option>`).join("");
-        sel.dataset.opts = sig;
-      }
-      if (!this._isEditing(sel)) sel.value = String(cur);
-    }
     const box = this._el("minutesAfterChips");
     if (!box) return;
     const signature = String(cur);
@@ -12267,7 +12245,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     set("lblHelyi", t(lang2, "helyiLabel"));
     set("lblCity", t(lang2, "cityLabel"));
     set("lblMinutesAfter", t(lang2, "minutesAfterLabel"));
-    set("hintMinutesAfter", t(lang2, "minutesAfterHint", [MIN_MINUTES_AFTER, MAX_MINUTES_AFTER, DEFAULT_MINUTES_AFTER]));
+    set("hintMinutesAfter", t(lang2, "minutesAfterHint", DEFAULT_MINUTES_AFTER));
     this._syncMinutesAfter();
     const key = this._el("apiKey");
     if (key) key.placeholder = t(lang2, "apiKeyPlaceholder");

@@ -376,7 +376,7 @@ The editor fields, from top to bottom:
 | **City** | Only in Local mode: which city's network. |
 | **Origin stop** | Search box, with shortcut chips for the main hubs. |
 | **Destination stop** | Only stops that a vehicle from the origin actually reaches. |
-| **Look-ahead (minutes)** | How far ahead to list departures: pick a value in the drop-down or a preset chip (30 to 480). 15–480 minutes, default 180. |
+| **Look-ahead (minutes)** | How far ahead to list departures: pick a preset chip (30 to 480 minutes), default 180. In YAML any value from 15 to 480 works. |
 
 ### 4.2 The BKK key in the editor
 
@@ -460,7 +460,7 @@ Tick **Local**, choose the city, then the two stops.
 
 ![Local mode with Szeged selected, searching for the origin stop](images/en/editor-city-search.webp)
 
-The **Look-ahead** drop-down and chips set how far ahead the card lists
+The **Look-ahead** chips set how far ahead the card lists
 departures. Here
 *60* keeps the frequent tram to one screen:
 

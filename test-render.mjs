@@ -270,19 +270,16 @@ document.body.appendChild(editor);
 editor.hass = { states: {}, language: 'hu' };
 editor.setConfig({ language: 'hu', minutesAfter: 90 });
 const edHtml = editor.innerHTML;
-check('editor has a minutesAfter select', edHtml.includes('id="minutesAfter"') && edHtml.includes('<select'));
-const minSel = editor.querySelector('#minutesAfter');
-check('editor select shows 90', !!(minSel && minSel.value === '90'), minSel && minSel.value);
+check('editor has no minutesAfter select', !edHtml.includes('id="minutesAfter"'));
 const chips = editor.querySelectorAll('#minutesAfterChips .chip');
 check('editor has look-ahead chips', chips.length === 8, String(chips.length));
+const chip90 = editor.querySelector('#minutesAfterChips .chip.on');
+check('editor chip 90 is on', !!(chip90 && chip90.getAttribute('data-min') === '90'), chip90 && chip90.getAttribute('data-min'));
 let emitted = null;
 editor.addEventListener('config-changed', (ev) => { emitted = ev.detail.config.minutesAfter; });
 const chip180 = editor.querySelector('#minutesAfterChips .chip[data-min="180"]');
 if (chip180) chip180.click();
 check('chip click emits minutesAfter', emitted === 180, String(emitted));
-minSel.value = '60';
-minSel.dispatchEvent(new Event('change', { bubbles: true }));
-check('select change emits minutesAfter', emitted === 60, String(emitted));
 
 const Lib = globalThis.HungarianTransportLib;
 /* EMMA matching as enrichFromHass runs it: a row's keys against a vehicle's,

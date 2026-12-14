@@ -399,7 +399,7 @@ A szerkesztő mezői fentről lefelé:
 | **Város** | Csak Helyi módban: melyik város hálózata. |
 | **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. |
 | **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. |
-| **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz a legördülő listából vagy egy gyorsgombbal (30–480). 15–480 perc, alapból 180. |
+| **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz egy gyorsgombbal (30–480 perc), alapból 180. YAML-ben bármely érték 15 és 480 között megadható. |
 
 ### 4.2 A BKK kulcs a szerkesztőben
 
@@ -487,7 +487,7 @@ Pipáld be a **Helyi** módot, válaszd ki a várost, majd a két megállót.
 
 ![Helyi mód, Szeged kiválasztva, a forrásmegálló keresése](images/hu/editor-city-search.webp)
 
-Az **Előretekintés** legördülő listája és gyorsgombjai állítják, milyen
+Az **Előretekintés** gyorsgombjai állítják, milyen
 messzire nézzen előre a kártya. Itt a *60* egy képernyőn tartja a sűrűn járó villamost:
 
 ![Helyi kártya a szerkesztőben: a szegedi 2-es villamos, 60 perces előretekintéssel](images/hu/editor-city-done.webp)
