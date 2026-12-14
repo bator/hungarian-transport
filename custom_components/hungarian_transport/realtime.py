@@ -22,7 +22,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Collection, Coroutine, Iterable
 import csv
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import io
 import itertools
@@ -56,6 +56,10 @@ DEFAULT_INTERVAL = 60
 MIN_INTERVAL = 30
 # A feed that failed is not asked again for this long.
 FAIL_BACKOFF = 60
+# A source's own Service Alerts feed (jbb's alerts.pb, Orosháza's
+# service_alerts.pb): a disruption is announced for hours, not minutes, so
+# every few minutes is enough, whatever the source's interval.
+ALERTS_INTERVAL = 300
 # A decoded feed no card has asked for in this many of its intervals is
 # dropped from memory (the Volán intercity one is tens of MB of objects);
 # the next ask fetches it anew. Not the static feeds' train numbers (keep).
@@ -848,6 +852,10 @@ class Source:
     # looked up among by its short name (hkir:hkir_V, the intercity
     # coaches; hkir:hkir_V-25584, Győr's town network).
     agencies: tuple[str, ...] = ()
+    # The source's Service Alerts feed, apart from its trip updates and
+    # positions (jbb serves alerts.pb beside them): read even when the
+    # planner answers the trips, its alerts added to the source's.
+    alerts: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -875,6 +883,7 @@ def parse_feed_table(doc: dict[str, Any]) -> dict[str, FeedConfig]:
             sources = []
             for src in raw.get("sources") or []:
                 tu, vp = _https(src.get("trip_updates")), _https(src.get("vehicle_positions"))
+                al = _https(src.get("alerts"))
                 if not tu and not vp:
                     raise ValueError("source without https URLs")
                 sources.append(
@@ -889,6 +898,7 @@ def parse_feed_table(doc: dict[str, Any]) -> dict[str, FeedConfig]:
                                 str(a) for a in src.get("agencies") or () if isinstance(a, str) and a.strip()
                             )
                         ),
+                        al,
                     )
                 )
             match = frozenset(str(m) for m in raw.get("match") or ()) & {"trip", "route_start", "route_name", "train"}
@@ -1428,6 +1438,14 @@ class RealtimeHub:
             url, interval, FAIL_BACKOFF, MAX_FEED_BYTES, lambda body: decode_feed(body, prefix), "Realtime feed"
         )
 
+    async def _alerts(self, src: Source, now: float) -> list[Alert] | None:
+        """The alerts of the source's own Service Alerts feed: [] without
+        one, None while it fails or is stale (an answer is then partial)."""
+        if not src.alerts:
+            return []
+        feed = _fresh(await self._feed(src.alerts, src.prefix, ALERTS_INTERVAL), now)
+        return None if feed is None else list(feed.alerts)
+
     async def _trains(self, src: Source) -> TrainMap | None:
         if not src.static:
             return None
@@ -1454,15 +1472,21 @@ class RealtimeHub:
         if self._use_planner() and any(s.mavplusz for s in cfg.sources) and any(_planner_request(cfg, r) for r in trips):
             return await self._query_mavplusz(feed_id, cfg, trips, now)
         # Every source at once: MÁV has two, each up to FETCH_TIMEOUT cold.
-        loaded = await asyncio.gather(*(self._source(cfg, src, now) for src in cfg.sources))
+        loaded, extra = await asyncio.gather(
+            asyncio.gather(*(self._source(cfg, src, now) for src in cfg.sources)),
+            asyncio.gather(*(self._alerts(src, now) for src in cfg.sources)),
+        )
         if all(tu is None and vp is None for _src, tu, vp, _tr in loaded):
             return error_answer({"feed": feed_id, "trips": {}}, RT_UNAVAILABLE)
+        merged = _with_alerts(loaded, extra)
         out: dict[str, Any] = {}
         for req in trips:
-            hit = _answer(cfg, loaded, req, now)
+            hit = _answer(cfg, merged, req, now)
             if hit is not None:
                 out[req["key"]] = hit
-        return _with_partial({"feed": feed_id, "updated": _updated(loaded, now), "trips": out}, loaded)
+        return _with_partial(
+            {"feed": feed_id, "updated": _updated(loaded, now), "trips": out}, loaded, any(a is None for a in extra)
+        )
 
     async def _query_mavplusz(
         self, feed_id: str, cfg: FeedConfig, trips: list[dict[str, Any]], now: float
@@ -1736,19 +1760,29 @@ class RealtimeHub:
             # Only route_name requests, and the planner did not answer
             # them: nothing else can (the card keeps its timetable).
             return error_answer({"feed": feed_id, "trips": {}}, RT_UNAVAILABLE)
-        jbb = dict(zip(jbb_idx, await asyncio.gather(*(self._source(cfg, cfg.sources[i], now) for i in jbb_idx))))
+        # The sources' own alerts feeds always: the planner answers no alerts.
+        got_jbb, extra = await asyncio.gather(
+            asyncio.gather(*(self._source(cfg, cfg.sources[i], now) for i in jbb_idx)),
+            asyncio.gather(*(self._alerts(src, now) for src in cfg.sources)),
+        )
+        jbb = dict(zip(jbb_idx, got_jbb))
         if not planner and jbb and all(tu is None and vp is None for _src, tu, vp, _tr in jbb.values()):
             return error_answer({"feed": feed_id, "trips": {}}, RT_UNAVAILABLE)
         used = [*planner.values(), *jbb.values()]
         out: dict[str, Any] = {}
         for n, req in enumerate(trips):
             loaded = []
+            loaded_alerts = []
             for i in range(len(cfg.sources)):
                 mine, theirs = planner.get(i), jbb.get(i)
                 if mine is not None and (theirs is None or covered(i, n)):
                     loaded.append(mine)
                 elif theirs is not None:
                     loaded.append(theirs)
+                else:
+                    continue
+                loaded_alerts.append(extra[i])
+            loaded = _with_alerts(loaded, loaded_alerts)
             # Two trips of the line at that minute: the one in the feeds must
             # call at the card's stops, the other may be the card's.
             strict = any(len(cands.get((i, n), ())) > 1 for i in mav_idx)
@@ -1761,7 +1795,9 @@ class RealtimeHub:
             hit = _answer(cfg, loaded, req, now, strict=strict)
             if hit is not None:
                 out[req["key"]] = hit
-        return _with_partial({"feed": feed_id, "updated": _updated(used, now), "trips": out}, jbb.values())
+        return _with_partial(
+            {"feed": feed_id, "updated": _updated(used, now), "trips": out}, jbb.values(), any(a is None for a in extra)
+        )
 
     async def _mav_post(
         self,
@@ -2634,19 +2670,41 @@ def _near(when: int | None, now: float) -> int | None:
     return int(when)
 
 
-def _partial(loaded) -> bool:
+def _with_alerts(loaded, extra) -> list:
+    """The loaded sources with the alerts of their own alerts feeds
+    (_alerts, one list or None per entry) added to their trip updates' (or
+    positions'), on copies: the cached feeds stay as decoded. A source
+    whose feeds both failed carries them alone."""
+    out = []
+    for entry, alerts in zip(loaded, extra):
+        if not alerts:
+            out.append(entry)
+            continue
+        src, tu, vp, trains = entry
+        if tu is not None:
+            tu = replace(tu, alerts=[*tu.alerts, *alerts])
+        elif vp is not None:
+            vp = replace(vp, alerts=[*vp.alerts, *alerts])
+        else:
+            tu = Feed(alerts=list(alerts))
+        out.append((src, tu, vp, trains))
+    return out
+
+
+def _partial(loaded, alerts_missing: bool = False) -> bool:
     """A feed of a loaded source failed or went stale while another
-    answered: its alerts are missing from this answer, not withdrawn."""
-    return any(
+    answered: its alerts are missing from this answer, not withdrawn.
+    alerts_missing: a source's own alerts feed did (_alerts gave None)."""
+    return alerts_missing or any(
         (src.trip_updates and tu is None) or (src.vehicle_positions and vp is None)
         for src, tu, vp, _t in loaded
     )
 
 
-def _with_partial(answer: dict[str, Any], loaded) -> dict[str, Any]:
+def _with_partial(answer: dict[str, Any], loaded, alerts_missing: bool = False) -> dict[str, Any]:
     """partial: True when _partial (a card keeps the realtime alerts it
     has and adds this answer's, rather than replacing them)."""
-    if _partial(loaded):
+    if _partial(loaded, alerts_missing):
         answer["partial"] = True
     return answer
 
