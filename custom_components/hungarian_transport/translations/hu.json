@@ -597,6 +597,16 @@
       "entry_type": "MOL Bubi állomás",
       "step": {
         "user": {
+          "title": "MOL Bubi állomás: hol?",
+          "description": "Húzd a jelölőt oda, ahol állomást keresel (az otthonodnál vagy Budapest közepén indul). A következő lépés a hozzá legközelebbi MOL Bubi állomásokat listázza előre, a távolsággal együtt.",
+          "data": {
+            "location": "Hely"
+          },
+          "data_description": {
+            "location": "A következő lépés listájában az ehhez a ponthoz legközelebbi állomások jönnek először."
+          }
+        },
+        "station": {
           "title": "MOL Bubi állomás",
           "description": "Szenzor egy MOL Bubi (budapesti közbringa) állomás szabad kerékpárjaival, a MOL Bubi nyilvános adatfolyamából; a szabad dokkok és az e-bringák attribútumok.",
           "data": {

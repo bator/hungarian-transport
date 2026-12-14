@@ -51,7 +51,8 @@ every screen, step by step, with screenshots.
 - **Service changes:** disruptions from BKK FUTÁR, the GTFS-Realtime feeds
   and Transitous, on the departure rows and the planner's rides.
 - **MOL Bubi:** bikes and free docks at a Budapest bike-sharing station, as
-  a sensor.
+  a sensor. Pick the station on a map: drop a pin and the nearest stations
+  are listed first, with their distance.
 - **Near me:** the planner offers the stops nearest to where you are.
 
 ## Install
