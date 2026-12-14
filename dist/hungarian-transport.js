@@ -16379,16 +16379,15 @@ var BKKPlannerCardEditor = class extends BKKHopCardEditor {
     const hb = this._el("headerBadges");
     const hbRow = hb && hb.closest("label");
     if (hbRow) hbRow.style.display = "none";
+    ["modeSwitches", "q", "dq", "minutesAfterChips"].forEach((id) => {
+      const el = this._el(id);
+      const field = el && el.closest(".f");
+      if (field) field.style.display = "none";
+    });
   }
   _syncMode() {
     super._syncMode();
     this._hideModeControls();
-    const hint = this._el("modeHint");
-    if (hint) hint.textContent = t(this._lang(), "plannerPickAll");
-    const lblStop = this._el("lblStop");
-    if (lblStop) lblStop.textContent = t(this._lang(), "plannerStep1");
-    const lblDest = this._el("lblDest");
-    if (lblDest) lblDest.textContent = t(this._lang(), "plannerStep2");
   }
 };
 

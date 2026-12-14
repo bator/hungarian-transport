@@ -585,13 +585,11 @@ megtalálja név szerint.
 
 ### 7.1 A tervező hozzáadása
 
-Add hozzá a **Hungarian transit stop planner** kártyát. A szerkesztője
-ugyanazokat a mezőket tartalmazza, mint az indulási kártyáé, csak
-üzemmód-kapcsolók, a Város mező és a **Járatjelvények a cím mellett**
-kapcsoló nélkül, a **Téma** listájában pedig nincs *Szolgáltató szerint*. A
-megállókat üresen is hagyhatod,
-és magán a
-kártyán választhatod ki őket.
+Add hozzá a **Hungarian transit stop planner** kártyát. A szerkesztőjében
+csak a nyelv, a téma és a név állítható (a **Téma** listájában nincs
+*Szolgáltató szerint*). Az indulást, a célt és az előretekintést magán a
+kártyán választod ki. YAML-ben a `stopId`, `destName` és `minutesAfter`
+továbbra is megadja, mivel nyíljon meg a kártya.
 
 ![A tervező szerkesztője](images/hu/planner-editor.webp)
 

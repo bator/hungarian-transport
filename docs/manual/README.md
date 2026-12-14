@@ -558,11 +558,10 @@ stops by name.
 
 ### 7.1 Adding the planner
 
-Add the card **Hungarian transit stop planner**. Its editor has the same
-fields as the departure card, without the mode switches, the City field and
-the line-badges switch; its Theme list has no *By operator*.
-You can leave the
-stops empty and pick them on the card itself.
+Add the card **Hungarian transit stop planner**. Its editor sets only the
+language, the theme and the name (the Theme list has no *By operator*).
+Origin, destination and look-ahead are picked on the card itself. In YAML,
+`stopId`, `destName` and `minutesAfter` still set what the card opens with.
 
 ![The planner's editor](images/en/planner-editor.webp)
 

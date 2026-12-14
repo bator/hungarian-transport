@@ -2303,8 +2303,9 @@ document.body.appendChild(ped);
 ped.hass = { states: {}, language: 'hu' };
 ped.setConfig({ language: 'hu', minutesAfter: 90 });
 const pedHtml = ped.innerHTML;
-check('planner editor has look-ahead chips and no select',
-  ped.querySelectorAll('#minutesAfterChips .chip').length === 8 && !pedHtml.includes('id="minutesAfter"'));
+const pedHidden = (id) => { const f = ped.querySelector('#' + id); return !!(f && f.closest('.f').style.display === 'none'); };
+check('planner editor hides origin, destination and look-ahead: the card picks them',
+  pedHidden('q') && pedHidden('dq') && pedHidden('minutesAfterChips') && !pedHtml.includes('id="minutesAfter"'));
 check('planner editor hides mode toggles',
   ped.querySelector('#modeSwitches') && ped.querySelector('#modeSwitches').style.display === 'none');
 check('planner editor hides city select',
