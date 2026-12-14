@@ -113,12 +113,16 @@ class StopNames:
                 self._city_ops = None
                 for key in [k for k in self._names if k[0] == CITY_INDEX]:
                     del self._names[key]
-            if self._city_ops is None and city_stamp is not None:
-                index, stamp = self._read(CITY_INDEX)
-                self._city_ops = _operators(index)
-                self._stamps[CITY_INDEX] = stamp
-                del index
-            where = index_for(feed, self._city_ops if self._city_ops is not None else frozenset())
+            # The Volán and rail lists need no city index: one that cannot
+            # be read leaves them as they are.
+            where = index_for(feed, frozenset())
+            if where is None:
+                if self._city_ops is None and city_stamp is not None:
+                    index, stamp = self._read(CITY_INDEX)
+                    self._city_ops = _operators(index)
+                    self._stamps[CITY_INDEX] = stamp
+                    del index
+                where = index_for(feed, self._city_ops if self._city_ops is not None else frozenset())
             if where is None:
                 return []
             file, operator = where
