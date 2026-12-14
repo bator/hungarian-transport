@@ -448,8 +448,10 @@ def test_every_sensor_has_a_name_and_an_icon(lang) -> None:
     strings = json.loads((pkg / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
     icons = json.loads((pkg / "icons.json").read_text(encoding="utf-8"))
     # The timetable sensors, the next departure sensors (departure.py) and
-    # the MOL Bubi station sensors (bubi.py).
-    keys = {d.translation_key for d in sensor.SENSORS} | {departure.TRANSLATION_KEY, bubi.TRANSLATION_KEY}
+    # the MOL Bubi and Donkey station sensors and Dott's vehicles nearby (bubi.py).
+    keys = {d.translation_key for d in sensor.SENSORS} | {
+        departure.TRANSLATION_KEY, bubi.TRANSLATION_KEY, bubi.TRANSLATION_KEY_VEHICLES,
+    }
     assert set(strings["entity"]["sensor"]) == keys
     assert set(icons["entity"]["sensor"]) == keys
     assert all(strings["entity"]["sensor"][k]["name"] for k in keys)

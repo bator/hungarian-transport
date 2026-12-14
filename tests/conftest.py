@@ -15,6 +15,21 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 
 @pytest.fixture(autouse=True)
+def no_alerts_feeds(request, monkeypatch):
+    """The sources' own Service Alerts feeds (realtime_feeds.json "alerts")
+    are not read: the tests count and mock the trip updates and positions
+    feeds alone. A test marked alerts_feeds reads them."""
+    if request.node.get_closest_marker("alerts_feeds"):
+        return
+    from custom_components.hungarian_transport import realtime
+
+    async def _none(self, src, now):
+        return []
+
+    monkeypatch.setattr(realtime.RealtimeHub, "_alerts", _none)
+
+
+@pytest.fixture(autouse=True)
 def no_http_server():
     """Set up http without listening on a socket. The harness does this
     itself from Home Assistant 2025.x on; the oldest supported release

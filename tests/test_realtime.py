@@ -1184,3 +1184,82 @@ async def test_unreadable_static_zip_is_an_outage_that_backs_off(hass, aioclient
     assert resp["feed"] == "mav"
     await _call(hass, req)
     assert sum(1 for c in aioclient_mock.mock_calls if str(c[1]) == MAV_STATIC) == 1
+
+
+# ------------------------------------------------- the sources' alerts feeds
+
+
+def _varint(n: int) -> bytes:
+    out = b""
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        if n:
+            out += bytes([byte | 0x80])
+        else:
+            return out + bytes([byte])
+
+
+def _ld(num: int, payload: bytes | str) -> bytes:
+    data = payload.encode() if isinstance(payload, str) else payload
+    return _varint(num << 3 | 2) + _varint(len(data)) + data
+
+
+def _alerts_pb(trip_id: str, text: str) -> bytes:
+    """A FeedMessage with one Alert about one trip, its header in Hungarian."""
+    alert = _ld(5, _ld(4, _ld(1, trip_id))) + _ld(10, _ld(1, _ld(1, text) + _ld(2, "hu")))
+    return _ld(1, _ld(1, "2.0")) + _ld(2, _ld(1, "alert-1") + _ld(5, alert))
+
+
+def test_the_shipped_table_names_the_sources_alerts_feeds() -> None:
+    table = realtime.load_feed_table()
+    assert table["volan-szekesfehervar"].sources[0].alerts == SZFV + "alerts.pb"
+    assert any(src.alerts == J + "1_198/alerts.pb" for src in table["mav"].sources)
+    assert table["oroshaza"].sources[0].alerts.endswith("/service_alerts.pb")
+    # A source without one reads none.
+    assert realtime.parse_feed_table(
+        {"feeds": {"x": {"sources": [{"trip_updates": "https://a.example/t.pb"}], "match": ["trip"]}}}
+    )["x"].sources[0].alerts == ""
+
+
+def test_alerts_join_a_copy_of_the_trip_updates() -> None:
+    src = realtime.Source("https://a.example/t.pb", "", "", "")
+    tu = realtime.Feed()
+    alert = object()
+    (entry,) = realtime._with_alerts([(src, tu, None, None)], [[alert]])
+    assert entry[1].alerts == [alert] and entry[1] is not tu and tu.alerts == []
+    # Nothing to add (none, or the feed failed): the entry as it was.
+    loaded = [(src, tu, None, None)]
+    assert realtime._with_alerts(loaded, [[]]) == loaded
+    assert realtime._with_alerts(loaded, [None]) == loaded
+    # Both feeds down: the alerts alone.
+    (entry,) = realtime._with_alerts([(src, None, None, None)], [[alert]])
+    assert entry[1].alerts == [alert] and entry[2] is None
+
+
+@pytest.mark.alerts_feeds
+async def test_the_alerts_feed_adds_its_alerts_to_the_answer(hass, aioclient_mock, freezer) -> None:
+    freezer.move_to(FROZEN)
+    await _setup(hass)
+    _mock_szfv(aioclient_mock)
+    aioclient_mock.get(SZFV + "alerts.pb", content=_alerts_pb("hkir:hkir_H6112_607-1", "Pótlóbusz közlekedik"))
+    resp = await _call(hass, SZFV_REQ)
+    hit = resp["trips"]["a"]
+    assert hit["delay"] == 190
+    assert [a["header"] for a in hit["alerts"]] == [{"hu": "Pótlóbusz közlekedik"}]
+    assert "partial" not in resp
+    assert aioclient_mock.call_count == 3
+    # Read at most every ALERTS_INTERVAL, not with the feeds' minute.
+    freezer.tick(61)
+    await _call(hass, SZFV_REQ)
+    assert sum(1 for c in aioclient_mock.mock_calls if str(c[1]).endswith("alerts.pb")) == 1
+
+
+@pytest.mark.alerts_feeds
+async def test_a_failed_alerts_feed_makes_the_answer_partial(hass, aioclient_mock, freezer) -> None:
+    freezer.move_to(FROZEN)
+    await _setup(hass)
+    _mock_szfv(aioclient_mock)
+    aioclient_mock.get(SZFV + "alerts.pb", status=503)
+    resp = await _call(hass, SZFV_REQ)
+    assert resp["trips"]["a"]["delay"] == 190
+    assert resp["partial"] is True

@@ -18,6 +18,9 @@
       },
       "bubi_station": {
         "default": "mdi:bicycle"
+      },
+      "shared_vehicles": {
+        "default": "mdi:scooter"
       }
     }
   }
