@@ -201,6 +201,16 @@ Train routes matched to the rails with
 [OpenStreetMap](https://www.openstreetmap.org/copyright) data
 (© OpenStreetMap contributors, ODbL).
 
+## Star History
+
+<a href="https://www.star-history.com/#bator/hungarian-transport&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=bator/hungarian-transport&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=bator/hungarian-transport&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=bator/hungarian-transport&type=Date" />
+ </picture>
+</a>
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
