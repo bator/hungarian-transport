@@ -59,6 +59,9 @@ register({
       url,
       start: secs(raw.start),
       end: secs(raw.end),
+      /* About one trip alone (a train's delay reason): its row shows it,
+         the card's banner does not (realtime.py). */
+      ...(raw.trip === true ? { trip: true } : {}),
     };
   },
   /* An alert in force at `nowSec` (no period: always). */

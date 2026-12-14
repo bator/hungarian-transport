@@ -23,7 +23,12 @@ const KEY_RETRY_MAX_MS = 15 * 60 * 1000;
    the map footer gives no distance. */
 const MAP_AT_STOP_M = 50;
 /* Disruptions spelled out above the rows; the rest are counted. */
-const MAX_BANNER_ALERTS = 2;
+/* Service changes listed when the banner is open. */
+const MAX_LISTED_ALERTS = 8;
+/* mdi:alert-outline and mdi:chevron-down. */
+/* mdi:sign-caution, a road-closure barrier. */
+const ALERT_ICON = 'M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z';
+const CHEVRON_ICON = 'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z';
 
 /* Line badges beside the title (`headerBadges`) before the rest folds into "+N". */
 export const HEAD_BADGES_MAX = 4;
@@ -524,15 +529,38 @@ export class BKKHopCard extends HTMLElement {
       .pictos { display: inline-flex; gap: 4px; align-items: center; }
       .picto { position: relative; font-size: 11px; line-height: 1.2; cursor: help; }
       .picto.booking { color: #c0392b; font-weight: 800; font-size: 13px; }
-      .picto.alert { color: var(--warning-color, #e6a100); font-size: 12px; }
-      ul.alerts { list-style: none; margin: 0 0 6px; padding: 6px 8px; border-radius: 4px;
-        font-size: 12px; line-height: 1.35;
-        background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
-        box-shadow: inset 3px 0 0 var(--warning-color, #e6a100); }
-      ul.alerts li + li { margin-top: 3px; }
-      ul.alerts .alert-icon { color: var(--warning-color, #e6a100); }
-      ul.alerts a { color: inherit; }
-      ul.alerts .alert-more { color: var(--secondary-text-color); }
+      .picto.alert { color: var(--warning-color, #ffa600); display: inline-flex; }
+      .picto.alert svg { width: 14px; height: 14px; fill: currentColor; }
+      /* Service changes: one quiet line, Home Assistant's warning colour on
+         the icon only; a tap opens the list with the descriptions. */
+      .alerts { margin: 0 0 6px; border-radius: 8px; font-size: 13px; line-height: 1.35;
+        background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.08); }
+      .alerts summary, .alerts .alert-one { display: flex; align-items: center; gap: 10px;
+        padding: 6px 10px; list-style: none; }
+      .alerts summary { cursor: pointer; border-radius: 8px; }
+      .alerts summary::-webkit-details-marker { display: none; }
+      .alerts summary:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; }
+      .alerts svg { width: 18px; height: 18px; flex: none; fill: currentColor; }
+      /* The icon in a round tinted chip, as HA's tile cards show theirs. */
+      .alerts .alert-icon { flex: none; width: 28px; height: 28px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        color: var(--warning-color, #ffa600);
+        background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.2); }
+      .alerts .alert-head { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+        white-space: nowrap; }
+      .alerts .alert-count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 11px;
+        font-weight: 600; line-height: 18px; color: var(--secondary-text-color);
+        background: var(--secondary-background-color, rgba(127, 127, 127, 0.15)); }
+      .alerts .alert-chevron { color: var(--secondary-text-color); transition: transform 0.15s; }
+      .alerts[open] .alert-chevron { transform: rotate(180deg); }
+      .alerts .alert-all { display: none; flex: 1; font-weight: 500; }
+      .alerts[open] .alert-head, .alerts[open] .alert-count { display: none; }
+      .alerts[open] .alert-all { display: block; }
+      .alerts ul { list-style: none; margin: 0; padding: 0 10px 8px 48px; }
+      .alerts li + li { margin-top: 8px; }
+      .alerts li .alert-title { font-weight: 500; }
+      .alerts li .alert-desc { color: var(--secondary-text-color); font-size: 12px; margin-top: 2px; }
+      .alerts a { color: var(--ht-ac); }
       .picto.pass {
         padding: 0 3px; border-radius: 2px; background: #2e7d32; color: #fff;
         font-size: 10px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.45;
@@ -740,28 +768,48 @@ export class BKKHopCard extends HTMLElement {
     return `background:${bg};color:${fg}`;
   }
 
-  /* The disruptions of the rows shown (alerts.js), above the rows: the
-     first MAX_BANNER_ALERTS headers, their descriptions as tooltips, a link
-     where the source gives one, and how many more there are. */
+  /* The disruptions of the rows shown (alerts.js), above the rows, but
+     for those about one trip alone (a train's delay reason: its row's
+     icon tells it). One line: an icon, the first header and how many
+     more; a tap opens every one with its description and link. */
   _alertsHtml(rows, lang) {
     const esc = BkkLib.esc;
-    const all = BkkLib.rowsAlerts(rows);
+    const all = BkkLib.rowsAlerts(rows).filter((a) => !a.trip);
     if (!all.length) return '';
-    const shown = all.slice(0, MAX_BANNER_ALERTS);
-    const items = shown.map((a) => {
+    const label = esc(t(lang, 'alertsLabel'));
+    const icon = '<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true">'
+      + `<path d="${ALERT_ICON}"/></svg></span>`;
+    const first = BkkLib.alertText(all[0], lang);
+    const hasMore = all.length > 1 || BkkLib.alertText(all[0], lang, 'desc') || all[0].url;
+    if (!hasMore) {
+      return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}`
+        + `<span class="alert-head">${esc(first)}</span></div></div>`;
+    }
+    const items = all.slice(0, MAX_LISTED_ALERTS).map((a) => {
       const head = BkkLib.alertText(a, lang);
       const desc = BkkLib.alertText(a, lang, 'desc');
-      const tip = desc && desc !== head ? ` title="${esc(desc)}"` : '';
-      const text = a.url
-        ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(head)}</a>`
-        : esc(head);
-      return `<li${tip}><span class="alert-icon" aria-hidden="true">\u26a0</span> ${text}</li>`;
+      const more = desc && desc !== head ? `<div class="alert-desc">${esc(desc)}</div>` : '';
+      const link = a.url
+        ? ` <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(t(lang, 'alertsLink'))}</a>`
+        : '';
+      return `<li><div class="alert-title">${esc(head)}${link}</div>${more}</li>`;
     });
-    const more = all.length > shown.length
-      ? `<li class="alert-more">${esc(t(lang, 'alertsMore', all.length - shown.length))}</li>`
+    const count = all.length > 1
+      ? `<span class="alert-count" title="${esc(t(lang, 'alertsMore', all.length - 1))}">+${all.length - 1}</span>`
       : '';
-    return `<ul class="alerts" role="note" aria-label="${esc(t(lang, 'alertsLabel'))}">${
-      items.join('')}${more}</ul>`;
+    const chevron = `<svg class="alert-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${CHEVRON_ICON}"/></svg>`;
+    return `<details class="alerts" role="note" aria-label="${label}"${this._alertsOpen ? ' open' : ''}>`
+      + `<summary>${icon}<span class="alert-head">${esc(first)}</span>`
+      + `<span class="alert-all">${label} (${all.length})</span>${count}${chevron}</summary>`
+      + `<ul>${items.join('')}</ul></details>`;
+  }
+
+  /* An alert pictogram: the same icon as the banner's, its headers as the
+     tooltip. */
+  _alertPicto(tip) {
+    const esc = BkkLib.esc;
+    return `<span class="picto alert" tabindex="0" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">`
+      + `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
   }
 
   _picto(glyph, tip, cls) {
@@ -806,7 +854,7 @@ export class BKKHopCard extends HTMLElement {
     if (r.wheelchair) pictos.push(this._picto('\u267f', t(lang, 'tipWheelchair')));
     if (r.bikesAllowed) pictos.push(this._picto('\ud83d\udeb2', t(lang, 'tipBike')));
     if (Array.isArray(r.alerts) && r.alerts.length) {
-      pictos.push(this._picto('\u26a0', r.alerts.map((a) => BkkLib.alertText(a, lang)).join(' \u00b7 '), 'alert'));
+      pictos.push(this._alertPicto(r.alerts.map((a) => BkkLib.alertText(a, lang)).join(' \u00b7 ')));
     }
     if (r.booking) {
       const tip = r.reservationFreeSection
@@ -883,6 +931,13 @@ export class BKKHopCard extends HTMLElement {
   }
 
   _onRowClick(ev) {
+    const path = (typeof ev.composedPath === 'function') ? ev.composedPath() : [];
+    const summary = path.find((n) => n && n.tagName === 'SUMMARY');
+    if (summary && summary.parentNode && summary.parentNode.classList.contains('alerts')) {
+      /* The banner opens or closes; the next repaint keeps it so. */
+      this._alertsOpen = !summary.parentNode.open;
+      return;
+    }
     const row = this._rowFromClick(ev);
     if (!row) return;
     ev.preventDefault();

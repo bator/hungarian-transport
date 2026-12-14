@@ -400,6 +400,9 @@ class Alert:
             "url": self.url,
             "start": start,
             "end": end,
+            # About one trip alone (every selector names a trip: a train's
+            # delay reason): the cards show it on its row, not above them.
+            **({"trip": True} if self.selectors and all(sel[0] for sel in self.selectors) else {}),
         }
 
 
