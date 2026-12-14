@@ -8,11 +8,14 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.const import CONF_LOCATION
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    LocationSelector,
+    LocationSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -487,10 +490,15 @@ def _departure_key(data: Mapping[str, Any]) -> str:
     )
 
 
-def _bubi_selector(entry: config_entries.ConfigEntry, known: Mapping[str, Mapping[str, Any]]) -> Any:
+def _bubi_selector(
+    entry: config_entries.ConfigEntry,
+    known: Mapping[str, Mapping[str, Any]],
+    near: tuple[float, float] | None = None,
+) -> Any:
     """MOL Bubi's stations as a searchable list (the value is the station
-    id, the label its name), those with a sensor already left out; a name or
-    id typed in by hand is taken too. The free text field when the feed
+    id, the label its name), those with a sensor already left out; with
+    near (the map's pin), nearest first and each with its distance. A name
+    or id typed in by hand is taken too. The free text field when the feed
     could not be read."""
     if not known:
         return TextSelector()
@@ -499,16 +507,23 @@ def _bubi_selector(entry: config_entries.ConfigEntry, known: Mapping[str, Mappin
         for sub in entry.subentries.values()
         if sub.subentry_type == bubi.SUBENTRY_BUBI
     }
-    rows = sorted(
-        ((str(st.get("name") or sid), sid) for sid, st in known.items() if sid not in taken),
-        key=lambda row: (planner_board.fold(row[0]), row[1]),
-    )
-    return SelectSelector(
-        SelectSelectorConfig(
-            options=[SelectOptionDict(value=sid, label=label) for label, sid in rows],
-            mode=SelectSelectorMode.DROPDOWN,
-            custom_value=True,
+    if near is not None:
+        options = []
+        for sid, dist in bubi.nearest(known, *near):
+            if sid in taken:
+                continue
+            label = str(known[sid].get("name") or sid)
+            if dist is not None:
+                label = f"{label} · {dist / 1000:.1f} km" if dist >= 1000 else f"{label} · {round(dist)} m"
+            options.append(SelectOptionDict(value=sid, label=label))
+    else:
+        rows = sorted(
+            ((str(st.get("name") or sid), sid) for sid, st in known.items() if sid not in taken),
+            key=lambda row: (planner_board.fold(row[0]), row[1]),
         )
+        options = [SelectOptionDict(value=sid, label=label) for label, sid in rows]
+    return SelectSelector(
+        SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN, custom_value=True)
     )
 
 
@@ -611,26 +626,68 @@ if ConfigSubentryFlow is not None:
             )
 
     class BubiSubentryFlow(ConfigSubentryFlow):
-        """Add a MOL Bubi station sensor (bubi.py): the station is picked
-        from MOL Bubi's own station list (read from its feed when the form
-        opens), or typed in by name or id and looked up there."""
+        """Add a MOL Bubi station sensor (bubi.py): a pin on the map first
+        (Home Assistant's home, or Budapest's centre), then the stations of
+        MOL Bubi's own list (read from its feed), nearest to the pin first;
+        a name or id typed in is looked up there too."""
+
+        _near: tuple[float, float] | None = None
+
+        async def _known(self) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+            client = self.hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+            try:
+                return await client.known(), {}
+            except bubi.GbfsError:
+                return {}, {"base": "bubi_cannot_connect"}
+
+        def _ready(self) -> bool:
+            entry = self._get_entry()
+            client = self.hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
+            return client is not None and entry.state is config_entries.ConfigEntryState.LOADED
 
         async def async_step_user(
             self, user_input: dict[str, Any] | None = None
         ) -> SubentryFlowResult:
-            entry = self._get_entry()
-            client = self.hass.data.get(DOMAIN, {}).get(bubi.CLIENT)
-            if client is None or entry.state is not config_entries.ConfigEntryState.LOADED:
+            if not self._ready():
                 return self.async_abort(reason="not_loaded")
-            errors: dict[str, str] = {}
+            known, errors = await self._known()
+            if not known:
+                # No feed: no map to pick from; the station step's text
+                # field says why.
+                return await self.async_step_station(errors=errors)
+            if user_input is not None:
+                loc = user_input.get(CONF_LOCATION) or {}
+                try:
+                    self._near = (float(loc["latitude"]), float(loc["longitude"]))
+                except (KeyError, TypeError, ValueError):
+                    self._near = None
+                return await self.async_step_station()
+            lat, lon = bubi.map_center(self.hass.config.latitude, self.hass.config.longitude)
+            return self.async_show_form(
+                step_id="user",
+                data_schema=vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_LOCATION, default={"latitude": lat, "longitude": lon}
+                        ): LocationSelector(LocationSelectorConfig(radius=False, icon="mdi:bicycle")),
+                    }
+                ),
+            )
+
+        async def async_step_station(
+            self, user_input: dict[str, Any] | None = None, errors: dict[str, str] | None = None
+        ) -> SubentryFlowResult:
+            if not self._ready():
+                return self.async_abort(reason="not_loaded")
+            entry = self._get_entry()
+            errors = dict(errors or {})
             name = ""
             known: dict[str, dict[str, Any]] = {}
-            try:
-                known = await client.known()
-            except bubi.GbfsError:
-                errors["base"] = "bubi_cannot_connect"
-            if user_input is not None and known:
+            if not errors:
+                known, errors = await self._known()
+            if user_input is not None:
                 name = " ".join(str(user_input.get(bubi.CONF_STATION) or "").split())
+            if user_input is not None and known:
                 sid = bubi.find_station(known, name)
                 if sid is None:
                     errors[bubi.CONF_STATION] = "bubi_station_not_found"
@@ -646,15 +703,13 @@ if ConfigSubentryFlow is not None:
                         data={bubi.CONF_STATION: title, bubi.CONF_STATION_ID: sid},
                         unique_id=f"bubi|{sid}",
                     )
-            elif user_input is not None:
-                name = " ".join(str(user_input.get(bubi.CONF_STATION) or "").split())
             return self.async_show_form(
-                step_id="user",
+                step_id="station",
                 data_schema=vol.Schema(
                     {
                         vol.Required(
                             bubi.CONF_STATION, description={"suggested_value": name or None}
-                        ): _bubi_selector(entry, known),
+                        ): _bubi_selector(entry, known, self._near),
                     }
                 ),
                 errors=errors,
