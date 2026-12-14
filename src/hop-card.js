@@ -782,7 +782,10 @@ export class BKKHopCard extends HTMLElement {
     const icon = '<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true">'
       + `<path d="${ALERT_ICON}"/></svg></span>`;
     const first = BkkLib.alertText(all[0], lang);
-    const hasMore = all.length > 1 || BkkLib.alertText(all[0], lang, 'desc') || all[0].url;
+    const firstDesc = BkkLib.alertText(all[0], lang, 'desc');
+    /* Something to open: more alerts, a link, or a description the list
+       shows (one that only repeats the header is left out there). */
+    const hasMore = all.length > 1 || (firstDesc && firstDesc !== first) || all[0].url;
     if (!hasMore) {
       return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}`
         + `<span class="alert-head">${esc(first)}</span></div></div>`;

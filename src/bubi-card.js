@@ -271,6 +271,10 @@ export class BubiMapCard extends HTMLElement {
     if (before !== JSON.stringify(this._config)) {
       this._fitted = false;
       if (this.shadowRoot) this.shadowRoot.innerHTML = '';
+      if (this._resize) {
+        this._resize.disconnect();
+        this._resize = null;
+      }
       if (this._map) {
         this._map.remove();
         this._map = null;
@@ -436,7 +440,10 @@ export class BubiMapCard extends HTMLElement {
     /* Laid out after the card is: Leaflet measured it at 0 × 0. */
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
     if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(() => this._map && this._map.invalidateSize()).observe(el);
+      /* One per map, gone with it (a settings change rebuilds the map). */
+      if (this._resize) this._resize.disconnect();
+      this._resize = new ResizeObserver(() => this._map && this._map.invalidateSize());
+      this._resize.observe(el);
     }
     return this._map;
   }

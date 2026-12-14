@@ -488,7 +488,12 @@ export class BKKHopCardEditor extends HTMLElement {
     }
     box.innerHTML = '';
     box.dataset.cur = signature;
-    MINUTES_AFTER_PRESETS.forEach((n) => {
+    /* A look-ahead set in YAML that no preset has (45) gets a chip of its
+       own, marked, so the editor shows what the card uses. */
+    const values = MINUTES_AFTER_PRESETS.includes(cur)
+      ? MINUTES_AFTER_PRESETS
+      : MINUTES_AFTER_PRESETS.concat([cur]).sort((x, y) => x - y);
+    values.forEach((n) => {
       const b = document.createElement('button');
       b.className = 'chip' + (n === cur ? ' on' : '');
       b.type = 'button';
