@@ -203,6 +203,62 @@ def find_station(known: Mapping[str, Mapping[str, Any]], name: str) -> str | Non
     return part[0] if len(part) == 1 else None
 
 
+# Budapest's centre (Deák Ferenc tér): the map's pin when Home Assistant's
+# home is far from MOL Bubi's area.
+CENTER = (47.4979, 19.0540)
+# Home farther than this from the centre: the map opens on the centre.
+HOME_RADIUS_M = 30000
+
+
+def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in metres."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371000 * math.asin(min(1.0, math.sqrt(a)))
+
+
+def map_center(home_lat: Any, home_lon: Any) -> tuple[float, float]:
+    """Where the station map opens: Home Assistant's home when it is in or
+    near Budapest, else the city centre."""
+    lat, lon = _coord(home_lat), _coord(home_lon)
+    if lat is not None and lon is not None and distance_m(lat, lon, *CENTER) <= HOME_RADIUS_M:
+        return lat, lon
+    return CENTER
+
+
+def nearest(
+    known: Mapping[str, Mapping[str, Any]], lat: float, lon: float
+) -> list[tuple[str, float | None]]:
+    """Every station id with its distance from (lat, lon), nearest first;
+    stations without a place last, by name."""
+    rows: list[tuple[float, str, str, float | None]] = []
+    for sid, st in known.items():
+        slat, slon = st.get("lat"), st.get("lon")
+        dist = distance_m(lat, lon, slat, slon) if slat is not None and slon is not None else None
+        rows.append((dist if dist is not None else math.inf, fold(st.get("name")), sid, dist))
+    rows.sort()
+    return [(sid, dist) for _d, _n, sid, dist in rows]
+
+
+def describe(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A station as the bubi_stations action answers it (the map card)."""
+    reported = row.get("reported")
+    return {
+        "id": row.get("station_id"),
+        "name": row.get("name"),
+        "lat": row.get("lat"),
+        "lon": row.get("lon"),
+        "capacity": row.get("capacity"),
+        "bikes": row.get("bikes"),
+        "ebikes": row.get("ebikes"),
+        "docks": row.get("docks"),
+        "renting": row.get("renting"),
+        "returning": row.get("returning"),
+        "stale": bool(reported and time.time() - reported > STALE_FOR),
+    }
+
+
 class GbfsClient:
     """MOL Bubi's GBFS feeds, cached: one status request per STATUS_TTL
     for every station sensor."""
@@ -289,25 +345,41 @@ class GbfsClient:
                 raise
             return self._info
 
+    async def _refresh(self) -> None:
+        """Information and status, each as fresh as its TTL wants (under
+        the lock)."""
+        self._held()
+        try:
+            await self._refresh_info()
+            now = self._clock()
+            if self._status_at is None or now - self._status_at >= STATUS_TTL:
+                self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
+                self._status_at = now
+        except GbfsError as err:
+            self._failed(err)
+            raise
+
     async def station(self, station_id: str) -> dict[str, Any] | None:
         """A station's information and status, or None when the feed has
         no such station now."""
         async with self._lock:
-            self._held()
-            try:
-                await self._refresh_info()
-                now = self._clock()
-                if self._status_at is None or now - self._status_at >= STATUS_TTL:
-                    self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
-                    self._status_at = now
-            except GbfsError as err:
-                self._failed(err)
-                raise
+            await self._refresh()
             info = self._info.get(station_id)
             status = self._status.get(station_id)
         if info is None or status is None:
             return None
         return {**info, **status, "station_id": station_id}
+
+    async def all(self) -> list[dict[str, Any]]:
+        """Every station with its information and status (the map card's
+        bubi_stations action), from the same cache as the sensors."""
+        async with self._lock:
+            await self._refresh()
+            info, status = self._info, self._status
+        return [
+            {**st, **status.get(sid, {}), "station_id": sid}
+            for sid, st in info.items()
+        ]
 
 
 class BubiCoordinator(DataUpdateCoordinator[dict[str, Any]]):

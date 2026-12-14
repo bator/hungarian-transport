@@ -111,3 +111,30 @@ def test_feeds_on_another_host_are_not_asked() -> None:
     with pytest.raises(bubi.GbfsError):
         bubi.feed_urls(other, "gbfs.urbansharing.com")
     assert "station_information" in bubi.feed_urls(other)
+
+
+def test_stations_nearest_the_pin_first() -> None:
+    known = {
+        "far": {"name": "Széll Kálmán tér", "lat": 47.5076, "lon": 19.0237},
+        "near": {"name": "Deák Ferenc tér", "lat": 47.4977, "lon": 19.0542},
+        "nowhere": {"name": "Ismeretlen", "lat": None, "lon": None},
+    }
+    ranked = bubi.nearest(known, *bubi.CENTER)
+    assert [sid for sid, _ in ranked] == ["near", "far", "nowhere"]
+    assert ranked[0][1] < 100 and 2000 < ranked[1][1] < 3000 and ranked[2][1] is None
+
+
+def test_the_map_opens_at_home_near_budapest_else_the_centre() -> None:
+    assert bubi.map_center(47.52, 19.08) == (47.52, 19.08)
+    assert bubi.map_center(46.25, 20.15) == bubi.CENTER  # Szeged
+    assert bubi.map_center(None, None) == bubi.CENTER
+
+
+def test_a_station_as_the_map_card_gets_it(monkeypatch) -> None:
+    monkeypatch.setattr(bubi.time, "time", lambda: 10_000.0)
+    row = {"station_id": "7", "name": "Oktogon", "lat": 47.5, "lon": 19.06, "capacity": 20,
+           "bikes": 3, "ebikes": 1, "docks": 17, "renting": True, "returning": True, "reported": 9_900}
+    assert bubi.describe(row) == {"id": "7", "name": "Oktogon", "lat": 47.5, "lon": 19.06, "capacity": 20,
+                                  "bikes": 3, "ebikes": 1, "docks": 17, "renting": True, "returning": True,
+                                  "stale": False}
+    assert bubi.describe({**row, "reported": 10_000 - bubi.STALE_FOR - 1})["stale"] is True

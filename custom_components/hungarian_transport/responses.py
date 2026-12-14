@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from .const import (
+    SERVICE_BUBI_STATIONS,
     SERVICE_ELVIRA_BETWEEN,
     SERVICE_FUTAR,
     SERVICE_GET_DEPARTURES,
@@ -40,8 +41,11 @@ PLANNER_UNAVAILABLE = "planner_unavailable"
 # get_departures: no FUTÁR key for a BKK board (the planner's and FUTÁR's
 # own codes otherwise).
 DEPARTURES_NO_KEY = "no_futar_key"
+# bubi_stations: MOL Bubi's feed did not answer, or the entry is starting.
+BUBI_UNAVAILABLE = "bubi_unavailable"
 
 CODES: dict[str, tuple[str, ...]] = {
+    SERVICE_BUBI_STATIONS: (BUBI_UNAVAILABLE,),
     SERVICE_ELVIRA_BETWEEN: (ELVIRA_UNAVAILABLE, ELVIRA_RATE_LIMITED),
     SERVICE_REALTIME: (RT_UNAVAILABLE, RT_NO_FEED),
     SERVICE_FUTAR: (FUTAR_AUTH, FUTAR_RATE_LIMITED, FUTAR_BAD_REQUEST, FUTAR_UNAVAILABLE),
