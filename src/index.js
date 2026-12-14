@@ -20,6 +20,7 @@ import './lib/board.js';
 import './lib/journey-plan.js';
 import './lib/ride-map.js';
 import { BKK_PLANNER_TAG, BKK_PLANNER_TAG_ALIAS, CARD_VERSION } from './config.js';
+import { BUBI_CARD_TAG, BubiMapCard } from './bubi-card.js';
 import { BKKHopCardEditor } from './editor.js';
 import { BKKHopCard } from './hop-card.js';
 import { BkkLib } from './lib/core.js';
@@ -41,6 +42,7 @@ const ELEMENTS = [
   [BKK_HOP_TAG_ALIAS, class extends BKKHopCard {}],
   [BKK_PLANNER_TAG, BKKPlannerCard],
   [BKK_PLANNER_TAG_ALIAS, class extends BKKPlannerCard {}],
+  [BUBI_CARD_TAG, BubiMapCard],
 ];
 
 /* Looked up at call time on purpose: the registry may have been replaced. */
@@ -92,6 +94,14 @@ if (!window.customCards.some((c) => c.type === BKK_PLANNER_TAG)) {
     type: BKK_PLANNER_TAG,
     name: 'Hungarian transit stop planner',
     description: 'Pick two stops; every BKK, Vol\u00e1n and M\u00c1V service between them is listed',
+    preview: false,
+  });
+}
+if (!window.customCards.some((c) => c.type === BUBI_CARD_TAG)) {
+  window.customCards.push({
+    type: BUBI_CARD_TAG,
+    name: 'MOL Bubi stations map',
+    description: 'Every MOL Bubi station on a map with its bikes and free docks; add a station sensor from its popup',
     preview: false,
   });
 }

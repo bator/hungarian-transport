@@ -150,6 +150,20 @@
           "description": "How many departures to return, 1 to 10."
         }
       }
+    },
+    "bubi_stations": {
+      "name": "MOL Bubi stations",
+      "description": "Every MOL Bubi station with its place, bikes, e-bikes, free docks and capacity (the Bubi map card reads it), from MOL Bubi's public feed; configured lists the stations that have a sensor. When the feed cannot be read, or Hungarian transport is starting, the response has no stations and the error bubi_unavailable."
+    },
+    "bubi_add_station": {
+      "name": "Add MOL Bubi station sensor",
+      "description": "Adds a MOL Bubi station sensor, as \"Add MOL Bubi station\" does (the Bubi map card calls it). Admins only.",
+      "fields": {
+        "station_id": {
+          "name": "Station id",
+          "description": "MOL Bubi's id of the station (bubi_stations lists them)."
+        }
+      }
     }
   },
   "exceptions": {
@@ -167,6 +181,15 @@
     },
     "not_loaded": {
       "message": "Hungarian transport is disabled or not loaded. Enable its integration entry first."
+    },
+    "bubi_no_subentries": {
+      "message": "MOL Bubi station sensors need Home Assistant 2025.3 or newer, and Hungarian transport loaded."
+    },
+    "bubi_unreachable": {
+      "message": "Could not reach MOL Bubi's feed: {error}"
+    },
+    "bubi_station_unknown": {
+      "message": "MOL Bubi has no station {station_id}."
     }
   },
   "options": {

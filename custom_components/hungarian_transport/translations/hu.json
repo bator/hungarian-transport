@@ -150,6 +150,20 @@
           "description": "Hány indulást adjon vissza, 1–10."
         }
       }
+    },
+    "bubi_stations": {
+      "name": "MOL Bubi állomások",
+      "description": "Az összes MOL Bubi állomás a helyével, a szabad kerékpárokkal, e-bringákkal, szabad dokkokkal és a kapacitással (a Bubi térkép kártya ezt olvassa), a MOL Bubi nyilvános adatfolyamából; a configured a szenzorral rendelkező állomásokat sorolja fel. Ha az adatfolyam nem olvasható, vagy a Hungarian transport éppen indul, a válaszban nincs állomás, és a hiba bubi_unavailable."
+    },
+    "bubi_add_station": {
+      "name": "MOL Bubi állomás szenzor hozzáadása",
+      "description": "Felvesz egy MOL Bubi állomás szenzort, ahogy a „MOL Bubi állomás hozzáadása” teszi (a Bubi térkép kártya hívja). Csak adminisztrátoroknak.",
+      "fields": {
+        "station_id": {
+          "name": "Állomás azonosító",
+          "description": "Az állomás MOL Bubi azonosítója (a bubi_stations listázza)."
+        }
+      }
     }
   },
   "exceptions": {
@@ -167,6 +181,15 @@
     },
     "not_loaded": {
       "message": "A Hungarian transport integráció le van tiltva vagy nincs betöltve. Előbb engedélyezd az integráció bejegyzését."
+    },
+    "bubi_no_subentries": {
+      "message": "A MOL Bubi állomás szenzorokhoz Home Assistant 2025.3 vagy újabb kell, és betöltött Hungarian transport."
+    },
+    "bubi_unreachable": {
+      "message": "A MOL Bubi adatfolyama nem érhető el: {error}"
+    },
+    "bubi_station_unknown": {
+      "message": "A MOL Bubinak nincs {station_id} azonosítójú állomása."
     }
   },
   "options": {

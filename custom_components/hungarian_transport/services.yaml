@@ -40,6 +40,14 @@ futar:
       selector:
         object:
 rebuild_mav_index:
+bubi_stations:
+bubi_add_station:
+  fields:
+    station_id:
+      required: true
+      example: "1234"
+      selector:
+        text:
 realtime:
   fields:
     feed:
@@ -120,6 +128,13 @@ get_departures:
             - kiskunhalas
             - varpalota
             - kecskemet-kisvasut
+            - oroshaza
+            - urom
+            - budapest-siklo
+            - dunakeszi-komp
+            - szentendre-rev
+            - balaton-komp
+            - budapest-villamos-kiallas
     origin:
       required: true
       example: Móricz Zsigmond körtér M
