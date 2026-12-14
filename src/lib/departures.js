@@ -625,7 +625,12 @@ register({
         const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.city(), cityRows, {
           stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon,
         }).catch(() => null);
-        if (planned) cityRows = planned;
+        if (planned) {
+          /* Coaches the city's own timetable lacks: their Volán trip's map. */
+          const vidx = planned.some((r) => !r.gtfs && r.source === 'mavplusz')
+            ? await ix.volan().catch(() => null) : null;
+          cityRows = BkkLib.plannerRowsGeo(vidx, planned, { id: stopId, name: opts.originName }, dest);
+        }
       }
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
@@ -922,7 +927,9 @@ register({
             const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.volan(), extraVolan, {
               stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon,
             }).catch(() => null);
-            if (planned) extraVolan = planned;
+            if (planned) {
+              extraVolan = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
+            }
           }
         } catch (err) {
           if (mode !== 'all') throw err;

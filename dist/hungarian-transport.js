@@ -7142,6 +7142,7 @@ var PLANNER_FAIL_LIMIT = 3;
 var PLANNER_RETRY_MS = 2 * 60 * 1e3;
 var PLANNER_MAX_STOPS = 8;
 var PLANNER_JOIN_SEC = 60;
+var PLANNER_GEO_SEC = 90;
 var PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 var RAIL_KINDS = [
   ["railjet xpress", "RJX"],
@@ -7322,6 +7323,61 @@ register({
     if (!got || !own.length) return true;
     return own.some((id) => got === id || got.indexOf(id + "_") === 0);
   },
+  /* Planner rows joined to no timetable row have no geometry of their own,
+     so their map came from Transitous's guess at the line, which on a
+     town's coaches ran past both of the card's stops. Such a row is the
+     Volán timetable's trip of its line that leaves the card's origin at
+     its scheduled time (within PLANNER_GEO_SEC) and then reaches its
+     destination: that trip's shapes.txt route and stops are put on it.
+     vidx: the Volán index; origin {id, name}: the card's stop, a Volán
+     (hkir_) stop or a Volán town network's ("volan-baja:hkir_…"). */
+  plannerRowsGeo(vidx, rows, origin, dest) {
+    const want = (rows || []).filter((r) => r && !r.gtfs && r.source === "mavplusz" && r.label);
+    if (!vidx || !want.length || !origin) return rows;
+    const raw = String(origin.id || "");
+    const id = raw.indexOf(":") >= 0 ? raw.slice(raw.indexOf(":") + 1) : raw;
+    if (!/^hkir_\d+/i.test(id)) return rows;
+    const st = BkkLib.volanMatchStop(vidx, { id, name: origin.name || "" }, null);
+    if (!st) return rows;
+    const at = new Set((vidx.stops || []).filter((s) => s.key === st.key).map((s) => s.i));
+    at.add(st.i);
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
+    if (!destKey && !destFold) return rows;
+    let byLabel = BkkLib._plannerGeoTrips.get(vidx);
+    if (!byLabel) {
+      byLabel = /* @__PURE__ */ new Map();
+      (vidx.t || []).forEach((t2) => {
+        const k = String(t2[1] || "").trim().toUpperCase();
+        if (!byLabel.has(k)) byLabel.set(k, []);
+        byLabel.get(k).push(t2);
+      });
+      BkkLib._plannerGeoTrips.set(vidx, byLabel);
+    }
+    const bases = [-1, 0, 1].map((off) => BkkLib.volanDay(off).base);
+    want.forEach((row) => {
+      const sched = Number(row.sched);
+      if (!Number.isFinite(sched)) return;
+      const trips = byLabel.get(String(row.label).trim().toUpperCase()) || [];
+      for (let n = 0; n < trips.length; n++) {
+        const t2 = trips[n];
+        const ps = t2[2] || [];
+        const mins = t2[3] || [];
+        const o = ps.findIndex((p) => at.has(p));
+        if (o < 0) continue;
+        const base = bases.find((b) => Math.abs(b + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC);
+        if (base === void 0) continue;
+        let to = -1;
+        for (let j = o + 1; j < ps.length && to < 0; j++) {
+          if (BkkLib.volanDestHit(vidx.stops[ps[j]], destKey, destFold, destOpts)) to = j;
+        }
+        if (to < 0) continue;
+        row.gtfs = BkkLib.gtfsTripGeo(vidx, t2, o, to, base);
+        break;
+      }
+    });
+    return rows;
+  },
+  _plannerGeoTrips: /* @__PURE__ */ new WeakMap(),
   /* Planner rows over a Volán or city card's timetable rows (gtfsDepartures):
      the planner's list, times and delays; each joined to the timetable row
      of its trip (else of its line within PLANNER_JOIN_SEC) for that row's
@@ -8273,7 +8329,10 @@ register({
           dest,
           minutesAfter: horizon
         }).catch(() => null);
-        if (planned) cityRows = planned;
+        if (planned) {
+          const vidx = planned.some((r) => !r.gtfs && r.source === "mavplusz") ? await ix.volan().catch(() => null) : null;
+          cityRows = BkkLib.plannerRowsGeo(vidx, planned, { id: stopId, name: opts.originName }, dest);
+        }
       }
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
@@ -8526,7 +8585,9 @@ register({
               dest,
               minutesAfter: horizon
             }).catch(() => null);
-            if (planned) extraVolan = planned;
+            if (planned) {
+              extraVolan = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
+            }
           }
         } catch (err) {
           if (mode !== "all") throw err;
