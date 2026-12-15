@@ -64,6 +64,13 @@ async function alightPoint(row, cfg, own, src, transitous) {
   }
 }
 
+/* A trip's own stop name for a pin, '' where it is the card's stop (by
+   its folded name, a pole's "Árpád tér" of the card's "Árpád tér"). */
+function ownName(own, card) {
+  const a = BkkLib.fold(own || '');
+  return a && a !== BkkLib.fold(card || '') ? String(own) : '';
+}
+
 /* {shape, approx, board, alight} for one row (see BkkLib.rideMap).
    ride: {row, cfg, hasFutar, vehicle}; src: the adapters. */
 export async function rideGeometry(ride, src) {
@@ -121,11 +128,15 @@ export async function rideGeometry(ride, src) {
   }
   if (gtfsGeo && gtfsGeo.shape.length >= 2) {
     const alight = await alightPoint(row, cfg, [gtfsGeo.dest], src);
+    const line = BkkLib.shapeReachingStops(gtfsGeo.shape, gtfsGeo.stops, gtfsGeo.from, gtfsGeo.to);
     return {
-      shape: gtfsGeo.shape,
+      shape: line,
       approx: false,
-      board: BkkLib.snapPinToShape(board, gtfsGeo.shape),
-      alight: alight && BkkLib.snapPinToShape(alight, gtfsGeo.shape),
+      board: BkkLib.snapPinToShape(board, line),
+      alight: alight && BkkLib.snapPinToShape(alight, line),
+      /* The trip's own stops' names, where they are not the card's. */
+      boardName: ownName(gtfsGeo.boardName, cfg.stopName),
+      alightName: gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : '',
     };
   }
   const tripId = (row && row.tripId) || '';

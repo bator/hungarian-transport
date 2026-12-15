@@ -1402,6 +1402,10 @@ ${this._stopPinCss()}
         || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
       let alight = null;
       let approx = false;
+      /* The trip's own stops where it stops elsewhere than the card's
+         (a coach at the Volán stop beside a city stop). */
+      let boardName = '';
+      let alightName = '';
       try {
         const got = await this._loadRowMapShape(row);
         shape = BkkLib.validMapShape(got.shape);
@@ -1409,6 +1413,8 @@ ${this._stopPinCss()}
         approx = hasShape && !!got.approx;
         if (got.board) board = got.board;
         alight = got.alight || null;
+        boardName = String(got.boardName || '');
+        alightName = String(got.alightName || '');
       } catch (_e) { /* timetable row still shows the live dot */ }
       /* No vehicle reports a position (MÁV trains outside BKK's feed, Volán
          and city rows): the timetable says where it should be, drawn as a
@@ -1497,9 +1503,9 @@ ${this._stopPinCss()}
       }).addTo(map);
       const line = { color: routeColor, label: row.label || '', text: row.textcolor || '' };
       if (alight) {
-        this._mapAlightMarker = stopPin({ kind: 'alight', pt: alight, name: cfg.destName || '', color: routeColor });
+        this._mapAlightMarker = stopPin({ kind: 'alight', pt: alight, name: alightName || cfg.destName || '', color: routeColor });
       }
-      if (board) this._mapBoardMarker = stopPin(Object.assign({ kind: 'board', pt: board, name: cfg.stopName || '' }, line));
+      if (board) this._mapBoardMarker = stopPin(Object.assign({ kind: 'board', pt: board, name: boardName || cfg.stopName || '' }, line));
       if (hasPosition && !this._mapMarker) drawMarker();
       applyView();
       Object.assign(st, {
