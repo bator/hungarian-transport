@@ -5111,6 +5111,59 @@ register({
     }
     return foot && best <= far ? foot : p;
   },
+  /* A trip's shapes.txt route that stops short of the ride's stops (cut
+     at a border: 715 ends some 1.9 km before Oberwart; a depot's stop off
+     its route): the trip's own stops beyond its ends, joined to it, so the
+     line reaches both pins. stops: the trip's [lat, lon] in order (null
+     for none); from, to: the ride's. The route as it is when it passes
+     both within maxGap (300 m). */
+  shapeReachingStops(shape, stops, from, to, maxGap) {
+    const pts = BkkLib.validMapShape(shape);
+    const list = Array.isArray(stops) ? stops : [];
+    const far = Number.isFinite(maxGap) ? maxGap : 300;
+    const off = (k) => {
+      const pt = list[k];
+      return !!pt && BkkLib.distanceToShapeMeters(pt, pts) > far;
+    };
+    if (pts.length < 2 || !Number.isInteger(from) || !Number.isInteger(to) || !off(from) && !off(to)) return pts;
+    const nearestStop = (end) => {
+      let best = -1;
+      let gap = Infinity;
+      list.forEach((pt, k) => {
+        if (!pt) return;
+        const d = BkkLib.haversineMeters(pt, end);
+        if (d < gap) {
+          gap = d;
+          best = k;
+        }
+      });
+      return best;
+    };
+    const head = nearestStop(pts[0]);
+    const tail = nearestStop(pts[pts.length - 1]);
+    const before = [];
+    for (let k = Math.min(from, head); k < head; k++) if (list[k]) before.push(list[k]);
+    const after = [];
+    for (let k = tail + 1; k <= Math.max(to, tail); k++) if (list[k]) after.push(list[k]);
+    const line = before.concat(pts, after);
+    if (from <= head && list[from] && BkkLib.distanceToShapeMeters(list[from], line) > far) line.unshift(list[from]);
+    if (to >= tail && list[to] && BkkLib.distanceToShapeMeters(list[to], line) > far) line.push(list[to]);
+    [from, to].forEach((k) => {
+      const pt = list[k];
+      if (!pt || BkkLib.distanceToShapeMeters(pt, line) <= far) return;
+      let at = 0;
+      let gap = Infinity;
+      line.forEach((q, i) => {
+        const d = BkkLib.haversineMeters(q, pt);
+        if (d < gap) {
+          gap = d;
+          at = i;
+        }
+      });
+      line.splice(at + 1, 0, pt, line[at]);
+    });
+    return line;
+  },
   /* A stop pin belongs on the drawn route. When the chosen point is off it
      (a hand-kept or configured coordinate) and another source puts the stop
      on the route, that one wins. Without a better candidate the chosen
@@ -6684,7 +6737,13 @@ register({
     const ref = Number(t2 && t2[5]);
     const sh = idx.sh;
     const base = Number(dayBase);
+    const end = to >= 0 ? to : ps.length - 1;
+    const nameAt = (k) => String((idx.stops[ps[k]] || {}).name || "");
     return {
+      /* The names of the trip's own boarding and alighting stops: a
+         planner coach mapped onto a Volán trip stops at the Volán's. */
+      fromName: nameAt(from),
+      toName: nameAt(end),
       shape: sh && sh.dir && sh.n > 0 && Number.isInteger(ref) && ref >= 0 ? { base: idx.url, dir: sh.dir, n: sh.n, id: ref } : null,
       stops,
       from,
@@ -6780,7 +6839,18 @@ register({
       const hop = BkkLib.clipShapeToBoardDest(shape, board, dest);
       if (hop.length >= 2) shape = hop;
     }
-    return { shape, board, dest, stopLine: BkkLib.validMapShape(pts.filter(Boolean)) };
+    return {
+      shape,
+      board,
+      dest,
+      /* The trip's stops (null where one has no point) and the ride's. */
+      stops: pts,
+      from: geo.from,
+      to: geo.to,
+      boardName: board ? String(geo.fromName || "") : "",
+      destName: dest ? String(geo.toName || "") : "",
+      stopLine: BkkLib.validMapShape(pts.filter(Boolean))
+    };
   },
   /* City name of a local operator ("Székesfehérvár — helyi" → Székesfehérvár),
      so Transitous stop lookups stay inside that city. */
@@ -7134,6 +7204,7 @@ var PLANNER_RETRY_MS = 2 * 60 * 1e3;
 var PLANNER_MAX_STOPS = 8;
 var PLANNER_JOIN_SEC = 60;
 var PLANNER_GEO_SEC = 90;
+var PLANNER_NEAR_M = 500;
 var PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 var RAIL_KINDS = [
   ["railjet xpress", "RJX"],
@@ -7165,6 +7236,27 @@ register({
     BkkLib._plannerSkip.clear();
     BkkLib._plannerNoStop.clear();
     BkkLib._plannerFails = { count: 0, downUntil: 0, warned: false };
+  },
+  /* A Volán (opIx null) or city card's ends in its index: at, the stops
+     it boards at (a Volán stop's every pole); dest, its destination's
+     (none for a card without one, or one of too many stops); and their
+     points ({lat, lon}). Null when the stop is not in the index. */
+  plannerCardStops(idx, stopId, originName, opIx, dest) {
+    const origin = idx && BkkLib.volanMatchStop(idx, { id: stopId, name: originName || "" }, opIx);
+    if (!origin) return null;
+    const at = new Set(opIx == null ? (idx.stops || []).filter((s) => s.key === origin.key).map((s) => s.i) : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || "" }, opIx));
+    at.add(origin.i);
+    const named = BkkLib._stopsNamed(idx, dest, opIx);
+    const destStops = dest && (dest.key || dest.name) ? BkkLib._plannerDestStops(idx, dest, opIx) || named : [];
+    return {
+      at,
+      dest: destStops,
+      originPoints: BkkLib._stopPoints(idx, Array.from(at)),
+      /* Where the destination is: its stops of that very name ("Ercsi,
+         vasútállomás" is not every stop of Ercsi, as the timetable's
+         looser match of a station's name has it). */
+      destPoints: BkkLib._stopPoints(idx, named.length ? named : destStops)
+    };
   },
   /* A planner trip's route from the integration (planner_trip): its
      points ([lat, lon]) and stops, or null when there is none (no such
@@ -7349,60 +7441,146 @@ register({
     if (!got || !own.length) return true;
     return own.some((id) => got === id || got.indexOf(id + "_") === 0);
   },
+  /* An index's trips by line (label, upper case), built once per index. */
+  _tripsByLabel(idx) {
+    let byLabel = BkkLib._plannerGeoTrips.get(idx);
+    if (!byLabel) {
+      byLabel = /* @__PURE__ */ new Map();
+      (idx.t || []).forEach((t2) => {
+        const k = String(t2[1] || "").trim().toUpperCase();
+        if (!byLabel.has(k)) byLabel.set(k, []);
+        byLabel.get(k).push(t2);
+      });
+      BkkLib._plannerGeoTrips.set(idx, byLabel);
+    }
+    return byLabel;
+  },
+  /* A planner row joined to no timetable row (the planner's own trip). */
+  _plannerOwnRow(row) {
+    return !!row && !row.gtfs && row.source === "mavplusz" && String(row.tripId || "").indexOf("mavplusz:") === 0;
+  },
+  /* Whether a line's trips in an index ever ride from the card's origin
+     (at: index stops) to its destination (hit(stop index)): null when the
+     line never calls at the origin there (the index cannot tell), else
+     true or false. The planner answers both ends by their whole station,
+     so it lists a line that passes a sibling pole only (Debrecen's 23 at
+     Bem tér for an Árpád tér card, which no 23 reaches); the timetable,
+     which has every trip of the line, rules such a row out. */
+  _lineRides(idx, label, at, hit) {
+    const trips = BkkLib._tripsByLabel(idx).get(String(label || "").trim().toUpperCase()) || [];
+    let calls = false;
+    for (let n = 0; n < trips.length; n++) {
+      const ps = trips[n][2] || [];
+      const o = ps.findIndex((p) => at.has(p));
+      if (o < 0) continue;
+      calls = true;
+      for (let j = o + 1; j < ps.length; j++) if (hit(ps[j])) return true;
+    }
+    return calls ? false : null;
+  },
+  /* Index stops within PLANNER_NEAR_M of any of the points ({lat, lon}). */
+  _stopsNear(idx, points) {
+    const pts = (points || []).map((p) => p && BkkLib.mapGpsLatLon(p.lat, p.lon)).filter(Boolean);
+    const out = /* @__PURE__ */ new Set();
+    if (!pts.length) return out;
+    (idx.stops || []).forEach((st) => {
+      const here = st && BkkLib.mapGpsLatLon(st.lat, st.lon);
+      if (here && pts.some((p) => BkkLib.haversineMeters(p, here) <= PLANNER_NEAR_M)) out.add(st.i);
+    });
+    return out;
+  },
+  /* An index's stops of the destination's very name (its key or folded
+     name), an operator's only for a city card (opIx). */
+  _stopsNamed(idx, dest, opIx) {
+    const key = dest && dest.key ? String(dest.key) : "";
+    const fold = BkkLib.fold(dest && (dest.name || dest.key) || "");
+    if (!idx || !key && !fold) return [];
+    return (idx.stops || []).filter((st) => st && (opIx == null || st.op === opIx) && (key && st.key === key || fold && st.fold === fold)).map((st) => st.i);
+  },
+  /* Index stops' points ({lat, lon}) by index. */
+  _stopPoints(idx, indexes) {
+    return (indexes || []).map((i) => idx.stops[i]).filter((st) => st && st.lat != null).map((st) => ({ lat: st.lat, lon: st.lon }));
+  },
   /* Planner rows joined to no timetable row have no geometry of their own,
      so their map came from Transitous's guess at the line, which on a
-     town's coaches ran past both of the card's stops. Such a row is the
-     Volán timetable's trip of its line that leaves the card's origin at
-     its scheduled time (within PLANNER_GEO_SEC) and then reaches its
-     destination: that trip's shapes.txt route and stops are put on it.
-     vidx: the Volán index; origin {id, name}: the card's stop, a Volán
-     (hkir_) stop or a Volán town network's ("volan-baja:hkir_…"). */
+     town's coaches ran past both of the card's stops, or past neither. Such
+     a row is the Volán timetable's trip of its line that calls at the
+     card's origin and then at its destination: its shapes.txt route and
+     its own stops (the pins) are put on it. The trip leaving at the row's
+     scheduled time (within PLANNER_GEO_SEC) on a day it runs first, else
+     the line's trip nearest that time of day (the planner's timetable may
+     be a day newer: the route is the same). A row whose line calls at the
+     origin in the Volán timetable but never reaches the destination after
+     it is left out (_lineRides).
+     vidx: the Volán index; origin {id, name, points}: the card's stop, a
+     Volán (hkir_) stop or a Volán town network's ("volan-baja:hkir_…"),
+     else a city's stop by its points ([{lat, lon}]: the Volán stops within
+     PLANNER_NEAR_M); dest {key, name, points}: the card's destination, a
+     Volán stop of its name or near its points. */
   plannerRowsGeo(vidx, rows, origin, dest) {
     const want = (rows || []).filter((r) => r && !r.gtfs && r.source === "mavplusz" && r.label);
     if (!vidx || !want.length || !origin) return rows;
     const raw = String(origin.id || "");
     const id = raw.indexOf(":") >= 0 ? raw.slice(raw.indexOf(":") + 1) : raw;
-    if (!/^hkir_\d+/i.test(id)) return rows;
-    const st = BkkLib.volanMatchStop(vidx, { id, name: origin.name || "" }, null);
-    if (!st) return rows;
-    const at = new Set((vidx.stops || []).filter((s) => s.key === st.key).map((s) => s.i));
-    at.add(st.i);
-    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
-    if (!destKey && !destFold) return rows;
-    let byLabel = BkkLib._plannerGeoTrips.get(vidx);
-    if (!byLabel) {
-      byLabel = /* @__PURE__ */ new Map();
-      (vidx.t || []).forEach((t2) => {
-        const k = String(t2[1] || "").trim().toUpperCase();
-        if (!byLabel.has(k)) byLabel.set(k, []);
-        byLabel.get(k).push(t2);
-      });
-      BkkLib._plannerGeoTrips.set(vidx, byLabel);
+    let own = /* @__PURE__ */ new Set();
+    if (/^hkir_\d+/i.test(id)) {
+      const st = BkkLib.volanMatchStop(vidx, { id, name: origin.name || "" }, null);
+      if (st) {
+        own = new Set((vidx.stops || []).filter((s) => s.key === st.key).map((s) => s.i));
+        own.add(st.i);
+      }
     }
+    const around = BkkLib._stopsNear(vidx, origin.points);
+    if (!own.size && !around.size) return rows;
+    const originAt = (ps) => {
+      const o = ps.findIndex((p) => own.has(p));
+      return o >= 0 ? o : ps.findIndex((p) => around.has(p));
+    };
+    const exact = new Set(BkkLib._stopsNamed(vidx, dest, null));
+    const near = BkkLib._stopsNear(vidx, dest && dest.points);
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
+    if (!exact.size && !near.size && !destKey && !destFold) return rows;
+    const loose = !exact.size && !near.size;
+    const destAt = (ps, o) => {
+      const tiers = loose ? [(p) => BkkLib.volanDestHit(vidx.stops[p], destKey, destFold, destOpts)] : [(p) => exact.has(p), (p) => near.has(p)];
+      for (let k = 0; k < tiers.length; k++) {
+        for (let j = o + 1; j < ps.length; j++) if (tiers[k](ps[j])) return j;
+      }
+      return -1;
+    };
+    const byLabel = BkkLib._tripsByLabel(vidx);
     const days = [-1, 0, 1].map((off) => BkkLib.volanDay(off));
+    const out = /* @__PURE__ */ new Set();
     want.forEach((row) => {
       const sched = Number(row.sched);
       if (!Number.isFinite(sched)) return;
       const trips = byLabel.get(String(row.label).trim().toUpperCase()) || [];
+      let calls = false;
+      let best = null;
       for (let n = 0; n < trips.length; n++) {
         const t2 = trips[n];
         const ps = t2[2] || [];
         const mins = t2[3] || [];
-        const o = ps.findIndex((p) => at.has(p));
+        const o = originAt(ps);
         if (o < 0) continue;
-        const day = days.find((d) => Math.abs(d.base + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC && BkkLib.volanServiceOk(vidx, t2[0], d.ymd, d.dow));
-        if (day === void 0) continue;
-        const base = day.base;
-        let to = -1;
-        for (let j = o + 1; j < ps.length && to < 0; j++) {
-          if (BkkLib.volanDestHit(vidx.stops[ps[j]], destKey, destFold, destOpts)) to = j;
-        }
+        if (!own.size || own.has(ps[o])) calls = true;
+        const to = destAt(ps, o);
         if (to < 0) continue;
-        row.gtfs = BkkLib.gtfsTripGeo(vidx, t2, o, to, base);
-        break;
+        const atMin = Number(mins[o]);
+        if (!Number.isFinite(atMin)) continue;
+        const day = days.find((d) => Math.abs(d.base + atMin * 60 - sched) <= PLANNER_GEO_SEC && BkkLib.volanServiceOk(vidx, t2[0], d.ymd, d.dow));
+        if (day !== void 0) {
+          best = { t: t2, o, to, base: day.base, gap: -1 };
+          break;
+        }
+        const diff = ((sched - atMin * 60) % 86400 + 86400) % 86400;
+        const gap = Math.min(diff, 86400 - diff);
+        if (!best || gap < best.gap) best = { t: t2, o, to, base: sched - atMin * 60, gap };
       }
+      if (best) row.gtfs = BkkLib.gtfsTripGeo(vidx, best.t, best.o, best.to, best.base);
+      else if (calls) out.add(row);
     });
-    return rows;
+    return out.size ? rows.filter((r) => !out.has(r)) : rows;
   },
   _plannerGeoTrips: /* @__PURE__ */ new WeakMap(),
   /* Planner rows over a Volán or city card's timetable rows (gtfsDepartures):
@@ -7503,7 +7681,7 @@ register({
     const rows = await BkkLib.plannerBoard(hass, data);
     if (!rows || !rows.length) return null;
     const look = opts.city ? { color: "#0F6FC6", text: "#ffffff", vehicle: "bus", rawType: "BUS" } : { color: "#F9AB13", text: "#000000", vehicle: "coach", rawType: "COACH" };
-    const merged = BkkLib.mergePlannerGtfs(
+    let merged = BkkLib.mergePlannerGtfs(
       rows,
       gtfsRows,
       look,
@@ -7512,6 +7690,11 @@ register({
       opts.nowSec,
       data.origin && data.origin.stops
     );
+    const ends = BkkLib.plannerCardStops(idx, opts.stopId, opts.originName, opIx, opts.dest);
+    if (ends && ends.dest.length) {
+      const own = new Set(ends.dest);
+      merged = merged.filter((r) => !BkkLib._plannerOwnRow(r) || BkkLib._lineRides(idx, r.label, ends.at, (p) => own.has(p)) !== false);
+    }
     return merged.length ? merged : null;
   },
   /* A planner train's kind (ELVIRA's railKind), name and number from its
@@ -8364,7 +8547,14 @@ register({
         }).catch(() => null);
         if (planned) {
           const vidx = planned.some((r) => !r.gtfs && r.source === "mavplusz") ? await ix.volan().catch(() => null) : null;
-          cityRows = BkkLib.plannerRowsGeo(vidx, planned, { id: stopId, name: opts.originName }, dest);
+          const cidx = vidx ? await ix.city() : null;
+          const ends = cidx ? BkkLib.plannerCardStops(cidx, stopId, opts.originName, BkkLib.opIx(cidx, opts.city), dest) : null;
+          cityRows = BkkLib.plannerRowsGeo(
+            vidx,
+            planned,
+            { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [] },
+            Object.assign({}, dest, { points: ends ? ends.destPoints : [] })
+          );
         }
       }
       if (opts.deferGps) return cityRows;
@@ -10726,6 +10916,10 @@ async function alightPoint(row, cfg, own, src, transitous) {
     return null;
   }
 }
+function ownName(own, card) {
+  const a = BkkLib.fold(own || "");
+  return a && a !== BkkLib.fold(card || "") ? String(own) : "";
+}
 async function rideGeometry(ride, src) {
   const row = ride.row;
   const cfg = ride.cfg || {};
@@ -10770,11 +10964,15 @@ async function rideGeometry(ride, src) {
   }
   if (gtfsGeo && gtfsGeo.shape.length >= 2) {
     const alight = await alightPoint(row, cfg, [gtfsGeo.dest], src);
+    const line = BkkLib.shapeReachingStops(gtfsGeo.shape, gtfsGeo.stops, gtfsGeo.from, gtfsGeo.to);
     return {
-      shape: gtfsGeo.shape,
+      shape: line,
       approx: false,
-      board: BkkLib.snapPinToShape(board, gtfsGeo.shape),
-      alight: alight && BkkLib.snapPinToShape(alight, gtfsGeo.shape)
+      board: BkkLib.snapPinToShape(board, line),
+      alight: alight && BkkLib.snapPinToShape(alight, line),
+      /* The trip's own stops' names, where they are not the card's. */
+      boardName: ownName(gtfsGeo.boardName, cfg.stopName),
+      alightName: gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : ""
     };
   }
   const tripId = row && row.tripId || "";
@@ -14219,6 +14417,8 @@ ${this._stopPinCss()}
       let board = BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon) || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
       let alight = null;
       let approx = false;
+      let boardName = "";
+      let alightName = "";
       try {
         const got = await this._loadRowMapShape(row);
         shape = BkkLib.validMapShape(got.shape);
@@ -14226,6 +14426,8 @@ ${this._stopPinCss()}
         approx = hasShape && !!got.approx;
         if (got.board) board = got.board;
         alight = got.alight || null;
+        boardName = String(got.boardName || "");
+        alightName = String(got.alightName || "");
       } catch (_e) {
       }
       let timed = [];
@@ -14322,9 +14524,9 @@ ${this._stopPinCss()}
       }).addTo(map);
       const line = { color: routeColor, label: row.label || "", text: row.textcolor || "" };
       if (alight) {
-        this._mapAlightMarker = stopPin({ kind: "alight", pt: alight, name: cfg.destName || "", color: routeColor });
+        this._mapAlightMarker = stopPin({ kind: "alight", pt: alight, name: alightName || cfg.destName || "", color: routeColor });
       }
-      if (board) this._mapBoardMarker = stopPin(Object.assign({ kind: "board", pt: board, name: cfg.stopName || "" }, line));
+      if (board) this._mapBoardMarker = stopPin(Object.assign({ kind: "board", pt: board, name: boardName || cfg.stopName || "" }, line));
       if (hasPosition && !this._mapMarker) drawMarker();
       applyView();
       Object.assign(st, {

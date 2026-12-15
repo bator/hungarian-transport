@@ -626,10 +626,15 @@ register({
           stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon,
         }).catch(() => null);
         if (planned) {
-          /* Coaches the city's own timetable lacks: their Volán trip's map. */
+          /* Coaches the city's own timetable lacks: their Volán trip's map,
+             found by the card's stops' points where they are no Volán stops. */
           const vidx = planned.some((r) => !r.gtfs && r.source === 'mavplusz')
             ? await ix.volan().catch(() => null) : null;
-          cityRows = BkkLib.plannerRowsGeo(vidx, planned, { id: stopId, name: opts.originName }, dest);
+          const cidx = vidx ? await ix.city() : null;
+          const ends = cidx ? BkkLib.plannerCardStops(cidx, stopId, opts.originName, BkkLib.opIx(cidx, opts.city), dest) : null;
+          cityRows = BkkLib.plannerRowsGeo(vidx, planned,
+            { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [] },
+            Object.assign({}, dest, { points: ends ? ends.destPoints : [] }));
         }
       }
       if (opts.deferGps) return cityRows;

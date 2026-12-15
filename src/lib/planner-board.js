@@ -73,6 +73,10 @@ const PLANNER_JOIN_SEC = 60;
 /* A planner departure is its Volán timetable trip within this much of
    the trip's scheduled time at the card's stop (plannerRowsGeo). */
 const PLANNER_GEO_SEC = 90;
+/* A city card's stop and a Volán stop within this are one place for a
+   planner coach's map (Kiskunhalas's Kossuth u. - Szilády Gimnázium and
+   the Volán's Kossuth utca, some 360 m apart). */
+const PLANNER_NEAR_M = 500;
 /* A planner train and an ELVIRA train of one number within this long. */
 const PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 /* MÁV's train kinds as the planner writes them after the number
@@ -110,6 +114,29 @@ register({
     BkkLib._plannerSkip.clear();
     BkkLib._plannerNoStop.clear();
     BkkLib._plannerFails = { count: 0, downUntil: 0, warned: false };
+  },
+  /* A Volán (opIx null) or city card's ends in its index: at, the stops
+     it boards at (a Volán stop's every pole); dest, its destination's
+     (none for a card without one, or one of too many stops); and their
+     points ({lat, lon}). Null when the stop is not in the index. */
+  plannerCardStops(idx, stopId, originName, opIx, dest) {
+    const origin = idx && BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx);
+    if (!origin) return null;
+    const at = new Set(opIx == null
+      ? (idx.stops || []).filter((s) => s.key === origin.key).map((s) => s.i)
+      : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || '' }, opIx));
+    at.add(origin.i);
+    const named = BkkLib._stopsNamed(idx, dest, opIx);
+    const destStops = dest && (dest.key || dest.name) ? (BkkLib._plannerDestStops(idx, dest, opIx) || named) : [];
+    return {
+      at,
+      dest: destStops,
+      originPoints: BkkLib._stopPoints(idx, Array.from(at)),
+      /* Where the destination is: its stops of that very name ("Ercsi,
+         vasútállomás" is not every stop of Ercsi, as the timetable's
+         looser match of a station's name has it). */
+      destPoints: BkkLib._stopPoints(idx, named.length ? named : destStops),
+    };
   },
   /* A planner trip's route from the integration (planner_trip): its
      points ([lat, lon]) and stops, or null when there is none (no such
@@ -293,64 +320,163 @@ register({
     if (!got || !own.length) return true;
     return own.some((id) => got === id || got.indexOf(id + '_') === 0);
   },
+  /* An index's trips by line (label, upper case), built once per index. */
+  _tripsByLabel(idx) {
+    let byLabel = BkkLib._plannerGeoTrips.get(idx);
+    if (!byLabel) {
+      byLabel = new Map();
+      (idx.t || []).forEach((t) => {
+        const k = String(t[1] || '').trim().toUpperCase();
+        if (!byLabel.has(k)) byLabel.set(k, []);
+        byLabel.get(k).push(t);
+      });
+      BkkLib._plannerGeoTrips.set(idx, byLabel);
+    }
+    return byLabel;
+  },
+  /* A planner row joined to no timetable row (the planner's own trip). */
+  _plannerOwnRow(row) {
+    return !!row && !row.gtfs && row.source === 'mavplusz'
+      && String(row.tripId || '').indexOf('mavplusz:') === 0;
+  },
+  /* Whether a line's trips in an index ever ride from the card's origin
+     (at: index stops) to its destination (hit(stop index)): null when the
+     line never calls at the origin there (the index cannot tell), else
+     true or false. The planner answers both ends by their whole station,
+     so it lists a line that passes a sibling pole only (Debrecen's 23 at
+     Bem tér for an Árpád tér card, which no 23 reaches); the timetable,
+     which has every trip of the line, rules such a row out. */
+  _lineRides(idx, label, at, hit) {
+    const trips = BkkLib._tripsByLabel(idx).get(String(label || '').trim().toUpperCase()) || [];
+    let calls = false;
+    for (let n = 0; n < trips.length; n++) {
+      const ps = trips[n][2] || [];
+      const o = ps.findIndex((p) => at.has(p));
+      if (o < 0) continue;
+      calls = true;
+      for (let j = o + 1; j < ps.length; j++) if (hit(ps[j])) return true;
+    }
+    return calls ? false : null;
+  },
+  /* Index stops within PLANNER_NEAR_M of any of the points ({lat, lon}). */
+  _stopsNear(idx, points) {
+    const pts = (points || []).map((p) => p && BkkLib.mapGpsLatLon(p.lat, p.lon)).filter(Boolean);
+    const out = new Set();
+    if (!pts.length) return out;
+    (idx.stops || []).forEach((st) => {
+      const here = st && BkkLib.mapGpsLatLon(st.lat, st.lon);
+      if (here && pts.some((p) => BkkLib.haversineMeters(p, here) <= PLANNER_NEAR_M)) out.add(st.i);
+    });
+    return out;
+  },
+  /* An index's stops of the destination's very name (its key or folded
+     name), an operator's only for a city card (opIx). */
+  _stopsNamed(idx, dest, opIx) {
+    const key = dest && dest.key ? String(dest.key) : '';
+    const fold = BkkLib.fold((dest && (dest.name || dest.key)) || '');
+    if (!idx || (!key && !fold)) return [];
+    return (idx.stops || []).filter((st) => st && (opIx == null || st.op === opIx)
+      && ((key && st.key === key) || (fold && st.fold === fold))).map((st) => st.i);
+  },
+  /* Index stops' points ({lat, lon}) by index. */
+  _stopPoints(idx, indexes) {
+    return (indexes || []).map((i) => idx.stops[i]).filter((st) => st && st.lat != null)
+      .map((st) => ({ lat: st.lat, lon: st.lon }));
+  },
   /* Planner rows joined to no timetable row have no geometry of their own,
      so their map came from Transitous's guess at the line, which on a
-     town's coaches ran past both of the card's stops. Such a row is the
-     Volán timetable's trip of its line that leaves the card's origin at
-     its scheduled time (within PLANNER_GEO_SEC) and then reaches its
-     destination: that trip's shapes.txt route and stops are put on it.
-     vidx: the Volán index; origin {id, name}: the card's stop, a Volán
-     (hkir_) stop or a Volán town network's ("volan-baja:hkir_…"). */
+     town's coaches ran past both of the card's stops, or past neither. Such
+     a row is the Volán timetable's trip of its line that calls at the
+     card's origin and then at its destination: its shapes.txt route and
+     its own stops (the pins) are put on it. The trip leaving at the row's
+     scheduled time (within PLANNER_GEO_SEC) on a day it runs first, else
+     the line's trip nearest that time of day (the planner's timetable may
+     be a day newer: the route is the same). A row whose line calls at the
+     origin in the Volán timetable but never reaches the destination after
+     it is left out (_lineRides).
+     vidx: the Volán index; origin {id, name, points}: the card's stop, a
+     Volán (hkir_) stop or a Volán town network's ("volan-baja:hkir_…"),
+     else a city's stop by its points ([{lat, lon}]: the Volán stops within
+     PLANNER_NEAR_M); dest {key, name, points}: the card's destination, a
+     Volán stop of its name or near its points. */
   plannerRowsGeo(vidx, rows, origin, dest) {
     const want = (rows || []).filter((r) => r && !r.gtfs && r.source === 'mavplusz' && r.label);
     if (!vidx || !want.length || !origin) return rows;
     const raw = String(origin.id || '');
     const id = raw.indexOf(':') >= 0 ? raw.slice(raw.indexOf(':') + 1) : raw;
-    if (!/^hkir_\d+/i.test(id)) return rows;
-    const st = BkkLib.volanMatchStop(vidx, { id, name: origin.name || '' }, null);
-    if (!st) return rows;
-    const at = new Set((vidx.stops || []).filter((s) => s.key === st.key).map((s) => s.i));
-    at.add(st.i);
-    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
-    if (!destKey && !destFold) return rows;
-    let byLabel = BkkLib._plannerGeoTrips.get(vidx);
-    if (!byLabel) {
-      byLabel = new Map();
-      (vidx.t || []).forEach((t) => {
-        const k = String(t[1] || '').trim().toUpperCase();
-        if (!byLabel.has(k)) byLabel.set(k, []);
-        byLabel.get(k).push(t);
-      });
-      BkkLib._plannerGeoTrips.set(vidx, byLabel);
+    /* The origin: the card's Volán stop and its poles first, else a
+       Volán stop near the card's stop. */
+    let own = new Set();
+    if (/^hkir_\d+/i.test(id)) {
+      const st = BkkLib.volanMatchStop(vidx, { id, name: origin.name || '' }, null);
+      if (st) {
+        own = new Set((vidx.stops || []).filter((s) => s.key === st.key).map((s) => s.i));
+        own.add(st.i);
+      }
     }
+    const around = BkkLib._stopsNear(vidx, origin.points);
+    if (!own.size && !around.size) return rows;
+    const originAt = (ps) => {
+      const o = ps.findIndex((p) => own.has(p));
+      return o >= 0 ? o : ps.findIndex((p) => around.has(p));
+    };
+    /* The destination: Volán stops of its very name or near its points;
+       else the timetable's own looser match (a town, a station's name). */
+    const exact = new Set(BkkLib._stopsNamed(vidx, dest, null));
+    const near = BkkLib._stopsNear(vidx, dest && dest.points);
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
+    if (!exact.size && !near.size && !destKey && !destFold) return rows;
+    const loose = !exact.size && !near.size;
+    /* The trip's stop after the origin (o) that is the destination: one of
+       its name first, else one near it, else the looser match; -1 none. */
+    const destAt = (ps, o) => {
+      const tiers = loose
+        ? [(p) => BkkLib.volanDestHit(vidx.stops[p], destKey, destFold, destOpts)]
+        : [(p) => exact.has(p), (p) => near.has(p)];
+      for (let k = 0; k < tiers.length; k++) {
+        for (let j = o + 1; j < ps.length; j++) if (tiers[k](ps[j])) return j;
+      }
+      return -1;
+    };
+    const byLabel = BkkLib._tripsByLabel(vidx);
     /* Yesterday, today and tomorrow, each with its date: a trip is taken
-       only on a day its calendar runs it (a Sunday variant of the same
-       line and time is another route). */
+       at its time only on a day its calendar runs it (a Sunday variant of
+       the same line and time is another route). */
     const days = [-1, 0, 1].map((off) => BkkLib.volanDay(off));
+    const out = new Set();
     want.forEach((row) => {
       const sched = Number(row.sched);
       if (!Number.isFinite(sched)) return;
       const trips = byLabel.get(String(row.label).trim().toUpperCase()) || [];
+      let calls = false;
+      let best = null;
       for (let n = 0; n < trips.length; n++) {
         const t = trips[n];
         const ps = t[2] || [];
         const mins = t[3] || [];
-        const o = ps.findIndex((p) => at.has(p));
+        const o = originAt(ps);
         if (o < 0) continue;
-        const day = days.find((d) => Math.abs(d.base + Number(mins[o]) * 60 - sched) <= PLANNER_GEO_SEC
-          && BkkLib.volanServiceOk(vidx, t[0], d.ymd, d.dow));
-        if (day === undefined) continue;
-        const base = day.base;
-        let to = -1;
-        for (let j = o + 1; j < ps.length && to < 0; j++) {
-          if (BkkLib.volanDestHit(vidx.stops[ps[j]], destKey, destFold, destOpts)) to = j;
-        }
+        /* Only a call at the card's own Volán stop rules a line out. */
+        if (!own.size || own.has(ps[o])) calls = true;
+        const to = destAt(ps, o);
         if (to < 0) continue;
-        row.gtfs = BkkLib.gtfsTripGeo(vidx, t, o, to, base);
-        break;
+        const atMin = Number(mins[o]);
+        if (!Number.isFinite(atMin)) continue;
+        const day = days.find((d) => Math.abs(d.base + atMin * 60 - sched) <= PLANNER_GEO_SEC
+          && BkkLib.volanServiceOk(vidx, t[0], d.ymd, d.dow));
+        if (day !== undefined) {
+          best = { t, o, to, base: day.base, gap: -1 };
+          break;
+        }
+        /* Seconds between the two times of day, either way round midnight. */
+        const diff = ((((sched - atMin * 60) % 86400) + 86400) % 86400);
+        const gap = Math.min(diff, 86400 - diff);
+        if (!best || gap < best.gap) best = { t, o, to, base: sched - atMin * 60, gap };
       }
+      if (best) row.gtfs = BkkLib.gtfsTripGeo(vidx, best.t, best.o, best.to, best.base);
+      else if (calls) out.add(row);
     });
-    return rows;
+    return out.size ? rows.filter((r) => !out.has(r)) : rows;
   },
   _plannerGeoTrips: new WeakMap(),
   /* Planner rows over a Volán or city card's timetable rows (gtfsDepartures):
@@ -447,8 +573,16 @@ register({
     const look = opts.city
       ? { color: '#0F6FC6', text: '#ffffff', vehicle: 'bus', rawType: 'BUS' }
       : { color: '#F9AB13', text: '#000000', vehicle: 'coach', rawType: 'COACH' };
-    const merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec,
+    let merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec,
       data.origin && data.origin.stops);
+    /* The planner's own trips of a line this timetable runs from the
+       card's stop but never on to its destination: left out (_lineRides). */
+    const ends = BkkLib.plannerCardStops(idx, opts.stopId, opts.originName, opIx, opts.dest);
+    if (ends && ends.dest.length) {
+      const own = new Set(ends.dest);
+      merged = merged.filter((r) => !BkkLib._plannerOwnRow(r)
+        || BkkLib._lineRides(idx, r.label, ends.at, (p) => own.has(p)) !== false);
+    }
     return merged.length ? merged : null;
   },
   /* A planner train's kind (ELVIRA's railKind), name and number from its

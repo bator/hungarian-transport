@@ -220,6 +220,64 @@ register({
     }
     return foot && best <= far ? foot : p;
   },
+  /* A trip's shapes.txt route that stops short of the ride's stops (cut
+     at a border: 715 ends some 1.9 km before Oberwart; a depot's stop off
+     its route): the trip's own stops beyond its ends, joined to it, so the
+     line reaches both pins. stops: the trip's [lat, lon] in order (null
+     for none); from, to: the ride's. The route as it is when it passes
+     both within maxGap (300 m). */
+  shapeReachingStops(shape, stops, from, to, maxGap) {
+    const pts = BkkLib.validMapShape(shape);
+    const list = Array.isArray(stops) ? stops : [];
+    const far = Number.isFinite(maxGap) ? maxGap : 300;
+    const off = (k) => {
+      const pt = list[k];
+      return !!pt && BkkLib.distanceToShapeMeters(pt, pts) > far;
+    };
+    if (pts.length < 2 || !Number.isInteger(from) || !Number.isInteger(to) || (!off(from) && !off(to))) return pts;
+    /* Index of the trip's stop nearest each end of the route. */
+    const nearestStop = (end) => {
+      let best = -1;
+      let gap = Infinity;
+      list.forEach((pt, k) => {
+        if (!pt) return;
+        const d = BkkLib.haversineMeters(pt, end);
+        if (d < gap) {
+          gap = d;
+          best = k;
+        }
+      });
+      return best;
+    };
+    const head = nearestStop(pts[0]);
+    const tail = nearestStop(pts[pts.length - 1]);
+    const before = [];
+    for (let k = Math.min(from, head); k < head; k++) if (list[k]) before.push(list[k]);
+    const after = [];
+    for (let k = tail + 1; k <= Math.max(to, tail); k++) if (list[k]) after.push(list[k]);
+    const line = before.concat(pts, after);
+    /* A stop the route's nearest end is itself (a depot's stop beside where
+       the route starts): joined straight to that end. */
+    if (from <= head && list[from] && BkkLib.distanceToShapeMeters(list[from], line) > far) line.unshift(list[from]);
+    if (to >= tail && list[to] && BkkLib.distanceToShapeMeters(list[to], line) > far) line.push(list[to]);
+    /* A stop off the route in its middle (a detour to a depot the route
+       leaves out): the line goes there from its nearest point and back. */
+    [from, to].forEach((k) => {
+      const pt = list[k];
+      if (!pt || BkkLib.distanceToShapeMeters(pt, line) <= far) return;
+      let at = 0;
+      let gap = Infinity;
+      line.forEach((q, i) => {
+        const d = BkkLib.haversineMeters(q, pt);
+        if (d < gap) {
+          gap = d;
+          at = i;
+        }
+      });
+      line.splice(at + 1, 0, pt, line[at]);
+    });
+    return line;
+  },
   /* A stop pin belongs on the drawn route. When the chosen point is off it
      (a hand-kept or configured coordinate) and another source puts the stop
      on the route, that one wins. Without a better candidate the chosen

@@ -915,7 +915,13 @@ register({
     const ref = Number(t && t[5]);
     const sh = idx.sh;
     const base = Number(dayBase);
+    const end = to >= 0 ? to : ps.length - 1;
+    const nameAt = (k) => String((idx.stops[ps[k]] || {}).name || '');
     return {
+      /* The names of the trip's own boarding and alighting stops: a
+         planner coach mapped onto a Volán trip stops at the Volán's. */
+      fromName: nameAt(from),
+      toName: nameAt(end),
       shape: sh && sh.dir && sh.n > 0 && Number.isInteger(ref) && ref >= 0
         ? { base: idx.url, dir: sh.dir, n: sh.n, id: ref }
         : null,
@@ -1013,7 +1019,18 @@ register({
       const hop = BkkLib.clipShapeToBoardDest(shape, board, dest);
       if (hop.length >= 2) shape = hop;
     }
-    return { shape, board, dest, stopLine: BkkLib.validMapShape(pts.filter(Boolean)) };
+    return {
+      shape,
+      board,
+      dest,
+      /* The trip's stops (null where one has no point) and the ride's. */
+      stops: pts,
+      from: geo.from,
+      to: geo.to,
+      boardName: board ? String(geo.fromName || '') : '',
+      destName: dest ? String(geo.toName || '') : '',
+      stopLine: BkkLib.validMapShape(pts.filter(Boolean)),
+    };
   },
   /* City name of a local operator ("Székesfehérvár — helyi" → Székesfehérvár),
      so Transitous stop lookups stay inside that city. */
