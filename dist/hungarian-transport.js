@@ -14119,17 +14119,17 @@ var BKKHopCard = class extends HTMLElement {
   }
   _ensureLeaflet() {
     const isLeaflet = (L) => !!(L && typeof L.map === "function" && typeof L.tileLayer === "function" && typeof L.divIcon === "function");
+    const cssId = "hungarian-transport-leaflet-css";
+    if (typeof document !== "undefined" && !document.getElementById(cssId)) {
+      const link = document.createElement("link");
+      link.id = cssId;
+      link.rel = "stylesheet";
+      link.href = new URL("leaflet/leaflet.css", ASSET_BASE).href;
+      document.head.appendChild(link);
+    }
     if (typeof window !== "undefined" && isLeaflet(window.L)) return Promise.resolve(window.L);
     if (leafletPromise2) return leafletPromise2;
     leafletPromise2 = new Promise((resolve, reject) => {
-      const cssId = "hungarian-transport-leaflet-css";
-      if (typeof document !== "undefined" && !document.getElementById(cssId)) {
-        const link = document.createElement("link");
-        link.id = cssId;
-        link.rel = "stylesheet";
-        link.href = new URL("leaflet/leaflet.css", ASSET_BASE).href;
-        document.head.appendChild(link);
-      }
       if (typeof window !== "undefined" && isLeaflet(window.L)) {
         resolve(window.L);
         return;
@@ -14348,7 +14348,29 @@ ${this._stopPinCss()}
         .ht-map-canvas .leaflet-tile-pane{z-index:200}
         .ht-map-canvas .leaflet-overlay-pane{z-index:400}
         .ht-map-canvas .leaflet-marker-pane{z-index:600}
+        .ht-map-canvas .leaflet-container{touch-action:none}
+        .ht-map-canvas .leaflet-tile{visibility:hidden}
+        .ht-map-canvas .leaflet-tile-loaded{visibility:inherit}
+        .ht-map-canvas .leaflet-zoom-animated{transform-origin:0 0}
+        .ht-map-canvas .leaflet-zoom-anim .leaflet-zoom-animated{will-change:transform;transition:transform .25s cubic-bezier(0,0,.25,1)}
+        .ht-map-canvas .leaflet-zoom-anim .leaflet-tile,.ht-map-canvas .leaflet-pan-anim .leaflet-tile{transition:none}
+        .ht-map-canvas .leaflet-zoom-anim .leaflet-zoom-hide{visibility:hidden}
     `;
+  }
+  /* True once the rider has zoomed, dragged or keyed the map: the delayed
+     refits (route loaded, layout settled) must not snap the view back. */
+  _mapUserTouched(el) {
+    let touched = false;
+    const mark = () => {
+      touched = true;
+    };
+    ["wheel", "pointerdown", "touchstart", "keydown", "dblclick"].forEach((type) => {
+      try {
+        el.addEventListener(type, mark, { passive: true, capture: true });
+      } catch (_e) {
+      }
+    });
+    return () => touched;
   }
   _mapFootText(row, hasShape, hasGps, estimated, lang2, hasBoard, hasAlight, toBoardM) {
     const bits = [];
@@ -14510,6 +14532,7 @@ ${this._stopPinCss()}
       }
       this._map = map;
       this._mapRouteLayers = [];
+      const touched = this._mapUserTouched(canvas);
       const resizeMap = () => {
         if (this._map !== map) return;
         try {
@@ -14610,6 +14633,7 @@ ${this._stopPinCss()}
           map.invalidateSize();
         } catch (_e) {
         }
+        if (touched()) return;
         const points = [board, alight, hasPosition ? [lat, lon] : null].filter(Boolean);
         if (hasShape) {
           const bounds = L.latLngBounds(shape);
@@ -15276,13 +15300,14 @@ var BKKPlannerCard = class extends BKKHopCard {
      a 250 ms timer of Leaflet's own that throws once the map is removed (an
      itinerary folded or swapped right away), and remove() cannot cancel it.
      A refit due after that skips the removed map. */
-  _fitJourneyView(L, map, allPts, pad, alive) {
+  _fitJourneyView(L, map, allPts, pad, alive, touched) {
     if (!map || !allPts || allPts.length < 2) return;
     const bounds = L.latLngBounds(allPts);
     const apply = () => {
       if (!alive()) return;
       try {
         map.invalidateSize();
+        if (touched && touched()) return;
         map.fitBounds(bounds, { padding: [pad, pad], maxZoom: 14, animate: false });
       } catch (_e) {
       }
@@ -15691,7 +15716,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       }
       this._map = map;
       const allPts = this._drawJourneyPolylines(L, map, segs, { labels: true });
-      this._fitJourneyView(L, map, allPts, 36, () => this._map === map);
+      this._fitJourneyView(L, map, allPts, 36, () => this._map === map, this._mapUserTouched(canvas));
       this._openingMap = "";
       return false;
     } catch (_e) {

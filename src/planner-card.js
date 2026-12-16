@@ -399,13 +399,15 @@ export class BKKPlannerCard extends BKKHopCard {
      a 250 ms timer of Leaflet's own that throws once the map is removed (an
      itinerary folded or swapped right away), and remove() cannot cancel it.
      A refit due after that skips the removed map. */
-  _fitJourneyView(L, map, allPts, pad, alive) {
+  _fitJourneyView(L, map, allPts, pad, alive, touched) {
     if (!map || !allPts || allPts.length < 2) return;
     const bounds = L.latLngBounds(allPts);
     const apply = () => {
       if (!alive()) return;
       try {
         map.invalidateSize();
+        /* The rider already zoomed or dragged: keep their view. */
+        if (touched && touched()) return;
         map.fitBounds(bounds, { padding: [pad, pad], maxZoom: 14, animate: false });
       } catch (_e) { /* ignore */ }
     };
@@ -886,7 +888,7 @@ export class BKKPlannerCard extends BKKHopCard {
       }
       this._map = map;
       const allPts = this._drawJourneyPolylines(L, map, segs, { labels: true });
-      this._fitJourneyView(L, map, allPts, 36, () => this._map === map);
+      this._fitJourneyView(L, map, allPts, 36, () => this._map === map, this._mapUserTouched(canvas));
       this._openingMap = '';
       return false;
     } catch (_e) {
