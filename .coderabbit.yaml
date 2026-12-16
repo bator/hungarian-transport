@@ -1,8 +1,11 @@
-# CodeRabbit: no automatic reviews in this repository.
+# CodeRabbit: automatic reviews on every pull request, in Hungarian.
+language: hu-HU
 reviews:
+  profile: chill
   auto_review:
-    enabled: false
+    enabled: true
+    drafts: false
   request_changes_workflow: false
-  review_status: false
+  review_status: true
 chat:
-  auto_reply: false
+  auto_reply: true
