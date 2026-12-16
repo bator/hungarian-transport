@@ -7547,7 +7547,7 @@ register({
         own.add(st.i);
       }
     }
-    const city = !own.size && !/^hkir_\d+/i.test(id) && (origin.points || []).length > 0;
+    const city = (origin.points || []).length > 0;
     const byLabel = BkkLib._tripsByLabel(vidx);
     const inTimetable = (row) => (byLabel.get(String(row.label).trim().toUpperCase()) || []).length > 0;
     const dropCoaches = () => {

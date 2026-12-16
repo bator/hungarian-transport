@@ -438,9 +438,10 @@ register({
         own.add(st.i);
       }
     }
-    /* A city card (its stop's points, no Volán stop of its own): a coach
-       of a Volán line is on it only by the Volán stops at its places. */
-    const city = !own.size && !/^hkir_\d+/i.test(id) && (origin.points || []).length > 0;
+    /* A local card (its stop's points: a city's network, or a Volán
+       town network's such as Mohács or Mezőtúr): a coach of a Volán line
+       is on it only by the Volán stops at its places. */
+    const city = (origin.points || []).length > 0;
     const byLabel = BkkLib._tripsByLabel(vidx);
     const inTimetable = (row) => (byLabel.get(String(row.label).trim().toUpperCase()) || []).length > 0;
     /* The planner answered a sibling pole: no Volán stop is at the card's
