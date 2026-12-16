@@ -495,6 +495,7 @@ register({
          runs): whether one of them rides on to the destination. */
       let timed = false;
       let best = null;
+      let areaBest = null;
       for (let n = 0; n < trips.length; n++) {
         const t = trips[n];
         const ps = t[2] || [];
@@ -521,22 +522,30 @@ register({
         const atMin = Number(mins[o]);
         if (!Number.isFinite(atMin)) continue;
         let day = dayAt(o);
+        /* At a pole around the card's stop only: taken once no trip is
+           there then at the card's own place (areaBest). */
+        let byArea;
         if (day === undefined && city) {
           const k = ps.findIndex((p, j) => area.has(p) && dayAt(j) !== undefined);
-          if (k >= 0) day = dayAt(k);
+          if (k >= 0) byArea = dayAt(k);
         }
         const to = destAt(ps, o);
-        if (day !== undefined) timed = true;
+        if (day !== undefined || byArea !== undefined) timed = true;
         if (to < 0) continue;
         if (day !== undefined) {
           best = { t, o, to, base: day.base, gap: -1 };
           break;
+        }
+        if (byArea !== undefined) {
+          if (!areaBest) areaBest = { t, o, to, base: byArea.base, gap: -1 };
+          continue;
         }
         /* Seconds between the two times of day, either way round midnight. */
         const diff = ((((sched - atMin * 60) % 86400) + 86400) % 86400);
         const gap = Math.min(diff, 86400 - diff);
         if (!best || gap < best.gap) best = { t, o, to, base: sched - atMin * 60, gap };
       }
+      if (areaBest && (!best || best.gap >= 0)) best = areaBest;
       /* The row's own trip leaves the card's stop but never reaches its
          destination (5285 at Kiskunhalas's bus station towards Kelebia,
          for a card to the town centre that only the other way's 5285

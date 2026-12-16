@@ -7587,6 +7587,7 @@ register({
       let calls = false;
       let timed = false;
       let best = null;
+      let areaBest = null;
       for (let n = 0; n < trips.length; n++) {
         const t2 = trips[n];
         const ps = t2[2] || [];
@@ -7605,21 +7606,27 @@ register({
         const atMin = Number(mins[o]);
         if (!Number.isFinite(atMin)) continue;
         let day = dayAt(o);
+        let byArea;
         if (day === void 0 && city) {
           const k = ps.findIndex((p, j) => area.has(p) && dayAt(j) !== void 0);
-          if (k >= 0) day = dayAt(k);
+          if (k >= 0) byArea = dayAt(k);
         }
         const to = destAt(ps, o);
-        if (day !== void 0) timed = true;
+        if (day !== void 0 || byArea !== void 0) timed = true;
         if (to < 0) continue;
         if (day !== void 0) {
           best = { t: t2, o, to, base: day.base, gap: -1 };
           break;
         }
+        if (byArea !== void 0) {
+          if (!areaBest) areaBest = { t: t2, o, to, base: byArea.base, gap: -1 };
+          continue;
+        }
         const diff = ((sched - atMin * 60) % 86400 + 86400) % 86400;
         const gap = Math.min(diff, 86400 - diff);
         if (!best || gap < best.gap) best = { t: t2, o, to, base: sched - atMin * 60, gap };
       }
+      if (areaBest && (!best || best.gap >= 0)) best = areaBest;
       if (timed && (!best || best.gap >= 0)) {
         if (city) out.add(row);
         return;
