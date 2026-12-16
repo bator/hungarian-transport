@@ -102,14 +102,14 @@ export async function rideGeometry(ride, src) {
      route: no network beyond one shape shard, and no guessing. */
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
-  /* A planner departure the timetable has no route for (joined to no
-     timetable trip): the planner's own route of the trip (planner_trip),
-     when it passes both of the card's stops, cut to the ride as the
-     timetable's is; else the timetable's below. A joined row keeps its
-     timetable route and asks the planner nothing. */
-  const ownShape = !!(gtfsGeo && gtfsGeo.shape && gtfsGeo.shape.length >= 2);
-  if (row && row.plannerTrip && src.plannerTrip && !ownShape) {
-    const planned = await src.plannerTrip(row.plannerTrip).catch(() => null);
+  /* mavplusz.hu's route of the trip first (planner_trip): the planner's
+     own trip, or the timetable trip by its id in the planner's feed
+     (plannerTripOf), when it passes both of the card's stops, cut to the
+     ride as the timetable's is. Else the timetable's shapes.txt route
+     below, then FUTÁR's and Transitous's. */
+  const plannerTrip = BkkLib.plannerTripOf(row);
+  if (plannerTrip && src.plannerTrip && !BkkLib.isTrainRow(row)) {
+    const planned = await src.plannerTrip(plannerTrip).catch(() => null);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
@@ -122,6 +122,8 @@ export async function rideGeometry(ride, src) {
           approx: false,
           board: BkkLib.snapPinToShape(board, line),
           alight: alight && BkkLib.snapPinToShape(alight, line),
+          boardName: gtfsGeo ? ownName(gtfsGeo.boardName, cfg.stopName) : '',
+          alightName: gtfsGeo && gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : '',
         };
       }
     }

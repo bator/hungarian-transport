@@ -82,6 +82,22 @@ const PLANNER_GEO_SEC = 90;
    card's stop. */
 const PLANNER_SAME_M = 150;
 const PLANNER_NEAR_M = 500;
+/* An index feed's trips in the planner's feed (planner_board.FEEDS; a
+   Volán town network's, volan-…, are hkir's), for plannerTripOf. */
+const PLANNER_TRIP_FEEDS = {
+  volan: 'hkir',
+  miskolc: 'mvkzrt',
+  pecs: 'pecs',
+  szeged: 'szeged',
+  szombathely: 'szombathely',
+  veszprem: 'VBUSZ',
+  paks: 'paks',
+  kaposvar: 'kaposvar',
+  tatabanya: 'tatabanya',
+  debrecen: 'debrecen',
+  kecskemet: 'kecskemet',
+  bahart: 'bahart',
+};
 /* A planner train and an ELVIRA train of one number within this long. */
 const PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 /* MÁV's train kinds as the planner writes them after the number
@@ -183,6 +199,23 @@ register({
     return run;
   },
   _plannerTripShapes: new Map(),
+  /* The planner's trip of a departure row ({id, date}), for its route on
+     the map (planner_trip): the planner's own (plannerTrip), else the
+     timetable trip's id in the planner's feed (rt: its feed, trip and
+     service date), as planner_board.FEEDS names the feeds: a Volán trip
+     hkir_4772_277-1 is the planner's hkir:hkir_4772_277-1. null for a row
+     of no planner feed. */
+  plannerTripOf(row) {
+    if (!row) return null;
+    if (row.plannerTrip && row.plannerTrip.id && row.plannerTrip.date) return row.plannerTrip;
+    const rt = row.rt;
+    if (!rt || !rt.trip || !/^\d{8}$/.test(String(rt.date || ''))) return null;
+    const feed = String(rt.feed || '');
+    const prefix = feed.indexOf('volan-') === 0 ? 'hkir' : PLANNER_TRIP_FEEDS[feed];
+    if (!prefix) return null;
+    const trip = String(rt.trip);
+    return { id: trip.indexOf(prefix + ':') === 0 ? trip : prefix + ':' + trip, date: String(rt.date) };
+  },
   _plannerCall(hass, data) {
     let timer = null;
     const timeout = new Promise((_resolve, reject) => {

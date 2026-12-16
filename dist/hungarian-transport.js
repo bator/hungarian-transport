@@ -7211,6 +7211,20 @@ var PLANNER_JOIN_SEC = 60;
 var PLANNER_GEO_SEC = 90;
 var PLANNER_SAME_M = 150;
 var PLANNER_NEAR_M = 500;
+var PLANNER_TRIP_FEEDS = {
+  volan: "hkir",
+  miskolc: "mvkzrt",
+  pecs: "pecs",
+  szeged: "szeged",
+  szombathely: "szombathely",
+  veszprem: "VBUSZ",
+  paks: "paks",
+  kaposvar: "kaposvar",
+  tatabanya: "tatabanya",
+  debrecen: "debrecen",
+  kecskemet: "kecskemet",
+  bahart: "bahart"
+};
 var PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 var RAIL_KINDS = [
   ["railjet xpress", "RJX"],
@@ -7305,6 +7319,23 @@ register({
     return run;
   },
   _plannerTripShapes: /* @__PURE__ */ new Map(),
+  /* The planner's trip of a departure row ({id, date}), for its route on
+     the map (planner_trip): the planner's own (plannerTrip), else the
+     timetable trip's id in the planner's feed (rt: its feed, trip and
+     service date), as planner_board.FEEDS names the feeds: a Volán trip
+     hkir_4772_277-1 is the planner's hkir:hkir_4772_277-1. null for a row
+     of no planner feed. */
+  plannerTripOf(row) {
+    if (!row) return null;
+    if (row.plannerTrip && row.plannerTrip.id && row.plannerTrip.date) return row.plannerTrip;
+    const rt = row.rt;
+    if (!rt || !rt.trip || !/^\d{8}$/.test(String(rt.date || ""))) return null;
+    const feed = String(rt.feed || "");
+    const prefix = feed.indexOf("volan-") === 0 ? "hkir" : PLANNER_TRIP_FEEDS[feed];
+    if (!prefix) return null;
+    const trip = String(rt.trip);
+    return { id: trip.indexOf(prefix + ":") === 0 ? trip : prefix + ":" + trip, date: String(rt.date) };
+  },
   _plannerCall(hass, data) {
     let timer = null;
     const timeout = new Promise((_resolve, reject) => {
@@ -11003,9 +11034,9 @@ async function rideGeometry(ride, src) {
   }
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
-  const ownShape = !!(gtfsGeo && gtfsGeo.shape && gtfsGeo.shape.length >= 2);
-  if (row && row.plannerTrip && src.plannerTrip && !ownShape) {
-    const planned = await src.plannerTrip(row.plannerTrip).catch(() => null);
+  const plannerTrip = BkkLib.plannerTripOf(row);
+  if (plannerTrip && src.plannerTrip && !BkkLib.isTrainRow(row)) {
+    const planned = await src.plannerTrip(plannerTrip).catch(() => null);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
@@ -11016,7 +11047,9 @@ async function rideGeometry(ride, src) {
           shape: line,
           approx: false,
           board: BkkLib.snapPinToShape(board, line),
-          alight: alight && BkkLib.snapPinToShape(alight, line)
+          alight: alight && BkkLib.snapPinToShape(alight, line),
+          boardName: gtfsGeo ? ownName(gtfsGeo.boardName, cfg.stopName) : "",
+          alightName: gtfsGeo && gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : ""
         };
       }
     }
