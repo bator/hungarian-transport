@@ -985,17 +985,21 @@ export class BKKHopCard extends HTMLElement {
 
   _ensureLeaflet() {
     const isLeaflet = (L) => !!(L && typeof L.map === 'function' && typeof L.tileLayer === 'function' && typeof L.divIcon === 'function');
+    /* The stylesheet goes into the page even when a Leaflet is already
+       there: Home Assistant's own map sets window.L but keeps its CSS in
+       its shadow root, and the overlay map lives in the page. Without the
+       zoom rules (transform-origin 0 0) a wheel zoom jumps around. */
+    const cssId = 'hungarian-transport-leaflet-css';
+    if (typeof document !== 'undefined' && !document.getElementById(cssId)) {
+      const link = document.createElement('link');
+      link.id = cssId;
+      link.rel = 'stylesheet';
+      link.href = new URL('leaflet/leaflet.css', ASSET_BASE).href;
+      document.head.appendChild(link);
+    }
     if (typeof window !== 'undefined' && isLeaflet(window.L)) return Promise.resolve(window.L);
     if (leafletPromise) return leafletPromise;
     leafletPromise = new Promise((resolve, reject) => {
-      const cssId = 'hungarian-transport-leaflet-css';
-      if (typeof document !== 'undefined' && !document.getElementById(cssId)) {
-        const link = document.createElement('link');
-        link.id = cssId;
-        link.rel = 'stylesheet';
-        link.href = new URL('leaflet/leaflet.css', ASSET_BASE).href;
-        document.head.appendChild(link);
-      }
       if (typeof window !== 'undefined' && isLeaflet(window.L)) {
         resolve(window.L);
         return;
@@ -1216,7 +1220,40 @@ ${this._stopPinCss()}
         .ht-map-canvas .leaflet-tile-pane{z-index:200}
         .ht-map-canvas .leaflet-overlay-pane{z-index:400}
         .ht-map-canvas .leaflet-marker-pane{z-index:600}
+        .ht-map-canvas .leaflet-container{touch-action:none}
+        .ht-map-canvas .leaflet-tile{visibility:hidden}
+        .ht-map-canvas .leaflet-tile-loaded{visibility:inherit}
+        .ht-map-canvas .leaflet-zoom-animated{transform-origin:0 0}
+        .ht-map-canvas .leaflet-zoom-anim .leaflet-zoom-animated{will-change:transform;transition:transform .25s cubic-bezier(0,0,.25,1)}
+        .ht-map-canvas .leaflet-zoom-anim .leaflet-tile,.ht-map-canvas .leaflet-pan-anim .leaflet-tile{transition:none}
+        .ht-map-canvas .leaflet-zoom-anim .leaflet-zoom-hide{visibility:hidden}
     `;
+  }
+
+  /* True once the rider has zoomed, dragged or keyed the map: the delayed
+     refits (route loaded, layout settled) must not snap the view back. A
+     plain click (a stop pin, the close area) is no view change: a pointer
+     counts only once it moves a few px, or as the second finger of a pinch. */
+  _mapUserTouched(el) {
+    let touched = false;
+    const down = new Map();
+    const mark = () => { touched = true; };
+    const on = (type, fn) => {
+      try { el.addEventListener(type, fn, { passive: true, capture: true }); } catch (_e) { /* ignore */ }
+    };
+    ['wheel', 'keydown', 'dblclick'].forEach((type) => on(type, mark));
+    on('pointerdown', (ev) => {
+      down.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      if (down.size > 1) mark();
+    });
+    on('pointermove', (ev) => {
+      const at = down.get(ev.pointerId);
+      if (at && Math.hypot(ev.clientX - at[0], ev.clientY - at[1]) > 4) mark();
+    });
+    const up = (ev) => { down.delete(ev.pointerId); };
+    on('pointerup', up);
+    on('pointercancel', up);
+    return () => touched;
   }
 
   _mapFootText(row, hasShape, hasGps, estimated, lang, hasBoard, hasAlight, toBoardM) {
@@ -1374,6 +1411,7 @@ ${this._stopPinCss()}
       }
       this._map = map;
       this._mapRouteLayers = [];
+      const touched = this._mapUserTouched(canvas);
       const resizeMap = () => {
         if (this._map !== map) return;
         try { map.invalidateSize(); } catch (_e) { /* ignore */ }
@@ -1470,6 +1508,7 @@ ${this._stopPinCss()}
       };
       const applyView = () => {
         try { map.invalidateSize(); } catch (_e) { /* ignore */ }
+        if (touched()) return;
         const points = [board, alight, hasPosition ? [lat, lon] : null].filter(Boolean);
         if (hasShape) {
           const bounds = L.latLngBounds(shape);
