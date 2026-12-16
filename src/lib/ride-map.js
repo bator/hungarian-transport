@@ -107,13 +107,38 @@ export async function rideGeometry(ride, src) {
      (plannerTripOf), when it passes both of the card's stops, cut to the
      ride as the timetable's is. Else the timetable's shapes.txt route
      below, then FUTÁR's and Transitous's. */
+  /* The planner's trip calls at the card's stop and then at its
+     destination, in that order (its stops; without them, along its
+     line): a line merely passing both is not the ride. */
+  const servesInOrder = (planned, from, to) => {
+    const nearest = (pts, pt) => {
+      let best = -1;
+      let gap = Infinity;
+      pts.forEach((p, i) => {
+        const m = BkkLib.haversineMeters(p, pt);
+        if (m < gap) { gap = m; best = i; }
+      });
+      return best;
+    };
+    const stops = planned.stops || [];
+    if (stops.length >= 2) {
+      const at = stops.findIndex((st) => BkkLib.haversineMeters(st, from) <= PLANNER_SHAPE_NEAR_M);
+      if (at < 0) return false;
+      if (!to) return true;
+      return stops.slice(at + 1).some((st) => BkkLib.haversineMeters(st, to) <= PLANNER_SHAPE_NEAR_M);
+    }
+    if (!to) return true;
+    const b = nearest(planned.shape, from);
+    const a = nearest(planned.shape, to);
+    return b >= 0 && a > b;
+  };
   const plannerTrip = BkkLib.plannerTripOf(row);
   if (plannerTrip && src.plannerTrip && !BkkLib.isTrainRow(row)) {
     const planned = await src.plannerTrip(plannerTrip).catch(() => null);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
-      if (board && near(board) && near(alight)) {
+      if (board && near(board) && near(alight) && servesInOrder(planned, board, alight)) {
         const cut = !BkkLib.keepsFullLineShape(row) && alight
           ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
         const line = cut && cut.length >= 2 ? cut : planned.shape;

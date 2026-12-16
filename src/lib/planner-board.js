@@ -188,7 +188,12 @@ register({
           BkkLib._plannerTripShapes.delete(key);
           return null;
         }
-        return { shape };
+        /* Its stops in calling order, for the card's pair to be checked
+           against (ride-map). */
+        const stops = (Array.isArray(payload.stops) ? payload.stops : [])
+          .map((st) => BkkLib.mapGpsLatLon(st && st.lat, st && st.lon))
+          .filter(Boolean);
+        return { shape, stops };
       } catch (_e) {
         BkkLib._plannerTripShapes.delete(key);
         return null;
@@ -499,7 +504,9 @@ register({
          town's looser match is not a city stop's place. */
       const within = BkkLib._stopsNear(vidx, dest && dest.points, null);
       exact = new Set(Array.from(exact).filter((i) => within.has(i)));
-      if (!exact.size && !near.size) return dropCoaches();
+      /* A Volán stop's card with no destination keeps its coaches: the
+         stop is theirs, and nothing is there to check them against. */
+      if (!exact.size && !near.size) return !dest && /^hkir_\d+/i.test(id) ? rows : dropCoaches();
     }
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
     if (!exact.size && !near.size && !destKey && !destFold) return rows;

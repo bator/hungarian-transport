@@ -825,7 +825,7 @@ class PlannerDepartures:
 
     async def _fetch_shape(self, key: Any, trip_id: str, date: str) -> TripShape:
         try:
-            return await self._post(build_trip_shape_query(trip_id, date), parse_trip_shape, "trip")
+            return await self._post(build_trip_shape_query(trip_id, date), parse_trip_shape, "trip", shared=False)
         except _RequestFailed:
             self._fail(key)
             raise
@@ -937,7 +937,9 @@ class PlannerDepartures:
         while len(self._failing) > MAX_FAILING:
             del self._failing[next(iter(self._failing))]
 
-    async def _post(self, body: dict[str, Any], parse: Callable[[Any], Any], scope: str) -> Any:
+    async def _post(
+        self, body: dict[str, Any], parse: Callable[[Any], Any], scope: str, *, shared: bool = True
+    ) -> Any:
         """One planner request: parse of its decoded answer. _NotSent when
         it is not made (backoff, the option off, the boards' share),
         raised before anything is awaited. The planner failing (no answer,
@@ -946,7 +948,10 @@ class PlannerDepartures:
         outage: _Failed. A failure of this request alone (an answer over
         the cap, another HTTP status, one parse cannot read, a bug of the
         reading code: warned about once an hour) is _RequestFailed, with
-        no backoff; one not decoded in time is _Failed, with none either."""
+        no backoff; one not decoded in time is _Failed, with none either.
+        shared=False (a map's trip route): the planner failing fails this
+        request alone (_RequestFailed), so an optional map lookup never
+        backs the departure boards off."""
         if self._closed:
             raise _Backoff("closed")
         if self._rate.backing_off():
@@ -978,19 +983,21 @@ class PlannerDepartures:
         except mavplusz.TooLarge as err:
             raise _RequestFailed(str(err)) from None
         except (json.JSONDecodeError, UnicodeDecodeError) as err:
-            raise self._down(ValueError(f"an answer that is not JSON ({err})")) from None
+            raise self._down(ValueError(f"an answer that is not JSON ({err})"), shared) from None
         except ValueError as err:
             if mavplusz.planner_down(err):
-                raise self._down(err) from None
+                raise self._down(err, shared) from None
             raise _RequestFailed(str(err)[:200]) from None
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
-            raise self._down(err) from None
+            raise self._down(err, shared) from None
         self._outages.answered(None, "mavplusz.hu answers for departure boards again")
         return out
 
-    def _down(self, err: BaseException) -> _Failed:
-        self._rate.failed(FAIL_BACKOFF)
+    def _down(self, err: BaseException, shared: bool = True) -> _Failed | _RequestFailed:
         detail = str(err) or type(err).__name__
+        if not shared:
+            return _RequestFailed(detail[:200])
+        self._rate.failed(FAIL_BACKOFF)
         self._outages.failed(
             None,
             "mavplusz.hu unavailable for departure boards (%s); the cards read their timetables; "

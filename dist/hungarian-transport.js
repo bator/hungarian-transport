@@ -3454,12 +3454,15 @@ register({
   _transitousFillKey(origin, dest, opts) {
     const o = origin || {};
     const d = dest || {};
+    const at = BkkLib.mapGpsLatLon(d.lat, d.lon);
+    const placed = at ? at.join(",") : "";
     return [
       o.id || "",
       o.name || "",
       d.id || "",
       d.key || "",
       d.name || "",
+      placed,
       opts && opts.mode || "all",
       clampMinutesAfter(opts && opts.minutesAfter)
     ].join("|");
@@ -7316,7 +7319,8 @@ register({
           BkkLib._plannerTripShapes.delete(key);
           return null;
         }
-        return { shape };
+        const stops = (Array.isArray(payload.stops) ? payload.stops : []).map((st) => BkkLib.mapGpsLatLon(st && st.lat, st && st.lon)).filter(Boolean);
+        return { shape, stops };
       } catch (_e) {
         BkkLib._plannerTripShapes.delete(key);
         return null;
@@ -7610,7 +7614,7 @@ register({
     if (city) {
       const within = BkkLib._stopsNear(vidx, dest && dest.points, null);
       exact = new Set(Array.from(exact).filter((i) => within.has(i)));
-      if (!exact.size && !near.size) return dropCoaches();
+      if (!exact.size && !near.size) return !dest && /^hkir_\d+/i.test(id) ? rows : dropCoaches();
     }
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
     if (!exact.size && !near.size && !destKey && !destFold) return rows;
@@ -11042,13 +11046,38 @@ async function rideGeometry(ride, src) {
   }
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
+  const servesInOrder = (planned, from, to) => {
+    const nearest = (pts, pt) => {
+      let best = -1;
+      let gap = Infinity;
+      pts.forEach((p, i) => {
+        const m = BkkLib.haversineMeters(p, pt);
+        if (m < gap) {
+          gap = m;
+          best = i;
+        }
+      });
+      return best;
+    };
+    const stops = planned.stops || [];
+    if (stops.length >= 2) {
+      const at = stops.findIndex((st) => BkkLib.haversineMeters(st, from) <= PLANNER_SHAPE_NEAR_M);
+      if (at < 0) return false;
+      if (!to) return true;
+      return stops.slice(at + 1).some((st) => BkkLib.haversineMeters(st, to) <= PLANNER_SHAPE_NEAR_M);
+    }
+    if (!to) return true;
+    const b = nearest(planned.shape, from);
+    const a = nearest(planned.shape, to);
+    return b >= 0 && a > b;
+  };
   const plannerTrip = BkkLib.plannerTripOf(row);
   if (plannerTrip && src.plannerTrip && !BkkLib.isTrainRow(row)) {
     const planned = await src.plannerTrip(plannerTrip).catch(() => null);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
-      if (board && near(board) && near(alight)) {
+      if (board && near(board) && near(alight) && servesInOrder(planned, board, alight)) {
         const cut = !BkkLib.keepsFullLineShape(row) && alight ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
         const line = cut && cut.length >= 2 ? cut : planned.shape;
         return {

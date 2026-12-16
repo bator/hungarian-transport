@@ -1031,7 +1031,11 @@ register({
   _transitousFillKey(origin, dest, opts) {
     const o = origin || {};
     const d = dest || {};
-    return [o.id || '', o.name || '', d.id || '', d.key || '', d.name || '',
+    /* The after-ride walk is checked against the destination's place, so
+       a placed destination is a fill of its own. */
+    const at = BkkLib.mapGpsLatLon(d.lat, d.lon);
+    const placed = at ? at.join(',') : '';
+    return [o.id || '', o.name || '', d.id || '', d.key || '', d.name || '', placed,
       (opts && opts.mode) || 'all', clampMinutesAfter(opts && opts.minutesAfter)].join('|');
   },
   /* One plan for the pair: its rows ([] for none), or null when it
