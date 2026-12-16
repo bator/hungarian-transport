@@ -1231,13 +1231,28 @@ ${this._stopPinCss()}
   }
 
   /* True once the rider has zoomed, dragged or keyed the map: the delayed
-     refits (route loaded, layout settled) must not snap the view back. */
+     refits (route loaded, layout settled) must not snap the view back. A
+     plain click (a stop pin, the close area) is no view change: a pointer
+     counts only once it moves a few px, or as the second finger of a pinch. */
   _mapUserTouched(el) {
     let touched = false;
+    const down = new Map();
     const mark = () => { touched = true; };
-    ['wheel', 'pointerdown', 'touchstart', 'keydown', 'dblclick'].forEach((type) => {
-      try { el.addEventListener(type, mark, { passive: true, capture: true }); } catch (_e) { /* ignore */ }
+    const on = (type, fn) => {
+      try { el.addEventListener(type, fn, { passive: true, capture: true }); } catch (_e) { /* ignore */ }
+    };
+    ['wheel', 'keydown', 'dblclick'].forEach((type) => on(type, mark));
+    on('pointerdown', (ev) => {
+      down.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      if (down.size > 1) mark();
     });
+    on('pointermove', (ev) => {
+      const at = down.get(ev.pointerId);
+      if (at && Math.hypot(ev.clientX - at[0], ev.clientY - at[1]) > 4) mark();
+    });
+    const up = (ev) => { down.delete(ev.pointerId); };
+    on('pointerup', up);
+    on('pointercancel', up);
     return () => touched;
   }
 
