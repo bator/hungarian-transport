@@ -633,8 +633,8 @@ register({
           const cidx = vidx ? await ix.city() : null;
           const ends = cidx ? BkkLib.plannerCardStops(cidx, stopId, opts.originName, BkkLib.opIx(cidx, opts.city), dest) : null;
           cityRows = BkkLib.plannerRowsGeo(vidx, planned,
-            { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [] },
-            Object.assign({}, dest, { points: ends ? ends.destPoints : [] }));
+            { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [], rivals: ends ? ends.originRivals : [] },
+            Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] }));
         }
       }
       if (opts.deferGps) return cityRows;

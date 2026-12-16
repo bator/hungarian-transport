@@ -7204,6 +7204,7 @@ var PLANNER_RETRY_MS = 2 * 60 * 1e3;
 var PLANNER_MAX_STOPS = 8;
 var PLANNER_JOIN_SEC = 60;
 var PLANNER_GEO_SEC = 90;
+var PLANNER_SAME_M = 150;
 var PLANNER_NEAR_M = 500;
 var PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 var RAIL_KINDS = [
@@ -7248,14 +7249,22 @@ register({
     at.add(origin.i);
     const named = BkkLib._stopsNamed(idx, dest, opIx);
     const destStops = dest && (dest.key || dest.name) ? BkkLib._plannerDestStops(idx, dest, opIx) || named : [];
+    const destAt = named.length ? named : destStops;
+    const rivals = (skip) => {
+      if (opIx == null) return [];
+      const own = new Set(skip);
+      return BkkLib._stopPoints(idx, (idx.stops || []).filter((s) => s && s.op === opIx && !own.has(s.i)).map((s) => s.i));
+    };
     return {
       at,
       dest: destStops,
       originPoints: BkkLib._stopPoints(idx, Array.from(at)),
+      originRivals: rivals(at),
       /* Where the destination is: its stops of that very name ("Ercsi,
          vasútállomás" is not every stop of Ercsi, as the timetable's
          looser match of a station's name has it). */
-      destPoints: BkkLib._stopPoints(idx, named.length ? named : destStops)
+      destPoints: BkkLib._stopPoints(idx, destAt),
+      destRivals: rivals(destAt)
     };
   },
   /* A planner trip's route from the integration (planner_trip): its
@@ -7478,14 +7487,21 @@ register({
     }
     return calls ? false : null;
   },
-  /* Index stops within PLANNER_NEAR_M of any of the points ({lat, lon}). */
-  _stopsNear(idx, points) {
-    const pts = (points || []).map((p) => p && BkkLib.mapGpsLatLon(p.lat, p.lon)).filter(Boolean);
+  /* Index stops that are the place of the points ({lat, lon}: a city
+     card's stop): within PLANNER_SAME_M of one, or within PLANNER_NEAR_M
+     where none of rivals (the town's other stops' points) is nearer. */
+  _stopsNear(idx, points, rivals) {
+    const ll = (list) => (list || []).map((p) => p && BkkLib.mapGpsLatLon(p.lat, p.lon)).filter(Boolean);
+    const pts = ll(points);
+    const others = ll(rivals);
     const out = /* @__PURE__ */ new Set();
     if (!pts.length) return out;
+    const nearest = (list, here) => list.reduce((m, p) => Math.min(m, BkkLib.haversineMeters(p, here)), Infinity);
     (idx.stops || []).forEach((st) => {
       const here = st && BkkLib.mapGpsLatLon(st.lat, st.lon);
-      if (here && pts.some((p) => BkkLib.haversineMeters(p, here) <= PLANNER_NEAR_M)) out.add(st.i);
+      if (!here) return;
+      const d = nearest(pts, here);
+      if (d <= PLANNER_SAME_M || d <= PLANNER_NEAR_M && d <= nearest(others, here)) out.add(st.i);
     });
     return out;
   },
@@ -7514,9 +7530,10 @@ register({
      it is left out (_lineRides).
      vidx: the Volán index; origin {id, name, points}: the card's stop, a
      Volán (hkir_) stop or a Volán town network's ("volan-baja:hkir_…"),
-     else a city's stop by its points ([{lat, lon}]: the Volán stops within
-     PLANNER_NEAR_M); dest {key, name, points}: the card's destination, a
-     Volán stop of its name or near its points. */
+     else a city's stop by its points ([{lat, lon}]) and the town's other
+     stops' (rivals): the Volán stops at that place (_stopsNear); dest
+     {key, name, points, rivals}: the card's destination, a Volán stop of
+     its name or at its place. */
   plannerRowsGeo(vidx, rows, origin, dest) {
     const want = (rows || []).filter((r) => r && !r.gtfs && r.source === "mavplusz" && r.label);
     if (!vidx || !want.length || !origin) return rows;
@@ -7530,14 +7547,27 @@ register({
         own.add(st.i);
       }
     }
-    const around = BkkLib._stopsNear(vidx, origin.points);
-    if (!own.size && !around.size) return rows;
+    const city = !own.size && !/^hkir_\d+/i.test(id) && (origin.points || []).length > 0;
+    const byLabel = BkkLib._tripsByLabel(vidx);
+    const inTimetable = (row) => (byLabel.get(String(row.label).trim().toUpperCase()) || []).length > 0;
+    const dropCoaches = () => {
+      const gone = new Set(want.filter(inTimetable));
+      return gone.size ? rows.filter((r) => !gone.has(r)) : rows;
+    };
+    const around = BkkLib._stopsNear(vidx, origin.points, origin.rivals);
+    const area = city ? BkkLib._stopsNear(vidx, origin.points, null) : /* @__PURE__ */ new Set();
+    if (!own.size && !around.size) return city ? dropCoaches() : rows;
     const originAt = (ps) => {
       const o = ps.findIndex((p) => own.has(p));
       return o >= 0 ? o : ps.findIndex((p) => around.has(p));
     };
-    const exact = new Set(BkkLib._stopsNamed(vidx, dest, null));
-    const near = BkkLib._stopsNear(vidx, dest && dest.points);
+    let exact = new Set(BkkLib._stopsNamed(vidx, dest, null));
+    const near = BkkLib._stopsNear(vidx, dest && dest.points, dest && dest.rivals);
+    if (city) {
+      const within = BkkLib._stopsNear(vidx, dest && dest.points, null);
+      exact = new Set(Array.from(exact).filter((i) => within.has(i)));
+      if (!exact.size && !near.size) return dropCoaches();
+    }
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
     if (!exact.size && !near.size && !destKey && !destFold) return rows;
     const loose = !exact.size && !near.size;
@@ -7548,7 +7578,6 @@ register({
       }
       return -1;
     };
-    const byLabel = BkkLib._tripsByLabel(vidx);
     const days = [-1, 0, 1].map((off) => BkkLib.volanDay(off));
     const out = /* @__PURE__ */ new Set();
     want.forEach((row) => {
@@ -7556,29 +7585,54 @@ register({
       if (!Number.isFinite(sched)) return;
       const trips = byLabel.get(String(row.label).trim().toUpperCase()) || [];
       let calls = false;
+      let timed = false;
       let best = null;
+      let areaBest = null;
       for (let n = 0; n < trips.length; n++) {
         const t2 = trips[n];
         const ps = t2[2] || [];
         const mins = t2[3] || [];
         const o = originAt(ps);
+        const dayAt = (k) => {
+          const m = Number(mins[k]);
+          return Number.isFinite(m) ? days.find((d) => Math.abs(d.base + m * 60 - sched) <= PLANNER_GEO_SEC && BkkLib.volanServiceOk(vidx, t2[0], d.ymd, d.dow)) : void 0;
+        };
+        if (city && o < 0) {
+          if (ps.some((p, k) => area.has(p) && dayAt(k) !== void 0)) timed = true;
+          continue;
+        }
         if (o < 0) continue;
         if (!own.size || own.has(ps[o])) calls = true;
-        const to = destAt(ps, o);
-        if (to < 0) continue;
         const atMin = Number(mins[o]);
         if (!Number.isFinite(atMin)) continue;
-        const day = days.find((d) => Math.abs(d.base + atMin * 60 - sched) <= PLANNER_GEO_SEC && BkkLib.volanServiceOk(vidx, t2[0], d.ymd, d.dow));
+        let day = dayAt(o);
+        let byArea;
+        if (day === void 0 && city) {
+          const k = ps.findIndex((p, j) => area.has(p) && dayAt(j) !== void 0);
+          if (k >= 0) byArea = dayAt(k);
+        }
+        const to = destAt(ps, o);
+        if (day !== void 0 || byArea !== void 0) timed = true;
+        if (to < 0) continue;
         if (day !== void 0) {
           best = { t: t2, o, to, base: day.base, gap: -1 };
           break;
+        }
+        if (byArea !== void 0) {
+          if (!areaBest) areaBest = { t: t2, o, to, base: byArea.base, gap: -1 };
+          continue;
         }
         const diff = ((sched - atMin * 60) % 86400 + 86400) % 86400;
         const gap = Math.min(diff, 86400 - diff);
         if (!best || gap < best.gap) best = { t: t2, o, to, base: sched - atMin * 60, gap };
       }
+      if (areaBest && (!best || best.gap >= 0)) best = areaBest;
+      if (timed && (!best || best.gap >= 0)) {
+        if (city) out.add(row);
+        return;
+      }
       if (best) row.gtfs = BkkLib.gtfsTripGeo(vidx, best.t, best.o, best.to, best.base);
-      else if (calls) out.add(row);
+      else if (calls || city && trips.length) out.add(row);
     });
     return out.size ? rows.filter((r) => !out.has(r)) : rows;
   },
@@ -8552,8 +8606,8 @@ register({
           cityRows = BkkLib.plannerRowsGeo(
             vidx,
             planned,
-            { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [] },
-            Object.assign({}, dest, { points: ends ? ends.destPoints : [] })
+            { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [], rivals: ends ? ends.originRivals : [] },
+            Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] })
           );
         }
       }
