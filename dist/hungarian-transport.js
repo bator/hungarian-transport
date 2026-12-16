@@ -3025,7 +3025,7 @@ register({
     const h = clampMinutesAfter(horizon);
     const latest = now + h * 60;
     const destName = dest && (dest.name || dest.key) || "";
-    const destAt = !!(dest && BkkLib.mapGpsLatLon(dest.lat, dest.lon));
+    const destAt = !!(dest && BkkLib.mapGpsLatLon(dest.lat, dest.lon)) || !!parseOpts.destPlaced;
     const out = [];
     its.forEach((it) => {
       if (Number(it.transfers || 0) > 0) return;
@@ -3121,6 +3121,9 @@ register({
       else if (anchor > 0) params.time = new Date(Math.max(0, anchor - 120) * 1e3).toISOString();
       const data = await BkkLib.transitousFetch(BkkLib.motisPath("plan"), params);
       const parseOpts = anchor > 0 ? { now: anchor, keepPast: true } : {};
+      if ((opts.mode === "helyi" || opts.mode === "volan") && /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(String(toPlace))) {
+        parseOpts.destPlaced = true;
+      }
       return BkkLib.rowsFromMotis(data, dest, opts.mode || "all", horizon, parseOpts);
     } catch (_e) {
       return null;

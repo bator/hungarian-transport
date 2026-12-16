@@ -557,7 +557,9 @@ register({
     const h = clampMinutesAfter(horizon);
     const latest = now + h * 60;
     const destName = (dest && (dest.name || dest.key)) || '';
-    const destAt = !!(dest && BkkLib.mapGpsLatLon(dest.lat, dest.lon));
+    /* The destination is a stop's very place: its own coordinates, or a
+       local or Volán stop the geocoder placed (destPlaced). */
+    const destAt = !!(dest && BkkLib.mapGpsLatLon(dest.lat, dest.lon)) || !!parseOpts.destPlaced;
     const out = [];
     its.forEach((it) => {
       if (Number(it.transfers || 0) > 0) return;
@@ -570,11 +572,12 @@ register({
          stop, at that stop's time, which is no row of this board. */
       const walks = legs.slice(0, legs.indexOf(leg));
       if (walks.some((walk) => !BkkLib.motisShortWalk(walk))) return;
-      /* So is the walk after it, to a destination asked by its
-         coordinates: a longer one alights at another stop (Kiskunhalas's
-         coaches at the Volán's Kossuth utca, 370 m from the card's
-         Kossuth u. - Szilády Gimnázium), which this ride never reaches.
-         A destination asked by name is wherever the geocoder put it. */
+      /* So is the walk after it, to a destination stop's place: a longer
+         one alights at another stop (Kiskunhalas's coaches at the Volán's
+         Kossuth utca, 370 m from the card's Kossuth u. - Szilády
+         Gimnázium; Mezőtúr's 4772 at Balassa for Akác úti ABC), which
+         this ride never reaches. A train station or town asked by name is
+         wherever the geocoder put it. */
       if (destAt && legs.slice(legs.indexOf(leg) + 1).some((walk) => !BkkLib.motisShortWalk(walk))) return;
       if (!BkkLib.motisMatchesMode(leg, mode || 'all')) return;
       const startMs = BkkLib.isoMs(leg.startTime || it.startTime);
@@ -663,6 +666,11 @@ register({
       else if (anchor > 0) params.time = new Date(Math.max(0, anchor - 120) * 1000).toISOString();
       const data = await BkkLib.transitousFetch(BkkLib.motisPath('plan'), params);
       const parseOpts = anchor > 0 ? { now: anchor, keepPast: true } : {};
+      /* A local or Volán card's destination stop, placed by its name: a
+         ride that alights away from it walks on to it (rowsFromMotis). */
+      if ((opts.mode === 'helyi' || opts.mode === 'volan') && /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(String(toPlace))) {
+        parseOpts.destPlaced = true;
+      }
       return BkkLib.rowsFromMotis(data, dest, opts.mode || 'all', horizon, parseOpts);
     } catch (_e) {
       return null;
