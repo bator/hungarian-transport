@@ -6890,6 +6890,14 @@ register({
     if (!origin) return [];
     const indexes = opIx == null ? [origin.i] : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || "" }, opIx);
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
+    const destStop = opIx != null && dest && (dest.id || dest.stopId) ? BkkLib.gtfsStopById(idx, String(dest.id || dest.stopId)) : null;
+    if (destStop && destStop.op === opIx && BkkLib.fold(destStop.name) === destFold) {
+      destOpts.town = false;
+      if (!BkkLib.mapGpsLatLon(destOpts.lat, destOpts.lon) && destStop.lat != null) {
+        destOpts.lat = destStop.lat;
+        destOpts.lon = destStop.lon;
+      }
+    }
     const horizon = clampMinutesAfter(minutesAfter);
     const rowCap = maxDepartureRows(horizon);
     const rows = [];
@@ -6961,7 +6969,7 @@ register({
           break;
         }
         if (oidx < 0) continue;
-        const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
+        const destStop2 = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
         const arrMin = didx >= 0 ? ms[didx] : null;
         const travel = arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440 ? arrMin - depMin : null;
         const kind = BkkLib.gtfsRouteKind(t2[4], vehicle, rawType);
@@ -6982,7 +6990,7 @@ register({
           sched: depTs,
           delay: late,
           rtDelay: late !== 0,
-          head: dest && dest.name || destStop && destStop.name || "",
+          head: dest && dest.name || destStop2 && destStop2.name || "",
           platform: "",
           wheelchair: false,
           bikesAllowed: false,
@@ -11211,7 +11219,7 @@ async function rideGeometry(ride, src) {
   }
   const boardPin = BkkLib.pinOnRoute(board, [futarHop && futarHop.board, motisBoardPt], shape);
   const alightPin = destPt && BkkLib.pinOnRoute(destPt, [futarHop && futarHop.alight, motisMap && motisMap.dest], shape);
-  const onLine = !approx && BkkLib.rowRole(row) === "gtfs";
+  const onLine = !approx && !BkkLib.isTrainRow(row);
   return {
     shape,
     approx,

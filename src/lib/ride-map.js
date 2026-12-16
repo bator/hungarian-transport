@@ -304,7 +304,7 @@ export async function rideGeometry(ride, src) {
   const alightPin = destPt && BkkLib.pinOnRoute(destPt, [futarHop && futarHop.alight, motisMap && motisMap.dest], shape);
   /* A coach's or city bus's pins (Transitous, coach_shape) sit on its
      line too, as on the timetable's own shapes above. */
-  const onLine = !approx && BkkLib.rowRole(row) === 'gtfs';
+  const onLine = !approx && !BkkLib.isTrainRow(row);
   return {
     shape,
     approx,
