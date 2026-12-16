@@ -1,5 +1,6 @@
-# CodeRabbit: automatic reviews on every pull request, in Hungarian.
-language: hu-HU
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit: automatic reviews on every non-draft pull request.
+# Hungarian is not among CodeRabbit's review languages, so reviews stay in English.
 reviews:
   profile: chill
   auto_review:
