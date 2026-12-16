@@ -102,18 +102,43 @@ export async function rideGeometry(ride, src) {
      route: no network beyond one shape shard, and no guessing. */
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
-  /* A planner departure the timetable has no route for (joined to no
-     timetable trip): the planner's own route of the trip (planner_trip),
-     when it passes both of the card's stops, cut to the ride as the
-     timetable's is; else the timetable's below. A joined row keeps its
-     timetable route and asks the planner nothing. */
-  const ownShape = !!(gtfsGeo && gtfsGeo.shape && gtfsGeo.shape.length >= 2);
-  if (row && row.plannerTrip && src.plannerTrip && !ownShape) {
-    const planned = await src.plannerTrip(row.plannerTrip).catch(() => null);
+  /* mavplusz.hu's route of the trip first (planner_trip): the planner's
+     own trip, or the timetable trip by its id in the planner's feed
+     (plannerTripOf), when it passes both of the card's stops, cut to the
+     ride as the timetable's is. Else the timetable's shapes.txt route
+     below, then FUTÁR's and Transitous's. */
+  /* The planner's trip calls at the card's stop and then at its
+     destination, in that order (its stops; without them, along its
+     line): a line merely passing both is not the ride. */
+  const servesInOrder = (planned, from, to) => {
+    const nearest = (pts, pt) => {
+      let best = -1;
+      let gap = Infinity;
+      pts.forEach((p, i) => {
+        const m = BkkLib.haversineMeters(p, pt);
+        if (m < gap) { gap = m; best = i; }
+      });
+      return best;
+    };
+    const stops = planned.stops || [];
+    if (stops.length >= 2) {
+      const at = stops.findIndex((st) => BkkLib.haversineMeters(st, from) <= PLANNER_SHAPE_NEAR_M);
+      if (at < 0) return false;
+      if (!to) return true;
+      return stops.slice(at + 1).some((st) => BkkLib.haversineMeters(st, to) <= PLANNER_SHAPE_NEAR_M);
+    }
+    if (!to) return true;
+    const b = nearest(planned.shape, from);
+    const a = nearest(planned.shape, to);
+    return b >= 0 && a > b;
+  };
+  const plannerTrip = BkkLib.plannerTripOf(row);
+  if (plannerTrip && src.plannerTrip && !BkkLib.isTrainRow(row)) {
+    const planned = await src.plannerTrip(plannerTrip).catch(() => null);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
-      if (board && near(board) && near(alight)) {
+      if (board && near(board) && near(alight) && servesInOrder(planned, board, alight)) {
         const cut = !BkkLib.keepsFullLineShape(row) && alight
           ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
         const line = cut && cut.length >= 2 ? cut : planned.shape;
@@ -122,6 +147,8 @@ export async function rideGeometry(ride, src) {
           approx: false,
           board: BkkLib.snapPinToShape(board, line),
           alight: alight && BkkLib.snapPinToShape(alight, line),
+          boardName: gtfsGeo ? ownName(gtfsGeo.boardName, cfg.stopName) : '',
+          alightName: gtfsGeo && gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : '',
         };
       }
     }
@@ -302,7 +329,7 @@ export async function rideGeometry(ride, src) {
   const alightPin = destPt && BkkLib.pinOnRoute(destPt, [futarHop && futarHop.alight, motisMap && motisMap.dest], shape);
   /* A coach's or city bus's pins (Transitous, coach_shape) sit on its
      line too, as on the timetable's own shapes above. */
-  const onLine = !approx && BkkLib.rowRole(row) === 'gtfs';
+  const onLine = !approx && !BkkLib.isTrainRow(row);
   return {
     shape,
     approx,

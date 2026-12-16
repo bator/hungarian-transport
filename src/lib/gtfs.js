@@ -1068,6 +1068,19 @@ register({
       ? [origin.i]
       : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || '' }, opIx);
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
+    /* A local card's destination picked as an index stop (its id) is that
+       stop and its poles, not its town: "Ercsi, vasútállomás" read as a
+       town took the 1B to Ercsi, áruház, 2 km off. Its coordinates keep
+       the poles near it. */
+    const destStop = opIx != null && dest && (dest.id || dest.stopId)
+      ? BkkLib.gtfsStopById(idx, String(dest.id || dest.stopId)) : null;
+    if (destStop && destStop.op === opIx && BkkLib.fold(destStop.name) === destFold) {
+      destOpts.town = false;
+      if (!BkkLib.mapGpsLatLon(destOpts.lat, destOpts.lon) && destStop.lat != null) {
+        destOpts.lat = destStop.lat;
+        destOpts.lon = destStop.lon;
+      }
+    }
     const horizon = clampMinutesAfter(minutesAfter);
     const rowCap = maxDepartureRows(horizon);
     const rows = [];
