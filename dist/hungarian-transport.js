@@ -11441,7 +11441,7 @@ function addMapTiles(L, map, hass, clock) {
   return layer;
 }
 function overlayRouteRenderer(L) {
-  return L.svg({ padding: 1.5 });
+  return typeof L.svg === "function" ? L.svg({ padding: 1.5 }) : void 0;
 }
 
 // src/bubi-card.js

@@ -202,5 +202,5 @@ export function addMapTiles(L, map, hass, clock) {
    at the end. 1.5 view widths on each side still cover the view after two
    levels out, and a drag shows the line beyond the edge. */
 export function overlayRouteRenderer(L) {
-  return L.svg({ padding: 1.5 });
+  return typeof L.svg === 'function' ? L.svg({ padding: 1.5 }) : undefined;
 }
