@@ -1915,7 +1915,7 @@ check('Leaflet loads from the card folder, not a CDN',
 check('hop map polyline is unclipped SVG on the overlay pane',
   src.includes('noClip: true')
   && src.includes("pane: 'overlayPane'")
-  && /L\.map\(canvas, \{ scrollWheelZoom: true, preferCanvas: false \}/.test(src)
+  && /L\.map\(canvas, \{ scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer\(L\) \}/.test(src)
   && !/L\.map\(canvas, \{ scrollWheelZoom: true, preferCanvas: true \}/.test(src)
   && !src.includes('L.canvas({ padding'));
 {

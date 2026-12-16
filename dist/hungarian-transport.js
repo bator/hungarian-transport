@@ -11440,6 +11440,9 @@ function addMapTiles(L, map, hass, clock) {
   }, TILE_WAIT_MS);
   return layer;
 }
+function overlayRouteRenderer(L) {
+  return typeof L.svg === "function" ? L.svg({ padding: 1.5 }) : void 0;
+}
 
 // src/bubi-card.js
 var BUBI_CARD_TAG = "hungarian-transport-bubi-card";
@@ -14541,7 +14544,7 @@ ${this._stopPinCss()}
       const startLon = hasGps ? lon : 19.05;
       let map;
       try {
-        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView([startLat, startLon], hasGps ? 12 : 8);
+        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }).setView([startLat, startLon], hasGps ? 12 : 8);
         addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._showMapNotice(t(lang2, "mapLeafletFail"));
@@ -15724,7 +15727,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       const start = segs[0].shape[0];
       let map;
       try {
-        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView(start, 8);
+        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }).setView(start, 8);
         addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._openingMap = "";
