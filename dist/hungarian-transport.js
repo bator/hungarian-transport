@@ -3025,6 +3025,7 @@ register({
     const h = clampMinutesAfter(horizon);
     const latest = now + h * 60;
     const destName = dest && (dest.name || dest.key) || "";
+    const destAt = !!(dest && BkkLib.mapGpsLatLon(dest.lat, dest.lon));
     const out = [];
     its.forEach((it) => {
       if (Number(it.transfers || 0) > 0) return;
@@ -3034,6 +3035,7 @@ register({
       const leg = ride[0];
       const walks = legs.slice(0, legs.indexOf(leg));
       if (walks.some((walk) => !BkkLib.motisShortWalk(walk))) return;
+      if (destAt && legs.slice(legs.indexOf(leg) + 1).some((walk) => !BkkLib.motisShortWalk(walk))) return;
       if (!BkkLib.motisMatchesMode(leg, mode || "all")) return;
       const startMs = BkkLib.isoMs(leg.startTime || it.startTime);
       const dep = startMs ? Math.round(startMs / 1e3) : 0;

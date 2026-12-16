@@ -804,4 +804,11 @@ test('a plan that walks to another stop first is no row of this board; a few ste
   const after = plan({ duration: 30 });
   after.itineraries[0].legs.push({ mode: 'WALK', duration: 900, distance: 1200 });
   assert.deepEqual(BkkLib.rowsFromMotis(after, { name: 'Dest' }, 'helyi', 60).map((r) => r.label), ['1']);
+  /* To a destination asked by its coordinates it is: the ride alights at
+     another stop. A few steps there are still the stop. */
+  const at = { name: 'Dest', lat: 46.43022, lon: 19.48339 };
+  assert.deepEqual(BkkLib.rowsFromMotis(after, at, 'helyi', 60).map((r) => r.label), []);
+  const near = plan({ duration: 30 });
+  near.itineraries[0].legs.push({ mode: 'WALK', duration: 60, distance: 80 });
+  assert.deepEqual(BkkLib.rowsFromMotis(near, at, 'helyi', 60).map((r) => r.label), ['1']);
 });

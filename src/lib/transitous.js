@@ -557,6 +557,7 @@ register({
     const h = clampMinutesAfter(horizon);
     const latest = now + h * 60;
     const destName = (dest && (dest.name || dest.key)) || '';
+    const destAt = !!(dest && BkkLib.mapGpsLatLon(dest.lat, dest.lon));
     const out = [];
     its.forEach((it) => {
       if (Number(it.transfers || 0) > 0) return;
@@ -569,6 +570,12 @@ register({
          stop, at that stop's time, which is no row of this board. */
       const walks = legs.slice(0, legs.indexOf(leg));
       if (walks.some((walk) => !BkkLib.motisShortWalk(walk))) return;
+      /* So is the walk after it, to a destination asked by its
+         coordinates: a longer one alights at another stop (Kiskunhalas's
+         coaches at the Volán's Kossuth utca, 370 m from the card's
+         Kossuth u. - Szilády Gimnázium), which this ride never reaches.
+         A destination asked by name is wherever the geocoder put it. */
+      if (destAt && legs.slice(legs.indexOf(leg) + 1).some((walk) => !BkkLib.motisShortWalk(walk))) return;
       if (!BkkLib.motisMatchesMode(leg, mode || 'all')) return;
       const startMs = BkkLib.isoMs(leg.startTime || it.startTime);
       const dep = startMs ? Math.round(startMs / 1000) : 0;
