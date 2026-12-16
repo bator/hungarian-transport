@@ -1,6 +1,6 @@
 import { DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, refreshSeconds, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
 import { BKKHopCard, NARROW_ROWS_PX } from './hop-card.js';
-import { addMapTiles } from './lib/map-tiles.js';
+import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
 import './lib/alerts.js';
@@ -879,7 +879,7 @@ export class BKKPlannerCard extends BKKHopCard {
       const start = segs[0].shape[0];
       let map;
       try {
-        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView(start, 8);
+        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }).setView(start, 8);
         addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._openingMap = '';

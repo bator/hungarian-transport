@@ -195,3 +195,12 @@ export function addMapTiles(L, map, hass, clock) {
   }, TILE_WAIT_MS);
   return layer;
 }
+
+/* The route lines of a pop-up map. Leaflet's SVG renderer covers the view
+   plus 10% on each side, so a wheel zoom out (one notch is two levels)
+   shrinks it to a small box mid-animation and the line pops back in full
+   at the end. 1.5 view widths on each side still cover the view after two
+   levels out, and a drag shows the line beyond the edge. */
+export function overlayRouteRenderer(L) {
+  return L.svg({ padding: 1.5 });
+}

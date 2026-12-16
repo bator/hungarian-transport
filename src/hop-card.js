@@ -4,7 +4,7 @@ import { cardContext } from './lib/context.js';
 import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
-import { addMapTiles } from './lib/map-tiles.js';
+import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { BKK_HOP_EDITOR } from './tags.js';
 import { THEME_CSS, THEME_VAR_KEYS, resolveTheme, themeVars } from './themes.js';
 
@@ -1403,7 +1403,7 @@ ${this._stopPinCss()}
       const startLon = hasGps ? lon : 19.05;
       let map;
       try {
-        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false }).setView([startLat, startLon], hasGps ? 12 : 8);
+        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }).setView([startLat, startLon], hasGps ? 12 : 8);
         addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._showMapNotice(t(lang, 'mapLeafletFail'));
