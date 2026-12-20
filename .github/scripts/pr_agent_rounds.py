@@ -7,7 +7,10 @@ stop as soon as a review finds nothing. Commands asked for in a comment
 Reads PR-Agent's persistent review comment: its hidden
 `pr-agent-review-state:v1` JSON lists the open (ACTIVE) findings, and the
 number of rounds is the first review plus each "Persistent review ... updated"
-comment. Writes `run=true|false` to $GITHUB_OUTPUT.
+comment. Reviews asked for with a `/review` comment update the same comment,
+so they count as rounds too, and a clean manual review also ends the automatic
+ones. If the comments cannot be read, the review runs (fails open).
+Writes `run=true|false` to $GITHUB_OUTPUT.
 """
 
 import json
@@ -57,10 +60,13 @@ def decide(bodies: list[str]) -> tuple[bool, str]:
 
 
 def main() -> None:
-    repo = os.environ["GITHUB_REPOSITORY"]
-    pr = int(os.environ["PR_NUMBER"])
-    bodies = [c.get("body") or "" for c in comments(repo, pr, os.environ["GITHUB_TOKEN"]) if c["user"]["login"] == BOT]
-    run, why = decide(bodies)
+    try:
+        repo = os.environ["GITHUB_REPOSITORY"]
+        pr = int(os.environ["PR_NUMBER"])
+        bodies = [c.get("body") or "" for c in comments(repo, pr, os.environ["GITHUB_TOKEN"]) if c["user"]["login"] == BOT]
+        run, why = decide(bodies)
+    except Exception as err:  # noqa: BLE001 - any failure: review rather than skip
+        run, why = True, f"round check failed ({err.__class__.__name__}: {err}), reviewing anyway"
     print(f"::notice::PR-Agent automatic review {'runs' if run else 'skipped'}: {why}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         out.write(f"run={'true' if run else 'false'}\n")
