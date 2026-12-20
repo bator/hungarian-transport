@@ -66,7 +66,7 @@ def main() -> None:
         bodies = [c.get("body") or "" for c in comments(repo, pr, os.environ["GITHUB_TOKEN"]) if c["user"]["login"] == BOT]
         run, why = decide(bodies)
     except Exception as err:  # noqa: BLE001 - any failure: review rather than skip
-        run, why = True, f"round check failed ({err.__class__.__name__}: {err}), reviewing anyway"
+        run, why = True, f"round check failed ({err.__class__.__name__}), reviewing anyway"
     print(f"::notice::PR-Agent automatic review {'runs' if run else 'skipped'}: {why}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         out.write(f"run={'true' if run else 'false'}\n")
