@@ -1,0 +1,103 @@
+name: PR-Agent
+
+# Automatic code review with PR-Agent (the open-source engine of Qodo Merge),
+# replacing CodeRabbit and Greptile (Bator, 2026-12-20). Settings live in
+# `.pr_agent.toml` at the repository root.
+#
+# Needs an `ANTHROPIC_KEY` repository secret (Settings > Secrets and
+# variables > Actions). Without it the job exits with a notice, not a failure.
+#
+# Automatic reviews: at most 3 per pull request, stopping once a review finds
+# nothing (`.github/scripts/pr_agent_rounds.py`). Commands in a PR comment
+# always run: `/review`, `/improve`, `/ask <question>`, `/describe` (answers
+# in a comment, never rewrites the description).
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  issue_comment:
+    types: [created]
+
+# One queue per PR for push reviews (GitHub drops an intermediate pending run,
+# the latest push is always reviewed); comment commands get their own group so
+# a push cannot swallow them.
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.comment.id || 'push' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  pr-agent:
+    name: PR-Agent review
+    # Pull requests from forks never start it automatically, and neither do
+    # outsiders' comments. On a fork PR a collaborator's `/` command runs on
+    # purpose: the PR's code is never checked out, only the diff goes to the
+    # model. Bot comments are ignored.
+    if: >-
+      github.event.sender.type != 'Bot' && (
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         !github.event.pull_request.draft) ||
+        (github.event_name == 'issue_comment' &&
+         github.event.issue.pull_request &&
+         startsWith(github.event.comment.body, '/') &&
+         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Anthropic key present
+        id: key
+        env:
+          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_KEY" ]; then
+            echo "::notice::No ANTHROPIC_KEY repository secret, PR-Agent does not run."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The pip package instead of the Docker-based action, with Python from
+      # uv: works the same on GitHub-hosted and self-hosted runners.
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        if: steps.key.outputs.present == 'true'
+        with:
+          enable-cache: false
+      - name: Install PR-Agent
+        if: steps.key.outputs.present == 'true'
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/pr-agent"
+          uv pip install --quiet --python "$RUNNER_TEMP/pr-agent/bin/python" "pr-agent[github]==0.51.0"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.present == 'true' && github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Another automatic review?
+        id: rounds
+        if: steps.key.outputs.present == 'true' && github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: '"$RUNNER_TEMP/pr-agent/bin/python" -I .github/scripts/pr_agent_rounds.py'
+      - name: Run PR-Agent
+        if: steps.key.outputs.present == 'true' && steps.rounds.outputs.run != 'false'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANTHROPIC.KEY: ${{ secrets.ANTHROPIC_KEY }}
+          config.model: anthropic/claude-sonnet-5-5
+          config.fallback_models: '["anthropic/claude-haiku-5-5"]'
+          github_action_config.auto_review: 'true'
+          github_action_config.auto_describe: 'false'
+          github_action_config.auto_improve: 'false'
+          github_action_config.handle_push_trigger: 'true'
+          github_action_config.push_commands: '["/review"]'
+        run: |
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/pr-agent/bin/python" -m pr_agent.servers.github_action_runner
