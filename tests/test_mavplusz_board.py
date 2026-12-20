@@ -1375,7 +1375,7 @@ async def test_a_gtfs_station_the_planner_lacks_is_answered_from_its_poles(make_
     assert sorted(v for k, v in fake.asked[1].items() if k[0] == "s" and k[1:].isdigit()) == ["BKK:005510017", "BKK:F00940"]
     assert doc["data"]["references"]["stops"]["BKK_F00940"]["parentStationId"] == station
     # The store keeps it as it keeps FUTÁR's combined stations.
-    assert mb.restore_stations(json.loads(json.dumps(boards.stations_data())))[station]["poles"]
+    assert mb.restore_stations(json.loads(json.dumps(boards.stations_data())), WALL)[station]["poles"]
 
 
 class _Hanging:
