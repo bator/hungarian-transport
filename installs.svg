@@ -12,24 +12,25 @@
 <line x1="56" x2="736" y1="40.0" y2="40.0" class="g"/>
 <text x="48" y="44.0" class="a" text-anchor="end">1000</text>
 <text x="56.0" y="228" class="a" text-anchor="middle">12-14</text>
-<text x="328.0" y="228" class="a" text-anchor="middle">12-16</text>
-<text x="464.0" y="228" class="a" text-anchor="middle">12-17</text>
-<text x="600.0" y="228" class="a" text-anchor="middle">12-18</text>
-<text x="736.0" y="228" class="a" text-anchor="middle">12-19</text>
-<path d="M56.0,107.3 L328.0,101.5 L464.0,99.2 L600.0,95.4 L736.0,94.1" fill="none" stroke="#2563eb" stroke-width="2"/>
-<circle cx="736.0" cy="94.1" r="3" fill="#2563eb"/>
-<text x="730.0" y="86.1" class="v" fill="#2563eb" text-anchor="end">682</text>
+<text x="282.7" y="228" class="a" text-anchor="middle">12-16</text>
+<text x="396.0" y="228" class="a" text-anchor="middle">12-17</text>
+<text x="509.3" y="228" class="a" text-anchor="middle">12-18</text>
+<text x="622.7" y="228" class="a" text-anchor="middle">12-19</text>
+<text x="736.0" y="228" class="a" text-anchor="middle">12-20</text>
+<path d="M56.0,107.3 L282.7,101.5 L396.0,99.2 L509.3,95.4 L622.7,94.1 L736.0,92.9" fill="none" stroke="#2563eb" stroke-width="2"/>
+<circle cx="736.0" cy="92.9" r="3" fill="#2563eb"/>
+<text x="730.0" y="84.9" class="v" fill="#2563eb" text-anchor="end">689</text>
 <rect x="56" y="238" width="10" height="10" fill="#2563eb" rx="2"/>
 <text x="70" y="247" class="a">zip downloads (all releases)</text>
-<path d="M56.0,126.2 L328.0,121.3 L464.0,119.6 L600.0,115.8 L736.0,114.5" fill="none" stroke="#16a34a" stroke-width="2"/>
-<circle cx="736.0" cy="114.5" r="3" fill="#16a34a"/>
-<text x="730.0" y="106.5" class="v" fill="#16a34a" text-anchor="end">562</text>
+<path d="M56.0,126.2 L282.7,121.3 L396.0,119.6 L509.3,115.8 L622.7,114.5 L736.0,113.3" fill="none" stroke="#16a34a" stroke-width="2"/>
+<circle cx="736.0" cy="113.3" r="3" fill="#16a34a"/>
+<text x="730.0" y="105.3" class="v" fill="#16a34a" text-anchor="end">569</text>
 <rect x="290" y="238" width="10" height="10" fill="#16a34a" rx="2"/>
 <text x="304" y="247" class="a">stable only</text>
-<path d="M56.0,208.0 L328.0,208.0 L464.0,208.0 L600.0,207.8 L736.0,207.8" fill="none" stroke="#ea580c" stroke-width="2"/>
+<path d="M56.0,208.0 L282.7,208.0 L396.0,208.0 L509.3,207.8 L622.7,207.8 L736.0,207.8" fill="none" stroke="#ea580c" stroke-width="2"/>
 <circle cx="736.0" cy="207.8" r="3" fill="#ea580c"/>
 <text x="730.0" y="199.8" class="v" fill="#ea580c" text-anchor="end">13</text>
 <rect x="405" y="238" width="10" height="10" fill="#ea580c" rx="2"/>
 <text x="419" y="247" class="a">HA analytics installs</text>
-<text x="736" y="512" class="a" text-anchor="end">updated 2026-12-19</text>
+<text x="736" y="512" class="a" text-anchor="end">updated 2026-12-20</text>
 </svg>
