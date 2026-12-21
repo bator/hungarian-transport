@@ -113,6 +113,23 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/pr-agent/bin/python" -m pr_agent.servers.github_action_runner
+      # Once the round check stops automatic reviews, the summary still
+      # follows every push (a PR-Agent finding, 2026-12-21).
+      - name: Summary only
+        if: steps.key.outputs.present == 'true' && github.event_name == 'pull_request' && steps.rounds.outputs.run == 'false'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANTHROPIC.KEY: ${{ secrets.ANTHROPIC_KEY }}
+          config.model: anthropic/claude-sonnet-5-5
+          config.fallback_models: '["anthropic/claude-haiku-5-5"]'
+          github_action_config.auto_review: 'false'
+          github_action_config.auto_describe: 'true'
+          github_action_config.auto_improve: 'false'
+          github_action_config.handle_push_trigger: 'true'
+          github_action_config.push_commands: '["/describe"]'
+        run: |
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/pr-agent/bin/python" -m pr_agent.servers.github_action_runner
       # Short status comment, updated in place: which commit, which round,
       # what is open and what was fixed (Bator, 2026-12-21).
       - name: Status comment

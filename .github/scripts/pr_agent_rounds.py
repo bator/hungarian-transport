@@ -66,11 +66,18 @@ def review_state(bodies: list[str]) -> tuple[str | None, int, list[dict] | None]
     return review, rounds, None
 
 
+def is_minor(finding: dict) -> bool:
+    """A finding the reviewer marked "(minor)" at the start of its text."""
+    parts = (finding.get("body") or "").split("\n\n", 1)
+    return len(parts) == 2 and parts[1].lstrip().lower().startswith("(minor)")
+
+
 def decide(bodies: list[str]) -> tuple[bool, str]:
     review, rounds, findings = review_state(bodies)
     if review is None:
         return True, "no review yet"
-    active = None if findings is None else sum(1 for f in findings if f.get("state") == "ACTIVE")
+    # Only minor findings left: no need for another automatic round.
+    active = None if findings is None else sum(1 for f in findings if f.get("state") == "ACTIVE" and not is_minor(f))
     if active is None:
         active = 0 if "No major issues detected" in review else 1
     if active == 0:
@@ -92,14 +99,22 @@ def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
     findings = findings or []
     active = [f for f in findings if f.get("state") == "ACTIVE"]
     fixed = [f for f in findings if f.get("state") == "RESOLVED"]
+    blocking = [f for f in active if not is_minor(f)]
     if findings:
         summary = f"{len(fixed)} fixed, {len(active)} open"
+        if active and not blocking:
+            summary += " (all minor)"
     else:
         summary = "no issues found" if "No major issues detected" in review else "see the review above"
-    todo = "fix the open findings and push." if active else "nothing to do."
+    if blocking:
+        todo = "fix the open findings and push."
+    elif active:
+        todo = "the minor ones are optional."
+    else:
+        todo = "nothing to do."
     lines = [MARK, f"**PR-Agent status:** reviewed `{sha[:7]}` (round {min(rounds, MAX_ROUNDS)} of {MAX_ROUNDS}). {summary.capitalize()}: {todo}", ""]
     for f in active + fixed:
-        label = "⚠️ open" if f.get("state") == "ACTIVE" else "✅ fixed"
+        label = ("💬 minor" if is_minor(f) else "⚠️ open") if f.get("state") == "ACTIVE" else "✅ fixed"
         where = f.get("path") or ""
         if where and f.get("line_start"):
             where = f"[`{where}:{f['line_start']}`](https://github.com/{repo}/blob/{f.get('last_seen_head_sha') or sha}/{where}#L{f['line_start']})"
@@ -108,7 +123,7 @@ def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
         lines.append(f"- {label}: {title(f)}" + (f" ({where})" if where else ""))
     if findings:
         lines.append("")
-    if not active:
+    if not blocking:
         lines.append("Automatic reviews stop here. Comment `/review` to run one again.")
     elif rounds >= MAX_ROUNDS:
         lines.append(f"That was the last of {MAX_ROUNDS} automatic reviews. Comment `/review` to run one again.")

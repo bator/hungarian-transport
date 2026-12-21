@@ -23,7 +23,7 @@ Lovelace dashboard cards (`src/`, plain ES modules bundled by esbuild into `dist
 After real bugs, also report smaller issues that are still real: unhandled edge cases, missing
 error handling or logging, missing or weak tests, dead code, and docs that no longer match the
 code. List them after any bug and begin their description with "(minor)". Pure style or naming
-remarks are not findings. Leave the list empty only if not even such a minor issue exists.
+remarks are not findings. Leave the list empty when there is nothing worth fixing; a minor finding never blocks the merge.
 """
 num_max_findings = 6
 # The mechanical "Risk checks" block (sensitive path, removed function) only
