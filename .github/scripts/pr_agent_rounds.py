@@ -11,45 +11,73 @@ comment. Reviews asked for with a `/review` comment update the same comment,
 so they count as rounds too, and a clean manual review also ends the automatic
 ones. If the comments cannot be read, the review runs (fails open).
 Writes `run=true|false` to $GITHUB_OUTPUT.
+
+With `--status` it instead writes a short status comment on the pull request
+after the review, updated in place (Bator, 2026-12-21: "no feedback, I can't
+tell what was fixed"): which commit was reviewed, which round, which findings
+are open and which were fixed, and whether another automatic round follows.
 """
 
 import json
 import os
 import re
+import sys
 import urllib.request
 
 MAX_ROUNDS = 3
 BOT = "github-actions[bot]"
+MARK = "<!-- pr-agent-status -->"
+
+
+def api(token: str, url: str, data: dict | None = None, method: str = "GET"):
+    req = urllib.request.Request(
+        url if url.startswith("https://") else f"https://api.github.com/{url}",
+        data=None if data is None else json.dumps(data).encode(),
+        method=method,
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.load(resp)
 
 
 def comments(repo: str, pr: int, token: str):
     page = 1
     while True:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{repo}/issues/{pr}/comments?per_page=100&page={page}",
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            batch = json.load(resp)
+        batch = api(token, f"repos/{repo}/issues/{pr}/comments?per_page=100&page={page}")
         if not batch:
             return
         yield from batch
         page += 1
 
 
-def decide(bodies: list[str]) -> tuple[bool, str]:
+def review_state(bodies: list[str]) -> tuple[str | None, int, list[dict] | None]:
+    """The review comment, the number of rounds and the findings (None when
+    the hidden state cannot be read)."""
     review = next((b for b in bodies if "<!-- pr-agent:review:full -->" in b), None)
     if review is None:
-        return True, "no review yet"
+        return None, 0, None
     rounds = 1 + sum(1 for b in bodies if b.startswith("**[Persistent review]") and "updated to latest commit" in b)
     m = re.search(r"pr-agent-review-state:v1\s*(\{.*\})\s*-->", review, re.S)
-    active = None
     if m:
         try:
-            state = json.loads(m.group(1))
-            active = sum(1 for f in state.get("findings", []) if f.get("state") == "ACTIVE")
-        except ValueError:
+            return review, rounds, list(json.loads(m.group(1)).get("findings", []))
+        except (ValueError, AttributeError):
             pass
+    return review, rounds, None
+
+
+def is_minor(finding: dict) -> bool:
+    """A finding the reviewer marked "(minor)" at the start of its text."""
+    parts = (finding.get("body") or "").split("\n\n", 1)
+    return len(parts) == 2 and parts[1].lstrip().lower().startswith("(minor)")
+
+
+def decide(bodies: list[str]) -> tuple[bool, str]:
+    review, rounds, findings = review_state(bodies)
+    if review is None:
+        return True, "no review yet"
+    # Only minor findings left: no need for another automatic round.
+    active = None if findings is None else sum(1 for f in findings if f.get("state") == "ACTIVE" and not is_minor(f))
     if active is None:
         active = 0 if "No major issues detected" in review else 1
     if active == 0:
@@ -57,6 +85,85 @@ def decide(bodies: list[str]) -> tuple[bool, str]:
     if rounds >= MAX_ROUNDS:
         return False, f"reached {MAX_ROUNDS} automatic rounds ({active} open findings)"
     return True, f"{active} open findings after round {rounds}"
+
+
+def title(finding: dict) -> str:
+    m = re.match(r"\s*\*\*(.+?)\*\*", finding.get("body") or "")
+    return m.group(1).strip() if m else "Finding"
+
+
+def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
+    review, rounds, findings = review_state(bodies)
+    if review is None:
+        return None
+    # Unreadable hidden state: as in decide(), only "No major issues detected"
+    # counts as clean, so the status never promises less than the gate does.
+    unknown = findings is None and "No major issues detected" not in review
+    findings = findings or []
+    active = [f for f in findings if f.get("state") == "ACTIVE"]
+    fixed = [f for f in findings if f.get("state") == "RESOLVED"]
+    blocking = [f for f in active if not is_minor(f)]
+    if findings:
+        summary = f"{len(fixed)} fixed, {len(active)} open"
+        if active and not blocking:
+            summary += " (all minor)"
+    else:
+        summary = "the review state could not be read" if unknown else "no issues found"
+    if unknown:
+        todo = "see the review above."
+    elif blocking:
+        todo = "fix the open findings and push."
+    elif active:
+        todo = "the minor ones are optional."
+    else:
+        todo = "nothing to do."
+    lines = [MARK, f"**PR-Agent status:** reviewed `{sha[:7]}` (round {min(rounds, MAX_ROUNDS)} of {MAX_ROUNDS}). {summary.capitalize()}: {todo}", ""]
+    for f in active + fixed:
+        label = ("💬 minor" if is_minor(f) else "⚠️ open") if f.get("state") == "ACTIVE" else "✅ fixed"
+        where = f.get("path") or ""
+        if where and f.get("line_start"):
+            where = f"[`{where}:{f['line_start']}`](https://github.com/{repo}/blob/{f.get('last_seen_head_sha') or sha}/{where}#L{f['line_start']})"
+        elif where:
+            where = f"`{where}`"
+        lines.append(f"- {label}: {title(f)}" + (f" ({where})" if where else ""))
+    if findings:
+        lines.append("")
+    if not blocking and not unknown:
+        lines.append("Automatic reviews stop here. Comment `/review` to run one again.")
+    elif rounds >= MAX_ROUNDS:
+        lines.append(f"That was the last of {MAX_ROUNDS} automatic reviews. Comment `/review` to run one again.")
+    else:
+        lines.append(f"The next push gets review round {rounds + 1} of {MAX_ROUNDS}.")
+    return "\n".join(lines)
+
+
+def reviewed_sha(bodies: list[str]) -> str | None:
+    review = next((b for b in bodies if "<!-- pr-agent:review:full -->" in b), "")
+    m = re.search(r'"last_run"\s*:\s*\{[^{}]*"head_sha"\s*:\s*"([0-9a-f]{40})"', review)
+    return m.group(1) if m else None
+
+
+def status() -> None:
+    try:
+        repo = os.environ["GITHUB_REPOSITORY"]
+        pr = int(os.environ["PR_NUMBER"])
+        token = os.environ["GITHUB_TOKEN"]
+        own = [c for c in comments(repo, pr, token) if c["user"]["login"] == BOT]
+        bodies = [c.get("body") or "" for c in own]
+        # The reviewed commit comes from PR-Agent's hidden state: if a push
+        # landed during the review, the PR head is a commit nobody reviewed.
+        sha = reviewed_sha(bodies) or api(token, f"repos/{repo}/pulls/{pr}")["head"]["sha"]
+        text = status_text(bodies, repo, sha)
+        if text is None:
+            print("::notice::PR-Agent status: no review yet")
+            return
+        old = next((c for c in own if MARK in (c.get("body") or "")), None)
+        if old is None:
+            api(token, f"repos/{repo}/issues/{pr}/comments", {"body": text}, "POST")
+        elif old.get("body") != text:
+            api(token, old["url"], {"body": text}, "PATCH")
+    except Exception as err:  # noqa: BLE001 - the status comment never fails the job
+        print(f"::warning::PR-Agent status comment failed ({err.__class__.__name__})")
 
 
 def main() -> None:
@@ -73,4 +180,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if "--status" in sys.argv[1:]:
+        status()
+    else:
+        main()
