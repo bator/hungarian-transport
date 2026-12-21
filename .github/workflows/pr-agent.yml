@@ -133,7 +133,10 @@ jobs:
       # Short status comment, updated in place: which commit, which round,
       # what is open and what was fixed (Bator, 2026-12-21).
       - name: Status comment
-        if: always() && steps.key.outputs.present == 'true' && steps.rounds.outputs.run != 'false'
+        # Only after a review that ran and succeeded: a push, or a `/review` comment.
+        if: >-
+          steps.key.outputs.present == 'true' && steps.rounds.outputs.run != 'false' &&
+          (github.event_name == 'pull_request' || startsWith(github.event.comment.body, '/review'))
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}

@@ -96,6 +96,9 @@ def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
     review, rounds, findings = review_state(bodies)
     if review is None:
         return None
+    # Unreadable hidden state: as in decide(), only "No major issues detected"
+    # counts as clean, so the status never promises less than the gate does.
+    unknown = findings is None and "No major issues detected" not in review
     findings = findings or []
     active = [f for f in findings if f.get("state") == "ACTIVE"]
     fixed = [f for f in findings if f.get("state") == "RESOLVED"]
@@ -105,8 +108,10 @@ def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
         if active and not blocking:
             summary += " (all minor)"
     else:
-        summary = "no issues found" if "No major issues detected" in review else "see the review above"
-    if blocking:
+        summary = "no issues found" if "No major issues detected" in review else "the review state could not be read"
+    if unknown:
+        todo = "see the review above."
+    elif blocking:
         todo = "fix the open findings and push."
     elif active:
         todo = "the minor ones are optional."
@@ -123,7 +128,7 @@ def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
         lines.append(f"- {label}: {title(f)}" + (f" ({where})" if where else ""))
     if findings:
         lines.append("")
-    if not blocking:
+    if not blocking and not unknown:
         lines.append("Automatic reviews stop here. Comment `/review` to run one again.")
     elif rounds >= MAX_ROUNDS:
         lines.append(f"That was the last of {MAX_ROUNDS} automatic reviews. Comment `/review` to run one again.")
