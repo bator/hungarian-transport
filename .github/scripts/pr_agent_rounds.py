@@ -108,7 +108,7 @@ def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
         if active and not blocking:
             summary += " (all minor)"
     else:
-        summary = "no issues found" if "No major issues detected" in review else "the review state could not be read"
+        summary = "the review state could not be read" if unknown else "no issues found"
     if unknown:
         todo = "see the review above."
     elif blocking:
