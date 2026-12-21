@@ -20,13 +20,24 @@ Lovelace dashboard cards (`src/`, plain ES modules bundled by esbuild into `dist
 - GTFS and realtime data (BKK, MÁV, Volán) are large: flag quadratic loops, unbounded caches
   and memory growth.
 - UI strings must exist in both Hungarian and English translations.
+After real bugs, also report smaller issues that are still real: unhandled edge cases, missing
+error handling or logging, missing or weak tests, dead code, and docs that no longer match the
+code. List them after any bug and begin their description with "(minor)". Pure style or naming
+remarks are not findings. Leave the list empty only if not even such a minor issue exists.
 """
 num_max_findings = 6
+# The mechanical "Risk checks" block (sensitive path, removed function) only
+# confused; the model's findings are unaffected (Bator, 2026-12-20).
+enable_risk_checks = false
+# Which files a human should look at first.
+require_priority_files = true
 require_tests_review = true
 require_security_review = true
 enable_review_labels_effort = false
 
 [pr_code_suggestions]
+# The fix of a line finding as a GitHub suggestion that can be applied with one click.
+committable_code_suggestions = true
 extra_instructions = """\
 Prefer suggestions that fix real bugs, event-loop blocking, leaks or security issues over style.
 """
