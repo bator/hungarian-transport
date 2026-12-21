@@ -137,14 +137,23 @@ def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
     return "\n".join(lines)
 
 
+def reviewed_sha(bodies: list[str]) -> str | None:
+    review = next((b for b in bodies if "<!-- pr-agent:review:full -->" in b), "")
+    m = re.search(r'"last_run"\s*:\s*\{[^{}]*"head_sha"\s*:\s*"([0-9a-f]{40})"', review)
+    return m.group(1) if m else None
+
+
 def status() -> None:
     try:
         repo = os.environ["GITHUB_REPOSITORY"]
         pr = int(os.environ["PR_NUMBER"])
         token = os.environ["GITHUB_TOKEN"]
         own = [c for c in comments(repo, pr, token) if c["user"]["login"] == BOT]
-        sha = api(token, f"repos/{repo}/pulls/{pr}")["head"]["sha"]
-        text = status_text([c.get("body") or "" for c in own], repo, sha)
+        bodies = [c.get("body") or "" for c in own]
+        # The reviewed commit comes from PR-Agent's hidden state: if a push
+        # landed during the review, the PR head is a commit nobody reviewed.
+        sha = reviewed_sha(bodies) or api(token, f"repos/{repo}/pulls/{pr}")["head"]["sha"]
+        text = status_text(bodies, repo, sha)
         if text is None:
             print("::notice::PR-Agent status: no review yet")
             return
