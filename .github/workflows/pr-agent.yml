@@ -102,7 +102,7 @@ jobs:
           config.model: anthropic/claude-sonnet-5-6
           config.fallback_models: '["anthropic/claude-haiku-5-5"]'
           config.enable_claude_adaptive_thinking: 'true'
-          config.reasoning_effort: 'high'
+          config.reasoning_effort: 'medium'
           # On open and on every push: a summary (one comment with a diagram,
           # updated in place; the description is never rewritten) and a full
           # review that tracks earlier findings. In 0.51 `/improve` runs the
@@ -125,7 +125,7 @@ jobs:
           config.model: anthropic/claude-sonnet-5-6
           config.fallback_models: '["anthropic/claude-haiku-5-5"]'
           config.enable_claude_adaptive_thinking: 'true'
-          config.reasoning_effort: 'high'
+          config.reasoning_effort: 'medium'
           github_action_config.auto_review: 'false'
           github_action_config.auto_describe: 'true'
           github_action_config.auto_improve: 'false'
