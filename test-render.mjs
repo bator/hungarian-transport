@@ -7207,6 +7207,109 @@ const settle = async (el) => {
   const farChange = await ridesTo(['Búza tér', 'Tiszai pályaudvar', 'Vámos', 'Vámos'],
     all('5', [0, 2], [0, 5]).concat(all('6', [3, 1], [0, 5]), [[0, '9', [0, 1], [600, 610], 3]]), [48.1, 48.2, 48.13, 48.14]);
   check('nor is a change between far same-named stops', farChange === '9 10:00-10:10', JSON.stringify(farChange));
+
+  /* The same rides with the realtime feed: `feed(trip id, call number)`
+     answers a delay in minutes, 'x' for a cancelled trip, null for none. */
+  const keepCall = Lib.callServiceResponse;
+  const liveHass = { states: {}, services: { hungarian_transport: { realtime: {} } } };
+  const freshFeeds = () => ['_rtCache', '_rtKnown', '_rtFlags', '_rtFeeds'].forEach((k) => Lib[k].clear());
+  let feedCalls = [];
+  const useFeed = (feed) => {
+    freshFeeds();
+    feedCalls = [];
+    Lib.callServiceResponse = async (_h, _d, _s, data) => {
+      feedCalls.push(data.trips.map((r) => r.trip_id));
+      const out = {};
+      data.trips.forEach((r) => {
+        const got = feed(r.trip_id, feedCalls.length);
+        if (got != null) out[r.key] = got === 'x' ? { canceled: true } : { delay: got * 60, dest_delay: got * 60 };
+      });
+      return { response: { trips: out } };
+    };
+  };
+  const trip = (route, stops, mins) => [0, route, stops, mins, 3, 0, `${route}@${Lib.hm(Date.UTC(2026, 9, 19, 22, mins[0]) / 1000)}`];
+  const hm = (h, m) => h * 60 + m;
+  const say = (j) => j && j.legs.filter((l) => !l.walk).map((l) => `${l.label} ${Lib.hm(l.startMs / 1000)}-${Lib.hm(l.endMs / 1000)}${
+    l.delay ? ` +${l.delay / 60}` : ''}${l.canceled ? ' cancelled' : ''}${l.missed ? ' missed' : ''}`).join(', ');
+  const planLive = async (names, trips, h, m, oneDay) => {
+    const idx = cityOf(names, trips);
+    if (oneDay) idx.c = [['1111111', '20261020', '20261020']];
+    IX.city = async () => idx;
+    Date.now = () => at(h, m);
+    try {
+      return await Lib.cityRailJourney(IX, '', liveHass, idx.stops[0], { id: '', name: 'Tiszai pályaudvar' });
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const three = ['Búza tér', 'Tiszai pályaudvar', 'Vámos'];
+  const nine = [];
+  for (let m = hm(8, 0); m <= hm(11, 0); m += 10) nine.push(trip('B', [2, 1], [m, m + 10]));
+  useFeed((id) => (id === 'A@08:20' ? 40 : 0));
+  const lateChange = say(await planLive(three, [trip('A', [0, 2], [hm(8, 20), hm(8, 30)])].concat(nine), 8, 17));
+  check('a ride too late for the trips near its change takes the line’s next one',
+    lateChange === 'A 09:00-09:10 +40, B 09:10-09:20', JSON.stringify(lateChange));
+  useFeed((id) => (id === 'A@08:20' ? 'x' : 0));
+  const hourlyA = [trip('A', [0, 1], [hm(8, 20), hm(8, 30)]), trip('A', [0, 1], [hm(9, 20), hm(9, 30)])];
+  const nextHour = say(await planLive(three, hourlyA, 8, 17));
+  check('a cancelled bus gives way to the line’s next one an hour later, asked too',
+    nextHour === 'A 09:20-09:30' && feedCalls.flat().includes('A@09:20'), JSON.stringify({ nextHour, feedCalls }));
+  const lastOne = say(await planLive(three, hourlyA.slice(0, 1), 8, 17, true));
+  freshFeeds();
+  useFeed((id) => (id === 'A@08:20' ? 15 : 0));
+  const lastChange = say(await planLive(three,
+    [trip('A', [0, 2], [hm(8, 20), hm(8, 30)]), trip('B', [2, 1], [hm(8, 40), hm(8, 50)])], 8, 17, true));
+  check('with nothing else to take the plan says which ride is cancelled or missed',
+    lastOne === 'A 08:20-08:30 cancelled' && lastChange === 'A 08:35-08:45 +15, B 08:40-08:50 missed',
+    JSON.stringify({ lastOne, lastChange }));
+  /* Seven ways of two lines each, every 10 minutes: more trips than one
+     call takes. Those of the first call are cancelled, the rest late. */
+  const many = [];
+  for (let m = hm(8, 0); m <= hm(10, 0); m += 10) {
+    mids.forEach((_n, i) => {
+      many.push(trip('F' + i, [0, 2 + i], [m, m + 5 + i]), trip('G' + i, [2 + i, 1], [m + 5, m + 15 + i]));
+    });
+  }
+  useFeed((_id, call) => (call === 1 ? 'x' : 2));
+  const crowded = await planLive(hubNames, many, 8, 17);
+  const crowdedRides = crowded.legs.filter((l) => !l.walk);
+  check('a plan never takes a trip the feed was not asked about, and asks at most 40 a call, five calls',
+    feedCalls.length > 1 && feedCalls.length <= 5 && feedCalls.every((c) => c.length <= 40)
+    && crowdedRides.every((l) => l.delay === 120), JSON.stringify({ calls: feedCalls.map((c) => c.length), plan: say(crowded) }));
+  /* At 08:40 the 08:20 bus is 25 minutes late: due at 08:45. */
+  useFeed((id) => (id === 'A@08:20' ? 25 : 0));
+  const stillDue = say(await planLive(three, [trip('A', [0, 1], [hm(8, 20), hm(8, 22)]), trip('A', [0, 1], [hm(9, 5), hm(9, 7)])], 8, 40));
+  check('a bus long past its timetable arrival but still to come is taken', stillDue === 'A 08:45-08:47 +25', JSON.stringify(stillDue));
+  /* On screen: 14 minutes after its timetable arrival the bus is still
+     followed, as it is known to be later than that; once it has arrived,
+     no longer. */
+  useFeed(() => 0);
+  const onScreen = await planLive(three, [trip('A', [0, 1], [hm(8, 20), hm(8, 25)])], 8, 17);
+  const poll = async (h, m, late) => {
+    useFeed(() => late);
+    Date.now = () => at(h, m);
+    try { await Lib.refreshLiveJourneys(liveHass, [onScreen]); } finally { Date.now = realNow; }
+    return `${say(onScreen)} ${feedCalls.length}`;
+  };
+  const followed = [await poll(8, 30, 12), await poll(8, 39, 22), await poll(8, 58, 22)];
+  check('a late bus on screen is followed until it has arrived',
+    followed.join('|') === 'A 08:32-08:37 +12 1|A 08:42-08:47 +22 1|A 08:42-08:47 +22 0', JSON.stringify(followed));
+  freshFeeds();
+  Lib.callServiceResponse = keepCall;
+  {
+    const card = document.createElement('hungarian-transit-stop-card-plan');
+    card.setConfig({ language: 'hu' });
+    const ride = (extra) => ({ walk: false, label: '7', from: 'A', to: 'B', minutes: 5, startMs: at(8, 0), endMs: at(8, 5), ...extra });
+    const drawn = [{}, { canceled: true }, { skipped: true }, { missed: true }, { canceled: false, missed: false }].map((extra) => {
+      const box = document.createElement('div');
+      const j = { legs: [ride(extra)] };
+      box.innerHTML = card._legTimeline(j) + card._rideChips(j);
+      const tag = box.querySelector('.rt-tag');
+      return [tag ? tag.textContent : '', !!box.querySelector('.tl-ride.gone'), !!box.querySelector('.j-badge.off')].join();
+    });
+    check('the planner marks a cancelled, a not stopping and a missed ride in its timeline and row',
+      drawn.join('|') === ',false,false|Törölve,true,true|Nem áll meg,true,true|Nem éred el,false,true|,false,false', JSON.stringify(drawn));
+  }
   Object.assign(Lib, keep);
 }
 

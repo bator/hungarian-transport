@@ -711,6 +711,12 @@ metróval tovább:
 
 ![A pécsi Kossuth térről Budapest-Keletibe: távolsági busz, busz és metró](images/hu/planner-cityrail.webp)
 
+Az állomásig vezető helyi járat, amelyet a tervező a menetrendből vesz, az
+indulási kártyához hasonlóan mutatja az élő késést. Ha a járat elmarad, nem
+áll meg a megállóban, vagy elindulna, mielőtt az előző odaér, az idővonal
+**Törölve**, **Nem áll meg** vagy **Nem éred el** jelzést ír mellé; a
+**Most** nézetben ilyenkor a kártya másik útvonalat keres.
+
 ---
 
 ## 8. Elrendezés, nyelv, téma

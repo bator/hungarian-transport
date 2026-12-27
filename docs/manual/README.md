@@ -675,6 +675,12 @@ Budapest and the M4 metro:
 
 ![From Kossuth tér in Pécs to Budapest-Keleti: coach, bus and metro](images/en/planner-cityrail.webp)
 
+A city ride to the station that the planner takes from the timetable shows
+its live delay as the departure card does. When it is cancelled, skips its
+stop, or would leave before the ride ahead of it arrives, the timeline marks
+it **Cancelled**, **Not stopping** or **Missed**; on **Now** the card then
+looks for another route.
+
 ---
 
 ## 8. Layout, language and themes

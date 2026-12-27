@@ -415,29 +415,55 @@ test('live refresh: no answer at all, or no realtime, keeps the journey as it is
   assert.equal(Object.keys(j.legs[1]).indexOf('live'), -1, 'the lookup stays out of copies');
 });
 
-test('live refresh: a missed train or a cancelled ride is broken, and the journey left as it was', async () => {
+test('live refresh: a missed train or a cancelled ride is broken, and marked until it runs again', async () => {
   const late = liveJourney();
   const cancelled = liveJourney();
   const plain = { durationMin: 30, legs: [{ walk: false, label: 'M2', startMs: T0, endMs: T0 + 30 * MIN }] };
-  const beforeLate = JSON.stringify(late);
   const beforeCancelled = JSON.stringify(cancelled);
+  let round = 1;
   await withLiveStub((legs) => {
     const out = new Map();
+    if (round === 2) return out;
     legs.forEach((leg) => {
       if (!leg.live || leg.live.tripId !== 'B') return;
       /* 10 minutes late: at the station 40 + 1, the train leaves at 40. */
-      if (late.legs.includes(leg)) out.set(leg, liveHit(leg, 10));
-      else out.set(leg, { gone: true });
+      if (late.legs.includes(leg)) out.set(leg, round === 1 ? liveHit(leg, 10) : liveHit(leg, -8));
+      else out.set(leg, round === 1 ? { gone: true, canceled: true } : { timeless: true, alerts: [] });
     });
     return out;
   }, async (asked) => {
     const res = await BkkLib.refreshLiveJourneys({}, [late, cancelled, plain]);
-    assert.deepEqual(res.changed, []);
+    assert.deepEqual(res.changed, [late, cancelled], 'the card draws the marks');
     assert.deepEqual(res.broken, [late, cancelled]);
     assert.deepEqual(asked, [4], 'one call for every journey together, the FUTÁR one not asked');
+    assert.equal(late.legs[3].delay, 600);
+    assert.deepEqual(late.legs.map((leg) => !!leg.missed), [false, false, false, false, false, true], 'the train is missed');
+    assert.equal(cancelled.legs[3].canceled, true);
+    assert.equal(cancelled.legs[3].startMs, T0 + 20 * MIN, 'the cancelled ride keeps its times');
+    /* No answer: still cancelled, still in need of another plan. */
+    round = 2;
+    const none = await BkkLib.refreshLiveJourneys({}, [cancelled]);
+    assert.deepEqual(none, { changed: [], broken: [] }, 'a feed that says nothing changes nothing');
+    assert.equal(cancelled.legs[3].canceled, true);
+    /* Running after all, and the late one back early enough: no marks. */
+    round = 3;
+    const back = await BkkLib.refreshLiveJourneys({}, [late, cancelled]);
+    assert.deepEqual(back.broken, []);
+    assert.equal(late.legs[5].missed, false);
+    assert.equal(cancelled.legs[3].canceled, false);
   });
-  assert.equal(JSON.stringify(late), beforeLate);
+  delete cancelled.legs[3].canceled;
   assert.equal(JSON.stringify(cancelled), beforeCancelled);
+});
+
+test('live refresh: a ride passing its stop by is marked so', async () => {
+  const j = liveJourney();
+  await withLiveStub((legs) => new Map([[legs.find((leg) => leg.live && leg.live.tripId === 'A'), { gone: true, canceled: false }]]), async () => {
+    const res = await BkkLib.refreshLiveJourneys({}, [j]);
+    assert.deepEqual(res.broken, [j]);
+    assert.equal(j.legs[1].skipped, true);
+    assert.equal('canceled' in j.legs[1], false);
+  });
 });
 
 test('live refresh: a delay the change still absorbs is no broken journey', async () => {
