@@ -107,6 +107,36 @@ def test_rows_strip_headers_and_values() -> None:
     ]
 
 
+def test_a_member_of_too_many_columns_is_refused() -> None:
+    """Every row costs the header's width: a 30 kB zip of a million columns
+    and rows kept a thread of Home Assistant busy for days."""
+    ok = "trip_id" + "," * (gtfs_feed.MAX_COLUMNS - 1)
+    src = OpenOnly({
+        "ok.txt": f"{ok}\nT1\n".encode(),
+        "header.txt": f"{ok},\nT1\n".encode(),
+        "row.txt": f"trip_id\nT1\nT2{',' * gtfs_feed.MAX_COLUMNS}\n".encode(),
+    })
+    assert [r["trip_id"] for r in gtfs_feed.open_csv(src, "ok.txt")] == ["T1"]
+    with pytest.raises(ValueError, match="columns"):
+        next(gtfs_feed.open_csv(src, "header.txt"))
+    rows = gtfs_feed.open_csv(src, "row.txt")
+    assert next(rows)["trip_id"] == "T1"
+    with pytest.raises(ValueError, match="columns"):
+        next(rows)
+
+
+def test_a_file_of_one_line_is_not_split_whole() -> None:
+    """The refusal comes after one piece of the line, not after a list of
+    millions of fields."""
+    src = OpenOnly({"wide.txt": b"," * 8_000_000})
+    tracemalloc.start()
+    with pytest.raises(ValueError, match="columns"):
+        next(gtfs_feed.open_csv(src, "wide.txt"))
+    _cur, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak < 12_000_000
+
+
 def test_rows_read_cp1250() -> None:
     src = OpenOnly({
         "legacy.txt": "stop_id,stop_name\n1,".encode() + "Hősök tere".encode("cp1250") + b"\n",

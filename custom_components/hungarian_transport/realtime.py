@@ -183,6 +183,9 @@ MAX_ROUTE_KEYS = 20000
 # TrainMap.runs: MÁV's has 9,987 calendar_dates rows for 338 services
 # (2026-11-18). A feed with more is matched without its calendar.
 MAX_CALENDAR_ROWS = 100000
+# Rows of a static feed's trips.txt read (MÁV's has 30,152, 2026-12-27): with
+# gtfs_feed.MAX_COLUMNS, what a small zip unpacking to millions of rows costs.
+MAX_TRIP_ROWS = 500000
 # The planner's answer for a trip kept past its expiry, used only for a
 # trip the request cap left out this time (_mavplusz): every card's trips
 # get their turn, one poll in a few, and are answered from the planner in
@@ -829,14 +832,17 @@ def train_numbers_from_static(data: bytes, prefix: str = "") -> TrainMap:
     """Train number -> trip ids (prefix taken off) from a GTFS zip's
     trips.txt trip_short_name (SZ 4510, InterCity 181), read as every
     builder reads a feed (gtfs_feed), with the days they run on
-    (TrainMap.runs). A zip without trips.txt raises FileNotFoundError."""
+    (TrainMap.runs). A zip without trips.txt raises FileNotFoundError, one
+    of over MAX_TRIP_ROWS or gtfs_feed.MAX_COLUMNS ValueError."""
     out = TrainMap()
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             real = gtfs_feed.member(zf, "trips.txt")
             if zf.getinfo(real).file_size > MAX_STATIC_MEMBER:
                 raise ValueError("trips.txt too large")
-            for row in gtfs_feed.csv_rows(zf, real):
+            for rows, row in enumerate(gtfs_feed.csv_rows(zf, real), 1):
+                if rows > MAX_TRIP_ROWS:
+                    raise ValueError(f"trips.txt has over {MAX_TRIP_ROWS} rows")
                 trip_id = _strip(row.get("trip_id") or "", prefix)
                 found = _DIGITS.findall(row.get("trip_short_name") or "")
                 if not trip_id or not found:

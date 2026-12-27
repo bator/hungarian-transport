@@ -25,6 +25,7 @@ import io
 import re
 import zipfile
 from collections.abc import Iterable, Iterator
+from functools import partial
 from pathlib import Path
 
 # G43, S30, S150, IR87.
@@ -32,6 +33,14 @@ LINE_CODE_RE = re.compile(r"^(?:[GSZHM]|IR)\d{2,3}$", re.I)
 # A one- or two-digit train number counts only after a train category
 # ("rjx 62") or before a name ("73 TRAIANUS"): a bare "1" or "1A" is a line.
 SHORT_NUMBER_RE = re.compile(r"(?:(?:rjx?|EC|EN|IC)\s+(\d{1,2})(?!\w)|(\d{1,2})(?=\s+[^\W\d]))", re.I)
+
+
+# A row's cost is the header's width, and a small zip unpacks to millions of
+# rows: a member wider than this is refused (real files have 7 to 20 columns).
+MAX_COLUMNS = 100
+# Characters of a line handed to the csv reader at once, so a file that is one
+# line of commas is refused after a piece of it; above csv's own field limit.
+MAX_LINE = 1 << 18
 
 
 # ---- MÁV route names -------------------------------------------------------
@@ -179,17 +188,22 @@ def member(z, name: str) -> str:
 def csv_rows(z, real: str) -> Iterator[dict[str, str]]:
     """Rows of member real as dicts, every header and value stripped; a short
     row gets "" for its missing columns, fields past the header are dropped.
+    ValueError for a line of over MAX_COLUMNS.
     Streamed: stop_times.txt of the Volán feed is several hundred MB.
     csv.reader, not DictReader: as fast, and this runs once per stop_times
     row."""
     with z.open(real) as fh:
         text = io.TextIOWrapper(fh, encoding="utf-8-sig", errors="gtfs_legacy", newline="")
-        reader = csv.reader(text, skipinitialspace=True)
+        reader = csv.reader(iter(partial(text.readline, MAX_LINE), ""), skipinitialspace=True)
         header = [h.strip() for h in next(reader, [])]
         width = len(header)
+        if width > MAX_COLUMNS:
+            raise ValueError(f"{real}: over {MAX_COLUMNS} columns")
         for rec in reader:
             if not rec:
                 continue
+            if len(rec) > MAX_COLUMNS:
+                raise ValueError(f"{real}: a row of over {MAX_COLUMNS} columns")
             vals = [v.strip() for v in rec]
             if len(vals) < width:
                 vals += [""] * (width - len(vals))
