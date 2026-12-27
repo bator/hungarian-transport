@@ -317,7 +317,7 @@ def test_train_numbers_know_the_days_their_trips_run() -> None:
     assert trains.runs("nope", "20261118") is None and trains.runs("7", "2026-11-18") is None
 
 
-def test_train_numbers_know_the_hours_of_their_trips(monkeypatch) -> None:
+def test_train_numbers_know_the_hours_of_their_trips(monkeypatch, caplog) -> None:
     """The first and last call of each trip of a train, the rows in any
     order, a time missing or malformed left out."""
     buf = io.BytesIO(_calendar_zip(None, None))
@@ -329,10 +329,12 @@ def test_train_numbers_know_the_hours_of_their_trips(monkeypatch) -> None:
         )
     trains = realtime.train_numbers_from_static(buf.getvalue(), "1:")
     assert trains.times == {"7": (22 * 3600 + 42 * 60 + 30, 25 * 3600 + 600)}
-    # Over MAX_STOP_TIMES_ROWS: the numbers alone.
+    assert not caplog.records
+    # Over MAX_STOP_TIMES_ROWS: the numbers alone, and the log says so.
     monkeypatch.setattr(realtime, "MAX_STOP_TIMES_ROWS", 4)
     trains = realtime.train_numbers_from_static(buf.getvalue(), "1:")
     assert trains.times == {} and trains["4510"] == ["7", "8"]
+    assert "stop_times.txt is over 4 rows" in caplog.text
 
 
 @pytest.mark.parametrize(

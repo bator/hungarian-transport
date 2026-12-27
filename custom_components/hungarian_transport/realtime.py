@@ -870,12 +870,15 @@ def _read_times(zf: zipfile.ZipFile, trains: TrainMap, prefix: str) -> None:
         real = gtfs_feed.member(zf, "stop_times.txt")
     except FileNotFoundError:
         return
+    too_big = "The static GTFS's stop_times.txt is over %s %s: alerts can't tell last night's train from tonight's by it"
     if zf.getinfo(real).file_size > MAX_STATIC_MEMBER:
+        _LOGGER.warning(too_big, MAX_STATIC_MEMBER, "bytes")
         return
     wanted = {tid for tids in trains.values() for tid in tids}
     times: dict[str, tuple[int, int]] = {}
     for n, row in enumerate(gtfs_feed.csv_rows(zf, real)):
         if n >= MAX_STOP_TIMES_ROWS:
+            _LOGGER.warning(too_big, MAX_STOP_TIMES_ROWS, "rows")
             return
         trip_id = _strip(row.get("trip_id") or "", prefix)
         if trip_id not in wanted:
