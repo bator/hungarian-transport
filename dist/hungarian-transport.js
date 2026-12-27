@@ -7962,7 +7962,10 @@ register({
           const run = { t: t2, base: day.base };
           const slot = route + "|" + depTs;
           const same = runs.get(slot) || [];
-          if (same.some((other) => BkkLib._sameRun(run, other))) continue;
+          if (same.some((other) => BkkLib._sameRun(run, other))) {
+            lastMin = depMin;
+            continue;
+          }
           runs.set(slot, same.concat(run));
           const late = knownDelay(BkkLib.gtfsRowId(t2, day.ymd, depMin, origin.i));
           if (!departureStillDue(depTs + late)) continue;
@@ -11308,21 +11311,40 @@ async function runBoard(poll, src, knownElvira) {
   const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
   const planned = (row) => BkkLib.rowSource(row) === "mavplusz";
   const plannerTold = (row) => planned(row) || row.delayFrom === "mavplusz";
-  const plannerKept = (row, list) => {
-    const trip = BkkLib.plannerTripOf(row);
+  const plannerKept = (rows, list) => {
     const line = (r) => String(r.label || "").trim().toUpperCase();
-    const gap = (r) => Math.abs(Number(r.sched || r.dep || 0) - Number(row.sched || row.dep || 0));
+    const at = (r) => Number(r.sched || r.dep || 0);
     const free = list.filter((r) => !before.some((old) => old && old.tripId === r.tripId));
-    const twin = list.find((r) => r.tripId === row.tripId) || free.find((r) => {
-      const own = trip && BkkLib.plannerTripOf(r);
-      return !!own && own.id === trip.id && own.date === trip.date;
-    }) || free.filter((r) => line(r) === line(row) && gap(r) < PLANNER_JOIN_SEC).sort((x, y) => gap(x) - gap(y))[0];
-    return Object.assign(
-      {},
-      row,
-      { plannerLive: false, rtDelay: Number(row.delay || 0) !== 0 },
-      twin ? { tripId: twin.tripId, label: twin.label, sched: twin.sched, delay: row.dep - twin.sched } : null
-    );
+    const twins = /* @__PURE__ */ new Map();
+    const taken = /* @__PURE__ */ new Set();
+    const pair = (find) => rows.forEach((row) => {
+      if (twins.has(row)) return;
+      const twin = find(row);
+      if (!twin) return;
+      twins.set(row, twin);
+      taken.add(twin);
+    });
+    pair((row) => list.find((r) => r.tripId === row.tripId));
+    pair((row) => {
+      const trip = BkkLib.plannerTripOf(row);
+      return trip && free.find((r) => {
+        const own = BkkLib.plannerTripOf(r);
+        return !taken.has(r) && !!own && own.id === trip.id && own.date === trip.date;
+      });
+    });
+    pair((row) => {
+      const gap = (r) => Math.abs(at(r) - at(row));
+      return free.filter((r) => !taken.has(r) && line(r) === line(row) && gap(r) < PLANNER_JOIN_SEC).sort((x, y) => gap(x) - gap(y))[0];
+    });
+    return rows.map((row) => {
+      const twin = twins.get(row);
+      return Object.assign(
+        {},
+        row,
+        { plannerLive: false, rtDelay: Number(row.delay || 0) !== 0 },
+        twin ? { tripId: twin.tripId, label: twin.label, sched: twin.sched, delay: row.dep - twin.sched } : null
+      );
+    });
   };
   const standApart = (rows, list) => {
     const now = nowSec();
@@ -11361,7 +11383,10 @@ async function runBoard(poll, src, knownElvira) {
     if (!lost.size) return all;
     const have = new Set(all.map((row) => String(row.tripId || "")));
     const now = nowSec();
-    const kept = before.filter((row) => row && (isLost(row, row.delayFrom) || isLost(row, BkkLib.rowSource(row))) && departureStillDue(row.dep, now) && (row.delayFrom || planned(row) || !have.has(String(row.tripId || "")))).map((row) => Object.assign({}, planned(row) ? plannerKept(row, all) : row, {
+    const stay = before.filter((row) => row && (isLost(row, row.delayFrom) || isLost(row, BkkLib.rowSource(row))) && departureStillDue(row.dep, now) && (row.delayFrom || planned(row) || !have.has(String(row.tripId || ""))));
+    const own = stay.filter(planned);
+    const told = plannerKept(own, all);
+    const kept = stay.map((row) => Object.assign({}, planned(row) ? told[own.indexOf(row)] : row, {
       lat: null,
       lon: null,
       vehicleStatus: "",
@@ -11370,10 +11395,10 @@ async function runBoard(poll, src, knownElvira) {
     const list = plannerLeft(all, kept);
     if (!kept.length) return list;
     const keptTrip = new Map(kept.map((row) => [String(row.tripId || ""), row]));
-    const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
+    const listedAs = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
     const apart = standApart(kept.filter((row) => !planned(row)), list).concat(kept.filter((row) => planned(row) && !have.has(String(row.tripId || ""))));
     const rows = BkkLib.mergeRows(list, kept.filter((row) => !apart.includes(row)), cap).concat(apart);
-    own.forEach(({ row, tripId, source }) => {
+    listedAs.forEach(({ row, tripId, source }) => {
       const old = keptTrip.get(String(row.tripId || ""));
       if (!old) return;
       Object.assign(row, { tripId, source });
