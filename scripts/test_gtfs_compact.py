@@ -1408,11 +1408,12 @@ def early_start_checks() -> bool:
     got = gc.early_start([began], old, "20261224")
     failed |= not check("a holiday after the first workday of a timetable is not a day before its begin",
                         got == ("", []), repr(got))
-    # A feed with a service of its own for each day: two workdays show it.
-    days = ["20261222", "20261223", "20261228", "20261229", "20261230", "20261231", "20270104"]
-    daily = feed(*((95, "0000000", "", "", day, "") for day in days))
-    got = gc.early_start([daily], old, "20261222")
-    failed |= not check("in a feed of a service for each day the second full workday is the begin",
+    # A feed with a service of its own for each day, from the workday before
+    # the holidays: none of them is a special day.
+    days = ["20261224", "20261228", "20261229", "20261230", "20261231", "20270104"]
+    daily = feed(*((95, "0000000", "", "", day, "") for day in days), (9, "0000000", "", "", "20261225", ""))
+    got = gc.early_start([daily], old, "20261224")
+    failed |= not check("in a feed of a service for each day the first full workday is the begin",
                         got == ("", []), repr(got))
     return failed
 

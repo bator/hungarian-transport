@@ -1943,8 +1943,8 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
     begin when it did not run in full on such a day until then and does on
     a later one. Without a later one it is a cut, for the guards to judge.
     One full workday is a begin only when its services go on running: a
-    special day's own service, of any size, is not. In a feed with a service
-    for each day it takes a second full workday. A Saturday or Sunday is not
+    special day's own service, of any size, is not (but in a feed with a
+    service for each day, where every day would be one). A Saturday or Sunday is not
     before the begin either once new ran in full on a workday: with a
     start_date a few days back it is the first of its kind, and a holiday.
     (Not the other way round: a weekend service valid already says nothing of
@@ -1965,6 +1965,8 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
     had = _day_trips([old], since, EARLY_PAST + span)
     has = _day_trips(new, since, EARLY_PAST + span)
     lasting = _day_trips(new, since, EARLY_PAST + span, 2)
+    if sum(lasting) * 2 < sum(has):
+        lasting = has
 
     def began(days: list[int], full: float) -> int:
         """The first of days by which new runs in full, span for none."""

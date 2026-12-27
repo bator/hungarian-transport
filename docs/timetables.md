@@ -990,8 +990,8 @@ previous index. So does one of which only a small part runs already (a night
 line, the weekend service, a single special day of any size): a day with under a quarter
 of the previous index's trips is bridged when the new zip runs at least half
 of them on a later day of the same kind (workday, Saturday or Sunday) within
-five weeks, and did not on such a day in the four weeks before (a day of
-which most trips run on no other day is not counted, unless there are two). After a
+five weeks, and did not on such a day in the four weeks before (a special
+day's own trips do not count as such a day). After a
 workday on which the new zip already ran in full, a Saturday or Sunday
 without trips is a holiday and is not bridged. A timetable that only got
 smaller has no such later day and is taken as it is. The `bridge_from` input of a manual release run (a release
