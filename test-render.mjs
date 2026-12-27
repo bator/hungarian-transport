@@ -4796,6 +4796,20 @@ const waitForPoll = async (hop, ms) => {
   check('the Add button works after a refresh', added.join() === '1', added.join());
   open.remove();
 
+  /* In a cell of a set height the list, in with the first answer, takes its
+     room from the map. */
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const answer = hass.connection.sendMessagePromise;
+  hass.connection.sendMessagePromise = (...args) => { size.h = 150; return answer(...args); };
+  const low = await bubiCard({ grid_options: { rows: 6 } });
+  hass.connection.sendMessagePromise = answer;
+  check('a Bubi map made lower by the list still opens on every station', low._map.getSize().y === 150 && inView(low) === 41,
+    JSON.stringify([low._map.getSize().y, inView(low)]));
+  low.remove();
+  size.h = 420;
+
   /* From the keyboard. */
   stations = Array.from({ length: 41 }, (_x, i) => ({
     id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
@@ -4884,6 +4898,15 @@ const waitForPoll = async (hop, ms) => {
   const sized = document.createElement('hungarian-transport-bubi-card');
   sized.setConfig({ stations: ['1', '2', '3'] });
   check('the Bubi card takes its own height in the sections view', sized.getGridOptions().rows === 'auto', JSON.stringify(sized.getGridOptions()));
+  const fits = [{ rows: 5 }, { rows: 'auto' }, undefined].map((grid) => {
+    sized.setConfig({ stations: ['1'], ...(grid ? { grid_options: grid } : {}) });
+    return sized.matches('[fit-rows]');
+  });
+  sized.setConfig({ layout_options: { grid_rows: 4 } });
+  check('the Bubi card fills a cell of a set row count, and only that',
+    fits.join() === 'true,false,false' && sized.matches('[fit-rows]')
+    && /:host\(\[fit-rows\]\) \.bubi-map\{height:auto;flex:1 1 420px/.test(sized.shadowRoot.querySelector('style').textContent), fits.join());
+  check('and has room for a map in the least rows', sized.getGridOptions().min_rows === 4, String(sized.getGridOptions().min_rows));
 
   const typed = await bubiEditor({ height: 500, refresh: 90 });
   const type = (key, value) => {

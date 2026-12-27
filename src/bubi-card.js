@@ -277,6 +277,10 @@ export class BubiMapCard extends HTMLElement {
   setConfig(config) {
     const before = JSON.stringify(this._config);
     this._config = normalizeBubiConfig(config);
+    /* A row count set in the Layout tab is a cell of that height, which the
+       card fills (Home Assistant's layout_options before 2024.11). */
+    const { grid_options: grid, layout_options: old } = config || {};
+    this.toggleAttribute('fit-rows', typeof (grid ? grid.rows : (old || {}).grid_rows) === 'number');
     if (before !== JSON.stringify(this._config)) {
       this._fitted = false;
       if (this.shadowRoot) this.shadowRoot.innerHTML = '';
@@ -325,7 +329,7 @@ export class BubiMapCard extends HTMLElement {
   /* Sections view: the card's own height, the map's set one and the list's.
      Counted in grid rows it left a gap under the card. */
   getGridOptions() {
-    return { columns: 12, min_columns: 6, rows: 'auto', min_rows: 2 };
+    return { columns: 12, min_columns: 6, rows: 'auto', min_rows: this._config.show_map ? 4 : 2 };
   }
 
   connectedCallback() {
@@ -351,6 +355,7 @@ export class BubiMapCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="${esc(css)}">
       <style>
+        :host{display:block}
         ha-card{overflow:hidden}
         .bubi-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:12px 16px 8px}
         .bubi-title{font-size:1.15em;font-weight:600}
@@ -363,6 +368,13 @@ export class BubiMapCard extends HTMLElement {
         @container (max-width:340px){.leaflet-top.leaflet-left{top:auto;bottom:32px}}
         .bubi-list{padding:4px 8px 8px}
         .bubi-list:empty{display:none}
+        /* A set row count: the map takes what the rest leaves of the cell, a
+           long list scrolls. */
+        :host([fit-rows]){height:100%}
+        :host([fit-rows]) ha-card{height:100%;box-sizing:border-box;display:flex;flex-direction:column}
+        :host([fit-rows]) :is(.bubi-head,.bubi-msg){flex:none}
+        :host([fit-rows]) .bubi-map{height:auto;flex:1 1 ${this._config.height}px;min-height:120px}
+        :host([fit-rows]) .bubi-list{min-height:0;overflow-y:auto}
         .bubi-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;width:100%;box-sizing:border-box;border:0;background:none;color:inherit;font:inherit;text-align:start}
         button.bubi-row{cursor:pointer}
         .bubi-row:hover{background:var(--secondary-background-color)}
@@ -536,6 +548,9 @@ export class BubiMapCard extends HTMLElement {
         return;
       }
     }
+    /* The first view is fitted to the map as it is now: in a cell of a set
+       height the list just painted has taken room from it. */
+    if (!this._fitted) this._map.invalidateSize();
     this._drawMarkers();
     if (this._open) this._repaintPopup(this._open.id, false);
   }
@@ -641,9 +656,11 @@ export class BubiMapCard extends HTMLElement {
       });
     }
     this._map.setView(ll, zoom);
-    /* No wider than the map: its frame and margins take 54 px. */
-    const width = Math.max(100, Math.min(300, this._map.getSize().x - 60));
-    popup = L.popup({ offset: [0, -12], maxWidth: width, minWidth: Math.min(170, width) }).setLatLng(ll).setContent(this._popupHtml(st));
+    /* No wider than the map: its frame and margins take 54 px. Nor higher
+       (68 px with the tip): in a low map its text scrolls. */
+    const size = this._map.getSize();
+    const width = Math.max(100, Math.min(300, size.x - 60));
+    popup = L.popup({ offset: [0, -12], maxWidth: width, minWidth: Math.min(170, width), maxHeight: Math.max(50, size.y - 68) }).setLatLng(ll).setContent(this._popupHtml(st));
     popup.openOn(this._map);
     this._open = { id: String(id), popup };
     this._wirePopup(popup, String(id));
