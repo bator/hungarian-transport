@@ -166,14 +166,16 @@ FUTAR_SERVICE_SCHEMA = vol.Schema(
     }
 )
 # What the cards send for each departure row (src/lib/realtime.js rtRequest,
-# its RT_KEY_MAX, RT_TRIP_ID_MAX, RT_ROUTE_MAX, RT_START_MAX and
-# RT_STOP_ID_MAX); anything longer or larger is refused before a feed is
+# its RT_KEY_MAX, RT_TRIP_ID_MAX, RT_ROUTE_MAX, RT_START_MAX, RT_SCHED_MAX
+# and RT_STOP_ID_MAX); anything longer or larger is refused before a feed is
 # touched. The start is the trip's first time in minutes from its service
 # day's midnight: GTFS times run past 24:00, so up to two days.
 REALTIME_KEY_MAX = 96
 REALTIME_TRIP_ID_MAX = 128
 REALTIME_ROUTE_MAX = 32
 REALTIME_START_MAX = 2880
+# 2100-01-01, as an epoch.
+REALTIME_SCHED_MAX = 4102444800
 REALTIME_STOP_ID_MAX = 64
 
 
@@ -187,6 +189,9 @@ REALTIME_TRIP_SCHEMA = vol.Schema(
         # business alone: the hub never asks the planner for it.
         vol.Optional("date"): vol.All(cv.string, vol.Match(r"^\d{8}$")),
         vol.Optional("train"): vol.All(cv.string, vol.Match(r"^\d{1,6}$")),
+        # A train row's scheduled departure (epoch) at stops[from], when its
+        # service date is not known: which day's run it is.
+        vol.Optional("sched"): vol.All(_finite_int, vol.Range(min=0, max=REALTIME_SCHED_MAX)),
         vol.Optional("stops", default=list): vol.All(
             cv.ensure_list,
             vol.Length(max=realtime.MAX_STOPS),

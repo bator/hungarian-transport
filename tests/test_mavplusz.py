@@ -1570,6 +1570,62 @@ async def test_last_nights_train_is_answered_until_it_is_over(aioclient_mock, at
         assert resp["trips"]["3311"]["time"] == TRAIN_DAY + 65340 + 5 * 3600
 
 
+TOMORROW = "20261119"
+
+
+def _all_canceled(trip: dict) -> dict:
+    out = copy.deepcopy(trip)
+    for st in out["stoptimesForDate"]:
+        st["realtimeState"] = "CANCELED"
+    return out
+
+
+@pytest.mark.parametrize("change", [lambda t: t, _all_canceled], ids=["late", "canceled"])
+async def test_a_train_past_midnight_is_not_this_mornings_finished_run(aioclient_mock, change) -> None:
+    """3311 leaving at 00:39 every day, on a board at 22:30: tomorrow's
+    train has no word of its own yet, and this morning's run, over for
+    hours but kept by the planner, says nothing of it: neither to a card
+    naming the run's date or its scheduled time, nor to one naming none."""
+    shift = 2340 - 65340
+    sched = TRAIN_DAY + 65340 + shift - 120
+    planner = TrainPlanner({(OS3311, TODAY): change(_later(TRAINS["t2"], shift))})
+    aioclient_mock.post(mavplusz.URL, side_effect=planner)
+    _statics(aioclient_mock, {"3311": ["36322788"]})
+    hub, session, _clock = await _train_hub(aioclient_mock, wall=TRAIN_DAY + 81000)
+    for said in ({"date": TOMORROW}, {"sched": sched + 86400}, {}):
+        resp = await hub.query("mav", [{**REQ_3311, **said}])
+        assert resp["trips"] == {}, said
+    # The row of this morning's run itself, by its date, still has it.
+    resp = await hub.query("mav", [{**REQ_3311, "date": TODAY}])
+    await session.close()
+    hit = resp["trips"]["3311"]
+    assert (hit["delay"], hit["canceled"]) in ((120, False), (None, True))
+    assert planner.asks[0] == [(OS3311, TOMORROW)]
+    assert _feed_gets(aioclient_mock) == []
+
+
+@pytest.mark.parametrize("change", [lambda t: t, _all_canceled], ids=["late", "canceled"])
+async def test_a_night_trains_row_past_midnight_is_tonights_run(aioclient_mock, change) -> None:
+    """3311 five and a half hours later calls at 23:39 and at its end past
+    midnight: a row there at 00:51 tomorrow, asked at 22:30, is today's run,
+    also while tomorrow's already has a prediction."""
+    tonight = _later(TRAINS["t2"], 19800)
+    next_run = _later(TRAINS["t2"], 19800)
+    for st in next_run["stoptimesForDate"]:
+        st.update(serviceDay=TRAIN_DAY + 86400, arrivalDelay=600, departureDelay=600)
+    planner = TrainPlanner({(OS3311, TODAY): change(tonight), (OS3311, TOMORROW): next_run})
+    aioclient_mock.post(mavplusz.URL, side_effect=planner)
+    _statics(aioclient_mock, {"3311": ["36322788"]})
+    hub, session, _clock = await _train_hub(aioclient_mock, wall=TRAIN_DAY + 81000)
+    req = {"key": "k", "train": "3311", "stops": ["005510017"], "from": 0, "sched": TRAIN_DAY + 71460 - 360 + 19800}
+    resp = await hub.query("mav", [req])
+    await session.close()
+    assert planner.asks == [[(OS3311, TOMORROW), (OS3311, TODAY)]]
+    hit = resp["trips"]["k"]
+    assert (hit["delay"], hit["canceled"]) == ((None, True) if change is _all_canceled else (360, False))
+    assert _feed_gets(aioclient_mock) == []
+
+
 async def test_last_nights_runs_long_over_are_not_asked_every_minute(aioclient_mock) -> None:
     """Yesterday's run of 3311 ended a day ago: it no longer changes, so it
     is kept for hours while today's is asked again every interval."""

@@ -1,5 +1,5 @@
 import './alerts.js';
-import { tzDow } from '../config.js';
+import { tzDow, tzParts } from '../config.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* GTFS-Realtime delays and vehicle positions from the integration's
@@ -19,6 +19,7 @@ const RT_KEY_MAX = 96;
 const RT_TRIP_ID_MAX = 128;
 const RT_ROUTE_MAX = 32;
 const RT_START_MAX = 2880;
+const RT_SCHED_MAX = 4102444800;
 const RT_STOP_ID_MAX = 64;
 /* Stops before the boarding stop sent along: a stop without an update of
    its own takes the nearest earlier one's delay. */
@@ -182,6 +183,15 @@ register({
     const num = String(BkkLib.rowTrainNumber(row) || '').replace(/^0+/, '');
     if (!/^\d{1,6}$/.test(num)) return null;
     const req = { key: ('t:' + num + ':' + String(row.tripId)).slice(0, RT_KEY_MAX), train: num };
+    /* Which day's run of the number: the planner's rows name their service
+       date. Another source's train is today's run or last night's, which the
+       integration takes without a word; one leaving on another day (a board
+       past midnight, or a night train of yesterday running late) says when. */
+    const day = /^mavplusz:.*:(\d{8})$/.exec(String(row.tripId));
+    const sched = Math.round(Number(row.sched || row.dep || 0));
+    if (day) req.date = day[1];
+    else if (sched > 0 && sched <= RT_SCHED_MAX
+      && tzParts(new Date(sched * 1000)).ymd !== tzParts(new Date()).ymd) req.sched = sched;
     const from = BkkLib.elviraStationCode(ctx.stopId);
     const to = BkkLib.elviraStationCode(ctx.destStopId);
     if (from) {
@@ -341,7 +351,12 @@ register({
     const now = nowSec == null ? Math.floor(Date.now() / 1000) : nowSec;
     /* No live word on the trip, only the alerts about it, its route or the
        stops: the row keeps its flags and times. */
-    if (hit.alerts_only === true) {
+    const sched = Number(row.sched || row.dep || 0);
+    const at = Number(hit.time);
+    /* A time no delay explains, either way: another day's run of the train,
+       whose delay, vehicle and cancellation are not this row's either. */
+    const otherRun = hit.time != null && at > 0 && !hit.approx && sched > 0 && Math.abs(at - sched) > RT_LATE_MAX_S;
+    if (hit.alerts_only === true || otherRun) {
       return BkkLib._rtSetAlerts(row, hit.alerts, now);
     }
     /* Whatever live data the row has (FUTÁR, ELVIRA, the planner board),
@@ -363,8 +378,6 @@ register({
     }
     const delay = Number(hit.delay);
     const hasDelay = hit.delay != null && Number.isFinite(delay);
-    const sched = Number(row.sched || row.dep || 0);
-    const at = Number(hit.time);
     /* The predicted time alone (a feed without delays) is enough when it is
        a plausible distance from the timetable's. */
     const hasTime = hit.time != null && Number.isFinite(at) && at > 0 && !hit.approx

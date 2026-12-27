@@ -780,6 +780,23 @@ def test_a_train_is_todays_or_last_nights_run(day, found) -> None:
     assert (_answer(_cfg("train"), loaded, train="822", date="20261030") is not None) is (day in (b"20261030", b""))
 
 
+def test_a_trains_sched_says_which_days_runs_it_can_be() -> None:
+    """The run of the day the row leaves on, or the night before's: a row
+    of 00:30 tomorrow is never last night's run, one of yesterday 23:50
+    never today's."""
+    midnight = NOW - NOW % 86400 - 3600  # 2026-11-02 in Budapest
+    req = {"train": "822", "stops": ["S1"], "from": 0}
+    for day, scheds in (
+        (b"20261101", {midnight - 600: True, midnight + 600: True, midnight + 86400 + 1800: False}),
+        (b"20261102", {midnight - 600: False, midnight + 600: True, midnight + 86400 + 1800: True}),
+    ):
+        loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, {"822": ["T1"]})]
+        for sched, found in scheds.items():
+            assert (_answer(_cfg("train"), loaded, sched=sched, **req) is not None) is found, (day, sched - midnight)
+        # A date it names is the run, whatever the sched.
+        assert _answer(_cfg("train"), loaded, date=day.decode(), sched=midnight + 9 * 86400, **req) is not None
+
+
 def test_a_feed_with_too_many_stop_updates_is_refused(monkeypatch) -> None:
     monkeypatch.setattr(realtime, "MAX_FEED_STOP_UPDATES", 3)
     with pytest.raises(realtime.RtDecodeError):

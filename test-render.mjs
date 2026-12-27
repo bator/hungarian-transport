@@ -12003,6 +12003,37 @@ const review5Planner = async (now) => {
     mavSent && mavSent.service_data.trips[0].train === '822'
       && JSON.stringify(mavSent.service_data.trips[0].stops) === '["005501024","005506189"]',
     JSON.stringify(mavSent && mavSent.service_data));
+  /* The integration takes a train without a word for today's run or last
+     night's: a row of another day says which run it is. */
+  {
+    const today = Lib.volanDay(0);
+    const noon = today.base + 12 * 3600;
+    const ctx = { mode: 'mav', stopId: 'BKK_005501024', destStopId: 'BKK_005506189' };
+    const row = (tripId, at) => ({ tripId, label: 'IC', vehicle: 'rail', rawType: 'RAIL', trainNumber: '822', sched: at, dep: at });
+    const ask = (tripId, at) => {
+      const { date, sched: when, train } = Lib.rtRequest(row(tripId, at), ctx).req;
+      return [train, date || '', when || 0];
+    };
+    const got = [ask('elvira:IC822', noon), ask('elvira:IC822', noon + 86400), ask('elvira:IC822', noon - 86400),
+      ask('mavplusz:1:36322592:20261206', noon + 86400), ask('mavplusz:1:36322592:', noon + 86400)];
+    check('a train row says its service date when it knows it, else its scheduled time when that is not today',
+      JSON.stringify(got) === JSON.stringify([['822', '', 0], ['822', '', noon + 86400], ['822', '', noon - 86400],
+        ['822', '20261206', 0], ['822', '', noon + 86400]]),
+      JSON.stringify(got));
+
+    /* An older integration, or a feed, answering with another day's run. */
+    const alerts = [{ id: 'a', header: { hu: 'Vágányzár' }, description: {}, url: '', start: 0, end: 0 }];
+    const other = row('elvira:IC822', noon + 86400);
+    Lib.applyRealtimeRow(other, { delay: 120, time: noon + 120, approx: false, canceled: false, alerts,
+      vehicle: { lat: 46.5, lon: 18.4, timestamp: nowSec } }, nowSec, ctx);
+    const late = row('elvira:IC822', noon);
+    Lib.applyRealtimeRow(late, { delay: 6 * 3600, time: noon + 6 * 3600, approx: false }, nowSec, ctx);
+    check('an answer whose time is another day’s run gives the row its alerts only',
+      other.dep === other.sched && !other.rtDelay && !other.rtPos && other.lat == null && other.alerts.length === 1
+        && late.delay === 6 * 3600,
+      JSON.stringify({ other, late: late.delay }));
+    Lib._rtKnown.clear();
+  }
   check('FUTÁR’s live delay and position and an ELVIRA delay are not replaced; a train without a position gets one',
     futar.delay === 60 && futar.lat === 47.4 && elvira.delay === 300 && elvira.lat === 46.5,
     JSON.stringify({ futar: [futar.delay, futar.lat], elvira: [elvira.delay, elvira.lat] }));
