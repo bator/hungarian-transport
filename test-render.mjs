@@ -2528,7 +2528,7 @@ check('railAfterCity picks Tiszai not G\u00f6m\u00f6ri',
   const only = await picked([tr('S', 10, 0), tr('Z', 20, 0)]);
   Lib.elviraBetween = prevBetween;
   check('railAfterCity takes the train that arrives first',
-    ic === 'IC' && later === 'EX' && timed === 'IC' && only != null, JSON.stringify({ ic, later, timed, only }));
+    ic === 'IC' && later === 'EX' && timed === 'IC' && only === 'S', JSON.stringify({ ic, later, timed, only }));
 }
 Lib.nextCityRide = origRide;
 Lib.searchStops = origSearch;

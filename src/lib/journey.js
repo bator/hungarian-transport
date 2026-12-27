@@ -1476,13 +1476,14 @@ register({
         ) : [];
         /* The train that is there first, not the one that leaves first: an
            IC overtakes a stopping train. Of two there together the later
-           one; one without a ride time only when there is no other. */
+           one; one without a ride time only when there is no other, then
+           the first to leave. */
         const arrives = (row) => (Number(row.travel) > 0 ? row.dep + Number(row.travel) * 60 : Number.MAX_SAFE_INTEGER);
         /* The MÁV board's rule for a train that reaches the destination.
            The leg keeps ELVIRA's own label (a number-only train shows its
            number, not its kind) and head (the terminus: no dest_name). */
         const next = (rows || []).filter((row) => BkkLib.elviraReaches(row) && Number(row.dep) >= walkEnd - 30)
-          .sort((a, b) => arrives(a) - arrives(b) || b.dep - a.dep)[0];
+          .sort((a, b) => arrives(a) - arrives(b) || (Number(a.travel) > 0 ? b.dep - a.dep : a.dep - b.dep))[0];
         if (next && next.dep) {
           const rideMin = Number(next.travel) > 0 ? Number(next.travel) : 0;
           const arr = rideMin ? next.dep + rideMin * 60 : next.dep;
