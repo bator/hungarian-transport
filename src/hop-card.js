@@ -500,7 +500,7 @@ export class BKKHopCard extends HTMLElement {
         box-shadow: inset 0 0 0 1px var(--divider-color, rgba(127, 127, 127, 0.5)); }
       .err { font-size: 12px; color: var(--error-color, #e66); margin-bottom: 6px; }
       .msg { font-size: 12px; color: var(--secondary-text-color); }
-      .body { pointer-events: auto; container: ht-deps / inline-size; }
+      .body { pointer-events: auto; position: relative; container: ht-deps / inline-size; }
       table { width: 100%; border-collapse: collapse; font-size: 13px; pointer-events: auto; }
       tbody tr, tr.row-clickable { cursor: pointer; }
       tr.row-clickable:hover td { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
@@ -596,24 +596,26 @@ export class BKKHopCard extends HTMLElement {
         background: none; color: var(--secondary-text-color); font-weight: 600;
         box-shadow: inset 0 0 0 1px var(--divider-color, rgba(127, 127, 127, 0.5));
       }
+      /* An alert's tooltip is its whole text, so it wraps. A bubble that is
+         only invisible would still widen the page: it is not there at all
+         until it is asked for. */
       .picto::after {
         content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 7px);
         transform: translateX(-50%); background: var(--primary-text-color, #222);
         color: var(--card-background-color, #fff); padding: 4px 7px; border-radius: 6px;
-        font-size: 11px; font-weight: 500; white-space: nowrap; pointer-events: none;
-        opacity: 0; visibility: hidden; transition: opacity 0.12s; z-index: 30;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+        font-size: 11px; font-weight: 500; letter-spacing: normal; line-height: 1.35;
+        white-space: normal; overflow-wrap: anywhere; box-sizing: border-box;
+        width: max-content; max-width: 280px; pointer-events: none;
+        display: none; z-index: 30; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
       }
       .picto::before {
         content: ''; position: absolute; left: 50%; top: calc(100% + 2px);
         transform: translateX(-50%); border: 5px solid transparent;
         border-bottom-color: var(--primary-text-color, #222); pointer-events: none;
-        opacity: 0; visibility: hidden; transition: opacity 0.12s; z-index: 30;
+        display: none; z-index: 30;
       }
       .picto:hover::after, .picto:hover::before,
-      .picto:focus-visible::after, .picto:focus-visible::before {
-        opacity: 1; visibility: visible;
-      }
+      .picto:focus-visible::after, .picto:focus-visible::before { display: block; }
       /* On a phone the fixed columns (badge, pictograms, map pin, time,
          countdown) left the headsign a letter or two. Below ${NARROW_ROWS_PX}px each
          row becomes two lines on a shared grid: badge over vehicle icon, the
@@ -649,6 +651,14 @@ export class BKKHopCard extends HTMLElement {
         .num { white-space: nowrap; }
         td.flags { grid-area: 2 / 2; min-width: 0; white-space: normal; }
         .pictos { flex-wrap: wrap; }
+        /* Centred on its icon a bubble would leave the card: it keeps the
+           icon's height, but is placed across the board. */
+        .picto { position: static; display: flex; }
+        .picto::after {
+          left: 0; right: 0; top: auto; transform: none;
+          width: fit-content; max-width: min(320px, 100%); margin: 21px auto 0;
+        }
+        .picto::before { left: auto; top: auto; transform: none; margin: 16px 0 0 1px; }
         td.mapbtn { grid-area: 2 / 3; }
         td.when { grid-area: 1 / 4 / 3 / 5; align-self: start; }
         td.in { grid-area: 1 / 5 / 3 / 6; align-self: start; }

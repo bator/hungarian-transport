@@ -171,6 +171,21 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('wide headsign keeps the one-line ellipsis table cell',
     prop(wideDest, 'max-width') === '0' && prop(wideDest, 'white-space') === 'nowrap'
       && prop(wideDest, 'text-overflow') === 'ellipsis');
+  /* An alert's tooltip holds its whole text: it wraps, takes no room (the
+     page scrolled sideways) until it is shown, and stays inside a narrow card. */
+  const bubble = ruleFor(hopRules, '.picto::after');
+  const shownTip = hopRules.find((r) => /\.picto:hover::after/.test(r.selectorText || ''));
+  check('a pictogram tooltip wraps and takes no room until it is shown',
+    prop(bubble, 'white-space') === 'normal' && /^\d+px$/.test(prop(bubble, 'max-width'))
+      && prop(bubble, 'display') === 'none' && prop(shownTip, 'display') === 'block'
+      && /\.picto:focus-visible::after/.test(shownTip.selectorText),
+    bubble ? bubble.style.cssText : 'no .picto::after rule');
+  check('a pictogram tooltip on a narrow card is placed on the board, not on the icon',
+    prop(ruleFor(hopRules, '.body'), 'position') === 'relative' && prop(ruleFor(inner, '.picto'), 'position') === 'static'
+      && ['left', 'right'].every((p) => /^0(px)?$/.test(prop(ruleFor(inner, '.picto::after'), p)))
+      && /100%/.test(prop(ruleFor(inner, '.picto::after'), 'max-width')),
+    (ruleFor(inner, '.picto::after') || { cssText: 'no narrow .picto::after rule' }).cssText);
+
   /* Half a section on a phone (a 144-230 px card): the time columns alone are
      wider than what the badge leaves, so the row wraps onto lines of its own. */
   const tiny = hopRules.find((r) => /^ht-deps\s*\(max-width:/.test(r.containerText || '') && r !== narrow);
