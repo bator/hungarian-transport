@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Sequence
+from functools import partial
 from html import unescape
 import json
 import logging
@@ -963,7 +964,9 @@ class PlannerDepartures:
         # (feed, Endpoint) -> (monotonic expiry, the planner's stop ids to
         # ask, the stops found themselves: parse_resolve's own).
         self._resolved: dict[tuple[str, Endpoint], tuple[float, tuple[str, ...], frozenset[str]]] = {}
-        self._resolving: dict[tuple[str, Endpoint], asyncio.Future[tuple[str, ...]]] = {}
+        # (feed, Endpoint) -> the lookup under way that it is part of
+        # (_resolve): its task, for every caller that needs the stop.
+        self._resolving: dict[tuple[str, Endpoint], asyncio.Future[dict[Endpoint, tuple[str, ...]]]] = {}
         # (the destination's planner stops, a departure's _way) -> (monotonic
         # expiry, whether a trip leaving in the minute it calls at the
         # destination rides there: _ordered).
@@ -980,10 +983,6 @@ class PlannerDepartures:
         self._closed = True
         self._boards.close()
         self._shapes.close()
-        for fut in self._resolving.values():
-            if not fut.done():
-                fut.cancel()
-        self._resolving.clear()
 
     async def query(
         self,
@@ -1106,7 +1105,7 @@ class PlannerDepartures:
         now = self._monotonic()
         found: dict[Endpoint, tuple[str, ...]] = {}
         ask: list[Endpoint] = []
-        waits: dict[Endpoint, asyncio.Future[tuple[str, ...]]] = {}
+        waits: dict[Endpoint, asyncio.Future[dict[Endpoint, tuple[str, ...]]]] = {}
         for ep in wanted:
             if prefix == MAV and not ep.named:
                 # A MÁV station by its code; one by name alone (a departure
@@ -1121,64 +1120,55 @@ class PlannerDepartures:
             elif ep not in ask:
                 ask.append(ep)
         if ask:
-            await self._resolve(prefix, ask)
+            # A task of its own, as a board's (SharedTTLCache): the caller
+            # that needed the stops first giving up must not cancel the
+            # lookup the others are waiting for.
+            task = self._task_factory(self._resolve(prefix, ask))
             for ep in ask:
-                found[ep] = self._resolved[(prefix, ep)][1]
-        for ep, fut in waits.items():
-            found[ep] = await asyncio.shield(fut)
+                self._resolving[(prefix, ep)] = waits[ep] = task
+            task.add_done_callback(partial(self._resolve_done, prefix, ask))
+        for ep, task in waits.items():
+            found[ep] = (await asyncio.shield(task))[ep]
         return found[origin], found[dest] if dest is not None else ()
 
-    async def _resolve(self, prefix: str, endpoints: list[Endpoint]) -> None:
+    def _resolve_done(self, prefix: str, endpoints: list[Endpoint], task: asyncio.Future[Any]) -> None:
+        for ep in endpoints:
+            self._resolving.pop((prefix, ep), None)
+        # Retrieved here: a lookup whose callers all gave up is no
+        # "exception never retrieved".
+        if not task.cancelled():
+            task.exception()
+
+    async def _resolve(self, prefix: str, endpoints: list[Endpoint]) -> dict[Endpoint, tuple[str, ...]]:
         """Looks the endpoints up in one request, into _resolved."""
-        loop = asyncio.get_running_loop()
-        futures = {ep: loop.create_future() for ep in endpoints}
-        for ep, fut in futures.items():
-            self._resolving[(prefix, ep)] = fut
-        try:
-            body = build_resolve_query(prefix, endpoints)
-            fail_key = ("resolve", prefix, tuple(endpoints))
-            own: list[set[str]] = [set() for _ep in endpoints]
-            if body is None:
-                results: list[tuple[str, ...]] = [() for _ep in endpoints]
-                partial: frozenset[int] = frozenset()
-            elif self._is_failing(fail_key):
-                raise _Failed("the last such lookup failed")
-            else:
-                try:
-                    results, partial = await self._post(
-                        body, lambda doc: (parse_resolve(doc, prefix, endpoints, own), failed_lookups(doc)), "stop lookup"
-                    )
-                except _RequestFailed:
-                    self._fail(fail_key)
-                    raise
-            now = self._monotonic()
-            for n, (ep, ids) in enumerate(zip(endpoints, results)):
-                ttl = RESOLVE_TTL if ids else UNRESOLVED_TTL
-                if n in partial:
-                    # The failure is no fact about the stop: asked again as
-                    # soon as a request that failed is.
-                    ttl = REQUEST_FAIL_TTL
-                self._resolved.pop((prefix, ep), None)
-                self._resolved[(prefix, ep)] = (now + ttl, ids, frozenset(own[n]))
-                futures[ep].set_result(ids)
-            while len(self._resolved) > MAX_RESOLVED:
-                del self._resolved[next(iter(self._resolved))]
-        except BaseException as err:
-            for fut in futures.values():
-                if not fut.done():
-                    if isinstance(err, Exception):
-                        fut.set_exception(err)
-                    else:
-                        fut.cancel()
-                # Retrieved here: a lookup nobody else waited for is no
-                # "exception never retrieved".
-                if fut.done() and not fut.cancelled():
-                    fut.exception()
-            raise
-        finally:
-            for ep in endpoints:
-                if self._resolving.get((prefix, ep)) is futures[ep]:
-                    del self._resolving[(prefix, ep)]
+        body = build_resolve_query(prefix, endpoints)
+        fail_key = ("resolve", prefix, tuple(endpoints))
+        own: list[set[str]] = [set() for _ep in endpoints]
+        if body is None:
+            results: list[tuple[str, ...]] = [() for _ep in endpoints]
+            in_part: frozenset[int] = frozenset()
+        elif self._is_failing(fail_key):
+            raise _Failed("the last such lookup failed")
+        else:
+            try:
+                results, in_part = await self._post(
+                    body, lambda doc: (parse_resolve(doc, prefix, endpoints, own), failed_lookups(doc)), "stop lookup"
+                )
+            except _RequestFailed:
+                self._fail(fail_key)
+                raise
+        now = self._monotonic()
+        for n, (ep, ids) in enumerate(zip(endpoints, results)):
+            ttl = RESOLVE_TTL if ids else UNRESOLVED_TTL
+            if n in in_part:
+                # The failure is no fact about the stop: asked again as
+                # soon as a request that failed is.
+                ttl = REQUEST_FAIL_TTL
+            self._resolved.pop((prefix, ep), None)
+            self._resolved[(prefix, ep)] = (now + ttl, ids, frozenset(own[n]))
+        while len(self._resolved) > MAX_RESOLVED:
+            del self._resolved[next(iter(self._resolved))]
+        return dict(zip(endpoints, results))
 
     def _forget(self, prefix: str, ep: Endpoint) -> None:
         self._resolved.pop((prefix, ep), None)

@@ -783,6 +783,39 @@ async def test_a_lookup_with_a_failed_alias_is_not_kept_for_hours(make_departure
     deps.close()
 
 
+async def test_a_caller_giving_up_leaves_the_others_their_lookup(make_departures) -> None:
+    """The first caller looks the stop up, the second waits for the same
+    lookup: a script restarted (mode: restart) is no answer to the sensor."""
+    deps, fake, _clock = make_departures("miskolc")
+    asked, answered = asyncio.Event(), asyncio.Event()
+    post = deps._post
+
+    async def slow(body, parse, scope, **kwargs):
+        if scope == "stop lookup":
+            asked.set()
+            await answered.wait()
+        return await post(body, parse, scope, **kwargs)
+
+    deps._post = slow
+    first = asyncio.ensure_future(_query(deps, "miskolc"))
+    await asked.wait()
+    second = asyncio.ensure_future(_query(deps, "miskolc", limit=10))
+    await asyncio.sleep(0)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    answered.set()
+    assert (await second)["departures"]
+    assert len(fake.asked) == 2  # one lookup, one board
+    # A lookup that fails tells every caller waiting for it.
+    fake.down = True
+    deps._resolved.clear()
+    answers = await asyncio.gather(_query(deps, "miskolc", limit=11), _query(deps, "miskolc", limit=12))
+    assert [answer["error"] for answer in answers] == [PLANNER_UNAVAILABLE] * 2
+    assert len(fake.asked) == 3 and not deps._resolving
+    deps.close()
+
+
 async def test_over_the_boards_share(make_departures) -> None:
     clock = FakeClock(stopped=True)
     limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.01, board_burst=2)
