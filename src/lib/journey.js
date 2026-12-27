@@ -195,7 +195,8 @@ register({
   },
   /* Several itineraries for the planner's chosen time: Transitous first,
      FUTÁR plan-trip when it has none. Nothing found because every source
-     that was asked failed (Transitous down, FUTÁR down or not set up)
+     that was asked failed (Transitous down, FUTÁR down or not set up), or
+     because ELVIRA did not say which trains go on from the city's station,
      rejects: that is "try again", not "no route for this time". */
   async planJourneys(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
@@ -220,11 +221,12 @@ register({
     }
     /* A city feed's stop to a station has no planner of its own: the
        city ride to the station and the train, as "Most" finds it. */
+    const asked = { railFailed: false };
     if (!list.length) {
-      const viaCity = await BkkLib.timedCityRailJourney(ix, apiKey, hass, origin, dest, opts);
+      const viaCity = await BkkLib.timedCityRailJourney(ix, apiKey, hass, origin, dest, Object.assign({}, opts, { asked }));
       if (viaCity) list = [viaCity];
     }
-    if (!list.length && failed && !answered) throw new Error('route search unavailable');
+    if (!list.length && (asked.railFailed || (failed && !answered))) throw new Error('route search unavailable');
     list.forEach((j) => BkkLib.nameJourneyEnds(j, origin, dest));
     list = BkkLib.dropDominatedJourneys(list);
     const now = Date.now();
@@ -247,26 +249,28 @@ register({
   async timedCityRailJourney(ix, apiKey, hass, origin, dest, opts) {
     needIndexes(ix);
     const at = Number(opts && opts.time) || Date.now();
-    if (!(opts && opts.arriveBy)) return BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { time: at });
+    const asked = opts && opts.asked;
+    if (!(opts && opts.arriveBy)) return BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { time: at, asked });
     const starts = [];
     [60, 120, 180].forEach((back) => {
       const start = Math.max(at - back * 60000, Date.now());
       if (start < at && starts.indexOf(start) < 0) starts.push(start);
     });
     for (let i = 0; i < starts.length; i++) {
-      const j = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { time: starts[i] });
+      const j = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { time: starts[i], asked });
       if (!j) continue;
       if (j.endMs && j.endMs <= at) return j;
     }
     return null;
   },
   /* The best journey leaving now, or null. As with planJourneys, nothing
-     found because every source that was asked failed rejects. */
+     found because every source that was asked failed, or ELVIRA did,
+     rejects. */
   async planJourney(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
-    const asked = { failed: false, answered: false };
+    const asked = { failed: false, answered: false, railFailed: false };
     const motis = await BkkLib.transitousJourney(origin, dest, opts, asked);
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
     let futar = null;
@@ -285,8 +289,8 @@ register({
       asked.failed = true;
     }
     if (futar && futar.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(futar, origin, dest);
-    const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest);
-    if (!viaCity && !futar && asked.failed && !asked.answered) throw new Error('route search unavailable');
+    const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { asked });
+    if (!viaCity && !futar && (asked.railFailed || (asked.failed && !asked.answered))) throw new Error('route search unavailable');
     return viaCity || futar;
   },
   /* One operator's ride and walk edges for a service day: the fastest
@@ -544,7 +548,8 @@ register({
   /* Only from a city feed's own stop: a BKK or Volán origin matched by
      number or name lands on some other town's stop (BKK_F01020 "Kossuth
      Lajos utca" was a Miskolc one). opts.time (epoch ms) leaves then
-     instead of now. */
+     instead of now; opts.asked is told (railFailed) when the trains could
+     not be asked for. */
   async cityRailJourney(ix, apiKey, hass, origin, dest, opts) {
     needIndexes(ix);
     const atMs = Number(opts && opts.time) > 0 ? Number(opts.time) : undefined;
@@ -757,7 +762,7 @@ register({
          one on a ride the feeds were not asked about (liveCityPaths) only
          when there is no other. */
       const hubs = Array.from(bestAt.values()).sort((a, b) => a.ready - b.ready).slice(0, 3);
-      const rails = await Promise.all(hubs.map((city) => BkkLib.railAfterCity(ix, apiKey, hass, cityName, city.path, railDest, city.ready)
+      const rails = await Promise.all(hubs.map((city) => BkkLib.railAfterCity(ix, apiKey, hass, cityName, city.path, railDest, city.ready, opts && opts.asked)
         .catch(() => null)));
       best = null;
       let railBest = null;
@@ -1482,7 +1487,7 @@ register({
     }
     return null;
   },
-  async railAfterCity(ix, apiKey, hass, cityName, path, dest, readySec) {
+  async railAfterCity(ix, apiKey, hass, cityName, path, dest, readySec, asked) {
     needIndexes(ix);
     if (!path || !path.hubName) return null;
     const station = await BkkLib.railStationAtHub(ix, apiKey, cityName, path);
@@ -1508,8 +1513,9 @@ register({
            destination's name, and heads each train with its own terminus.
            Its window starts at the walk's end, the planned time's, not now. */
         const destCode = await BkkLib.elviraResolveCode(ix, apiKey, dest.id, dest.name || '');
+        if (destCode === null && asked) asked.railFailed = true;
         const rows = destCode ? await BkkLib.elviraBetween(ix,
-          hass, station.id, destCode, 480, '', { apiKey, originName: station.name || '', at: walkEnd - 30 },
+          hass, station.id, destCode, 480, '', { apiKey, originName: station.name || '', at: walkEnd - 30, asked },
         ) : [];
         /* The train that is there first, not the one that leaves first: an
            IC overtakes a stopping train. Of two there together the later

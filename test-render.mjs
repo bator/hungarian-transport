@@ -12148,6 +12148,48 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       && Array.isArray(downDepart5) && downDepart5[1] === at5(14, 10),
     JSON.stringify({ depart5, arrive5, downDepart5 }));
 
+  /* A city stop to a station elsewhere: Transitous has nothing and the
+     trains could not be asked for. That is "try again", not "no route",
+     now and for a chosen time; ELVIRA's empty answer is no route. */
+  const keepRail = { transitousJourneysResult: Lib.transitousJourneysResult, transitousJourney: Lib.transitousJourney,
+    withGtfsCoords: Lib.withGtfsCoords, railStationAtHub: Lib.railStationAtHub };
+  const warnRail = console.warn;
+  const railSaid = {};
+  let railAsked = 0;
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.transitousJourneysResult = async () => ({ list: [], failed: false, answered: true });
+  Lib.transitousJourney = async (_o, _d, _opts, asked) => { asked.answered = true; return null; };
+  Lib.railStationAtHub = async () => ({ id: 'BKK_005510009', name: 'Miskolc-Tiszai' });
+  console.warn = () => {};
+  Date.now = () => at5(8, 17);
+  try {
+    const answers = {
+      rejected: async () => { throw new Error('socket'); },
+      down: async () => ({ response: { departures: [], error: 'elvira_unavailable' } }),
+      none: async () => ({ response: { departures: [] } }),
+    };
+    for (const [name, answer] of Object.entries(answers)) {
+      const hass = { states: {}, services: { hungarian_transport: { elvira_between: {} } },
+        callService: async () => { railAsked += 1; return answer(); } };
+      const o = { id: 'miskolc:0', name: 'Búza tér' };
+      const d = { id: 'BKK_005501024', name: 'Budapest-Keleti' };
+      const said = (plan) => plan.then((j) => (j && j.length !== 0 ? 'found' : 'no route'), (err) => err.message);
+      railSaid[name] = [
+        await said(Lib.planJourney(IX, '', o, d, hass, {})),
+        await said(Lib.planJourneys(IX, '', o, d, hass, { time: at5(9, 0) })),
+        await said(Lib.planJourneys(IX, '', o, d, hass, { time: at5(12, 0), arriveBy: true })),
+      ];
+    }
+  } finally {
+    Date.now = realNow5;
+    console.warn = warnRail;
+    Object.assign(Lib, keepRail);
+  }
+  const outageRail = Array(3).fill('route search unavailable');
+  check('a city stop’s train that could not be looked up is a failed search, not "no route"',
+    railAsked >= 9 && JSON.stringify(railSaid) === JSON.stringify({ rejected: outageRail, down: outageRail, none: Array(3).fill('no route') }),
+    JSON.stringify({ railAsked, railSaid }));
+
   /* An arrive-by search goes back in time until it has enough itineraries
      (Transitous): the ones that have left are not listed for a moment still
      ahead, and nothing else means no route. A past moment lists them. */

@@ -19,10 +19,14 @@ register({
      integration's own worst case, so only a call it no longer works on is
      cut off. */
   _elviraTimeoutMs: ELVIRA_WORST_CASE_MS + 10000,
-  /* The rows of elviraBoard (board.js): the trains between two stations. */
+  /* The rows of elviraBoard (board.js): the trains between two stations.
+     No rows is also what a failed call gives: `opts.asked`, when given, is
+     told (railFailed) that ELVIRA did not answer, or not in full. */
   async elviraBetween(ix, hass, originId, destId, minutesAfter, destName, opts) {
     needIndexes(ix);
-    return (await BkkLib.elviraBoard(ix, hass, originId, destId, minutesAfter, destName, opts)).rows;
+    const board = await BkkLib.elviraBoard(ix, hass, originId, destId, minutesAfter, destName, opts);
+    if (opts && opts.asked && board.error && board.error !== 'no_code') opts.asked.railFailed = true;
+    return board.rows;
   },
   /* A failed call's reason, as text for the banner. home-assistant-js-
      websocket does not reject with an Error: a call the dropped socket cut
