@@ -19,6 +19,12 @@ const RT_TRIP_ID_MAX = 128;
 const RT_ROUTE_MAX = 32;
 const RT_START_MAX = 2880;
 const RT_STOP_ID_MAX = 64;
+const RT_CALLS_MAX = 1000;
+/* Feeds whose live stop ids are not the index's while the trip ids are: the
+   request says where in the trip its stops are (first, calls), and the
+   integration goes by that. Only for these: an integration from before it,
+   not restarted yet, refuses a call with fields it does not know. */
+const RT_BY_POSITION = new Set(['debrecen']);
 /* Stops before the boarding stop sent along: a stop without an update of
    its own takes the nearest earlier one's delay. */
 const RT_STOPS_BEFORE = 20;
@@ -127,7 +133,13 @@ register({
       from: oidx - lo,
     };
     if (repeat.length) out.repeat = repeat;
-    if (typeof t[6] === 'string' && t[6]) out.trip = t[6];
+    if (typeof t[6] === 'string' && t[6]) {
+      out.trip = t[6];
+      if (RT_BY_POSITION.has(feed)) {
+        out.first = lo;
+        out.calls = ps.length;
+      }
+    }
     if (hi === didx && didx >= 0) out.to = didx - lo;
     return out;
   },
@@ -149,6 +161,10 @@ register({
         if (Number.isInteger(rt.to) && rt.to < stops.length) req.to = rt.to;
         const repeat = (rt.repeat || []).filter((i) => Number.isInteger(i) && i >= 0 && i < stops.length);
         if (repeat.length) req.repeat = repeat;
+        if (req.trip_id && Number.isInteger(rt.first) && rt.calls <= RT_CALLS_MAX && stops.length === rt.stops.length) {
+          req.first = rt.first;
+          req.calls = rt.calls;
+        }
       }
       return { feed: rt.feed, req };
     }

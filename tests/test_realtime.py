@@ -446,6 +446,48 @@ def test_feed_with_foreign_stop_ids_gives_the_current_delay() -> None:
     assert hit["vehicle"]["lat"] == pytest.approx(48.08612, abs=1e-5)
 
 
+def test_a_feed_with_the_cards_trip_ids_and_other_stop_ids_goes_by_position() -> None:
+    """Debrecen: the trip ids are the card's, the stop ids are not (SP… in the
+    timetable, ST… live). The card says where in the trip its stops are, so
+    the delay is the one at its stop, not where the bus is now."""
+    src = realtime.Source("tu", "vp", "debrecen:", "")
+
+    def loaded(*ups: realtime.StopUpdate):
+        feed = realtime.Feed(timestamp=NOW)
+        feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "24", 0, None, list(ups)))
+        return [(src, feed, None, None)]
+
+    def up(n: int, delay: int | None, relationship: int = 0) -> realtime.StopUpdate:
+        return realtime.StopUpdate(f"ST{n}", None, delay, None, delay, None, relationship)
+
+    cfg = _cfg("trip", "route_start")
+    # The bus has served the first two stops (0 there) and is 5 minutes late.
+    ups = [up(9, 0), up(8, 0), up(7, 300), up(6, 320), up(5, 340)]
+    req = {"trip_id": "T1", "stops": ["SP2", "SP3", "SP4", "SP5"], "from": 1, "to": 3}
+    at = {**req, "first": 1, "calls": 5}
+    hit = _answer(cfg, loaded(*ups), **at)
+    assert (hit["delay"], hit["dest_delay"], hit["approx"]) == (300, 340, False)
+    # A prefixed trip id is the same trip.
+    assert _answer(cfg, loaded(*ups), **{**at, "trip_id": "debrecen:T1"})["delay"] == 300
+    # The feed skipping the card's stop is known too.
+    hit = _answer(cfg, loaded(ups[0], ups[1], up(7, None, 1), *ups[3:]), **at)
+    assert (hit["skipped"], hit["delay"]) == (True, None)
+    # Another number of calls, or a card that does not say: no position to go
+    # by, so the current delay as before.
+    for data, ask in ((ups[1:], at), (ups, req), (ups, {**at, "first": 2})):
+        hit = _answer(cfg, loaded(*data), **ask)
+        assert (hit["delay"], hit["dest_delay"], hit["approx"]) == (0, None, True)
+    # A trip found by its line and start is not the card's own: no position.
+    feed = realtime.Feed(timestamp=NOW)
+    feed.add_trip_update(realtime.TripUpdate("1_2_080000_A", "20261102", "24", 0, None, ups))
+    hit = _answer(cfg, [(src, feed, None, None)], **{**at, "route": "24", "start": 480})
+    assert (hit["trip_id"], hit["delay"], hit["approx"]) == ("1_2_080000_A", 0, True)
+    # Where the feed names the card's stops, those decide.
+    named = [realtime.StopUpdate(f"SP{n}", None, d, None, d, None) for n, d in ((3, 60), (2, 0), (4, 90), (1, 0), (5, 120))]
+    hit = _answer(cfg, loaded(*named), **at)
+    assert (hit["delay"], hit["dest_delay"]) == (60, 120)
+
+
 def test_trip_updates_take_the_route_their_pattern_had_in_a_vehicle() -> None:
     # The OTP city feeds put route_id only in the vehicle's descriptor.
     (src, tu, vp, _tr) = _loaded("miskolc", "mvkzrt:")[0]
@@ -978,6 +1020,8 @@ async def test_a_bad_static_body_does_not_take_the_kept_copys_validators(
         {"feed": "volan", "trips": [{"key": "a", "from": realtime.MAX_STOPS}]},
         {"feed": "volan", "trips": [{"key": "a", "repeat": [realtime.MAX_STOPS]}]},
         {"feed": "volan", "trips": [{"key": "a", "repeat": ["x"]}]},
+        {"feed": "volan", "trips": [{"key": "a", "first": -1}]},
+        {"feed": "volan", "trips": [{"key": "a", "calls": 0}]},
         # A YAML .inf: invalid, not an OverflowError out of the schema.
         {"feed": "volan", "trips": [{"key": "a", "start": float("inf")}]},
         {"feed": "volan", "trips": [{"key": "a", "from": float("inf")}]},

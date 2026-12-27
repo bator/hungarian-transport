@@ -11893,6 +11893,24 @@ const review5Planner = async (now) => {
       JSON.stringify(d.stops) === '["A","NEW","C"]', JSON.stringify(d));
   }
 
+  /* Debrecen's live feed has the timetable's trip ids and other stop ids: the
+     request tells where in the trip its stops are. No other feed's does: an
+     integration not restarted since its update refuses fields it does not know. */
+  {
+    const n = 30;
+    const idx = { stops: Array.from({ length: n }, (_, i) => ({ id: `debrecen:SP${i}` })) };
+    const t = [0, '1', idx.stops.map((_, i) => i), idx.stops.map((_, i) => 480 + i), 3, -1, 'T6'];
+    const ask = (feed, trip) => Lib.rtRequest({ tripId: 'gtfs:1:20261102:505:0',
+      rt: Lib.rtGtfsDescriptor(feed, idx, trip, 25, 28, '20261102') }, {}).req;
+    const deb = ask('debrecen', t);
+    check('a Debrecen request says where in the trip its stops are',
+      deb.stops[0] === 'SP5' && deb.first === 5 && deb.calls === n && deb.from === 20 && deb.to === 23,
+      JSON.stringify(deb));
+    check('without a trip id it does not', ask('debrecen', t.slice(0, 6)).first === undefined
+      && ask('debrecen', t.slice(0, 6)).calls === undefined);
+    check('nor does another feed’s request', ask('paks', t).first === undefined && ask('paks', t).calls === undefined);
+  }
+
   /* The request keeps within the service schema: a field at its limit is
      sent, one past it is trimmed or left out, so the call is not refused. */
   {

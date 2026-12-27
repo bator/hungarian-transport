@@ -309,9 +309,14 @@ and GYSEV's own) are read this way:
 
 ### How trips are matched
 
-- **trip_id.** The Volán, Paks, Debrecen and Orosháza feeds name trips and
+- **trip_id.** The Volán, Paks and Orosháza feeds name trips and
   stops with the ids of the static GTFS the card's timetable is built from
-  (`hkir_1010_10-5`, stop `hkir_109755_2` of station `hkir_109755`). The
+  (`hkir_1010_10-5`, stop `hkir_109755_2` of station `hkir_109755`).
+  Debrecen's trip ids are the timetable's too, its stop ids are not (`SP643`
+  there, `ST573` in the feed and on mavplusz.hu): its card also sends where
+  in the trip its stops are, and the delay is taken by that position when
+  the feed has as many calls of the trip as the timetable, else it is the
+  vehicle's current one, as in Miskolc below. The
   release indexes now carry each trip's `trip_id` as the seventh element of
   its row, so the card sends it and the integration looks it up. An index
   without trip ids (built before this change, or from a GTFS of your own
@@ -857,6 +862,8 @@ data:
       from: 1
       to: 2
       repeat: []        # indices of stops the trip calls at more than once
+      # first, calls: position of stops[0] in the trip and the trip's number
+      # of calls, for a feed with other stop ids (Debrecen); with a trip_id
 ```
 
 ```yaml

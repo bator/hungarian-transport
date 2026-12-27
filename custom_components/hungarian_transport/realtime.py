@@ -2548,6 +2548,25 @@ def _has_stop(tu: TripUpdate | None, stops: list[str]) -> bool:
     return any(_stop_hit(u.stop_id, s) for u in tu.stops for s in stops)
 
 
+def _feed_stops(loaded, tid: str, tu: TripUpdate | None, req: dict[str, Any]) -> list[str]:
+    """The request's stops, by the feed's own ids where it names none of the
+    card's (Debrecen: SP… in the static feed, ST… in the live ones). Only for
+    the card's very trip (its trip_id) when the feed has as many calls of it
+    as the card's index (calls): stops[0] is then the feed's call number
+    first, and the others follow it."""
+    stops = req.get("stops") or []
+    first, calls = req.get("first"), req.get("calls")
+    if tu is None or not stops or first is None or calls is None or _has_stop(tu, stops):
+        return stops
+    raw = str(req.get("trip_id") or "")
+    if not raw or tid not in (raw, *(_strip(raw, entry[0].prefix) for entry in loaded)):
+        return stops
+    own = [u.stop_id for u in tu.stops[int(first):int(first) + len(stops)]]
+    if len(tu.stops) != int(calls) or len(own) != len(stops) or not all(own):
+        return stops
+    return own
+
+
 def _runs_card_stops(tu: TripUpdate | None, req: dict[str, Any]) -> bool:
     """A route_name candidate runs the card's way: it calls at the card's
     boarding stop (stops[from]) and, when the card names its destination
@@ -2890,7 +2909,7 @@ def _answer(
         # alerts_only: nothing else is known, so a card keeps what it had.
         return {"trip_id": raw, "alerts_only": True, "alerts": alerts}
     tid, tu, vp = found
-    stops = req.get("stops") or []
+    stops = _feed_stops(loaded, tid, tu, req)
     src = req.get("from")
     dst = req.get("to")
     delay = when = dest_delay = dest_when = board_rel = dest_rel = None
