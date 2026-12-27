@@ -24,6 +24,12 @@ const RT_STOP_ID_MAX = 64;
 /* Minutes after midnight until which a train leaving today may be last
    night's run. */
 const RT_NIGHT_END_MIN = 6 * 60;
+const RT_CALLS_MAX = 1000;
+/* Feeds whose live stop ids are not the index's while the trip ids are: the
+   request says where in the trip its stops are (first, calls), and the
+   integration goes by that. Only for these: an integration from before it,
+   not restarted yet, refuses a call with fields it does not know. */
+const RT_BY_POSITION = new Set(['debrecen']);
 /* Stops before the boarding stop sent along: a stop without an update of
    its own takes the nearest earlier one's delay. */
 const RT_STOPS_BEFORE = 20;
@@ -128,7 +134,9 @@ register({
   rtGtfsDescriptor(feed, idx, t, oidx, didx, ymd) {
     if (!feed || !t) return null;
     const ps = t[2] || [];
-    const ms = t[3] || [];
+    /* The trip's first departure (a first call boarded from two stands is
+       stored at the later one's). */
+    const start = Number(BkkLib.gtfsArrMin(t, 0));
     const hi = didx >= 0 && didx - oidx < RT_MAX_STOPS - RT_STOPS_BEFORE ? didx : oidx;
     const lo = Math.max(0, oidx - RT_STOPS_BEFORE);
     const pre = feed + ':';
@@ -148,7 +156,7 @@ register({
     const out = {
       feed,
       route: String(t[1] || ''),
-      start: Number.isFinite(Number(ms[0])) ? Number(ms[0]) : null,
+      start: Number.isFinite(start) ? start : null,
       date: String(ymd || ''),
       stops,
       from: oidx - lo,
@@ -156,7 +164,13 @@ register({
     /* Without the start neither trip is taken for the other. */
     if (RT_FOREIGN_STOPS.has(feed) && BkkLib.rtSharedStart(feed, idx, t, oidx, out.date)) out.start = null;
     if (repeat.length) out.repeat = repeat;
-    if (typeof t[6] === 'string' && t[6]) out.trip = t[6];
+    if (typeof t[6] === 'string' && t[6]) {
+      out.trip = t[6];
+      if (RT_BY_POSITION.has(feed)) {
+        out.first = lo;
+        out.calls = ps.length;
+      }
+    }
     if (hi === didx && didx >= 0) out.to = didx - lo;
     return out;
   },
@@ -178,6 +192,10 @@ register({
         if (Number.isInteger(rt.to) && rt.to < stops.length) req.to = rt.to;
         const repeat = (rt.repeat || []).filter((i) => Number.isInteger(i) && i >= 0 && i < stops.length);
         if (repeat.length) req.repeat = repeat;
+        if (req.trip_id && Number.isInteger(rt.first) && rt.calls <= RT_CALLS_MAX && stops.length === rt.stops.length) {
+          req.first = rt.first;
+          req.calls = rt.calls;
+        }
       }
       return { feed: rt.feed, req };
     }

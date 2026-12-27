@@ -50,8 +50,9 @@ _CREDENTIAL_HEADERS = frozenset({"apikey", "authorization"})
 # 28: trip rows carry GTFS route_type as a fifth element.
 # 29: stop coordinates ("g"), a shape reference per trip and "sh", the
 #     sharded shapes folder next to the index. A trip row may carry the
-#     feed's trip_id as a seventh element (for GTFS-Realtime): readers of 29
-#     ignore it, so it is no new schema.
+#     feed's trip_id as a seventh element (for GTFS-Realtime) and what its
+#     times alone do not say of its calls as an eighth (_trip_calls):
+#     readers of 29 ignore them, so they are no new schema.
 INDEX_SCHEMA = 29
 # Shapes are split into this many files so opening one map downloads one
 # small shard (shape id % n), not every route of the feed.
@@ -96,7 +97,14 @@ _MDB_ACCESS: str | None = None
 
 
 class IndexGuardError(RuntimeError):
-    """A rebuilt index lost too much against the one it would replace."""
+    """A rebuilt index lost too much against the one it would replace.
+
+    until (YYYYMMDD): the last day the same zip is refused, when it only
+    came too early; "" when time does not change the verdict."""
+
+    def __init__(self, message: str, until: str = "") -> None:
+        super().__init__(message)
+        self.until = until
 
 
 class IncompleteDownload(OSError):
@@ -1079,13 +1087,15 @@ def _expand_frequencies(
     trips_meta: dict[str, tuple[str, str]],
     trip_shape: dict[str, str],
     keep_trips: set[str],
+    notes: dict[str, list[list[int]]],
 ) -> None:
     """Replace every frequencies.txt trip by one trip per start (in place).
 
     Its stop_times only give the stops and the times between them; the
     trip starts at start_time, then every headway_secs (at least
     FREQUENCY_MIN_HEADWAY_S) while before end_time, as GTFS says for both
-    exact_times values. A copy keeps the trip's route, service and shape,
+    exact_times values. A copy keeps the trip's route, service, shape and
+    notes (_trip_calls; its waits are relative to the times),
     and is named <trip id>@<start minute>, so the order stays the same
     for the same feed. A trip of frequencies.txt whose windows give no
     start runs no trip at all: its own times are only a template."""
@@ -1100,14 +1110,84 @@ def _expand_frequencies(
         for start, end, headway in freqs[tid]:
             step = max(headway, FREQUENCY_MIN_HEADWAY_S)
             starts.update(t // 60 for t in range(start, end, step))
-        base = pts[0][1]
+        # The first departure: a first call from two stands has the later one's
+        # minute, and its wait.
+        waits = notes[tid][0] if tid in notes else []
+        base = pts[0][1] - (waits[1] if waits[:1] == [0] else 0)
         for minute in sorted(starts):
             new = f"{tid}@{minute:04d}"
             seqs[new] = [(p, minute + m - base) for p, m in pts]
             trips_meta[new] = trips_meta[tid]
             if tid in trip_shape:
                 trip_shape[new] = trip_shape[tid]
+            if tid in notes:
+                notes[new] = notes[tid]
             keep_trips.add(new)
+
+
+# A stop_times.txt row that only sets down (pickup_type 1) or only takes on
+# (drop_off_type 1). 2 and 3, by arrangement, are neither.
+NO_PICKUP = 1
+NO_DROP_OFF = 2
+
+
+def _trip_calls(
+    rows: list[tuple[str, int | None, int | None, int]], sid2p: dict[str, str]
+) -> tuple[list[tuple[str, int]], list[list[int]]]:
+    """A trip's calls, (stop, minute) each, from its stop_times rows (stop
+    id, arrival, departure, NO_PICKUP | NO_DROP_OFF) in order, and its notes,
+    the trip row's eighth element ([] when there is nothing to note).
+
+    Consecutive rows of one station are one call: a Volán coach sets down at
+    the arrival stand (15:59, pickup_type 1) and takes on at another one
+    (16:05). It can be boarded, or left, when any of its rows allows it; it
+    leaves at its last boardable row's departure and arrives at its first
+    alightable row's arrival. The call's minute is that departure, or the
+    arrival where nobody can board: at a set-down-only call and at the last
+    one, which is never boarded and needs no note.
+
+    The notes are up to three lists, empty ones at the end left out:
+    [position, minutes, ...] of the calls whose arrival is that many minutes
+    before their minute (the first call's: the trip's first departure, by
+    which realtime feeds name it), the positions with no boarding, and
+    those with no alighting."""
+    # [stop, arrival, departure, the first row's departure, what no row allows]
+    calls: list[list] = []
+    times = _interpolate_times([(sid, dep) for sid, _arr, dep, _no in rows])
+    for (sid, arr, _dep, no), (_sid, dep) in zip(rows, times):
+        if dep is None:
+            continue
+        arr = dep if arr is None else min(arr, dep)
+        p = sid2p.get(sid, sid)
+        if not calls or calls[-1][0] != p:
+            calls.append([p, arr, dep, dep, no])
+            continue
+        call = calls[-1]
+        if call[4] & NO_PICKUP or not no & NO_PICKUP:
+            call[2] = dep
+        if call[4] & NO_DROP_OFF and not no & NO_DROP_OFF:
+            call[1] = arr
+        call[4] &= no
+    pts: list[tuple[str, int]] = []
+    waits: list[int] = []
+    no_board: list[int] = []
+    no_alight: list[int] = []
+    for i, (p, arr, dep, first_dep, no) in enumerate(calls):
+        came = arr if i else first_dep
+        last = i == len(calls) - 1
+        boards = not last and not no & NO_PICKUP
+        minute = dep if boards else came
+        pts.append((p, minute))
+        if i and no & NO_DROP_OFF:
+            no_alight.append(i)
+        elif came != minute:
+            waits += [i, minute - came]
+        if not boards and not last:
+            no_board.append(i)
+    notes = [waits, no_board, no_alight]
+    while notes and not notes[-1]:
+        notes.pop()
+    return pts, notes
 
 
 def _load_parts(
@@ -1256,23 +1336,18 @@ def _load_parts(
         pass
 
     seqs: dict[str, list[tuple[str, int]]] = {}
+    notes: dict[str, list[list[int]]] = {}
 
-    def flush(tid: str, items: list[tuple[str, int | None]]) -> None:
-        if tid not in keep_trips or not items:
+    def flush(tid: str, rows: list[tuple[str, int | None, int | None, int]]) -> None:
+        if tid not in keep_trips or not rows:
             return
-        items = _interpolate_times(items)
-        pts: list[tuple[str, int]] = []
-        for sid, m in items:
-            p = sid2p.get(sid, sid)
-            if m is None:
-                continue
-            if pts and pts[-1][0] == p:
-                continue
-            pts.append((p, m))
+        pts, noted = _trip_calls(rows, sid2p)
         if len(pts) >= 2:
             seqs[tid] = pts
+            if noted:
+                notes[tid] = noted
 
-    timed: list[tuple[str, int, str, int | None]] = []
+    timed: list[tuple[str, int, str, int | None, int | None, int]] = []
     for row in open_csv(z, "stop_times.txt"):
         tid = row.get("trip_id") or ""
         if tid not in keep_trips:
@@ -1286,25 +1361,28 @@ def _load_parts(
                 tid,
                 seqn,
                 row.get("stop_id") or "",
+                hm(row.get("arrival_time")),
                 hm(row.get("departure_time") or row.get("arrival_time")),
+                (NO_PICKUP if (row.get("pickup_type") or "").strip() == "1" else 0)
+                | (NO_DROP_OFF if (row.get("drop_off_type") or "").strip() == "1" else 0),
             )
         )
     timed.sort(key=lambda x: (x[0], x[1]))
     cur: str | None = None
-    seq: list[tuple[str, int | None]] = []
-    for tid, _seqn, sid, m in timed:
+    seq: list[tuple[str, int | None, int | None, int]] = []
+    for tid, _seqn, *call in timed:
         if cur is None:
             cur = tid
         if tid != cur:
             flush(cur, seq)
             seq = []
             cur = tid
-        seq.append((sid, m))
+        seq.append(tuple(call))
     if cur:
         flush(cur, seq)
     freqs = _frequencies(z)
     if freqs:
-        _expand_frequencies(freqs, seqs, trips_meta, trip_shape, keep_trips)
+        _expand_frequencies(freqs, seqs, trips_meta, trip_shape, keep_trips, notes)
 
     shapes: dict[str, str] = {}
     if any(tid in trip_shape for tid in keep_trips):
@@ -1360,6 +1438,8 @@ def _load_parts(
                     # The feed's own trip_id: GTFS-Realtime trip updates and
                     # vehicle positions name the trip by it (realtime.py).
                     tid,
+                    # _trip_calls' notes, for a trip that has any.
+                    *([notes[tid]] if tid in notes else []),
                 ]
             )
         coords: list[int] = []
@@ -1868,8 +1948,11 @@ def write_index(
             row = [t[0] + c_off, t[1], [p + s_off for p in t[2]], t[3], *t[4:5]]
             if len(t) > 5:
                 row.append(remap[t[5]] if t[5] is not None and t[5] >= 0 else -1)
-            if len(t) > 6 and t[6]:
-                row.append(str(t[6]))
+            noted = t[7] if len(t) > 7 else None
+            if len(t) > 6 and (t[6] or noted):
+                row.append(str(t[6] or ""))
+            if noted:
+                row.append(noted)
             all_t.append(row)
         if part.get("feed"):
             feeds.append(f"{oid}:{part['feed']}")

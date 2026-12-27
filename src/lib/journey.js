@@ -296,9 +296,10 @@ register({
       const span = Math.min(ps.length, 28);
       const route = String(t[1]);
       for (let i = 0; i < span; i++) {
-        if (ms[i] < fromMin) continue;
+        if (ms[i] < fromMin || !BkkLib.gtfsBoards(t, i)) continue;
         for (let j = i + 1; j < span; j++) {
-          const mins = ms[j] - ms[i];
+          if (!BkkLib.gtfsAlights(t, j)) continue;
+          const mins = BkkLib.gtfsArrMin(t, j) - ms[i];
           if (mins < 1 || mins > 150) continue;
           const key = ps[i] + '|' + ps[j];
           const prev = edges.get(key);
@@ -1117,7 +1118,8 @@ register({
   },
   /* `atMs` is the moment whose service days are searched (a planned time;
      now by default). A loop line passes a stop twice: every visit of
-     `fromI` is a boarding, with the first `toI` after it. */
+     `fromI` that takes on is a boarding, with the first `toI` after it that
+     sets down. */
   /* Every ride from `fromI` to `toI` on `routes` leaving between loSec
      and hiSec (the service days around `atMs`), as nextCityRide's. */
   cityRidesBetween(idx, fromI, toI, routes, loSec, hiSec, atMs) {
@@ -1132,11 +1134,11 @@ register({
         const ms = t[3] || [];
         let d = -1;
         for (let o = ps.indexOf(fromI); o >= 0; o = ps.indexOf(fromI, o + 1)) {
-          if (d <= o) d = ps.indexOf(toI, o + 1);
+          if (d <= o) d = BkkLib.gtfsAlightAfter(t, toI, o);
           if (d < 0) break;
           const dep = day.base + ms[o] * 60;
-          if (dep < loSec || dep > hiSec) continue;
-          out.push({ dep, arr: day.base + ms[d] * 60, trip: t, o, d, ymd: day.ymd });
+          if (dep < loSec || dep > hiSec || !BkkLib.gtfsBoards(t, o)) continue;
+          out.push({ dep, arr: day.base + BkkLib.gtfsArrMin(t, d) * 60, trip: t, o, d, ymd: day.ymd });
         }
       }
     }
@@ -1155,11 +1157,11 @@ register({
         const ms = t[3] || [];
         let d = -1;
         for (let o = ps.indexOf(fromI); o >= 0; o = ps.indexOf(fromI, o + 1)) {
-          if (d <= o) d = ps.indexOf(toI, o + 1);
+          if (d <= o) d = BkkLib.gtfsAlightAfter(t, toI, o);
           if (d < 0) break;
           const dep = day.base + ms[o] * 60;
-          if (dep < readySec - 30) continue;
-          const arr = day.base + ms[d] * 60;
+          if (dep < readySec - 30 || !BkkLib.gtfsBoards(t, o)) continue;
+          const arr = day.base + BkkLib.gtfsArrMin(t, d) * 60;
           if (!best || arr < best.arr || (arr === best.arr && dep > best.dep)) best = { dep, arr, trip: t, o, d, ymd: day.ymd };
         }
       }

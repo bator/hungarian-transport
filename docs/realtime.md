@@ -315,9 +315,14 @@ and GYSEV's own) are read this way:
 
 ### How trips are matched
 
-- **trip_id.** The Volán, Paks, Debrecen and Orosháza feeds name trips and
+- **trip_id.** The Volán, Paks and Orosháza feeds name trips and
   stops with the ids of the static GTFS the card's timetable is built from
-  (`hkir_1010_10-5`, stop `hkir_109755_2` of station `hkir_109755`). The
+  (`hkir_1010_10-5`, stop `hkir_109755_2` of station `hkir_109755`).
+  Debrecen's trip ids are the timetable's too, its stop ids are not (`SP643`
+  there, `ST573` in the feed and on mavplusz.hu): its card also sends where
+  in the trip its stops are, and the delay is taken by that position when
+  the feed has as many calls of the trip as the timetable, else it is the
+  vehicle's current one, as in Miskolc below. The
   release indexes now carry each trip's `trip_id` as the seventh element of
   its row, so the card sends it and the integration looks it up. An index
   without trip ids (built before this change, or from a GTFS of your own
@@ -376,7 +381,10 @@ and GYSEV's own) are read this way:
   static zips are read whichever source answers.
 
 A stop without its own update takes the nearest earlier stop's delay
-(GTFS-Realtime delays propagate down the trip). Delays more than 20 minutes
+(GTFS-Realtime delays propagate down the trip). At a station the trip calls
+at from two stands in a row (a Volán coach sets down at one and takes on at
+another), the departure is the last stand's and an arrival the first one's,
+as in the card's timetable. Delays more than 20 minutes
 early or six hours late are dropped as feed glitches (a vehicle logged on to
 the wrong trip reports -85 minutes on every stop), and a position older than
 15 minutes, or stamped more than 5 minutes ahead of now (it would never
@@ -887,6 +895,8 @@ data:
       from: 1
       to: 2
       repeat: []        # indices of stops the trip calls at more than once
+      # first, calls: position of stops[0] in the trip and the trip's number
+      # of calls, for a feed with other stop ids (Debrecen); with a trip_id
 ```
 
 ```yaml
@@ -911,7 +921,8 @@ NO_DATA (or after a NO_DATA stop) has none either, not even the approximate
 one. A stop a loop trip calls at twice (listed in `repeat`) takes its first
 update after the previous stop's, or its first one when there is none after
 it (a feed that dropped the calls already served); a stop the trip calls at
-once sets the order. A stop with a predicted time but no delay answers
+once sets the order. Of the updates a station's stands have in a row,
+`stops[from]` takes the last and `stops[to]` the first. A stop with a predicted time but no delay answers
 with `time` and a null `delay`. A feed whose
 header timestamp is more than 15 minutes old is a stalled publisher, not live
 data: it answers as unavailable.

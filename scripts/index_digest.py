@@ -94,6 +94,9 @@ def canonical(index: Path) -> dict:
             # The trip_id the realtime feeds use: a feed that renamed its
             # trips is a change to ship, or live data stops matching.
             trip.append(t[6])
+        if len(t) > 7:
+            # Its waits and set-down-only calls (gtfs_compact._trip_calls).
+            trip.append(t[7])
         trips.append(json.dumps(trip, ensure_ascii=False, separators=(",", ":")))
     return {
         "v": idx.get("v"),

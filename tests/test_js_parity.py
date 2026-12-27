@@ -189,6 +189,7 @@ _RT_TRIP_FIELDS = (
     ("RT_START_MAX", "REALTIME_START_MAX", r"<=\s*RT_START_MAX\b"),
     ("RT_SCHED_MAX", "REALTIME_SCHED_MAX", r"<=\s*RT_SCHED_MAX\b"),
     ("RT_STOP_ID_MAX", "REALTIME_STOP_ID_MAX", r"\.length\s*<=\s*RT_STOP_ID_MAX\b"),
+    ("RT_CALLS_MAX", "REALTIME_CALLS_MAX", r"\.calls\s*<=\s*RT_CALLS_MAX\b"),
 )
 
 
@@ -211,6 +212,8 @@ def test_the_realtime_row_fields_match_what_the_card_sends() -> None:
         "start": js["RT_START_MAX"],
         "sched": js["RT_SCHED_MAX"],
         "stops": ["s" * js["RT_STOP_ID_MAX"]],
+        "first": js["RT_CALLS_MAX"] - 1,
+        "calls": js["RT_CALLS_MAX"],
     }
     schema(longest)
     for bad in (
@@ -220,6 +223,7 @@ def test_the_realtime_row_fields_match_what_the_card_sends() -> None:
         {"start": js["RT_START_MAX"] + 1},
         {"sched": js["RT_SCHED_MAX"] + 1},
         {"stops": ["s" * (js["RT_STOP_ID_MAX"] + 1)]},
+        {"calls": js["RT_CALLS_MAX"] + 1},
     ):
         with pytest.raises(vol.Invalid):
             schema({**longest, **bad})

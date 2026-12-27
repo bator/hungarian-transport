@@ -177,6 +177,7 @@ REALTIME_START_MAX = 2880
 # 2100-01-01, as an epoch.
 REALTIME_SCHED_MAX = 4102444800
 REALTIME_STOP_ID_MAX = 64
+REALTIME_CALLS_MAX = 1000
 
 
 REALTIME_TRIP_SCHEMA = vol.Schema(
@@ -205,6 +206,9 @@ REALTIME_TRIP_SCHEMA = vol.Schema(
         ),
         vol.Optional("from"): vol.All(_finite_int, vol.Range(min=0, max=realtime.MAX_STOPS - 1)),
         vol.Optional("to"): vol.All(_finite_int, vol.Range(min=0, max=realtime.MAX_STOPS - 1)),
+        # stops[0]'s position among the trip's calls, and their number.
+        vol.Optional("first"): vol.All(_finite_int, vol.Range(min=0, max=REALTIME_CALLS_MAX)),
+        vol.Optional("calls"): vol.All(_finite_int, vol.Range(min=1, max=REALTIME_CALLS_MAX)),
     }
 )
 REALTIME_SERVICE_SCHEMA = vol.Schema(

@@ -2594,6 +2594,25 @@ def _calls_elsewhere(tu: TripUpdate | None, stops: list[str]) -> bool:
     return any(u.stop_id and _STOP_KIND.match(u.stop_id).group() in kinds for u in tu.stops)
 
 
+def _feed_stops(loaded, tid: str, tu: TripUpdate | None, req: dict[str, Any]) -> list[str]:
+    """The request's stops, by the feed's own ids where it names none of the
+    card's (Debrecen: SP… in the static feed, ST… in the live ones). Only for
+    the card's very trip (its trip_id) when the feed has as many calls of it
+    as the card's index (calls): stops[0] is then the feed's call number
+    first, and the others follow it."""
+    stops = req.get("stops") or []
+    first, calls = req.get("first"), req.get("calls")
+    if tu is None or not stops or first is None or calls is None or _has_stop(tu, stops):
+        return stops
+    raw = str(req.get("trip_id") or "")
+    if not raw or tid not in (raw, *(_strip(raw, entry[0].prefix) for entry in loaded)):
+        return stops
+    own = [u.stop_id for u in tu.stops[int(first):int(first) + len(stops)]]
+    if len(tu.stops) != int(calls) or len(own) != len(stops) or not all(own):
+        return stops
+    return own
+
+
 def _runs_card_stops(tu: TripUpdate | None, req: dict[str, Any]) -> bool:
     """A route_name candidate runs the card's way: it calls at the card's
     boarding stop (stops[from]) and, when the card names its destination
@@ -2810,32 +2829,45 @@ def _updated(loaded, now: float) -> int | None:
 
 def _match_stops(
     tu: TripUpdate, stops: list[str], upto: int, repeat: frozenset[int] = frozenset()
-) -> list[StopUpdate | None]:
-    """The update of each of stops[: upto + 1], in trip order. A stop the
-    trip calls at once (not in repeat, the card's indices of the stops its
-    trip calls at more than once) with one update is certain: it sets the
-    order wherever its update is. Any other stop takes its first update
-    after the previous stop's (a loop's later call its own update), or its
-    first one when there is none after it (a feed that dropped the calls
-    already served)."""
+) -> list[list[StopUpdate]]:
+    """The updates of each of stops[: upto + 1], in trip order: one, or one
+    per stand where the trip calls at several of the station in a row (a
+    Volán coach sets down at hkir_X_99 and takes on at hkir_X_5; the card's
+    index has them as one call), none when the feed has none.
+
+    A stop the trip calls at once (not in repeat, the card's indices of the
+    stops its trip calls at more than once) with one update is certain: it
+    sets the order wherever its update is. Any other stop takes its first
+    update after the previous stop's (a loop's later call its own update),
+    or its first one when there is none after it (a feed that dropped the
+    calls already served)."""
     ups = tu.stops
-    out: list[StopUpdate | None] = []
+    out: list[list[StopUpdate]] = []
     pos = 0
     for i, s in enumerate(stops[: upto + 1]):
         calls = [k for k, u in enumerate(ups) if _stop_hit(u.stop_id, s)]
         if not calls:
-            out.append(None)
+            out.append([])
             continue
         if len(calls) == 1 and i not in repeat:
-            k = calls[0]
-            pos = k + 1
+            k, ahead = calls[0], True
         else:
             k = next((c for c in calls if c >= pos), None)
+            ahead = k is not None
             if k is None:
                 k = calls[0]
-            else:
-                pos = k + 1
-        out.append(ups[k])
+        end = k + 1
+        # A platform the card has as its next stop (a far one, split off its
+        # station by the index) is no stand of this one; nor is the same
+        # stand again, for a loop whose stops between the feed leaves out.
+        after = stops[i + 1] if i + 1 < len(stops) else ""
+        while end in calls and not _stop_hit(ups[end].stop_id, after) and not (
+            i in repeat and ups[end].stop_id == ups[end - 1].stop_id
+        ):
+            end += 1
+        if ahead:
+            pos = end
+        out.append(ups[k:end])
     return out
 
 
@@ -2843,20 +2875,25 @@ def _at_stop(
     tu: TripUpdate, stops: list[str], index: int, arriving: bool, repeat: frozenset[int] = frozenset()
 ) -> tuple[int | None, int | None, int | None]:
     """(delay, predicted epoch, relationship) at stops[index]: its own
-    update, else the nearest earlier stop's delay (GTFS-RT delays propagate
-    down the trip). SKIPPED stops are passed over, but a SKIPPED update of
+    update, else the nearest earlier one's delay (GTFS-RT delays propagate
+    down the trip). Of a station's several stands (_match_stops) its own is
+    the last, where the trip leaves from, or the first when arriving, as in
+    the card's index (gtfs_compact._trip_calls). The feeds do not say which
+    stands take on; in the Volán timetable no call that can be boarded has
+    a set-down-only stand after the boarding one. SKIPPED stops are passed over, but a SKIPPED update of
     the stop itself is relationship 1 (the vehicle passes it by); a NO_DATA
     update, its own or the one it would take the delay from, is
     relationship 2. Neither has a delay. 0 when a delay or time was found."""
     if not 0 <= index < len(stops):
         return None, None, None
     by_stop = _match_stops(tu, stops, index, repeat)
-    own = by_stop[index]
+    if arriving:
+        by_stop[index] = by_stop[index][:1]
+    own = by_stop[index][-1] if by_stop[index] else None
     if own is not None and own.relationship == 1:
         return None, None, 1
-    for j in range(index, -1, -1):
-        u = by_stop[j]
-        if u is None or u.relationship == 1:
+    for u in reversed([u for updates in by_stop for u in updates]):
+        if u.relationship == 1:
             continue
         if u.relationship == 2:
             return None, None, 2
@@ -2864,7 +2901,7 @@ def _at_stop(
         raw = first if first is not None else second
         delay = _plausible(raw)
         when = None
-        if j == index and (raw is None or delay is not None):
+        if u is own and (raw is None or delay is not None):
             # The predicted time, unless its delay was a glitch.
             when = (u.arr_time if arriving else u.dep_time) or (u.dep_time if arriving else u.arr_time)
         if delay is None and when is None:
@@ -2942,7 +2979,7 @@ def _answer(
         # alerts_only: nothing else is known, so a card keeps what it had.
         return {"trip_id": raw, "alerts_only": True, "alerts": alerts}
     tid, tu, vp = found
-    stops = req.get("stops") or []
+    stops = _feed_stops(loaded, tid, tu, req)
     src = req.get("from")
     dst = req.get("to")
     delay = when = dest_delay = dest_when = board_rel = dest_rel = None

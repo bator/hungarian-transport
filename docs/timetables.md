@@ -889,6 +889,26 @@ specifies for both `exact_times` values. Service more frequent than every
 the board shows that the lift runs and how long the ride takes, not every
 chair.
 
+A coach that waits at a stop arrives and leaves at two times, and a Volán
+station's stands are rows of their own in the feed: the coach sets down at
+one at 15:59 and takes on at another at 16:05. The index joins such rows to
+one call. Its minute is the departure of the last row that takes on, and a
+ride to it ends at the arrival of the first row that sets down. A stop where
+a trip only sets down (`pickup_type` 1) is not listed as a departure, one
+where it only takes on (`drop_off_type` 1) is no destination, and a trip's
+last stop is never a departure. Stops by arrangement (2 and 3) count as
+both. A trip row says what its minutes alone do not in an optional eighth
+element: `[[position, minutes, ...], [positions], [positions]]`, the calls
+reached that many minutes before their minute, those nobody boards at and
+those nobody alights at. The index keeps its `schema`: a version from before
+it reads the same index, with the right timetable minutes, and still lists
+the stops where a trip only sets down. With live delays it can show a
+departure from a station's second stand too late, by up to the wait between
+the two stands: it adds the delay at the stand where the coach sets down to
+the minute it leaves the other. Updating the integration corrects this.
+GitHub Pages serves such an index only once a stable release that writes it
+is out, so the update is there first.
+
 ## Keeping the GTFS indexes current
 
 HACS installs the indexes that were built when the GitHub release was cut,
@@ -1020,9 +1040,10 @@ To rebuild them yourself on Home Assistant OS:
    is a failed download. A new city or Volán zip the index does not take
    leaves the zip in place: one that does not load is downloaded again next
    run; one the feed guard refuses (no trips, its calendar ended, most of its
-   trips gone; for Volán fewer than 10,000 coach trips) is not, while the
-   publisher serves it, for up to 7 days and not past the last service day
-   of the city zip in place, then it is built again. A MÁV feed whose index
+   trips gone; for Volán fewer than 10,000 coach trips, or a timetable that
+   starts later) is not, while the publisher serves it, for up to 7 days and
+   not past the last service day of the city zip in place or the day before
+   the Volán timetable starts, then it is built again. A MÁV feed whose index
    fails its audit or is too small is likewise not built again for 7 days
    while it is the same feed; a MÁV build that crashed is tried again next
    run, a HACS update in between included (the feed is compared with the
@@ -1197,7 +1218,10 @@ That is not a failure once the timetable the index had for it has ended as
 well: Bahart after the last sailing of the season, the Kecskemét narrow-gauge
 railway out of season, or a feed published for a few weeks at a time
 (Miskolc) whose next zip is late. It comes back with the publisher's next
-zip. A Volán index whose calendar has ended is refused outright.
+zip. A Volán index whose calendar has ended is refused outright, and so is
+one whose timetable starts after today while the index in place still runs
+(the publisher put the next one up early): the index in place stays, and the
+same zip is taken from its first day on. A release run fails until then.
 
 To accept a loss on purpose, set `HUNGARIAN_TRANSPORT_ALLOW_MISSING` to the
 feed ids (comma-separated, `volan-local` for the Volán local lines, or

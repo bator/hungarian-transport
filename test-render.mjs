@@ -11466,6 +11466,47 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       && !!back && back.o === 3 && back.d === 4 && back.arr === base + (nowMin + 12) * 60,
     JSON.stringify({ later: later && [later.o, later.d], back: back && [back.o, back.d] }));
 
+  /* A trip row's element 7: at Korhaz (1) the bus arrives 6 minutes before
+     it leaves, at Lakotelep (2) it only sets down, at Korhaz (3) it only
+     takes on. */
+  const calls = [0, 'N', [0, 1, 2, 3, 4], [nowMin + 5, nowMin + 20, nowMin + 25, nowMin + 30, nowMin + 40], 3, -1, 'T', [[1, 6], [2], [3]]];
+  const callIdx = { ...loopIdx, stops: loopStops.map((s) => ({ ...s })), t: [calls] };
+  callIdx.stops[3].name = 'Rendelo';
+  callIdx.stops[3].fold = 'rendelo';
+  callIdx.stops[3].key = Lib.norm('Rendelo');
+  const toStop = (i) => ({ id: 'x:' + i, key: callIdx.stops[i].key, name: callIdx.stops[i].name });
+  const board = (from, dest) => Lib.gtfsDepartures(callIdx, 'x:' + from, dest, callIdx.stops[from].name, 0, '', '', 'bus', 'BUS', 60);
+  const wait = board(0, toStop(1));
+  const onward = board(1, toStop(4));
+  check('a ride ends when the bus reaches a stop it waits at, and leaves it after the wait',
+    wait.length === 1 && wait[0].travel === 9 && onward.length === 1 && onward[0].sched === base + (nowMin + 20) * 60
+      && onward[0].travel === 20,
+    JSON.stringify({ wait: wait.map((r) => r.travel), onward: onward.map((r) => [(r.sched - base) / 60 - nowMin, r.travel]) }));
+  check('no departure is listed from a stop the bus only sets down at, nor from its last one',
+    board(2, null).length === 0 && board(2, toStop(4)).length === 0 && board(3, null).length === 1
+      && Lib.gtfsDepartures({ ...callIdx, t: [[0, 'N', [0, 1], [nowMin + 5, nowMin + 20], 3]] }, 'x:1', null, 'Korhaz', 0, '', '', 'bus', 'BUS', 60).length === 0,
+    JSON.stringify([board(2, null).length, board(2, toStop(4)).length, board(3, null).length]));
+  const reachable = Lib.gtfsReachableDests(callIdx, { id: 'x:0', name: 'Belvaros' }, 0).dests.map((d) => d.name).sort();
+  check('a stop the bus only takes on at is no destination',
+    board(0, toStop(3)).length === 0 && JSON.stringify(reachable) === '["Belvaros","Korhaz","Lakotelep"]'
+      && Lib.gtfsReachableDests(callIdx, { id: 'x:2', name: 'Lakotelep' }, 0).dests.length === 0,
+    JSON.stringify(reachable));
+  const rideTo = (o, d) => Lib.nextCityRide(callIdx, o, d, 'N', nowSec);
+  const between = (o, d) => Lib.cityRidesBetween(callIdx, o, d, 'N', nowSec, nowSec + 3600).length;
+  check('a planned city ride keeps to the calls that take on and set down, and to the arrival before a wait',
+    !!rideTo(0, 1) && rideTo(0, 1).arr === base + (nowMin + 14) * 60 && rideTo(2, 4) === null && rideTo(0, 3) === null
+      && between(0, 1) === 1 && between(2, 4) === 0 && between(0, 3) === 0,
+    JSON.stringify([rideTo(0, 1) && (rideTo(0, 1).arr - base) / 60 - nowMin, rideTo(2, 4), rideTo(0, 3)]));
+  const edges = Lib._cityHubGraph(callIdx, 0, Lib.volanDay(0).ymd).rideAt;
+  const edge = (o, d) => (edges.get(o) || []).find((e) => e.to === d);
+  check('the city ride graph has no edge from a set-down-only call or to a take-on-only one',
+    !!edge(0, 1) && edge(0, 1).ride === 9 && !edge(2, 4) && !edge(0, 3) && !!edge(3, 4),
+    JSON.stringify([...edges.values()].flat().map((e) => [e.from, e.to, e.ride])));
+  check('a vehicle waiting at a stop stands there in the timetable position',
+    JSON.stringify(Lib.gtfsTimedStops(Lib.gtfsTripGeo(callIdx, calls, 0, 1, 1000)).slice(0, 2).map((s) => s.dep - s.arr)) === '[0,360]');
+  check('a realtime request names the trip by its first departure',
+    Lib.rtGtfsDescriptor('x', callIdx, [0, 'N', [0, 1], [364, 390], 3, -1, 'T', [[0, 4]]], 0, 1, '20261102').start === 360);
+
   /* 2. A geocoder outage for a stop without coordinates is "try again"
      (rejects), not "no route for this time". */
   const keep2 = { transitousGeocode: Lib.transitousGeocode, withGtfsCoords: Lib.withGtfsCoords };
@@ -11998,6 +12039,28 @@ const review5Planner = async (now) => {
       JSON.stringify({ dep: row.dep - s0, delay: row.delay, travel: row.travel }));
   }
 
+  /* A station the coach reaches at one stand and leaves from another six
+     minutes later: the integration answers for the boarding stand, the row
+     keeps the later departure and the ride its length. */
+  {
+    const two = {
+      ...volanIdx,
+      stops: [mk(0, 'hkir_1', 'Zirc, Rákóczi tér', 47.26, 17.87), mk(1, 'hkir_2', 'Veszprém, autóbusz-állomás', 47.1, 17.91),
+        mk(2, 'hkir_3', 'Várpalota, Szabadság tér', 47.2, 18.14)],
+      t: [[0, '1010', [0, 1, 2], [nowMin - 20, nowMin + 11, nowMin + 36], 3, -1, 'T2', [[1, 6]]]],
+    };
+    const [row] = Lib.gtfsDepartures(two, 'hkir_2',
+      { key: Lib.norm('Várpalota, Szabadság tér'), name: 'Várpalota, Szabadság tér' }, 'Veszprém, autóbusz-állomás', null,
+      '', '', 'coach', 'COACH', 60);
+    const at = row && row.sched;
+    const { req: ask } = Lib.rtRequest(row, {}) || {};
+    Lib.applyRealtimeRow(row, { delay: 0, time: at, dest_delay: 60, approx: false }, nowSec);
+    check('a row leaving from a station’s second stand keeps that departure with live data',
+      ask && at === day.base + (nowMin + 11) * 60 && row.dep === at && row.delay === 0 && row.travel === 26
+        && ask.start === nowMin - 20 && ask.stops[ask.from] === 'hkir_2',
+      JSON.stringify({ row, ask }));
+  }
+
   /* A loop trip: the card tells the integration which stops of its slice the
      trip calls at more than once, so their order comes from the others. */
   {
@@ -12051,6 +12114,24 @@ const review5Planner = async (now) => {
     const d = Lib.rtGtfsDescriptor('paks', idx, [0, '1', [0, 1, 2], [480, 482, 484], 3, -1, 'T7'], 0, 2, '20261102');
     check('a renamed stop is matched on the feed by its own id',
       JSON.stringify(d.stops) === '["A","NEW","C"]', JSON.stringify(d));
+  }
+
+  /* Debrecen's live feed has the timetable's trip ids and other stop ids: the
+     request tells where in the trip its stops are. No other feed's does: an
+     integration not restarted since its update refuses fields it does not know. */
+  {
+    const n = 30;
+    const idx = { stops: Array.from({ length: n }, (_, i) => ({ id: `debrecen:SP${i}` })) };
+    const t = [0, '1', idx.stops.map((_, i) => i), idx.stops.map((_, i) => 480 + i), 3, -1, 'T6'];
+    const ask = (feed, trip) => Lib.rtRequest({ tripId: 'gtfs:1:20261102:505:0',
+      rt: Lib.rtGtfsDescriptor(feed, idx, trip, 25, 28, '20261102') }, {}).req;
+    const deb = ask('debrecen', t);
+    check('a Debrecen request says where in the trip its stops are',
+      deb.stops[0] === 'SP5' && deb.first === 5 && deb.calls === n && deb.from === 20 && deb.to === 23,
+      JSON.stringify(deb));
+    check('without a trip id it does not', ask('debrecen', t.slice(0, 6)).first === undefined
+      && ask('debrecen', t.slice(0, 6)).calls === undefined);
+    check('nor does another feed’s request', ask('paks', t).first === undefined && ask('paks', t).calls === undefined);
   }
 
   /* The request keeps within the service schema: a field at its limit is

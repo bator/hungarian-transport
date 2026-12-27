@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -976,6 +977,22 @@ def test_index_write_uses_the_named_temp_file(tmp_path: Path, monkeypatch) -> No
     with pytest.raises(FileExistsError):
         mav_index.write({"v": 7}, out, "taken000")
     assert (tmp_path / f"{mav.INDEX_NAME}.taken000").read_bytes() == b"theirs"
+
+
+def test_index_write_stamps_the_build_time_on_every_python(tmp_path: Path, monkeypatch) -> None:
+    """served_index.built_at reads the gzip header: a copied index would
+    else look built when it was copied."""
+    real_compress = gzip.compress
+
+    def compress(data, compresslevel=9, *, mtime=0):  # Python 3.14's default
+        return real_compress(data, compresslevel, mtime=mtime)
+
+    monkeypatch.setattr(mav_index.gzip, "compress", compress)
+    out = tmp_path / mav.INDEX_NAME
+    before = int(time.time())
+    mav_index.write({"v": 7, "feed": "f"}, out)
+    os.utime(out, (1, 1))
+    assert before <= served_index.built_at(out) <= time.time()
 
 
 FAILING_RUNNER = RUNNER_TEMP.format(fallback="f4iled00") + """

@@ -1654,6 +1654,29 @@ with tempfile.TemporaryDirectory() as tmp:
     info = build_index(zpath, out, min_trips=3)
     check("Volán index at the floor is written", info["trips"] == 3 and out.exists(), repr(info))
 
+    # The next timetable put up early (valid from 12 November): the index in
+    # place still has departures, so it stays until that day.
+    early = city_feed("1001", trips=3)
+    early["calendar.txt"] = early["calendar.txt"].replace("20260101", "20261112")
+    early["feed_info.txt"] = "feed_publisher_name,feed_version\nx,early\n"
+    ezip = gtfs_zip(Path(tmp) / "early.zip", early)
+
+    def feed_in(path: Path) -> str:
+        return str(json.loads(gzip.decompress(path.read_bytes())).get("feed") or "")
+
+    err = raises(lambda: build_index(ezip, out, min_trips=3, today="20261109"))
+    check("a Volán zip that starts after today does not replace an index that still runs",
+          isinstance(err, IndexGuardError) and err.until == "20261111" and "2026-11-12" in str(err)
+          and "early" not in feed_in(out), repr((err, feed_in(out))))
+    err = raises(lambda: build_index(ezip, out, min_trips=3, today="20261112"))
+    check("it does on its first day", err is None and "early" in feed_in(out), repr((err, feed_in(out))))
+    fresh = Path(tmp) / "fresh" / "volan-index.json.gz"
+    fresh.parent.mkdir()
+    err = raises(lambda: build_index(ezip, fresh, min_trips=3, today="20261109"))
+    again = raises(lambda: build_index(ezip, fresh, min_trips=3, today="20261110"))
+    check("a Volán zip that starts after today is written where nothing runs yet",
+          err is None and again is None and "early" in feed_in(fresh), repr((err, again)))
+
 # ---- 5. MÁV: MAV_GTFS_URL refresh, audit before write ----------------------
 
 with tempfile.TemporaryDirectory() as tmp:
