@@ -4902,6 +4902,9 @@ const waitForPoll = async (hop, ms) => {
     if (attach) document.body.appendChild(c);
     c.hass = hass;
     await settle();
+    /* On a loaded machine the map's own setTimeout(0) can come after the
+       first wait: it measures the map again, which rounds its centre. */
+    await settle();
     return c;
   };
 
@@ -4938,10 +4941,17 @@ const waitForPoll = async (hop, ms) => {
     const b = c._map.getBounds();
     return stations.filter((st) => b.contains([st.lat, st.lon])).length;
   };
+  const onWindow = new Set();
+  const { addEventListener: addL, removeEventListener: removeL } = window;
+  window.addEventListener = function add(type, fn, ...rest) { if (type === 'resize') onWindow.add(fn); return addL.call(this, type, fn, ...rest); };
+  window.removeEventListener = function remove(type, fn, ...rest) { onWindow.delete(fn); return removeL.call(this, type, fn, ...rest); };
   const seen = await bubiCard({});
   const zoom = seen._map.getZoom();
   check('the Bubi map opens on every station', inView(seen) === 41, String(inView(seen)));
   seen.remove();
+  window.addEventListener = addL;
+  window.removeEventListener = removeL;
+  check('a Bubi card taken off leaves no listener on the window', onWindow.size === 0, String(onWindow.size));
   Object.assign(size, { w: 0, h: 0 });
   const later = await bubiCard({});
   Object.assign(size, { w: 400, h: 420 });
@@ -4974,7 +4984,110 @@ const waitForPoll = async (hop, ms) => {
   open.shadowRoot.querySelector('.bubi-pop button[data-add]').click();
   check('the Add button works after a refresh', added.join() === '1', added.join());
   open.remove();
+
+  /* In a cell of a set height the list, in with the first answer, takes its
+     room from the map. */
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const answer = hass.connection.sendMessagePromise;
+  hass.connection.sendMessagePromise = (...args) => { size.h = 150; return answer(...args); };
+  const low = await bubiCard({ grid_options: { rows: 6 } });
+  hass.connection.sendMessagePromise = answer;
+  check('a Bubi map made lower by the list still opens on every station', low._map.getSize().y === 150 && inView(low) === 41,
+    JSON.stringify([low._map.getSize().y, inView(low)]));
+  low.remove();
+  size.h = 120;
+  const lowest = await bubiCard({ grid_options: { rows: 4 } });
+  const groupsOf = () => [...lowest.shadowRoot.querySelectorAll('.leaflet-marker-icon')].filter((el) => el.querySelector('.bubi-group'));
+  const middle = lowest._map.getCenter();
+  const opened = [];
+  lowest._map.setView(middle, 11, { animate: false });
+  for (const title of groupsOf().map((el) => el.title)) {
+    lowest._map.setView(middle, 11, { animate: false });
+    groupsOf().find((el) => el.title === title).click();
+    await settle();
+    opened.push(lowest._map.getZoom());
+  }
+  check('every group of a low Bubi map zooms in', opened.length > 0 && opened.every((z) => z > 11), opened.join());
+  lowest.remove();
+  size.h = 420;
+
+  /* From the keyboard. */
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const keyed = await bubiCard({ stations: ['s0', 's1', 's16'], show_others: true });
+  const act = () => keyed.shadowRoot.activeElement;
+  const pinOf = (name) => [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].find((el) => el.title === name);
+  const press = (el, key) => el.dispatchEvent(new dom.window.KeyboardEvent('keypress', { key, bubbles: true, cancelable: true }));
+  const pops = () => keyed.shadowRoot.querySelectorAll('.bubi-pop').length;
+  const tabStops = () => [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].filter((el) => el.tabIndex === 0);
+  keyed._map.setView([47.48, 19.04], 15, { animate: false });
+  const stops = tabStops();
+  const view = keyed._map.getBounds();
+  check('the Tab key stops at the Bubi pins in view only',
+    stops.length > 0 && stops.length < 41 && stops.every((el) => { const st = stations.find((x) => x.name === el.title); return st && view.contains([st.lat, st.lon]); }),
+    JSON.stringify(stops.map((el) => el.title)));
+  const still = keyed._map.getCenter();
+  pinOf('S0').focus();
+  await settle();
+  check('the focus does not move the Bubi map', keyed._map.getCenter().equals(still) && act() === pinOf('S0'), String(keyed._map.getCenter()));
+  pinOf('S16').focus();
+  const held = act();
+  stations[16].bikes = 1;
+  await keyed._refresh();
+  check('a refresh keeps the focus on the Bubi pin, with its new count',
+    !!held && act() === held && held.isConnected && held.textContent === '1' && held.title === 'S16', held && held.textContent);
+  const popsBefore = pops();
+  press(pinOf('S16'), 'Enter');
+  check('Enter opens the station of a Bubi pin', popsBefore === 0 && pops() === 1 && keyed._open.id === 's16', String(pops()));
+  check('and the focus stays on the pin', act() === pinOf('S16') && !!act());
+  const addBtn = () => keyed.shadowRoot.querySelector('.bubi-pop button[data-add]');
+  if (addBtn()) addBtn().focus();
+  stations[16].docks = 9;
+  await keyed._refresh();
+  check('a refresh keeps the focus on the popup’s Add button', !!act() && act() === addBtn());
+  if (addBtn()) addBtn().click();
+  await settle();
+  check('the Add button leaves its popup open, the focus on its close button',
+    pops() === 1 && !addBtn() && !!act() && act().className === 'leaflet-popup-close-button', JSON.stringify({ pops: pops(), at: act() && act().className }));
+  /* In a browser the closed popup fades out before it goes. */
+  keyed._map._fadeAnimated = true;
+  keyed._map.closePopup();
+  check('a closed Bubi popup gives the focus back to its pin', !!act() && act() === pinOf('S16'));
+  keyed._map.setZoom(11, { animate: false });
+  const group = [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].find((el) => el.querySelector('.bubi-group'));
+  group.focus();
+  press(group, ' ');
+  await settle();
+  check('Space opens a Bubi group, and the focus stays on the map',
+    keyed._map.getZoom() > 11 && !group.isConnected && act() === keyed.shadowRoot.querySelector('.bubi-map'), String(keyed._map.getZoom()));
+  const row = () => keyed.shadowRoot.querySelectorAll('.bubi-row')[1];
+  row().focus();
+  await keyed._refresh();
+  check('a Bubi list row is a button that keeps the focus over a refresh',
+    row().tagName === 'BUTTON' && act() === row() && row().getAttribute('data-id') === 's1', row().tagName);
+  row().click();
+  check('and opens its station', !!keyed._open && keyed._open.id === 's1');
+  keyed.remove();
   delete hass.user;
+
+  /* Half a phone's width. */
+  size.w = 162;
+  const narrow = await bubiCard({ stations: ['s0', 's1'] });
+  narrow._focus('s0');
+  check('a Bubi popup is no wider than its map',
+    narrow._open.popup.options.maxWidth + 54 <= 162 && narrow._open.popup.options.minWidth <= narrow._open.popup.options.maxWidth,
+    JSON.stringify([narrow._open.popup.options.maxWidth, narrow._open.popup.options.minWidth]));
+  const texts = [...narrow.shadowRoot.querySelectorAll('.bubi-row-text')];
+  check('on a narrow Bubi card the counts go under the station’s name',
+    texts.length === 2 && texts.every((el) => el.querySelector('.bubi-row-name') && el.querySelector('.bubi-row-num'))
+    && /\.bubi-row-text\{[^}]*flex-wrap:wrap/.test(narrow.shadowRoot.querySelector('style').textContent), String(texts.length));
+  check('and the sections view keeps it at half a section', narrow.getGridOptions().min_columns === 6, String(narrow.getGridOptions().min_columns));
+  narrow.remove();
+  size.w = 400;
+  stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 5, docks: 2 }];
 
   const bubiEditor = async (config) => {
     const ed = document.createElement('hungarian-transport-bubi-card-editor');
@@ -4985,6 +5098,19 @@ const waitForPoll = async (hop, ms) => {
     await settle();
     return ed;
   };
+  const sized = document.createElement('hungarian-transport-bubi-card');
+  sized.setConfig({ stations: ['1', '2', '3'] });
+  check('the Bubi card takes its own height in the sections view', sized.getGridOptions().rows === 'auto', JSON.stringify(sized.getGridOptions()));
+  const fits = [{ rows: 5 }, { rows: 'auto' }, undefined].map((grid) => {
+    sized.setConfig({ stations: ['1'], ...(grid ? { grid_options: grid } : {}) });
+    return sized.matches('[fit-rows]');
+  });
+  sized.setConfig({ layout_options: { grid_rows: 4 } });
+  check('the Bubi card fills a cell of a set row count, and only that',
+    fits.join() === 'true,false,false' && sized.matches('[fit-rows]')
+    && /:host\(\[fit-rows\]\) \.bubi-map\{height:auto;flex:1 1 420px/.test(sized.shadowRoot.querySelector('style').textContent), fits.join());
+  check('and has room for a map in the least rows', sized.getGridOptions().min_rows === 4, String(sized.getGridOptions().min_rows));
+
   const typed = await bubiEditor({ height: 500, refresh: 90 });
   const type = (key, value) => {
     const form = typed.querySelector('ha-form');

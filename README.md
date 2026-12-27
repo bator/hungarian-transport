@@ -60,7 +60,8 @@ every screen, step by step, with screenshots.
   (YAML: `stations`, `show_others`, `show_map`, `show_list`, `cluster`, `scroll_zoom`,
   `height`, `refresh`, `title`). Pins show the free bikes (green, amber
   under 3, red when empty, grey when closed or not known); an admin can also add a
-  station sensor from a pin's popup.
+  station sensor from a pin's popup. A row count set in a sections view's
+  Layout tab goes before `height`: the map fills the card.
 - **Any other GBFS system:** "Add another GBFS system (by URL)" takes the
   `gbfs.json` URL of any public GBFS feed (a city's bike share, Lime,
   nextbike…). With stations, pick one on the map as for MOL Bubi, and the
