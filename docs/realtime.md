@@ -737,8 +737,9 @@ before, and the card fills the board from Transitous.
   key. The integration asks it, while a card is shown, for the delays of
   the trips the card shows, at most once a minute per trip; for the
   Volán, city and MÁV cards shown, for their stops (looked up once per
-  12 hours) and departure boards (once per 30 s per stop set); and, only
-  while BKK FUTÁR fails, for the departure boards of the Budapest stops
+  12 hours) and departure boards (once per 30 s per stop set); for the
+  route of a Volán or city trip whose map is opened (once per trip per six
+  hours); and, only while BKK FUTÁR fails, for the departure boards of the Budapest stops
   the cards show (once per stop per 35 s) and their trips' details (once
   a minute per trip). All of it counts against one limit of one request
   every two seconds with a burst of 30 per Home Assistant, of which the
@@ -748,7 +749,8 @@ before, and the card fills the board from Transitous.
   intervals, and republishes nothing. **Opting out:** Settings → Devices &
   services → Hungarian transport → Configure → *Ask mavplusz.hu (MÁV's
   journey planner)*, on by default. Off, Home Assistant sends nothing to
-  mavplusz.hu: no delays, no vehicles, no departure boards. The trains and
+  mavplusz.hu: no delays, no vehicles, no departure boards, no routes for
+  the maps (they draw the timetable's `shapes.txt`). The trains and
   buses then read only the GTFS-Realtime feeds (`jbb.ghsq.de`; Orosháza:
   `gtfs.gpspositions.net`), as before 1.10.19, the Volán, city and MÁV
   cards their boards from their GTFS indexes and ELVIRA, and a
@@ -967,6 +969,10 @@ ids (plates) removed.
   some Home Assistant displays, as it can for anyone using its own site.
   `tests/fixtures/realtime/planner_board.json` holds real answers of
   2026-12-06 to these requests (four cards, unedited).
+- **A ride's map.** Opening the map of a Volán or city row asks the planner
+  for that trip's route (`planner_trip`): its trip id and service date,
+  nothing else. mavplusz.hu can tell which trip's map some Home Assistant
+  opens.
 - **BKK boards while FUTÁR fails.** The planner is asked for the BKK stop,
   station and pole ids a card shows (and the poles FUTÁR named for a
   station) and the BKK trip ids of its rows with their service date,

@@ -540,8 +540,10 @@ Trains draw their own route (best with the MÁV timetable added, see
 
 ![Map of a MÁV train from Kelenföld](images/en/map-mav.webp)
 
-Volán coaches and city lines draw the route from the operator's own
-timetable data, without any third-party service:
+Volán coaches and city lines draw the trip's route from `mavplusz.hu` while
+the **Ask mavplusz.hu** option is on. Without it, or when `mavplusz.hu` has
+no answer, the route comes from the operator's own timetable data, without
+any third-party service:
 
 ![Map of a Volán coach from Népliget to Kecskemét](images/en/map-volan.webp)
 
