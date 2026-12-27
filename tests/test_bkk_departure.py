@@ -298,6 +298,86 @@ async def test_a_failed_trip_before_the_first_match_is_an_error() -> None:
     assert "error" not in answer and [r["trip_id"] for r in answer["departures"]] == ["t6a"]
 
 
+def _every_six_minutes(now, *minutes: int) -> tuple[FakeProxy, bkk.BkkDepartures]:
+    """Trips b3, b9, ... to the destination, one at each of `minutes`."""
+    trips = {f"b{at}": _trip("Móricz Zsigmond körtér M", DEST, start_min=at) for at in minutes}
+    proxy = _proxy(_board(*(_st(f"b{at}", at) for at in minutes)), **trips)
+    return proxy, bkk.BkkDepartures(proxy, clock=now)
+
+
+async def test_no_trip_is_listed_past_one_whose_details_failed() -> None:
+    """The bus at 15 is not the next one while it is unknown whether the
+    one at 9 goes there: the sensor would keep [15] once the first left."""
+    now = [float(NOW)]
+    proxy, boards = _every_six_minutes(lambda: now[0], 3, 9, 15)
+    good = proxy.answers[(bkk.TRIP, "b9")]
+    proxy.answers[(bkk.TRIP, "b9")] = FutarRateLimited("busy")
+
+    async def query() -> dict[str, Any]:
+        return await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+
+    answer = await query()
+    assert "error" not in answer and [r["trip_id"] for r in answer["departures"]] == ["b3"]
+    now[0] += 5 * 60
+    answer = await query()
+    assert answer["error"] == FUTAR_RATE_LIMITED and answer["departures"] == []
+    proxy.answers[(bkk.TRIP, "b9")] = good
+    assert [r["trip_id"] for r in (await query())["departures"]] == ["b9", "b15"]
+
+
+async def test_a_trip_that_cannot_be_checked_again_stays_as_it_was_known() -> None:
+    now = [float(NOW)]
+    proxy, boards = _every_six_minutes(lambda: now[0], 33, 39, 45)
+
+    async def rows() -> list[tuple[str, int]]:
+        answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+        return [(r["trip_id"], r["travel"]) for r in answer["departures"]]
+
+    assert await rows() == [("b33", 3), ("b39", 3), ("b45", 3)]
+    now[0] += bkk.TRIP_TTL + 60
+    proxy.answers[(bkk.TRIP, "b39")] = FutarError("timeout")
+    assert await rows() == [("b33", 3), ("b39", 3), ("b45", 3)]
+    # First in line too, and asked again on every refresh.
+    now[0] += 4 * 60
+    asked = len(proxy.calls)
+    assert await rows() == [("b39", 3), ("b45", 3)]
+    assert (bkk.TRIP, {"tripId": "b39"}) in proxy.calls[asked:]
+
+
+async def test_no_trip_is_listed_past_one_left_for_the_next_refresh(monkeypatch) -> None:
+    monkeypatch.setattr(bkk, "NEW_TRIPS", 1)
+    proxy, boards = _every_six_minutes(lambda: NOW, 15)
+
+    async def rows() -> list[str]:
+        answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+        assert "error" not in answer
+        return [r["trip_id"] for r in answer["departures"]]
+
+    assert await rows() == ["b15"]
+    # Two trips new on the board, ahead of the one known.
+    more, _ = _every_six_minutes(lambda: NOW, 3, 9, 15)
+    proxy.answers.update(more.answers)
+    assert await rows() == ["b3"]
+    assert await rows() == ["b3", "b9", "b15"]
+
+
+async def test_trips_whose_time_ran_out_together_stay_until_each_is_asked_again(monkeypatch) -> None:
+    """More of them than one refresh asks for: the rest stay as known."""
+    now = [float(NOW)]
+    proxy, boards = _every_six_minutes(lambda: now[0], 33, 39, 45)
+
+    async def rows() -> list[str]:
+        answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+        return [r["trip_id"] for r in answer["departures"]]
+
+    assert await rows() == ["b33", "b39", "b45"]
+    monkeypatch.setattr(bkk, "NEW_TRIPS", 1)
+    now[0] += bkk.TRIP_TTL + 60
+    asked = len(proxy.calls)
+    assert await rows() == ["b33", "b39", "b45"]
+    assert [call for call in proxy.calls[asked:] if call[0] == bkk.TRIP] == [(bkk.TRIP, {"tripId": "b33"})]
+
+
 async def test_a_query_waits_for_the_proxy() -> None:
     import asyncio
 
