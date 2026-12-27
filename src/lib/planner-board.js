@@ -61,8 +61,11 @@ const PLANNER_NO_FEED_MS = 6 * 3600 * 1000;
 const PLANNER_OFF_MS = 5 * 60 * 1000;
 const PLANNER_NO_STOP_MS = 10 * 60 * 1000;
 /* Calls that throw (the websocket, an old integration) pause the planner
-   for PLANNER_RETRY_MS after PLANNER_FAIL_LIMIT of them. */
+   for PLANNER_RETRY_MS after PLANNER_FAIL_LIMIT rounds of them: the calls
+   of one dashboard's cards failing within PLANNER_FAIL_ROUND_MS (a
+   websocket that dropped) are one round, as ELVIRA's are (board.js). */
 const PLANNER_FAIL_LIMIT = 3;
+const PLANNER_FAIL_ROUND_MS = 15000;
 const PLANNER_RETRY_MS = 2 * 60 * 1000;
 /* A card's stop or destination: so many index stops at most (the service's
    MAX_CARD_STOPS). A destination matching more (a whole town) is not asked
@@ -125,7 +128,7 @@ register({
   /* feed -> until (ms) it is not asked: planner_no_feed, planner_off. */
   _plannerSkip: new Map(),
   _plannerNoStop: new Map(),
-  _plannerFails: { count: 0, downUntil: 0, warned: false },
+  _plannerFails: { count: 0, lastFailAt: 0, downUntil: 0, warned: false },
   hasPlannerBoard(hass) {
     const domain = hass && hass.services && hass.services.hungarian_transport;
     return !!(domain && typeof domain === 'object' && domain.planner_board);
@@ -135,7 +138,7 @@ register({
     BkkLib._plannerInflight.clear();
     BkkLib._plannerSkip.clear();
     BkkLib._plannerNoStop.clear();
-    BkkLib._plannerFails = { count: 0, downUntil: 0, warned: false };
+    BkkLib._plannerFails = { count: 0, lastFailAt: 0, downUntil: 0, warned: false };
   },
   /* A Volán (opIx null) or city card's ends in its index: at, the stops
      it boards at (a Volán stop's every pole); dest, its destination's
@@ -252,6 +255,7 @@ register({
       try {
         const payload = BkkLib.servicePayload(await BkkLib._plannerCall(hass, data));
         fails.count = 0;
+        fails.lastFailAt = 0;
         fails.warned = false;
         if (!payload || typeof payload !== 'object') return null;
         const error = String(payload.error || '');
@@ -271,8 +275,12 @@ register({
         }
         return rows;
       } catch (err) {
-        fails.count += 1;
-        if (fails.count >= PLANNER_FAIL_LIMIT) fails.downUntil = Date.now() + PLANNER_RETRY_MS;
+        const failedAt = Date.now();
+        if (failedAt - fails.lastFailAt >= PLANNER_FAIL_ROUND_MS) {
+          fails.count += 1;
+          fails.lastFailAt = failedAt;
+        }
+        if (fails.count >= PLANNER_FAIL_LIMIT) fails.downUntil = failedAt + PLANNER_RETRY_MS;
         if (!fails.warned) {
           fails.warned = true;
           console.warn('Departure boards from mavplusz.hu (hungarian_transport.planner_board) unavailable; the cards read their timetables:', err);

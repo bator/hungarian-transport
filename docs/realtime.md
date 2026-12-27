@@ -550,8 +550,9 @@ option is off; not asked again for five minutes), `planner_no_feed`,
 `planner_no_stop` (not asked again for ten minutes), `planner_rate_limited`
 or `planner_unavailable` (mavplusz.hu down, backing off, Home Assistant
 starting), when the destination is more than eight stops or the stop not in
-the index, and when the call throws or takes over 20 seconds (three in a row
-pause it for two minutes). A Volán or city card also stays on its timetable
+the index, and when the call throws or takes over 20 seconds (three
+failed rounds in a row pause it for two minutes; the calls of several cards
+failing in the same moment are one round). A Volán or city card also stays on its timetable
 when the planner answered but none of its rows is a ride from the card's
 stop to its destination. The timetable's rows are painted while the planner
 answers.

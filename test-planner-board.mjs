@@ -202,6 +202,49 @@ test('one call per request within the cache, none for an operator the planner la
   BkkLib._plannerReset();
 });
 
+test('the cards’ calls failing in one moment are one strike: only three rounds in a row pause the planner', async () => {
+  const keepNow = Date.now;
+  const warn = console.warn;
+  console.warn = () => {};
+  BkkLib._plannerReset();
+  let ms = keepNow();
+  Date.now = () => ms;
+  try {
+    let down = true;
+    const { hass, calls } = plannerHass(() => {
+      if (down) throw new Error('Connection lost');
+      return { feed: 'hkir', departures: [] };
+    });
+    const cards = [1, 2, 3, 4].map((n) => ({ feed: 'hkir', origin: { stops: [`hkir_${n}`] } }));
+    const round = () => Promise.all(cards.map((data) => BkkLib.plannerBoard(hass, data)));
+    await round();
+    assert.equal(calls.length, 4);
+    /* The connection is back: every card asks at its next poll. */
+    ms += 45000;
+    down = false;
+    assert.deepEqual(await round(), [[], [], [], []]);
+    assert.equal(calls.length, 8);
+    /* An answer ends the streak; three failed rounds pause it. */
+    down = true;
+    for (let i = 0; i < 3; i++) {
+      ms += 45000;
+      await round();
+    }
+    assert.equal(calls.length, 20);
+    ms += 45000;
+    await round();
+    assert.equal(calls.length, 20);
+    ms += 2 * 60000;
+    down = false;
+    await round();
+    assert.equal(calls.length, 24);
+  } finally {
+    Date.now = keepNow;
+    console.warn = warn;
+    BkkLib._plannerReset();
+  }
+});
+
 test('a destination of a whole town is not asked for: the card stays on its timetable', async () => {
   const { idx } = szfvIndex();
   await withIndex(idx, async (ix) => {
