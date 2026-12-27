@@ -678,6 +678,35 @@ test('two FUTÁR trips of one line in the same minute stay two departures while 
   }
 });
 
+test('two trips of one line in the same minute stay two while the failing source changes', async () => {
+  const at = (Math.floor(T0 / 60) + 10) * 60;
+  const seven = (id, source) => bus(id, 0, { source, sched: at, dep: at, delay: 0 });
+  let fails = [];
+  const { src } = sources({
+    timetables: async (_k, _s, _r, _d, o) => {
+      fails.forEach((source) => o.onSourceError(new Error('timeout'), source));
+      /* The timetable's error may be of one index: this one still lists. */
+      const coach = fails.length > 1 ? [] : [seven('gtfs:1', 'gtfs')];
+      o.onPartial(coach);
+      const futar = fails.includes('futar') ? [] : [seven('BKK_1', 'futar'), seven('BKK_2', 'futar')];
+      return BkkLib.mergeRows(futar, coach, 40);
+    },
+  });
+  const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k' });
+  for (const [failing, expected] of [
+    [[], 'BKK_1,BKK_2'], [['futar'], 'BKK_2,gtfs:1'], [['futar', 'gtfs'], 'BKK_2,gtfs:1'],
+    [['gtfs'], 'BKK_1,BKK_2'], [['gtfs'], 'BKK_1,BKK_2'], [['futar', 'gtfs'], 'BKK_1,BKK_2'], [[], 'BKK_1,BKK_2'],
+  ]) {
+    const first = !card.board.rows.length;
+    fails = failing;
+    card.shown.length = 0;
+    await card.poll(src);
+    assert.equal(card.board.rows.map((r) => r.tripId).sort().join(), expected, failing.join());
+    /* The very first paint is the timetable alone. */
+    if (!first) card.shown.forEach((b) => assert.equal(b.rows.length, 2, `${failing.join()} ${b.phase}`));
+  }
+});
+
 test('a feed’s on-time answer stands against the failed source’s old delay', async () => {
   let release = null;
   /* The rows as listed: a later realtime pass writes on the same ones. */

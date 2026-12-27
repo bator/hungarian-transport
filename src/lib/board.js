@@ -321,14 +321,27 @@ async function runBoard(poll, src, knownElvira) {
      live time when it has one. Only without one does the last board's delay
      stay on it (delayFrom: whose delay it is), until a feed knows better. */
   const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
-  /* The rows of the last board that stood beside one of list's departures
-     there: a departure of their own, though of the same line and minute,
-     which mergeRows would pair. */
+  /* Rows of the last board that are departures of their own though another
+     has their line and minute (mergeRows would pair them): beside one of
+     list's, as they stood there, while list has fewer of that line and
+     minute than the board had; beside each other when list has none. */
   const standApart = (rows, list) => {
-    const have = new Set(list.map((row) => String(row.tripId || '')));
+    const now = nowSec();
     const slot = (row) => `${String(row.label || '').toUpperCase()}|${Math.round(Number(row.sched || row.dep || 0) / 60)}`;
-    const taken = new Set(before.filter((row) => row && have.has(String(row.tripId || ''))).map(slot));
-    return rows.filter((row) => !have.has(String(row.tripId || '')) && taken.has(slot(row)));
+    const have = new Set(list.map((row) => String(row.tripId || '')));
+    const were = before.filter((row) => row && departureStillDue(row.dep, now));
+    const beside = new Set(were.filter((row) => have.has(String(row.tripId || ''))).map(slot));
+    const count = (all, at) => all.filter((row) => slot(row) === at).length;
+    const alone = new Set();
+    return rows.filter((row) => {
+      if (have.has(String(row.tripId || ''))) return false;
+      const at = slot(row);
+      const listed = count(list, at);
+      if (listed) return beside.has(at) && listed < count(were, at);
+      if (alone.has(at)) return true;
+      alone.add(at);
+      return false;
+    });
   };
   const keepLost = (list) => {
     if (!lost.size) return list;
