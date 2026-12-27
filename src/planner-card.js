@@ -407,7 +407,7 @@ export class BKKPlannerCard extends BKKHopCard {
     /* Boarding and alighting stop of every ride; names only on the big map,
        where there is room for them. */
     const lang = this._lang();
-    BkkLib.journeyStopPins(segs).forEach((pin) => {
+    this._pinSides(BkkLib.journeyStopPins(segs), allPts).forEach((pin) => {
       L.marker(pin.pt, {
         icon: this._stopPinIcon(L, pin, lang, !!opts.labels),
         zIndexOffset: pin.kind === 'alight' ? 500 : 520,

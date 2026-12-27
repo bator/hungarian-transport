@@ -1181,11 +1181,33 @@ export class BKKHopCard extends HTMLElement {
     try { el.focus(); } catch (_e) { /* ignore */ }
   }
 
+  /* The side of the pin its name goes on: towards the middle of the map, or
+     the names of a ride from east to west leave it on both sides. Of two
+     stops next to each other (a transfer between platforms) the western
+     one's goes left and the eastern one's right, so both show. */
+  _pinSides(pins, points) {
+    const all = pins.map((p) => p.pt).concat(points || []);
+    if (pins.length < 2) return pins;
+    const lats = all.map((pt) => pt[0]);
+    const lons = all.map((pt) => pt[1]);
+    const [south, north] = [Math.min(...lats), Math.max(...lats)];
+    const [west, east] = [Math.min(...lons), Math.max(...lons)];
+    const squeeze = Math.cos((south + north) / 2 * Math.PI / 180);
+    const near = 0.15 * Math.max((east - west) * squeeze, north - south);
+    pins.forEach((p) => { p.left = p.pt[1] > (west + east) / 2; });
+    pins.forEach((p, i) => {
+      const next = pins[i + 1];
+      if (!next || p.kind === 'start' || next.kind === 'end' || p.left !== next.left) return;
+      if (Math.hypot((p.pt[1] - next.pt[1]) * squeeze, p.pt[0] - next.pt[0]) >= near) return;
+      p.left = p.pt[1] <= next.pt[1];
+      next.left = !p.left;
+    });
+    return pins;
+  }
+
   /* Stops in the style of a metro map: boarding is a dot in the line's colour,
      alighting a ring, a transfer a neutral ring; the journey's start is a
-     blue dot and its end a target. Boarding names sit right of the pin with
-     the line's badge, alighting names left, so a transfer between two nearby
-     stops shows both. */
+     blue dot and its end a target. */
   _stopPinIcon(L, pin, lang, withLabel) {
     const esc = BkkLib.esc;
     const word = {
@@ -1198,7 +1220,7 @@ export class BKKHopCard extends HTMLElement {
     const badge = pin.label && pin.kind !== 'alight'
       ? `<b class="ht-stop-line">${esc(pin.label)}</b>` : '';
     const label = withLabel && pin.name
-      ? `<span class="ht-stop-lbl">${badge}<span class="ht-stop-name">${esc(pin.name)}</span></span>` : '';
+      ? `<span class="ht-stop-lbl${pin.left ? ' ht-lbl-left' : ''}">${badge}<span class="ht-stop-name">${esc(pin.name)}</span></span>` : '';
     return L.divIcon({
       className: 'ht-stop-pin-wrap',
       html: `<div class="ht-stop-pin ht-stop-${esc(pin.kind)}" style="--line:${esc(line)};--ink:${esc(ink)}"`
@@ -1220,7 +1242,7 @@ export class BKKHopCard extends HTMLElement {
         .ht-stop-end .ht-stop-mark{width:18px;height:18px;background:#1a1a1a;border:3px solid #fff;box-shadow:0 0 0 2px #1a1a1a,0 1px 5px rgba(0,0,0,.45)}
         .ht-stop-lbl{position:absolute;left:19px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:5px;white-space:nowrap;max-width:220px;padding:3px 9px 3px 4px;border-radius:999px;background:#fff;color:#1f1f1f;font:600 12px/1.2 system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:none}
         .ht-stop-lbl:not(:has(.ht-stop-line)){padding-left:9px}
-        .ht-stop-alight .ht-stop-lbl,.ht-stop-end .ht-stop-lbl{left:auto;right:19px}
+        .ht-stop-lbl.ht-lbl-left{left:auto;right:19px}
         .ht-stop-name{overflow:hidden;text-overflow:ellipsis}
         .ht-stop-line{flex:none;min-width:14px;padding:1px 6px;border-radius:999px;background:var(--line,#1a1a1a);color:var(--ink,#fff);font:800 11px/1.25 system-ui,sans-serif;text-align:center}
     `;
@@ -1594,10 +1616,11 @@ ${this._stopPinCss()}
         icon: this._stopPinIcon(L, pin, lang, true), zIndexOffset: 500, keyboard: false,
       }).addTo(map);
       const line = { color: routeColor, label: row.label || '', text: row.textcolor || '' };
-      if (alight) {
-        this._mapAlightMarker = stopPin({ kind: 'alight', pt: alight, name: alightName || cfg.destName || '', color: routeColor });
-      }
-      if (board) this._mapBoardMarker = stopPin(Object.assign({ kind: 'board', pt: board, name: boardName || cfg.stopName || '' }, line));
+      const boardPin = board && Object.assign({ kind: 'board', pt: board, name: boardName || cfg.stopName || '' }, line);
+      const alightPin = alight && { kind: 'alight', pt: alight, name: alightName || cfg.destName || '', color: routeColor, left: true };
+      this._pinSides([boardPin, alightPin].filter(Boolean), hasShape ? shape : []);
+      if (alightPin) this._mapAlightMarker = stopPin(alightPin);
+      if (boardPin) this._mapBoardMarker = stopPin(boardPin);
       if (hasPosition && !this._mapMarker) drawMarker();
       applyView();
       Object.assign(st, {

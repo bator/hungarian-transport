@@ -3277,6 +3277,25 @@ check('mavRouteForRow G43 uses the line code',
   ], { interactive: false });
   check('the small journey preview has pins without labels',
     made.length === 2 && !made.some((m) => m.html.includes('ht-stop-lbl')));
+
+  /* A name opens towards the middle of the map, whichever way the ride goes;
+     two platforms of a transfer keep their names apart. */
+  const byKind = /\.ht-stop-alight \.ht-stop-lbl/.test(plan._stopPinCss());
+  const sides = (stops) => {
+    made.length = 0;
+    plan._drawJourneyPolylines(fakeL, fakeMap, stops.slice(1).map((s, i) => (
+      { walk: !!s[3], color: '#005CA5', shape: [stops[i].slice(0, 2), s.slice(0, 2)], from: stops[i][2], to: s[2] })), { labels: true });
+    return made.map((m) => (m.html.includes('ht-lbl-left') || (byKind && /ht-stop-(alight|end)/.test(m.html)) ? '<' : '>')).join('');
+  };
+  const got = {
+    westToEast: sides([[47.5, 19.0, 'A'], [47.52, 19.1, 'B']]),
+    eastToWest: sides([[47.5, 19.1, 'A'], [47.52, 19.0, 'B']]),
+    transferEast: sides([[47.5, 19.0, 'A'], [47.51, 19.07, 'B'], [47.51, 19.0715, 'C', true], [47.52, 19.1, 'D']]),
+    transferWest: sides([[47.5, 19.1, 'A'], [47.51, 19.0715, 'B'], [47.51, 19.07, 'C', true], [47.52, 19.0, 'D']]),
+  };
+  check('stop names point into the map in both directions and a transfer shows both of its names',
+    got.westToEast === '><' && got.eastToWest === '<>' && got.transferEast === '><><' && got.transferWest === '<><>',
+    JSON.stringify(got));
   window.L = prevL;
   globalThis.requestAnimationFrame = prevRaf;
 }
