@@ -1081,6 +1081,12 @@ alerts alone, so a card keeps the rest of what it knew. Its route
 alerts are matched on the feed's route id: the card's route with and
 without the source's prefix, or for a route_name request (whose route is a
 short name) the route ids the planner found it on, none without them.
+A train row names no trip, and MÁV's alerts name nothing else ("A vonat nem
+közlekedik."): they are matched on the trips of its number in the static
+GTFS that run on the row's service day by its calendar (often two: an
+InterCity and a gyorsvonat trip of the same train). The alert must be in
+force on that day too, so today's cancellation is not shown on tomorrow's
+run of the same trip id.
 While a feed of the answer failed or is stale the answer has
 `partial: true`: the cards then add its alerts to the realtime ones they
 have rather than replace them, since the failed feed's are missing, not

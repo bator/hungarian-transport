@@ -1604,6 +1604,72 @@ async def test_a_train_past_midnight_is_not_this_mornings_finished_run(aioclient
     assert _feed_gets(aioclient_mock) == []
 
 
+def _ld(num: int, payload: bytes | str) -> bytes:
+    data = payload.encode() if isinstance(payload, str) else payload
+    return _varint(num << 3 | 2) + _varint(len(data)) + data
+
+
+def _varint(value: int) -> bytes:
+    out = b""
+    while value > 0x7F:
+        out += bytes([value & 0x7F | 0x80])
+        value >>= 7
+    return out + bytes([value])
+
+
+def _alerts_pb(*alerts: tuple[str, bytes, int, int]) -> bytes:
+    """A FeedMessage of alerts, each (id and text, its EntitySelector,
+    start, end)."""
+    return _ld(1, _ld(1, "2.0")) + b"".join(
+        _ld(2, _ld(1, name) + _ld(5, (
+            _ld(1, b"\x08" + _varint(start) + b"\x10" + _varint(end))
+            + _ld(5, selector) + _ld(10, _ld(1, _ld(1, name)))
+        )))
+        for name, selector, start, end in alerts
+    )
+
+
+@pytest.mark.alerts_feeds
+@pytest.mark.parametrize("planner_up", [True, False], ids=["planner", "feeds"])
+async def test_a_train_without_live_data_gets_the_alerts_of_its_trips(aioclient_mock, planner_up) -> None:
+    """MÁV's alerts name trips only: "A vonat nem közlekedik" is about a
+    trip no feed has an update of. Its train number says which trips those
+    are, the calendar which of them run on the row's day, and the alert's
+    period that it is about that day's run."""
+    other_day = "36322799"
+    planner = TrainPlanner({(OS3311, "20260101"): TRAINS["t2"], ("1:" + other_day, "20260101"): TRAINS["t2"]})
+    if planner_up:
+        aioclient_mock.post(mavplusz.URL, side_effect=planner)
+    else:
+        aioclient_mock.post(mavplusz.URL, status=503)
+    _statics(
+        aioclient_mock, {"3311": ["36322788", other_day], "3312": ["36322700"]},
+        runs_on={"36322788": [TODAY, TOMORROW], other_day: [YESTERDAY], "36322700": [TODAY]},
+    )
+    end = TRAIN_DAY + 86340
+    alerts = _alerts_pb(
+        ("off", _ld(4, _ld(1, OS3311)), TRAIN_DAY, end),
+        ("no-diner", _ld(4, _ld(1, OS3311)), TRAIN_DAY, end + 9 * 86400),
+        ("yesterdays-trip", _ld(4, _ld(1, "1:" + other_day)), TRAIN_DAY - 86400, end),
+        ("another-train", _ld(4, _ld(1, "1:36322700")), TRAIN_DAY, end),
+    )
+    for src in (MAV_SRC, GYSEV_SRC):
+        aioclient_mock.get(src.alerts, content=alerts)
+        for url in (src.trip_updates, src.vehicle_positions):
+            aioclient_mock.get(url, content=_ld(1, _ld(1, "2.0")))
+    hub, session, _clock = await _train_hub(aioclient_mock)
+    got = {}
+    for said in ({}, {"date": TODAY}, {"date": TOMORROW}, {"date": YESTERDAY}, {"sched": TRAIN_DAY + 86400 + 65220}):
+        hit = (await hub.query("mav", [{**REQ_3311, **said}]))["trips"].get("3311")
+        assert hit is None or hit["alerts_only"] is True
+        got[str(said)] = hit and [a["id"] for a in hit["alerts"]]
+    unknown = await hub.query("mav", [{**REQ_3311, "train": "3399"}])
+    await session.close()
+    # Today's "does not run" is not tomorrow's train's.
+    assert list(got.values()) == [["off", "no-diner"], ["off", "no-diner"], ["no-diner"], ["yesterdays-trip"], ["no-diner"]]
+    assert unknown["trips"] == {}
+
+
 @pytest.mark.parametrize("change", [lambda t: t, _all_canceled], ids=["late", "canceled"])
 async def test_a_night_trains_row_past_midnight_is_tonights_run(aioclient_mock, change) -> None:
     """3311 five and a half hours later calls at 23:39 and at its end past

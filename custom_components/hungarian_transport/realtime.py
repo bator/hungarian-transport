@@ -372,6 +372,10 @@ class Alert:
             return True
         return any((not a or a <= now) and (not b or now <= b) for a, b in self.periods)
 
+    def within(self, start: float, end: float) -> bool:
+        """In force at some time from start up to end (not at end itself)."""
+        return not self.periods or any((not a or a < end) and (not b or start <= b) for a, b in self.periods)
+
     def concerns(self, trip_id: str, route_id: str | Iterable[str], stops: Iterable[str]) -> bool:
         """route_id: the trip's route, or every id it may have (the card's
         own, the same without the feed's prefix)."""
@@ -647,11 +651,13 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
 
 
 def trip_alerts(
-    loaded, trip_id: str | Iterable[str], route_id: str | Iterable[str], stops: Iterable[str], now: float
+    loaded, trip_id: str | Iterable[str], route_id: str | Iterable[str], stops: Iterable[str], now: float,
+    day: tuple[float, float] | None = None,
 ) -> list[dict[str, Any]]:
     """The alerts in force of the loaded feeds about this trip (any of
     its ids), its route (any of its ids) or the card's stops, as the
-    realtime service answers them."""
+    realtime service answers them. day: the run's service day (its start
+    and end), on which an alert must be in force too."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     route_id = route_id if isinstance(route_id, str) else tuple(dict.fromkeys(route_id))
@@ -666,6 +672,7 @@ def trip_alerts(
                 if (
                     key in seen
                     or not alert.active(now)
+                    or (day is not None and not alert.within(*day))
                     or not any(alert.concerns(tid, route_id, stops) for tid in tids)
                 ):
                     continue
@@ -2964,6 +2971,31 @@ def _request_routes(cfg: FeedConfig, loaded, req: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys([raw, *(_strip(raw, entry[0].prefix) for entry in loaded)]))
 
 
+def _train_run(
+    loaded, req: dict[str, Any], now: float
+) -> tuple[list[str], tuple[float, float] | None]:
+    """(trip ids, start and end of the service day) of the run a train
+    request without live data means, for its alerts (MÁV's name trips
+    only): the trips of its number the static calendar does not say are off
+    that day. A number has several that run on one day (714 on 2026-12-27:
+    an InterCity and a gyorsvonat trip of the same calls), all one train.
+    The days as in _find_trip, the later one any of them runs on. The day
+    keeps today's "does not run" off tomorrow's run of the same trip id."""
+    number = _train_number(req["train"])
+    others = req.get(OTHER_RUNS) or ()
+    for day in (req["date"],) if req.get("date") else _run_days(req, now):
+        if not mavplusz.valid_date(day):
+            continue
+        tids = dict.fromkeys(
+            tid for *_feeds, trains in loaded if trains for tid in trains.get(number, ())
+            if (tid, day) not in others and trains.runs(tid, day) is not False
+        )
+        if tids:
+            start = datetime.strptime(day, "%Y%m%d").replace(tzinfo=mavplusz.BUDAPEST)
+            return list(tids), (start.timestamp(), (start + timedelta(days=1)).timestamp())
+    return [], None
+
+
 def _answer(
     cfg: FeedConfig, loaded, req: dict[str, Any], now: float, *, strict: bool = False
 ) -> dict[str, Any] | None:
@@ -2972,8 +3004,11 @@ def _answer(
         # No live word on the trip: still the alerts about it, its route or
         # the card's stops (a scheduled departure the feed says nothing of).
         raw = str(req.get("trip_id") or "")
-        tids = [raw] + [_strip(raw, entry[0].prefix) for entry in loaded] if raw else [""]
-        alerts = trip_alerts(loaded, tids, _request_routes(cfg, loaded, req), req.get("stops") or [], now)
+        tids = [raw] + [_strip(raw, entry[0].prefix) for entry in loaded] if raw else []
+        day = None
+        if not raw and "train" in cfg.match and req.get("train"):
+            tids, day = _train_run(loaded, req, now)
+        alerts = trip_alerts(loaded, tids, _request_routes(cfg, loaded, req), req.get("stops") or [], now, day)
         if not alerts:
             return None
         # alerts_only: nothing else is known, so a card keeps what it had.

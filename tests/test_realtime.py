@@ -195,6 +195,24 @@ def test_a_route_name_request_matches_route_alerts_by_the_planners_ids_not_its_n
     assert hit is not None and [a["id"] for a in hit["alerts"]] == ["found"]
 
 
+def test_a_train_without_live_data_gets_its_trips_alerts() -> None:
+    """All the trips of the number that may run that day; not a run the
+    planner's times showed to be another day's (OTHER_RUNS)."""
+    feed = realtime.Feed(timestamp=NOW, alerts=[
+        realtime.Alert(tid, {"hu": "A vonat nem közlekedik."}, {}, "", [], ((tid, "", ""),)) for tid in ("T1", "T2", "T3")
+    ])
+    loaded = [(realtime.Source("tu", "vp", "1:", ""), feed, None, _trains("822", "T1", "T2"))]
+    hit = _answer(_cfg("train"), loaded, train="0822", stops=["S1"])
+    assert hit["alerts_only"] and [a["id"] for a in hit["alerts"]] == ["T1", "T2"]
+    others = frozenset({("T1", "20261102")})
+    hit = _answer(_cfg("train"), loaded, train="822", sched=NOW, **{realtime.OTHER_RUNS: others})
+    assert [a["id"] for a in hit["alerts"]] == ["T2"]
+    # No such train, no numbers loaded, or a feed not matching by them.
+    assert _answer(_cfg("train"), loaded, train="823") is None
+    assert _answer(_cfg("train"), [(*loaded[0][:3], None)], train="822") is None
+    assert _answer(_cfg("trip"), loaded, train="822") is None
+
+
 def test_an_answer_with_a_failed_feed_is_partial() -> None:
     loaded = _loaded("volan-szekesfehervar", "hkir:")
     assert realtime._with_partial({}, loaded) == {}
@@ -358,6 +376,13 @@ def test_bad_feed_table_entries_are_skipped(caplog) -> None:
 def _loaded(name: str, prefix: str, trains: dict | None = None, static: str = ""):
     src = realtime.Source("tu", "vp", prefix, static)
     return [(src, _feed(f"{name}-trip-updates", prefix), _feed(f"{name}-vehicle-positions", prefix), trains)]
+
+
+def _trains(number: str, *tids: str) -> realtime.TrainMap:
+    """A static feed's train number and its trips, no calendar read."""
+    trains = realtime.TrainMap()
+    trains[number] = list(tids)
+    return trains
 
 
 def _cfg(*match: str) -> realtime.FeedConfig:
@@ -878,7 +903,7 @@ def test_one_feeds_other_run_is_not_the_days_vehicle() -> None:
     tu = _runs((b"20261101", 600), (b"20261102", 60))
     vp = realtime.Feed(timestamp=NOW)
     vp.add_vehicle(_vehicle_on("20261101"))
-    loaded = [(realtime.Source("tu", "vp", "", ""), tu, vp, {"822": ["T1"]})]
+    loaded = [(realtime.Source("tu", "vp", "", ""), tu, vp, _trains("822", "T1"))]
     req = {"trip_id": "T1", "stops": ["S1"], "from": 0}
     hit = _answer(_cfg("trip"), loaded, date="20261102", **req)
     assert (hit["delay"], hit["vehicle"]) == (60, None)
@@ -890,7 +915,7 @@ def test_one_feeds_other_run_is_not_the_days_vehicle() -> None:
     # The other way round: last night's update only, both vehicles.
     tu = _runs((b"20261101", 600))
     vp.add_vehicle(_vehicle_on("20261102"))
-    loaded = [(realtime.Source("tu", "vp", "", ""), tu, vp, {"822": ["T1"]})]
+    loaded = [(realtime.Source("tu", "vp", "", ""), tu, vp, _trains("822", "T1"))]
     hit = _answer(_cfg("trip"), loaded, date="20261102", **req)
     assert hit["delay"] is None and hit["vehicle"] is not None
     assert vp.vehicle("T1", "20261102").start_date == "20261102"
@@ -901,7 +926,7 @@ def test_one_feeds_other_run_is_not_the_days_vehicle() -> None:
 def test_a_train_is_todays_or_last_nights_run(day, found) -> None:
     """The cards send no date for a train: a run of its trip id on another
     day is not it."""
-    loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, {"822": ["T1"]})]
+    loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, _trains("822", "T1"))]
     hit = _answer(_cfg("train"), loaded, train="822", stops=["S1"], **{"from": 0})
     assert (hit is not None) is found
     # A date the request names is matched as it is.
@@ -918,7 +943,7 @@ def test_a_trains_sched_says_which_days_runs_it_can_be() -> None:
         (b"20261101", {midnight - 600: True, midnight + 600: True, midnight + 86400 + 1800: False}),
         (b"20261102", {midnight - 600: False, midnight + 600: True, midnight + 86400 + 1800: True}),
     ):
-        loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, {"822": ["T1"]})]
+        loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, _trains("822", "T1"))]
         for sched, found in scheds.items():
             assert (_answer(_cfg("train"), loaded, sched=sched, **req) is not None) is found, (day, sched - midnight)
         # A date it names is the run, whatever the sched.
