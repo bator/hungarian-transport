@@ -12147,6 +12147,50 @@ const review5Planner = async (now) => {
     asked.b === 3 && asked.a === 10 && warned === 1, JSON.stringify({ asked, warned }));
 }
 
+/* An integration updated on disk but not restarted yet refuses the whole
+   call for a sched its schema does not know (voluptuous' words, over the
+   websocket): the other rows of the call keep their live data. */
+{
+  const asked = [];
+  let refuse = "extra keys not allowed @ data['trips'][1]['sched']. Got 1795045860";
+  const hass = { services: { hungarian_transport: { realtime: {} } }, connection: { sendMessagePromise: async (msg) => {
+    const { trips } = msg.service_data;
+    asked.push(trips);
+    if (refuse && (refuse === 'down' || trips.some((t) => 'sched' in t))) throw { code: 'invalid_format', message: refuse };
+    return { response: { feed: 'mav', trips: { b: { delay: 60 } } } };
+  } } };
+  const trips = [{ key: 'a', train: '822', date: '20261206' }, { key: 'b', train: '3311', sched: 1795045860 }];
+  const keepWarn = console.warn;
+  let warned = 0;
+  console.warn = () => { warned += 1; };
+  const fetchNow = () => {
+    Lib._rtCache.clear();
+    return Lib.realtimeFetch(hass, 'mav', trips);
+  };
+  Lib._rtFeeds.clear();
+  try {
+    const old = await fetchNow();
+    check('an integration that does not know sched yet is asked without it, and that is no failure',
+      asked.length === 2 && asked[0][1].sched === 1795045860
+        && JSON.stringify(asked[1]) === JSON.stringify([trips[0], { key: 'b', train: '3311' }])
+        && old && old.trips.b.delay === 60 && warned === 0 && Lib._rtFeed('mav').fails === 0,
+      JSON.stringify({ asked, old, warned }));
+    asked.length = 0;
+    refuse = '';
+    await fetchNow();
+    const restarted = asked.length === 1 && asked[0][1].sched === 1795045860;
+    asked.length = 0;
+    refuse = 'down';
+    const down = await fetchNow();
+    check('once restarted it is asked with sched again, and a call failing otherwise is not repeated',
+      restarted && down === null && asked.length === 1 && warned === 1, JSON.stringify({ restarted, asked, warned }));
+  } finally {
+    console.warn = keepWarn;
+    Lib._rtFeeds.clear();
+    Lib._rtCache.clear();
+  }
+}
+
 /* Transitous in an outage (transitous.js): an empty card's fill polls it
    no more than every minute and a half, geocodes included, and asks again
    once that has passed. */

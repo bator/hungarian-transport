@@ -220,6 +220,18 @@ register({
     if (payload.partial === true) out.partial = true;
     return out;
   },
+  /* The service call. An integration updated on disk and not restarted yet
+     refuses the whole call for a field its schema does not know (sched):
+     the trips are then asked without it, as the card before did. */
+  async _rtCall(hass, feed, trips) {
+    const ask = (list) => BkkLib.callServiceResponse(hass, 'hungarian_transport', 'realtime', { feed, trips: list });
+    try {
+      return await ask(trips);
+    } catch (err) {
+      if (!/extra keys not allowed.*\bsched\b/.test(String((err && err.message) || err))) throw err;
+      return ask(trips.map(({ sched, ...rest }) => rest));
+    }
+  },
   /* One service call per feed and set of trips, shared by the cards that
      ask the same within RT_CACHE_MS. Null when the call failed. */
   async realtimeFetch(hass, feed, trips) {
@@ -235,7 +247,7 @@ register({
     if (running) return running;
     const run = (async () => {
       try {
-        const res = await BkkLib.callServiceResponse(hass, 'hungarian_transport', 'realtime', { feed, trips });
+        const res = await BkkLib._rtCall(hass, feed, trips);
         st.warned = false;
         st.fails = 0;
         st.lastFailAt = 0;
