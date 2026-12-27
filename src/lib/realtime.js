@@ -49,6 +49,11 @@ const RT_RETRY_MS = 5 * 60000;
    time, and is shown from the first paint of the next poll on, until the
    feed has not confirmed it for this long. */
 const RT_KNOWN_MS = 3 * 60000;
+/* Seconds an alert missing from partial answers stays on its row: longer
+   than a feed's hiccup, not a withdrawn one's until the departure leaves. */
+const RT_ALERT_KEPT_S = 10 * 60;
+/* A reworded alert without an id is another one: no more than an answer's. */
+const RT_MAX_ALERTS = 4;
 const RT_LATE_MAX_MIN = 60;
 /* The service's plausible delay range (realtime.py MIN_DELAY, MAX_DELAY). */
 const RT_EARLY_MAX_S = -20 * 60;
@@ -84,6 +89,11 @@ register({
       return 0;
     }
     return hit.delay;
+  },
+  /* When the feed gave that delay (ms), 0 without one. */
+  rtKnownAt(tripId) {
+    const hit = BkkLib._rtKnown.get(String(tripId || ''));
+    return hit ? hit.at : 0;
   },
   /* How many minutes past their timetable time gtfsDepartures still looks
      at trips: the largest delay a feed reported lately. */
@@ -367,21 +377,24 @@ register({
      answer's, none too: a withdrawn or reworded one does not stay. The
      other sources' are kept, and the row's own realtime ones too after a
      partial answer (row.rtPartial: a failed feed's alerts are missing
-     from it, not withdrawn). True when they changed. */
+     from it, not withdrawn), for RT_ALERT_KEPT_S after an answer last had
+     them (heardAt). True when they changed. */
   _rtSetAlerts(row, list, now) {
     const before = Array.isArray(row.alerts) ? row.alerts : [];
     const kept = before.filter((a) => a && a.src !== 'rt');
     const fresh = BkkLib.rtAlerts(list, now);
+    fresh.forEach((a) => { a.heardAt = now; });
     /* After a partial answer the row's realtime ones stay behind the
        answer's (a reworded one is the answer's). */
     /* An ended one goes, partial or not. */
     const next = row.rtPartial
-      ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === 'rt' && BkkLib.alertActive(a, now)))
+      ? BkkLib.mergeAlerts(kept, BkkLib.mergeAlerts(fresh, before.filter((a) => a && a.src === 'rt'
+        && BkkLib.alertActive(a, now) && now - Number(a.heardAt || now) <= RT_ALERT_KEPT_S)).slice(0, RT_MAX_ALERTS))
       : BkkLib.mergeAlerts(kept, fresh);
     if (!next.length && !before.length) return false;
-    if (JSON.stringify(next) === JSON.stringify(before)) return false;
     row.alerts = next;
-    return true;
+    const text = (alerts) => JSON.stringify(alerts, (key, value) => (key === 'heardAt' ? undefined : value));
+    return text(next) !== text(before);
   },
   applyRealtimeRow(row, hit, nowSec, ctx) {
     if (!row || !hit || typeof hit !== 'object') return false;

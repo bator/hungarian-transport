@@ -1803,6 +1803,65 @@ test('a city stop on a card of every operator keeps the coaches of a stop by its
   });
 });
 
+test('an alert missing from partial answers goes after ten minutes, and reworded ones do not pile up', () => {
+  const row = { tripId: 'gtfs:1', rtPartial: true, alerts: [{ id: 'own', header: { hu: 'Más forrás' } }] };
+  const set = (list, min) => {
+    const changed = BkkLib._rtSetAlerts(row, list, T0 + min * 60);
+    return [changed, row.alerts.map((a) => a.id).join('+')];
+  };
+  const alert = { id: 'detour', header: 'Terelés' };
+  assert.deepEqual(set([alert], 0), [true, 'own+detour']);
+  assert.deepEqual(set([alert], 5), [false, 'own+detour']);
+  /* Withdrawn, or its feed down: not known, so it stays for a while. */
+  assert.deepEqual(set([], 14), [false, 'own+detour']);
+  assert.deepEqual(set([], 16), [true, 'own']);
+  for (let i = 1; i <= 7; i++) set([{ header: `Késés oka ${i}` }], 16 + i);
+  const texts = row.alerts.map((a) => JSON.stringify(a.header));
+  assert.equal(texts.length, 5);
+  assert.ok(texts[1].includes('Késés oka 7') && texts[4].includes('Késés oka 4'), texts.join());
+});
+
+test('with the planner and the realtime feed down, the planner’s newer delay is not replaced by the feed’s older one', async () => {
+  const keep = new Map(BkkLib._rtKnown);
+  let clock = T0;
+  let fails = false;
+  /* The delay the timetable puts on its row, as gtfsDepartures does. */
+  const timetable = (id, min) => {
+    const delay = BkkLib.rtKnownDelay(id, clock * 1000);
+    const row = bus(id, min, { source: 'gtfs', delay, rtDelay: !!delay });
+    return Object.assign(row, { dep: row.sched + delay });
+  };
+  const planner = (id, min, delay) => bus(id, min, {
+    source: 'mavplusz', plannerLive: true, plannerAt: clock, plannerTo: T0 + 3600, delay, dep: T0 + min * 60 + delay,
+  });
+  const { src } = sources({ timetables: async (_k, _s, _r, _d, o) => {
+    if (!fails) return [planner('gtfs:1', 2, 720), planner('gtfs:2', 30, 0)];
+    o.onSourceError(null, 'mavplusz', (row) => BkkLib.plannerStillKnown(row, clock));
+    return [timetable('gtfs:1', 2), timetable('gtfs:2', 30)].filter((r) => r.dep > clock);
+  } });
+  const card = screen({ helyi: true, city: 'volan-pecs', stopId: 'volan-pecs:1', stopName: 'A', destKey: 'b', destName: 'B' });
+  const poll = async (sec) => {
+    clock = T0 + sec;
+    src.now = () => clock * 1000;
+    await card.poll(src);
+    return card.board.rows.map((r) => `${r.tripId}+${Math.round((r.dep - r.sched) / 60)}`).join(' ');
+  };
+  try {
+    BkkLib._rtKnown.clear();
+    BkkLib._rtRemember('gtfs:1', 540, T0 * 1000);
+    BkkLib._rtRemember('gtfs:2', 180, T0 * 1000);
+    assert.equal(await poll(45), 'gtfs:1+12 gtfs:2+0');
+    fails = true;
+    for (const sec of [90, 170, 215, 300]) assert.equal(await poll(sec), 'gtfs:1+12 gtfs:2+0', `${sec} s`);
+    /* A delay the feed gave after the planner's answer is the newer one. */
+    BkkLib._rtRemember('gtfs:1', 600, (T0 + 310) * 1000);
+    assert.equal((await poll(320)).split(' ')[0], 'gtfs:1+10');
+  } finally {
+    BkkLib._rtKnown.clear();
+    keep.forEach((v, k) => BkkLib._rtKnown.set(k, v));
+  }
+});
+
 test('a destination FUTÁR lists has its place, so a swapped card keeps the coaches of a stop in the next town', async () => {
   await coachIndexes(async (volan, ix) => {
     const origin = { id: 'BKK_1', name: 'Újpest-Központ M' };

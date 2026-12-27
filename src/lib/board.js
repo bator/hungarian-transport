@@ -434,7 +434,10 @@ async function runBoard(poll, src, knownElvira) {
       const old = keptTrip.get(String(row.tripId || ''));
       if (!old) return;
       Object.assign(row, { tripId, source });
-      if (row.plannerLive || row.rtDelay || Number(row.delay || 0) !== 0 || !Number(old.delay || 0)) return;
+      /* The timetable's row has the realtime feed's last delay on it
+         (rtKnownDelay): what the planner told after that is the newer. */
+      const newer = !!row.rtDelay && plannerTold(old) && Number(old.plannerAt) * 1000 > BkkLib.rtKnownAt(tripId);
+      if (row.plannerLive || (!newer && (row.rtDelay || Number(row.delay || 0) !== 0 || !Number(old.delay || 0)))) return;
       Object.assign(row, { dep: old.dep, delay: old.delay, rtDelay: true, delayFrom: delaySource(old) });
       if (old.plannerAt) row.plannerAt = old.plannerAt;
     });
