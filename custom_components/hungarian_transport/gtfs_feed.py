@@ -40,6 +40,8 @@ SHORT_NUMBER_RE = re.compile(r"(?:(?:rjx?|EC|EN|IC)\s+(\d{1,2})(?!\w)|(\d{1,2})(
 MAX_COLUMNS = 100
 # Characters of a line handed to the csv reader at once, so a file that is one
 # line of commas is refused after a piece of it; above csv's own field limit.
+# Also the characters of one row in all: quoted fields may hold line breaks, so
+# a row can go on over any number of lines before the reader gives it back.
 MAX_LINE = 1 << 18
 
 
@@ -188,18 +190,30 @@ def member(z, name: str) -> str:
 def csv_rows(z, real: str) -> Iterator[dict[str, str]]:
     """Rows of member real as dicts, every header and value stripped; a short
     row gets "" for its missing columns, fields past the header are dropped.
-    ValueError for a line of over MAX_COLUMNS.
+    ValueError for a row of over MAX_COLUMNS or of over MAX_LINE characters.
     Streamed: stop_times.txt of the Volán feed is several hundred MB.
     csv.reader, not DictReader: as fast, and this runs once per stop_times
     row."""
+    size = 0  # characters of the row being read
+
+    def lines() -> Iterator[str]:
+        nonlocal size
+        for line in iter(partial(text.readline, MAX_LINE), ""):
+            size += len(line)
+            if size > MAX_LINE:
+                raise ValueError(f"{real}: a row of over {MAX_LINE} characters")
+            yield line
+
     with z.open(real) as fh:
         text = io.TextIOWrapper(fh, encoding="utf-8-sig", errors="gtfs_legacy", newline="")
-        reader = csv.reader(iter(partial(text.readline, MAX_LINE), ""), skipinitialspace=True)
+        reader = csv.reader(lines(), skipinitialspace=True)
         header = [h.strip() for h in next(reader, [])]
         width = len(header)
         if width > MAX_COLUMNS:
             raise ValueError(f"{real}: over {MAX_COLUMNS} columns")
+        size = 0
         for rec in reader:
+            size = 0
             if not rec:
                 continue
             if len(rec) > MAX_COLUMNS:

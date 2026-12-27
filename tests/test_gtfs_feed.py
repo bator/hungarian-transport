@@ -137,6 +137,24 @@ def test_a_file_of_one_line_is_not_split_whole() -> None:
     assert peak < 12_000_000
 
 
+def test_a_row_of_many_lines_is_bounded_while_it_is_read() -> None:
+    """Quoted fields may hold line breaks: a 17 kB zip of one such row took
+    105 MB before its columns were counted."""
+    quoted = b'trip_id,note\nT1,"two\nlines"\n'
+    endless = b"trip_id,note\n" + b'"\nxy",' * 2_000_000 + b"\n"
+    src = OpenOnly({"ok.txt": quoted, "endless.txt": endless})
+    assert list(gtfs_feed.open_csv(src, "ok.txt")) == [{"trip_id": "T1", "note": "two\nlines"}]
+    tracemalloc.start()
+    with pytest.raises(ValueError, match="characters"):
+        list(gtfs_feed.open_csv(src, "endless.txt"))
+    _cur, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak < 12_000_000
+    # The limit is a row's, not the file's.
+    many = b"trip_id\n" + b"T1234567\n" * (gtfs_feed.MAX_LINE // 8)
+    assert sum(1 for _ in gtfs_feed.open_csv(OpenOnly({"many.txt": many}), "many.txt")) == gtfs_feed.MAX_LINE // 8
+
+
 def test_rows_read_cp1250() -> None:
     src = OpenOnly({
         "legacy.txt": "stop_id,stop_name\n1,".encode() + "Hősök tere".encode("cp1250") + b"\n",
