@@ -191,6 +191,8 @@ _TAG_WITH_TEXT = re.compile(r"<([a-zA-Z]+)\b[^>]*>[^<]*</\1\s*>")
 _TAG = re.compile(r"<[^>]*>")
 _HKIR_STOP = re.compile(r"^hkir_(\d+)$")
 _MAV_CODE = re.compile(r"^\d{9}$")
+# An alias of build_resolve_query: its endpoint's number.
+_RESOLVE_ALIAS = re.compile(r"^e(\d+)[rsn]")
 
 
 class _NotSent(Exception):
@@ -440,6 +442,20 @@ class TripShape(NamedTuple):
     known: bool
     points: str = ""
     stops: tuple[tuple[str, str, float, float], ...] = ()
+
+
+def failed_lookups(doc: Any) -> frozenset[int]:
+    """The endpoints of build_resolve_query (by their number) that a GraphQL
+    error left without one of their aliases: parse_resolve's stops of them
+    may lack a pole."""
+    errors = doc.get("errors") if isinstance(doc, dict) else None
+    out = set()
+    for err in errors if isinstance(errors, list) else [errors]:
+        path = err.get("path") if isinstance(err, dict) else None
+        alias = _RESOLVE_ALIAS.match(path[0]) if isinstance(path, list) and path and isinstance(path[0], str) else None
+        if alias:
+            out.add(int(alias.group(1)))
+    return frozenset(out)
 
 
 def build_trip_shape_query(trip_id: str, date: str) -> dict[str, Any]:
@@ -874,19 +890,24 @@ class PlannerDepartures:
             fail_key = ("resolve", prefix, tuple(endpoints))
             if body is None:
                 results: list[tuple[str, ...]] = [() for _ep in endpoints]
+                partial: frozenset[int] = frozenset()
             elif self._is_failing(fail_key):
                 raise _Failed("the last such lookup failed")
             else:
                 try:
-                    results = await self._post(
-                        body, lambda doc: parse_resolve(doc, prefix, endpoints), "stop lookup"
+                    results, partial = await self._post(
+                        body, lambda doc: (parse_resolve(doc, prefix, endpoints), failed_lookups(doc)), "stop lookup"
                     )
                 except _RequestFailed:
                     self._fail(fail_key)
                     raise
             now = self._monotonic()
-            for ep, ids in zip(endpoints, results):
+            for n, (ep, ids) in enumerate(zip(endpoints, results)):
                 ttl = RESOLVE_TTL if ids else UNRESOLVED_TTL
+                if n in partial:
+                    # The failure is no fact about the stop: asked again as
+                    # soon as a request that failed is.
+                    ttl = REQUEST_FAIL_TTL
                 self._resolved.pop((prefix, ep), None)
                 self._resolved[(prefix, ep)] = (now + ttl, ids)
                 futures[ep].set_result(ids)

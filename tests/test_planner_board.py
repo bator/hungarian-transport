@@ -369,6 +369,39 @@ async def test_a_stop_the_planner_lacks(make_departures) -> None:
     deps.close()
 
 
+async def test_a_lookup_with_a_failed_alias_is_not_kept_for_hours(make_departures) -> None:
+    """A GraphQL error on one of a stop's poles: the poles found are used,
+    and the stop is looked up again after REQUEST_FAIL_TTL."""
+    deps, fake, clock = make_departures("miskolc")
+    whole = fake.case["resolve"]
+    failed = copy.deepcopy(whole)
+    # Only the lookup around the second point answers, with that pole alone.
+    failed["data"]["e0r0"] = None
+    failed["data"]["e0r1"]["edges"] = [
+        e for e in failed["data"]["e0r1"]["edges"] if e["node"]["stop"]["gtfsId"] == "mvkzrt:SP283"
+    ]
+    failed["errors"] = [{"message": "timeout", "path": ["e0r0"]}]
+    fake.case["resolve"] = failed
+
+    def origins() -> list[str]:
+        return sorted(v for k, v in fake.asked[-1]["variables"].items() if re.fullmatch(r"o\d+", k))
+
+    assert "error" not in await _query(deps, "miskolc")
+    assert origins() == ["mvkzrt:SP283"]
+    fake.case["resolve"] = whole
+    clock.now += pb.BOARD_TTL + 1
+    await _query(deps, "miskolc")
+    assert len(fake.asked) == 3 and origins() == ["mvkzrt:SP283"]
+    clock.now += pb.REQUEST_FAIL_TTL
+    await _query(deps, "miskolc")
+    assert len(fake.asked) == 5 and origins() == ["mvkzrt:SP282", "mvkzrt:SP283"]
+    # The whole lookup is kept.
+    clock.now += pb.UNRESOLVED_TTL
+    await _query(deps, "miskolc")
+    assert len(fake.asked) == 6
+    deps.close()
+
+
 async def test_over_the_boards_share(make_departures) -> None:
     clock = FakeClock(stopped=True)
     limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.01, board_burst=2)
