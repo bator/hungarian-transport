@@ -16,6 +16,7 @@ export const BUBI_REFRESH_S = 60;
 const MIN_REFRESH_S = 30;
 /* Budapest's centre: the map before the first answer. */
 const CENTER = [47.4979, 19.054];
+const DEFAULT_HEIGHT = 420;
 const LOW_BIKES = 3;
 /* The station systems of the bubi_stations action, by their names. */
 export const BUBI_SYSTEMS = { molbubi: 'MOL Bubi', donkey: 'Donkey Republic' };
@@ -82,8 +83,8 @@ const TEXT = {
     edOthers: 'Show the other stations on the map too',
     edMap: 'Show the map',
     edList: 'Show the list of the picked stations',
-    edHeight: 'Map height (px)',
-    edRefresh: 'Refresh (seconds)',
+    edHeight: `Map height (px, empty: ${DEFAULT_HEIGHT})`,
+    edRefresh: `Refresh (seconds, empty: ${BUBI_REFRESH_S})`,
     edCluster: 'Group nearby stations when zoomed out',
     edScroll: 'Zoom with the mouse wheel',
     edLoading: 'Loading MOL Bubi’s stations…',
@@ -112,8 +113,8 @@ const TEXT = {
     edOthers: 'A többi állomás is látsszon a térképen',
     edMap: 'Térkép mutatása',
     edList: 'A kiválasztott állomások listája',
-    edHeight: 'Térkép magassága (px)',
-    edRefresh: 'Frissítés (másodperc)',
+    edHeight: `Térkép magassága (px, üres: ${DEFAULT_HEIGHT})`,
+    edRefresh: `Frissítés (másodperc, üres: ${BUBI_REFRESH_S})`,
     edCluster: 'Közeli állomások csoportosítása kicsinyítve',
     edScroll: 'Nagyítás egérgörgővel',
     edLoading: 'A MOL Bubi állomások betöltése…',
@@ -204,7 +205,7 @@ export function normalizeBubiConfig(config) {
     show_list: cfg.show_list !== false,
     cluster: cfg.cluster !== false,
     scroll_zoom: cfg.scroll_zoom !== false,
-    height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : 420,
+    height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : DEFAULT_HEIGHT,
     refresh: Number.isFinite(refresh) && refresh >= MIN_REFRESH_S ? Math.round(refresh) : BUBI_REFRESH_S,
     /* Before the station picker: only the stations with a sensor. */
     only_configured: cfg.only_configured === true,
@@ -794,8 +795,11 @@ export class BubiMapCardEditor extends HTMLElement {
       show_list: cfg.show_list,
       cluster: cfg.cluster,
       scroll_zoom: cfg.scroll_zoom,
-      height: cfg.height,
-      refresh: cfg.refresh,
+      /* As configured, half-typed or none: the form fires on every
+         keystroke, and the card's own value put back would replace the
+         number being typed. */
+      height: this._config.height,
+      refresh: this._config.refresh,
     };
   }
 }

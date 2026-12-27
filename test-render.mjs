@@ -4715,6 +4715,28 @@ const waitForPoll = async (hop, ms) => {
   open.remove();
   delete hass.user;
 
+  const bubiEditor = async (config) => {
+    const ed = document.createElement('hungarian-transport-bubi-card-editor');
+    /* Home Assistant hands the changed config back to the editor. */
+    ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+    ed.setConfig(config);
+    ed.hass = hass;
+    await settle();
+    return ed;
+  };
+  const typed = await bubiEditor({ height: 500, refresh: 90 });
+  const type = (key, value) => {
+    const form = typed.querySelector('ha-form');
+    form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { ...form.data, [key]: value } } }));
+    return form.data[key];
+  };
+  const steps = [type('height', 50), type('height', undefined), type('height', 6), type('height', 60), type('height', 600), type('refresh', 1)];
+  check('Bubi editor: a half-typed or cleared number is not replaced by the default',
+    JSON.stringify(steps) === JSON.stringify([50, undefined, 6, 60, 600, 1]), JSON.stringify(steps));
+  check('Bubi editor: the default of an empty number is in its label',
+    typed.querySelector('ha-form').computeLabel({ name: 'height' }) === 'Map height (px, empty: 420)'
+    && typed.querySelector('ha-form').computeLabel({ name: 'refresh' }) === 'Refresh (seconds, empty: 60)');
+
   document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
   restoreBubi();
 }
