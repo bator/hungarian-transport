@@ -4752,10 +4752,17 @@ const waitForPoll = async (hop, ms) => {
     const b = c._map.getBounds();
     return stations.filter((st) => b.contains([st.lat, st.lon])).length;
   };
+  const onWindow = new Set();
+  const { addEventListener: addL, removeEventListener: removeL } = window;
+  window.addEventListener = function add(type, fn, ...rest) { if (type === 'resize') onWindow.add(fn); return addL.call(this, type, fn, ...rest); };
+  window.removeEventListener = function remove(type, fn, ...rest) { onWindow.delete(fn); return removeL.call(this, type, fn, ...rest); };
   const seen = await bubiCard({});
   const zoom = seen._map.getZoom();
   check('the Bubi map opens on every station', inView(seen) === 41, String(inView(seen)));
   seen.remove();
+  window.addEventListener = addL;
+  window.removeEventListener = removeL;
+  check('a Bubi card taken off leaves no listener on the window', onWindow.size === 0, String(onWindow.size));
   Object.assign(size, { w: 0, h: 0 });
   const later = await bubiCard({});
   Object.assign(size, { w: 400, h: 420 });

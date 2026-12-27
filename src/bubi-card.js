@@ -458,13 +458,16 @@ export class BubiMapCard extends HTMLElement {
     const el = this.shadowRoot.querySelector('.bubi-map');
     if (!el) return null;
     this._L = L;
-    this._map = L.map(el, { scrollWheelZoom: this._config.scroll_zoom }).setView(CENTER, 12);
+    /* The ResizeObserver below follows the map's size. Leaflet's own listener
+       on the window would keep a card taken off the page alive for good. */
+    const observed = typeof ResizeObserver === 'function';
+    this._map = L.map(el, { scrollWheelZoom: this._config.scroll_zoom, trackResize: !observed }).setView(CENTER, 12);
     addMapTiles(L, this._map, this._hass);
     this._layer = L.layerGroup().addTo(this._map);
     this._map.on('zoomend moveend', () => this._drawMarkers());
     /* Laid out after the card is: Leaflet measured it at 0 × 0. */
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
-    if (typeof ResizeObserver === 'function') {
+    if (observed) {
       /* One per map, gone with it (a settings change rebuilds the map). */
       if (this._resize) this._resize.disconnect();
       this._resize = new ResizeObserver(() => this._map && this._map.invalidateSize());
