@@ -508,6 +508,7 @@ export class BubiMapCard extends HTMLElement {
       }
     }
     this._drawMarkers();
+    if (this._open) this._repaintPopup(this._open.id, false);
   }
 
   _pinHtml(st, onMap = true) {
@@ -564,11 +565,16 @@ export class BubiMapCard extends HTMLElement {
     this._drawMarkers();
   }
 
-  _repaintPopup(id) {
+  /* The open popup with the station as it is now. A refresh does not move
+     the map back to it (autoPan) when the user has moved on. */
+  _repaintPopup(id, autoPan = true) {
     const open = this._open;
     const st = this._all.get(id);
     if (!open || open.id !== id || !st) return;
-    open.popup.setContent(this._popupHtml(st));
+    const html = this._popupHtml(st);
+    if (open.popup.getContent() === html) return;
+    open.popup.options.autoPan = autoPan;
+    open.popup.setContent(html);
     this._wirePopup(open.popup, id);
   }
 

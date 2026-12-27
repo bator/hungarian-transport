@@ -4693,6 +4693,28 @@ const waitForPoll = async (hop, ms) => {
   check('and keeps the user’s zoom after that', later._map.getZoom() === zoom + 2, String(later._map.getZoom()));
   later.remove();
 
+  stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 5, docks: 2 }];
+  hass.user = { is_admin: true };
+  const open = await bubiCard({});
+  open._focus('1');
+  const popText = () => open.shadowRoot.querySelector('.bubi-pop').textContent;
+  const firstPop = open.shadowRoot.querySelector('.bubi-pop');
+  await open._refresh();
+  check('an open Bubi popup is left alone while nothing changes', open.shadowRoot.querySelector('.bubi-pop') === firstPop);
+  open._map.panBy([600, 600], { animate: false });
+  const at = open._map.getCenter();
+  Object.assign(stations[0], { bikes: 0, docks: 7 });
+  await open._refresh();
+  check('an open Bubi popup follows the refresh', popText().includes('🚲 0 bikes') && popText().includes('7 free docks'), popText());
+  await settle();
+  check('and does not pull the map back to it', open._map.getCenter().equals(at), String(open._map.getCenter()));
+  const added = [];
+  open._add = (id) => added.push(id);
+  open.shadowRoot.querySelector('.bubi-pop button[data-add]').click();
+  check('the Add button works after a refresh', added.join() === '1', added.join());
+  open.remove();
+  delete hass.user;
+
   document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
   restoreBubi();
 }
