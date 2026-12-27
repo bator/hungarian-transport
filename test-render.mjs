@@ -5413,7 +5413,7 @@ const deferred = () => {
     const css = c.shadowRoot.querySelector('style').textContent;
     check(`${tag}: a fixed row count fills its cell and scrolls inside`,
       seen.join() === 'true,false,true,false,false'
-        && /:host\(\[fit-rows\]\) \{ height: 100%; \}/.test(css)
+        && /:host\(\[fit-rows\]\) \{ position: relative; height: 100%; \}/.test(css)
         && /:host\(\[fit-rows\]\) ha-card \{ height: 100%;[^}]*overflow: hidden auto; \}/.test(css), seen.join());
   }
 }
@@ -13351,6 +13351,59 @@ const review5Planner = async (now) => {
       gone === 'none' && on() === 'none', JSON.stringify({ gone, now: on() }));
   } finally {
     Date.now = realNow;
+    c.remove();
+  }
+}
+
+/* A card of a fixed height is a scroll box: a pictogram's bubble lies over
+   the card, not in it, under its icon and inside the card's width. */
+{
+  const at = Math.floor(Date.now() / 1000) + 600;
+  const c = document.createElement('hungarian-transport-card');
+  c._reloadSafe = () => {};
+  document.body.appendChild(c);
+  try {
+    const cfg = { language: 'hu', stopId: 'BKK_F1', stopName: 'A', destKey: 'b', destName: 'B' };
+    const box = (left, top, width, height) => () => ({ left, top, width, height, right: left + width, bottom: top + height });
+    const paint = (more) => {
+      c._rows = [Object.assign({ label: '9', headsign: 'B', tripId: 'BKK_9', depTs: at, attime: '10:00', wheelchair: true }, more)];
+      c._paint();
+      c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 170, 16, 16);
+    };
+    const tip = () => c.shadowRoot.querySelector('.tip');
+    c.getBoundingClientRect = box(20, 10, 320, 184);
+    c.setConfig(Object.assign({}, cfg, { grid_options: { rows: 3 } }));
+    Object.defineProperty(tip() || {}, 'offsetWidth', { value: 200 });
+    /* jsdom matches no :focus-visible in a shadow tree. */
+    const body = c.shadowRoot.querySelector('.body');
+    const find = body.querySelector.bind(body);
+    body.querySelector = (sel) => (sel === '.picto:focus-visible'
+      ? find('.picto') === c.shadowRoot.activeElement && find('.picto') : find(sel));
+    paint();
+    const idle = !tip() || tip().hidden;
+    c.shadowRoot.querySelector('.picto').focus();
+    const on = tip() && [tip().hidden, tip().textContent, tip().style.left, tip().style.top, tip().style.getPropertyValue('--at')].join();
+    check('the tooltip of a card with a fixed row count lies over the card, not in its scroll box',
+      idle && on === 'false,Akadálymentes, alacsonypadlós jármű,108px,183px,180px' && !c.shadowRoot.querySelector('ha-card').contains(tip()),
+      JSON.stringify({ idle, on }));
+    /* The icon scrolled out of the card, the focus gone, and no row count. */
+    const hidden = () => !tip() || tip().hidden;
+    c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 200, 16, 16);
+    c.shadowRoot.querySelector('ha-card').dispatchEvent(new window.Event('scroll'));
+    const seen = [hidden()];
+    c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 170, 16, 16);
+    c.shadowRoot.querySelector('ha-card').dispatchEvent(new window.Event('scroll'));
+    seen.push(hidden());
+    c.shadowRoot.querySelector('.picto').blur();
+    seen.push(hidden());
+    c.setConfig(cfg);
+    c.shadowRoot.querySelector('.picto').focus();
+    seen.push(hidden());
+    const css = c.shadowRoot.querySelector('style').textContent;
+    check('that tooltip goes with its pictogram, and a card of its own height keeps the one on the icon',
+      seen.join() === 'true,false,true,true'
+        && /:host\(\[fit-rows\]\) \.picto::after, :host\(\[fit-rows\]\) \.picto::before \{ display: none; \}/.test(css), seen.join());
+  } finally {
     c.remove();
   }
 }

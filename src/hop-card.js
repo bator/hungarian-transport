@@ -487,7 +487,7 @@ export class BKKHopCard extends HTMLElement {
     style.textContent = `
       :host { display: block; pointer-events: auto; }
       ha-card { overflow: visible; pointer-events: auto; }
-      :host([fit-rows]) { height: 100%; }
+      :host([fit-rows]) { position: relative; height: 100%; }
       :host([fit-rows]) ha-card { height: 100%; box-sizing: border-box; overflow: hidden auto; }
       .wrap { padding: 10px 12px 11px; }
       .head { font-weight: 700; margin-bottom: 7px; overflow: hidden;
@@ -616,6 +616,22 @@ export class BKKHopCard extends HTMLElement {
       }
       .picto:hover::after, .picto:hover::before,
       .picto:focus-visible::after, .picto:focus-visible::before { display: block; }
+      /* A card of a fixed height is a scroll box: a bubble in it would be cut
+         at its edge, or make it scroll. There the one bubble lies over the
+         card, where _placeTip puts it. */
+      :host([fit-rows]) .picto::after, :host([fit-rows]) .picto::before { display: none; }
+      .tip { display: none; }
+      :host([fit-rows]) .tip:not([hidden]) {
+        display: block; position: absolute; z-index: 30; pointer-events: none;
+        background: var(--primary-text-color, #222); color: var(--primary-background-color, #fff);
+        padding: 4px 7px; border-radius: 6px; font-size: 11px; font-weight: 500; line-height: 1.35;
+        overflow-wrap: anywhere; box-sizing: border-box; width: max-content; max-width: min(280px, 100% - 24px);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      }
+      .tip::before {
+        content: ''; position: absolute; left: var(--at); bottom: 100%; transform: translateX(-50%);
+        border: 5px solid transparent; border-bottom-color: var(--primary-text-color, #222);
+      }
       /* On a phone the fixed columns (badge, pictograms, map pin, time,
          countdown) left the headsign a letter or two. Below ${NARROW_ROWS_PX}px each
          row becomes two lines on a shared grid: badge over vehicle icon, the
@@ -694,8 +710,17 @@ export class BKKHopCard extends HTMLElement {
     wrap.appendChild(this._elErr);
     wrap.appendChild(this._elBody);
     card.appendChild(wrap);
+    this._elTip = document.createElement('div');
+    this._elTip.className = 'tip';
+    this._elTip.hidden = true;
+    this._elTip.setAttribute('aria-hidden', 'true');
+    ['mouseover', 'mouseout', 'focusin', 'focusout'].forEach((type) => {
+      this._elBody.addEventListener(type, () => this._placeTip());
+    });
+    card.addEventListener('scroll', () => this._placeTip(), { passive: true });
     root.appendChild(style);
     root.appendChild(card);
+    root.appendChild(this._elTip);
     this._painted = true;
     this._applyTheme();
     this._bindMapClicks();
@@ -799,6 +824,29 @@ export class BKKHopCard extends HTMLElement {
     const focused = this._bodyFocus(before);
     this._elBody.innerHTML = html;
     if (focused) this._refocusBody(focused);
+    this._placeTip();
+  }
+
+  /* The bubble of a card of a fixed height (fit-rows): under the pictogram
+     that has the pointer or the keyboard focus, as wide as the board at most
+     (12px: .wrap's padding). It goes with its pictogram, also when that is
+     scrolled out of the card. */
+  _placeTip() {
+    const tip = this._elTip;
+    tip.hidden = true;
+    if (!this.hasAttribute('fit-rows')) return;
+    const el = this._elBody.querySelector('.picto:hover') || this._elBody.querySelector('.picto:focus-visible');
+    if (!el) return;
+    const at = el.getBoundingClientRect();
+    const box = this.getBoundingClientRect();
+    if (at.bottom <= box.top || at.top >= box.bottom) return;
+    tip.textContent = el.getAttribute('data-tip');
+    tip.hidden = false;
+    const mid = at.left + at.width / 2 - box.left;
+    const left = Math.max(12, Math.min(mid - tip.offsetWidth / 2, box.width - 12 - tip.offsetWidth));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${at.bottom + 7 - box.top}px`;
+    tip.style.setProperty('--at', `${mid - left}px`);
   }
 
   /* With `headerBadges` the title shares its line with the lines on the
