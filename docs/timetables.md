@@ -908,20 +908,23 @@ stable. A `patch` run publishes main under the open series' number
 (1.9.15), so what the beta ran ships under its own version; without an open
 series it is the next patch. The version is picked from GitHub's list of
 releases and tags; when GitHub does not answer, the run stops instead of
-guessing. A release run compares the new indexes with the latest published
-ones: a city feed that is gone, a feed that lost more than half of its
-trips, or a Volán index with far too few trips fails the run. Trips whose
-own service has ended (a summer timetable in October) do not count as lost:
-the comparison is on the trips that still run, and when those are under a
-quarter of the old index, the new one has to keep 90% of them (under 50
-still running: all trips). A failed run makes no release (see [When an
+guessing. A release run compares the new indexes with the last published
+release's; a stable or `-rev` run skips `-rc` releases there, so what an
+`-rc` lost is noticed again. A city feed that is gone, a feed that lost more
+than half of its trips, or a Volán index with far too few trips fails the
+run. Trips whose own service has ended (a summer timetable in October) do not
+count as lost: the comparison is on the trips that still run, and when those
+are under a quarter of the old index, the new one has to keep 90% of them
+(under 50 still running: all trips). A failed run makes no release (see [When an
 update fails](#when-an-update-fails)). A city feed whose download fails or
 whose zip does not load keeps the previous release's timetable, with a
 warning (up to three feeds at once), as on the weekly Pages rebuild.
 To accept a feed that is gone for good, list its id in the `allow_missing`
 input of a manual release run, or in the `HUNGARIAN_TRANSPORT_ALLOW_MISSING`
 repository variable for every run, the weekly Pages rebuild included (the
-input adds to the variable), and drop it from `CITY_FEEDS`.
+input adds to the variable), and drop it from `CITY_FEEDS`. A feed that only
+an `-rc` run was allowed to lose needs this again on the next stable or `-rev`
+release (the variable, when that one is made by pushing a tag).
 A city feed whose new zip starts after today (V-Busz put Veszprém's
 December timetable up on 26 November, valid from 1 December) keeps the
 previous index's trips of that operator for the days before it, with a
