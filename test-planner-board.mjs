@@ -224,7 +224,7 @@ test('a destination of a whole town is not asked for: the card stays on its time
    hop), of a city operator, or the Volán one without. */
 function smallIndex(stops, trips, op) {
   const day = BkkLib.volanDay(0);
-  const at = Math.min(day.mins, 1300);
+  const at = day.mins;
   const deg = (v) => Math.round(v * 1e5);
   return {
     day,
@@ -289,6 +289,26 @@ test('a station saved by its full name, without a stop id, is that stop too', as
   const gone = await readIndex(smallIndex(CSORNA.slice(0, 2), [['5905', [0, 1], 20, 'hkir_a']]).idx);
   assert.deepEqual(BkkLib.gtfsDepartures(gone, 'hkir_100001', { key: 'csorna', name: 'Csorna, vasútállomás' }, '', null,
     '', '', 'coach', 'COACH', 120).map((r) => r.label), ['5905']);
+});
+
+test('a Volán card keeps its timetable when none of the planner’s rows is a ride to its destination', async () => {
+  /* Saved by name only, both cross streets are asked for; a planner's trip
+     the timetable lacks, of a line that calls at the other one, is no ride. */
+  const { idx: raw, day, ts } = smallIndex([
+    ['hkir_400001', 'Orosháza, autóbusz-állomás', 46.5600, 20.6600],
+    ['hkir_400002', 'Békéscsaba, Rózsa utca (Veres Péter utca)', 46.6800, 21.1000],
+    ['hkir_400003', 'Békéscsaba, Rózsa utca (Kolozsvári utca)', 46.6876, 21.1000],
+  ], [['4401', [0, 1], 30, 'hkir_a'], ['4402', [0, 2], 10, 'hkir_b']]);
+  const volan = await readIndex(raw);
+  const { hass, calls } = plannerHass(() => ({
+    feed: 'volan',
+    departures: [{ trip_id: 'hkir:hkir_z', date: day.ymd, route: '4402', route_type: 3, headsign: 'Békéscsaba', sched: ts(60), dep: ts(60), travel: 5 }],
+  }));
+  const { key, name } = volan.stops[1];
+  const rows = await BkkLib.departures({ volan: async () => volan, city: async () => null, mav: async () => null }, '', 'hkir_400001', [], { key, name },
+    { mode: 'volan', originName: 'Orosháza, autóbusz-állomás', minutesAfter: 90, hass, deferGps: true });
+  assert.deepEqual(calls[0].service_data.dest.stops, ['hkir_400002', 'hkir_400003']);
+  assert.deepEqual(rows.map((r) => [r.label, r.source, r.sched]), [['4402', 'gtfs', ts(10)], ['4401', 'gtfs', ts(30)]]);
 });
 
 test('a city card asks the planner for the picked stop, not for every stop of its village', async () => {
