@@ -1342,7 +1342,11 @@ register({
           const run = { t, base: day.base };
           const slot = route + '|' + depTs;
           const same = runs.get(slot) || [];
-          if (same.some((other) => BkkLib._sameRun(run, other))) continue;
+          if (same.some((other) => BkkLib._sameRun(run, other))) {
+            /* Its next call may be the same departure, as the first one's is. */
+            lastMin = depMin;
+            continue;
+          }
           runs.set(slot, same.concat(run));
           const late = knownDelay(BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i));
           if (!departureStillDue(depTs + late)) continue;

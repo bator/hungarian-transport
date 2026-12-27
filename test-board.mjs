@@ -1660,8 +1660,11 @@ test('a loop trip is listed at each of its departures from the stop, once for bo
       ['kiskunhalas:C', 'Felsővárosi Iskola', 'C', 0], ['kiskunhalas:D', 'Buszállomás', 'D', 0]],
     g: [4643000, 1948000, 4643010, 1948010, 4644000, 1949000, 4645000, 1950000, 4642000, 1947000],
     o: [['kiskunhalas', 'Kiskunhalas — helyi']],
-    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
-    t: [[0, '4', [0, 1, 2, 0, 3, 0, 4], [at, at + 2, at + 20, at + 42, at + 59, at + 70, at + 80], 3, -1, 'KHL_T_4']],
+    c: [['1111111', '20200101', '20991231'], ['1111111', '20200101', '20991231']], a: [[], []], r: [[], []],
+    /* The trip filed under two calendars: its copy's call across the street
+       is no departure either. */
+    t: ['KHL_T_4', 'KHL_T_4b'].map((id, sv) => (
+      [sv, '4', [0, 1, 2, 0, 3, 0, 4], [at, at + 2, at + 20, at + 42, at + 59, at + 70, at + 80], 3, -1, id])),
   };
   await kaposvarBoard(raw, async (_idx, ix) => {
     const listed = (dest) => BkkLib.cityDepartures(ix, 'kiskunhalas:A1', dest, 'Szénás u.', 'kiskunhalas', 120);
@@ -1869,6 +1872,34 @@ test('with the planner and the realtime feed down, the planner’s newer delay i
   } finally {
     BkkLib._rtKnown.clear();
     keep.forEach((v, k) => BkkLib._rtKnown.set(k, v));
+  }
+});
+
+test('two trips only the planner listed, leaving together, stay two when the timetable has one of them', async () => {
+  let fails = false;
+  const trip = (id) => ({ plannerTrip: { id, date: '20261227' } });
+  const planned = (n) => bus(`mavplusz:hkir:${n}:20261227`, 20, Object.assign(
+    { source: 'mavplusz', plannerLive: true, plannerAt: T0, plannerTo: T0 + 3600, delay: 0 }, trip(`hkir:${n}`),
+  ));
+  for (const own of ['hkir:1', 'hkir:2', 'hkir:9']) {
+    const { src } = sources({ timetables: async (_k, _s, _r, _d, o) => {
+      if (!fails) return [planned(1), planned(2)];
+      o.onSourceError(null, 'mavplusz', null);
+      return [bus('gtfs:7:x', 20, Object.assign({ source: 'gtfs', delay: 0 }, trip(own)))];
+    } });
+    const card = screen({ volan: true, stopId: 'hkir_1', stopName: 'A', destKey: 'b', destName: 'B' });
+    fails = false;
+    await card.poll(src);
+    assert.equal(card.board.rows.length, 2);
+    fails = true;
+    for (let i = 0; i < 2; i++) {
+      await card.poll(src);
+      const rows = card.board.rows.map((r) => r.tripId);
+      assert.equal(new Set(rows).size, 2, `${own}: ${rows.join()}`);
+      assert.ok(rows.includes('gtfs:7:x'), rows.join());
+      /* The one the timetable has is its own trip's row, whichever is first. */
+      if (own !== 'hkir:9') assert.ok(rows.includes(`mavplusz:hkir:${own === 'hkir:1' ? 2 : 1}:20261227`), `${own}: ${rows.join()}`);
+    }
   }
 });
 
