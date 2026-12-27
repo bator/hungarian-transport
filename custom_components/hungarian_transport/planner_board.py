@@ -587,8 +587,8 @@ def _dest_calls(data: dict[str, Any], dest: Sequence[str]) -> dict[str, list[int
 def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     """The rows of build_board_query(origin, dest, …)'s answer: one per
     departure (a trip at two of the origin's poles once), cancelled ones
-    left out, a train listed twice (a through coach's own trip: one number,
-    one time) once, and with a destination only the trips that call there
+    left out, a MÁV train listed twice (a through coach's own trip: one
+    number, one time) once, and with a destination only the trips that call there
     after the origin, with the timetable's ride time. A stop a GraphQL
     error names counts as unknown; any other error or an answer of the
     wrong shape is a ValueError."""
@@ -616,7 +616,9 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
             if key in seen:
                 continue
             seen.add(key)
-            number = row["train"].split(" ", 1)[0]
+            # Only a MÁV trip's short name is its own number: Miskolc's is
+            # the line's, which two trips may share in one minute.
+            number = row["train"].split(" ", 1)[0] if row["trip_id"].startswith(MAV + ":") else ""
             if number.isdigit():
                 if (number, row["sched"]) in trains:
                     continue

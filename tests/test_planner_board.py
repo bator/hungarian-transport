@@ -277,6 +277,20 @@ def test_a_cancelled_departure_and_a_duplicate_train_are_left_out() -> None:
     assert [r["train"].split(" ")[0] for r in rows] == ["746", "79", "3336", "568"]
 
 
+def test_two_trips_of_a_city_line_in_one_minute_are_both_listed() -> None:
+    """Miskolc's tripShortName is the line's number, not the trip's: line 34
+    both ways from Népkert's two poles in one minute is two departures."""
+    case = _case("miskolc")
+    times = case["board"]["data"]["o0"]["stoptimesWithoutPatterns"]
+    one = copy.deepcopy(next(st for st in times if st["trip"]["tripShortName"] == "34"))
+    other = copy.deepcopy(one)
+    one["trip"]["gtfsId"], one["stop"]["gtfsId"], one["headsign"] = "mvkzrt:A", "mvkzrt:SP282", "Avas kilátó"
+    other["trip"]["gtfsId"], other["stop"]["gtfsId"], other["headsign"] = "mvkzrt:B", "mvkzrt:SP283", "Bodótető"
+    doc = {"data": {"o0": {"stoptimesWithoutPatterns": [one]}, "o1": {"stoptimesWithoutPatterns": [other]}}}
+    rows = pb.parse_board(doc, case["ids"][0], ()).rows
+    assert [(r["trip_id"], r["headsign"]) for r in rows] == [("mvkzrt:A", "Avas kilátó"), ("mvkzrt:B", "Bodótető")]
+
+
 def test_an_answer_of_the_wrong_shape_is_a_value_error() -> None:
     with pytest.raises(ValueError):
         pb.parse_board({"data": {"o0": []}}, ("x:1",), ())
