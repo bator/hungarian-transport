@@ -326,6 +326,48 @@ async def test_sensor_keeps_the_rows_of_a_failed_stop_area(hass, freezer, board)
     await refresh(departure.STALE_FOR)
     assert state_minutes() == [41]
 
+    # B's trip calls at A too and is known of A alone. Then A is down and B
+    # answers: the trip is at its earlier call there.
+    board["answers"] = [{"feed": "volan", "departures": [_row(38, area="A", **both)], "partial": ["B"]}]
+    await refresh(61)
+    assert state_minutes() == [38, 41]
+    board["answers"] = [{"feed": "volan", "departures": [_row(34, area="B", **both)], "partial": ["A"]}]
+    await refresh(61)
+    assert state_minutes() == [34]
+
+
+@needs_subentries
+async def test_sensor_an_outage_after_a_failed_stop_area(hass, freezer, board) -> None:
+    """Each row stands in for STALE_FOR from the answer it is from: a failed
+    area's do not outlive that, and the other's are not cut short by it."""
+    freezer.move_to(NOW)
+
+    def lines() -> list[str]:
+        return [d["line"] for d in hass.states.get(ENTITY_ID).attributes["departures"]]
+
+    async def refresh(seconds: float) -> None:
+        freezer.tick(seconds)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    a, b = _row(50, route="a", area="A"), _row(55, route="b", area="B")
+    board["answers"] = [{"feed": "volan", "departures": [a, b]}]
+    await _setup(hass, [_subentry()])
+    board["answers"] = [{"feed": "volan", "departures": [b], "partial": ["A"]}]
+    await refresh(departure.STALE_FOR - 120)
+    assert lines() == ["a", "b"]
+
+    # Everything is down: A's row is as old as the whole board, B's is new.
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_UNAVAILABLE)]
+    await refresh(61)
+    assert lines() == ["a", "b"]
+    await refresh(61)
+    assert lines() == ["b"]
+    await refresh(departure.STALE_FOR - 180)
+    assert lines() == ["b"]
+    await refresh(61)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+
 
 @needs_subentries
 async def test_sensor_without_departures_is_unknown(hass, freezer, board) -> None:

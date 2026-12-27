@@ -232,7 +232,6 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         super().__init__(hass, _LOGGER, name=f"{DOMAIN} {title(data)}", update_interval=SCAN_INTERVAL)
         self._entry = entry
         self.settings = dict(data)
-        self._good_at: float | None = None
 
     async def _async_update_data(self) -> list[dict[str, Any]]:
         feed = str(self.settings.get(CONF_FEED) or "")
@@ -249,21 +248,25 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         start_reauth_if_rejected(self.hass, self._entry, feed, board, answer)
         error = answer.get("error")
         now = time.time()
-        known = self.data and self._good_at is not None and now - self._good_at < STALE_FOR
+        # Each row has the time of the answer it is from ("read"): those of a
+        # failed stop area get older while the other areas' are renewed.
+        known = [row for row in self.data or () if now - row["read"] < STALE_FOR]
         if not error:
-            rows = list(answer.get("departures") or [])
+            rows = [{**row, "read": now} for row in answer.get("departures") or []]
             failed = answer.get("partial")
-            if not failed or not known:
-                self._good_at = now
+            if not failed:
                 return rows
             # Some of BKK's stop areas failed: the rows known of those stand
-            # in, for as long as a whole board's do.
-            kept = [dict(row) for row in upcoming(self.data, now) if row.get("area") in failed]
-            trips = {row.get("trip_id") for row in kept}
-            return upcoming([*kept, *(row for row in rows if row.get("trip_id") not in trips)], now)
+            # in. A trip that calls at two areas shows at its first call still
+            # to come, as on a whole board (bkk_departure.board_rows).
+            kept = [row for row in known if row.get("area") in failed]
+            first: dict[Any, dict[str, Any]] = {}
+            for row in upcoming([*kept, *rows], now):
+                first.setdefault(row.get("trip_id"), dict(row))
+            return list(first.values())
         if error in PASSING_ERRORS and known:
             # A busy or failing planner: the rows already known stand in.
-            return [dict(row) for row in upcoming(self.data, now)]
+            return [dict(row) for row in upcoming(known, now)]
         raise UpdateFailed(f"{error}: {answer.get('detail') or ''}".rstrip(": "))
 
 
