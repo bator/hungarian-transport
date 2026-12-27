@@ -13,8 +13,23 @@ import { BkkLib, register } from '../lib/core.js';
 const MAX_ROW_ALERTS = 4;
 const MAX_TEXT = 600;
 
+/* Some feeds write HTML (BKK's descriptions, by way of Transitous): its
+   text. A block's tag parts words, an inline one does not; the entities
+   come after the tags, so an escaped "<" stays a character. */
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…' };
+const MARKS = { acute: '\u0301', uml: '\u0308' };
+const plain = (s) => String(s == null ? '' : s)
+  .replace(/<\/?(?:p|br|div|li|ul|ol|h[1-6]|t[dhr]|table)\b[^<>]*>/gi, ' ')
+  .replace(/<\/?[a-z][^<>]*>/gi, '')
+  .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z])(acute|uml)|([a-z]+));/gi, (all, dec, hex, letter, mark, name) => {
+    if (letter) return (letter + MARKS[mark.toLowerCase()]).normalize('NFC');
+    if (name) return ENTITIES[name.toLowerCase()] || all;
+    const code = dec ? Number(dec) : parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
+
 const clip = (s) => {
-  const text = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const text = plain(s).replace(/\s+/g, ' ').trim();
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
 };
 
