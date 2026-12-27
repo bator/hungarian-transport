@@ -1,4 +1,5 @@
 import './alerts.js';
+import { tzDow, tzParts } from '../config.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* GTFS-Realtime delays and vehicle positions from the integration's
@@ -18,10 +19,18 @@ const RT_KEY_MAX = 96;
 const RT_TRIP_ID_MAX = 128;
 const RT_ROUTE_MAX = 32;
 const RT_START_MAX = 2880;
+const RT_SCHED_MAX = 4102444800;
 const RT_STOP_ID_MAX = 64;
+/* Minutes after midnight until which a train leaving today may be last
+   night's run. */
+const RT_NIGHT_END_MIN = 6 * 60;
 /* Stops before the boarding stop sent along: a stop without an update of
    its own takes the nearest earlier one's delay. */
 const RT_STOPS_BEFORE = 20;
+/* City feeds whose stop ids are not the index's (SP375 for 638590): the
+   integration finds a trip there by its line and first minute alone, and
+   cannot tell the trips of both ends at one minute apart by the stops. */
+const RT_FOREIGN_STOPS = new Set(['miskolc']);
 /* Cards on one dashboard asking about the same feed and trips within this
    long share one call; a card polls every 15–45 s. */
 const RT_CACHE_MS = 25000;
@@ -92,6 +101,26 @@ register({
     BkkLib._rtKnown.set(key, { delay, at: nowMs == null ? Date.now() : nowMs });
     while (BkkLib._rtKnown.size > 500) BkkLib._rtKnown.delete(BkkLib._rtKnown.keys().next().value);
   },
+  /* The index's trips by line and first minute of the day, per index. */
+  _rtStarts: new WeakMap(),
+  /* Another trip of the operator's line starts at t's minute on ymd and
+     does not call at t's boarding stop: the line's other end. */
+  rtSharedStart(feed, idx, t, oidx, ymd) {
+    const keyOf = (x) => x[1] + '|' + (Number((x[3] || [])[0]) % 1440);
+    let starts = BkkLib._rtStarts.get(idx);
+    if (!starts) {
+      starts = new Map();
+      (idx.t || []).forEach((x) => {
+        const list = starts.get(keyOf(x));
+        if (list) list.push(x);
+        else starts.set(keyOf(x), [x]);
+      });
+      BkkLib._rtStarts.set(idx, starts);
+    }
+    const mine = (x) => String((idx.stops[(x[2] || [])[0]] || {}).id || '').indexOf(feed + ':') === 0;
+    return (starts.get(keyOf(t)) || []).some((x) => x !== t && mine(x) && !x[2].includes(t[2][oidx])
+      && BkkLib.volanServiceOk(idx, x[0], ymd, tzDow(ymd)));
+  },
   /* The trip a GTFS departure row is, as gtfsDepartures saw it in the index:
      the index's trip_id (trip element 6, when the index has it), its route
      and first time, and its stops up to the alighting stop, without the
@@ -124,6 +153,8 @@ register({
       stops,
       from: oidx - lo,
     };
+    /* Without the start neither trip is taken for the other. */
+    if (RT_FOREIGN_STOPS.has(feed) && BkkLib.rtSharedStart(feed, idx, t, oidx, out.date)) out.start = null;
     if (repeat.length) out.repeat = repeat;
     if (typeof t[6] === 'string' && t[6]) out.trip = t[6];
     if (hi === didx && didx >= 0) out.to = didx - lo;
@@ -155,6 +186,19 @@ register({
     const num = String(BkkLib.rowTrainNumber(row) || '').replace(/^0+/, '');
     if (!/^\d{1,6}$/.test(num)) return null;
     const req = { key: ('t:' + num + ':' + String(row.tripId)).slice(0, RT_KEY_MAX), train: num };
+    /* Which day's run of the number: the planner's rows name their service
+       date. Another source's train is today's run, which the integration
+       takes first without a word; one leaving on another day (a board past
+       midnight, or a night train of yesterday running late) says when, and
+       so does one leaving in the small hours: it may be last night's run,
+       while the next night's already has a prediction or is cancelled. */
+    const day = /^mavplusz:.*:(\d{8})$/.exec(String(row.tripId));
+    const sched = Math.round(Number(row.sched || row.dep || 0));
+    if (day) req.date = day[1];
+    else if (sched > 0 && sched <= RT_SCHED_MAX) {
+      const at = tzParts(new Date(sched * 1000));
+      if (at.mins < RT_NIGHT_END_MIN || at.ymd !== tzParts(new Date()).ymd) req.sched = sched;
+    }
     const from = BkkLib.elviraStationCode(ctx.stopId);
     const to = BkkLib.elviraStationCode(ctx.destStopId);
     if (from) {
@@ -176,6 +220,18 @@ register({
     if (payload.partial === true) out.partial = true;
     return out;
   },
+  /* The service call. An integration updated on disk and not restarted yet
+     refuses the whole call for a field its schema does not know (sched):
+     the trips are then asked without it, as the card before did. */
+  async _rtCall(hass, feed, trips) {
+    const ask = (list) => BkkLib.callServiceResponse(hass, 'hungarian_transport', 'realtime', { feed, trips: list });
+    try {
+      return await ask(trips);
+    } catch (err) {
+      if (!/extra keys not allowed.*\bsched\b/.test(String((err && err.message) || err))) throw err;
+      return ask(trips.map(({ sched, ...rest }) => rest));
+    }
+  },
   /* One service call per feed and set of trips, shared by the cards that
      ask the same within RT_CACHE_MS. Null when the call failed. */
   async realtimeFetch(hass, feed, trips) {
@@ -191,7 +247,7 @@ register({
     if (running) return running;
     const run = (async () => {
       try {
-        const res = await BkkLib.callServiceResponse(hass, 'hungarian_transport', 'realtime', { feed, trips });
+        const res = await BkkLib._rtCall(hass, feed, trips);
         st.warned = false;
         st.fails = 0;
         st.lastFailAt = 0;
@@ -314,7 +370,12 @@ register({
     const now = nowSec == null ? Math.floor(Date.now() / 1000) : nowSec;
     /* No live word on the trip, only the alerts about it, its route or the
        stops: the row keeps its flags and times. */
-    if (hit.alerts_only === true) {
+    const sched = Number(row.sched || row.dep || 0);
+    const at = Number(hit.time);
+    /* A time no delay explains, either way: another day's run of the train,
+       whose delay, vehicle and cancellation are not this row's either. */
+    const otherRun = hit.time != null && at > 0 && !hit.approx && sched > 0 && Math.abs(at - sched) > RT_LATE_MAX_S;
+    if (hit.alerts_only === true || otherRun) {
       return BkkLib._rtSetAlerts(row, hit.alerts, now);
     }
     /* Whatever live data the row has (FUTÁR, ELVIRA, the planner board),
@@ -336,8 +397,6 @@ register({
     }
     const delay = Number(hit.delay);
     const hasDelay = hit.delay != null && Number.isFinite(delay);
-    const sched = Number(row.sched || row.dep || 0);
-    const at = Number(hit.time);
     /* The predicted time alone (a feed without delays) is enough when it is
        a plausible distance from the timetable's. */
     const hasTime = hit.time != null && Number.isFinite(at) && at > 0 && !hit.approx

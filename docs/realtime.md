@@ -137,8 +137,10 @@ and GYSEV's own) are read this way:
   but cannot be asked by number. So a train request is first resolved with
   the same static MÁV and GYSEV GTFS the feeds are matched with (see
   [Train number](#how-trips-are-matched) below): every trip id of the
-  number, per source, is asked for today and for yesterday (Budapest), the
-  two runs a train row without a date can mean, but for the trips that
+  number, per source, is asked for the row's `date` when it has one, else
+  for today and for yesterday (Budapest), the two runs a train row without
+  a date can mean (for the day of its `sched` and the day before when it
+  has that, see [The action](#the-action)), but for the trips that
   zip's calendar (`calendar.txt`, `calendar_dates.txt`) does not run that
   day. The planner lists a trip's scheduled calls on any day, run or not
   (`1:36777783` on 2030-01-05: 10 calls), so only the calendar tells a
@@ -153,15 +155,19 @@ and GYSEV's own) are read this way:
   `UPDATED`, and `1:36391307`, `MODIFIED`, on 2026-11-18, the same calls
   and delays): the one with the vehicle answers, else the first by trip
   id. Ones that differ there are not answered. Both `UPDATED` and
-  `MODIFIED` trips carry the delays. Last night's run is
-  used only until 15 minutes after its last call: the planner keeps a
-  finished run's realtime data for hours (runs that left Budapest-Keleti
-  four hours earlier still had it, checked 2026-11-18), which would
-  otherwise answer for a train whose run today has not started. A train
+  `MODIFIED` trips carry the delays. A run no date
+  names is used only until 15 minutes after its last call: the planner
+  keeps a finished run's realtime data for hours (runs that left
+  Budapest-Keleti four hours earlier still had it, checked 2026-11-18),
+  and last night's would otherwise answer for a train whose run today has
+  not started, this morning's for tomorrow's train on a board past
+  midnight. With a `sched`, a run whose first and last call leave no room
+  for it (the delay of a run on its way, up to 6 hours, allowed for) is
+  not used either. A train
   is answered from the planner when it answered every one of those trips
   and knew one, or answered today's live run calling at the card's
   stations with only last night's runs missing (today's run is taken over
-  last night's anyway); a train it has no answer for, or one whose
+  last night's anyway, but for a row with a `sched`); a train it has no answer for, or one whose
   numbers the static feed could not give (its download failing with no
   copy kept), is matched on the feeds as before, which are then read for
   its source. A number the static feed lacks reads no feed: the feeds
@@ -327,7 +333,11 @@ and GYSEV's own) are read this way:
   (`1140_1446_084500_A_HP` starts at 08:45) and their `route_id` is the line
   number. The card sends the line and its trip's first time; two trips of a
   line starting at the same minute (both ends of the line) are told apart by
-  the card's stops, else neither is used. Only the positions feed names the
+  the card's stops, else neither is used. The only one in the feeds must
+  call at one of them too (the card's own may be missing), where the feed's
+  stop ids are the card's. Miskolc's are not, so there the card asks a trip
+  whose line starts at the same minute from its other end that day without
+  its start, and it keeps the timetable. Only the positions feed names the
   route, in each vehicle; the trip updates do not. The integration remembers
   the route of each trip id's pattern (`1140_1446` of
   `1140_1446_084500_A_HP`) from the vehicles it has seen, and a trip update
@@ -350,9 +360,13 @@ and GYSEV's own) are read this way:
   server's static MÁV and GYSEV GTFS (`trip_short_name`, "SZ 4510"; 1.4 MB
   and 0.1 MB, refreshed every 12 hours with a conditional request) and the
   station codes from the stop ids (`005501024_5` is a platform of
-  Budapest-Kelenföld, 005501024). The card sends no date for a train, so
-  only a run of today or yesterday (Budapest; a night train still on its
-  way) is matched. The zip's calendar is kept too: the planner is asked
+  Budapest-Kelenföld, 005501024). A mavplusz.hu row's train is matched by
+  its service date. The other sources' rows do not have one: only a run of
+  today or yesterday (Budapest; a night train still on its way) is matched,
+  or, for a row leaving on another day (a board past midnight), a run of
+  that day or the one before. An answer whose predicted time is more than 6
+  hours from the row's is another day's run, and the card takes its service
+  alerts only. The zip's calendar is kept too: the planner is asked
   only for the trips that run that day. A refresh that fails, or a zip
   that does not read, keeps the train numbers from before: they still match the live
   feeds. It is asked again after 15 minutes, conditionally for the copy
@@ -370,7 +384,9 @@ grow old), is not shown. A predicted time more than two days from now is
 no prediction, and a feed header's timestamp that far ahead is no
 `updated`; from the planner, a service day outside 2000-2100, a time more
 than a day before or two days after it, a delay over two days either way
-and a vehicle timestamp outside those years are no number at all. So no
+and a vehicle timestamp outside those years are no number at all. An
+alert's end past 2100 is an open one, and a vehicle status other than the
+three GTFS-Realtime has is none. So no
 answer has a number Home Assistant's JSON cannot hold (past 64 bits),
 which failed the whole action's response.
 
@@ -888,7 +904,14 @@ header timestamp is more than 15 minutes old is a stalled publisher, not live
 data: it answers as unavailable.
 
 A trip may also be asked by `route` and `start` (minutes after the service
-day's midnight, up to 2880) or by `train` (digits). A `date` is eight
+day's midnight, up to 2880) or by `train` (digits). A `train` without a
+`date` may carry `sched`, its scheduled departure at `stops[from]` as an
+epoch: the run of that day, or of the night before, is meant instead of
+today's. The card sends it for a row that does not leave today, and for one
+leaving before 6:00, which may be last night's run. An integration updated
+but not restarted yet refuses `sched`: the card then repeats the call
+without it, so such a row may get another night's run until the restart. A
+`date` is eight
 digits (YYYYMMDD); a row whose date is no calendar day (20261131) fails
 no call and is never asked of the planner, not even for today: the feeds
 match it as they can (a `train` row reads the feeds, a `trip_id` or
@@ -938,8 +961,9 @@ The requests carry no personal data: the User-Agent names the project, not
 the installation. A feed is asked for as a whole, not for the trips a card
 shows. The planner is asked for what the cards show, and nothing else:
 trip ids with their service dates (a row's own trip, the resolved trips of
-a route + start row, and every trip of a train's number for today and
-yesterday, so last night's runs too), route ids with a date for the route
+a route + start row, and every trip of a train's number for the row's
+service date, or for today and yesterday, so last night's runs too, or for
+the day the row leaves and the one before), route ids with a date for the route
 lists of route + start rows, agency ids and route ids with a date for
 the rows of an index without trip ids (route name), and route ids for the vehicles of live
 realtime-pattern trips (and while BKK FUTÁR fails, the BKK ids below).
@@ -990,7 +1014,7 @@ take about 0.3 s on a laptop.
 ## Service alerts
 
 A feed's Alert entities are kept with its trip updates (at most 500 a feed,
-200 informed entities each). The `realtime` service's answer for a trip
+200 informed entities and 400 active periods each). The `realtime` service's answer for a trip
 carries, under `alerts`, up to four alerts in force now that are about the
 trip, its route or one of the card's stops. Each informed entity is matched
 whole: one about route R at stop S is shown on R's trips at S only. An alert

@@ -2,7 +2,7 @@
    any other custom element. */
 import { JSDOM } from 'jsdom';
 import { errText, t as i18nT } from './src/i18n.js';
-import { tzShiftYmd } from './src/config.js';
+import { tzEpochSec, tzShiftYmd } from './src/config.js';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost:8123/local/hungarian-transport/',
@@ -12013,6 +12013,37 @@ const review5Planner = async (now) => {
     check('a trip without repeated stops sends no repeat', plain.repeat === undefined, JSON.stringify(plain));
   }
 
+  /* Miskolc's feed names stops by ids of its own: a trip whose line starts
+     at the same minute from its other end that day is not asked by its start,
+     which would take the other way's bus for it. */
+  {
+    const idx = {
+      stops: ['miskolc:1', 'miskolc:2', 'miskolc:3', 'miskolc:4', 'pecs:1', 'pecs:2'].map((id) => ({ id })),
+      c: [['1111100', '20261101', '20261231'], ['0000011', '20261101', '20261231']], a: [[], []], r: [[], []],
+      t: [
+        [0, '14', [0, 1], [430, 450], 3, -1, 'M1'], [0, '14', [2, 3], [430, 450], 3, -1, 'M2'],
+        [0, '14', [0, 1], [460, 480], 3, -1, 'M3'], [1, '14', [2, 3], [460, 480], 3, -1, 'M4'],
+        [0, '7', [0, 1], [430, 450], 3, -1, 'M5'], [0, '7', [4, 5], [430, 450], 3, -1, 'P1'],
+        [0, '8', [0, 1], [430, 450], 3, -1, 'M6'], [0, '8', [0, 1, 2], [430, 450, 455], 3, -1, 'M7'],
+      ],
+    };
+    const start = (feed, n, ymd) => {
+      const d = Lib.rtGtfsDescriptor(feed, idx, idx.t[n], 0, 1, ymd);
+      return Lib.rtRequest({ tripId: 'gtfs:x', rt: d }, {}).req.start;
+    };
+    const got = {
+      bothEnds: [start('miskolc', 0, '20261102'), start('miskolc', 1, '20261102')],
+      otherDaysTrip: start('miskolc', 2, '20261102'),
+      otherTown: start('miskolc', 4, '20261102'),
+      sameWay: start('miskolc', 6, '20261102'),
+      ownStopIds: start('veszprem', 0, '20261102'),
+    };
+    check('a Miskolc trip sharing its line and minute with the other end is not asked by its start, any other is',
+      JSON.stringify(got) === JSON.stringify({ bothEnds: [undefined, undefined], otherDaysTrip: 460, otherTown: 430,
+        sameWay: 430, ownStopIds: 430 }),
+      JSON.stringify(got));
+  }
+
   /* A stop the build renamed to an older id (keep_stop_ids) is sent to the
      integration by the feed's own id, which the realtime feed names. */
   {
@@ -12142,6 +12173,44 @@ const review5Planner = async (now) => {
     mavSent && mavSent.service_data.trips[0].train === '822'
       && JSON.stringify(mavSent.service_data.trips[0].stops) === '["005501024","005506189"]',
     JSON.stringify(mavSent && mavSent.service_data));
+  /* The integration takes a train without a word for today's run or last
+     night's: a row of another day says which run it is. */
+  {
+    const today = Lib.volanDay(0);
+    const noon = today.base + 12 * 3600;
+    const ctx = { mode: 'mav', stopId: 'BKK_005501024', destStopId: 'BKK_005506189' };
+    const row = (tripId, at) => ({ tripId, label: 'IC', vehicle: 'rail', rawType: 'RAIL', trainNumber: '822', sched: at, dep: at });
+    const ask = (tripId, at) => {
+      const { date, sched: when, train } = Lib.rtRequest(row(tripId, at), ctx).req;
+      return [train, date || '', when || 0];
+    };
+    const got = [ask('elvira:IC822', noon), ask('elvira:IC822', noon + 86400), ask('elvira:IC822', noon - 86400),
+      ask('mavplusz:1:36322592:20261206', noon + 86400), ask('mavplusz:1:36322592:', noon + 86400)];
+    check('a train row says its service date when it knows it, else its scheduled time when that is not today',
+      JSON.stringify(got) === JSON.stringify([['822', '', 0], ['822', '', noon + 86400], ['822', '', noon - 86400],
+        ['822', '20261206', 0], ['822', '', noon + 86400]]),
+      JSON.stringify(got));
+    /* 00:51 and 05:59 today may be last night's run, 06:00 is today's. */
+    const small = [51, 359, 360].map((m) => ask('elvira:IC822', tzEpochSec(today.ymd, m)));
+    check('a train row leaving in the small hours says its scheduled time, today too',
+      JSON.stringify(small) === JSON.stringify([['822', '', tzEpochSec(today.ymd, 51)],
+        ['822', '', tzEpochSec(today.ymd, 359)], ['822', '', 0]])
+        && ask('mavplusz:1:36322592:20261206', tzEpochSec(today.ymd, 51))[2] === 0,
+      JSON.stringify(small));
+
+    /* An older integration, or a feed, answering with another day's run. */
+    const alerts = [{ id: 'a', header: { hu: 'Vágányzár' }, description: {}, url: '', start: 0, end: 0 }];
+    const other = row('elvira:IC822', noon + 86400);
+    Lib.applyRealtimeRow(other, { delay: 120, time: noon + 120, approx: false, canceled: false, alerts,
+      vehicle: { lat: 46.5, lon: 18.4, timestamp: nowSec } }, nowSec, ctx);
+    const late = row('elvira:IC822', noon);
+    Lib.applyRealtimeRow(late, { delay: 6 * 3600, time: noon + 6 * 3600, approx: false }, nowSec, ctx);
+    check('an answer whose time is another day’s run gives the row its alerts only',
+      other.dep === other.sched && !other.rtDelay && !other.rtPos && other.lat == null && other.alerts.length === 1
+        && late.delay === 6 * 3600,
+      JSON.stringify({ other, late: late.delay }));
+    Lib._rtKnown.clear();
+  }
   check('FUTÁR’s live delay and position and an ELVIRA delay are not replaced; a train without a position gets one',
     futar.delay === 60 && futar.lat === 47.4 && elvira.delay === 300 && elvira.lat === 46.5,
     JSON.stringify({ futar: [futar.delay, futar.lat], elvira: [elvira.delay, elvira.lat] }));
@@ -12246,6 +12315,50 @@ const review5Planner = async (now) => {
   }
   check('a realtime feed that keeps rejecting is paused after three polls and warned about once, while another feed answers',
     asked.b === 3 && asked.a === 10 && warned === 1, JSON.stringify({ asked, warned }));
+}
+
+/* An integration updated on disk but not restarted yet refuses the whole
+   call for a sched its schema does not know (voluptuous' words, over the
+   websocket): the other rows of the call keep their live data. */
+{
+  const asked = [];
+  let refuse = "extra keys not allowed @ data['trips'][1]['sched']. Got 1795045860";
+  const hass = { services: { hungarian_transport: { realtime: {} } }, connection: { sendMessagePromise: async (msg) => {
+    const { trips } = msg.service_data;
+    asked.push(trips);
+    if (refuse && (refuse === 'down' || trips.some((t) => 'sched' in t))) throw { code: 'invalid_format', message: refuse };
+    return { response: { feed: 'mav', trips: { b: { delay: 60 } } } };
+  } } };
+  const trips = [{ key: 'a', train: '822', date: '20261206' }, { key: 'b', train: '3311', sched: 1795045860 }];
+  const keepWarn = console.warn;
+  let warned = 0;
+  console.warn = () => { warned += 1; };
+  const fetchNow = () => {
+    Lib._rtCache.clear();
+    return Lib.realtimeFetch(hass, 'mav', trips);
+  };
+  Lib._rtFeeds.clear();
+  try {
+    const old = await fetchNow();
+    check('an integration that does not know sched yet is asked without it, and that is no failure',
+      asked.length === 2 && asked[0][1].sched === 1795045860
+        && JSON.stringify(asked[1]) === JSON.stringify([trips[0], { key: 'b', train: '3311' }])
+        && old && old.trips.b.delay === 60 && warned === 0 && Lib._rtFeed('mav').fails === 0,
+      JSON.stringify({ asked, old, warned }));
+    asked.length = 0;
+    refuse = '';
+    await fetchNow();
+    const restarted = asked.length === 1 && asked[0][1].sched === 1795045860;
+    asked.length = 0;
+    refuse = 'down';
+    const down = await fetchNow();
+    check('once restarted it is asked with sched again, and a call failing otherwise is not repeated',
+      restarted && down === null && asked.length === 1 && warned === 1, JSON.stringify({ restarted, asked, warned }));
+  } finally {
+    console.warn = keepWarn;
+    Lib._rtFeeds.clear();
+    Lib._rtCache.clear();
+  }
 }
 
 /* Transitous in an outage (transitous.js): an empty card's fill polls it

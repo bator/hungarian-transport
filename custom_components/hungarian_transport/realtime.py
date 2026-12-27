@@ -85,10 +85,13 @@ MAX_STOP_UPDATES = 400
 # refused rather than kept.
 MAX_FEED_STOP_UPDATES = 200000
 MAX_STRING = 256
-# Service alerts: so many per feed, informed entities per alert, alerts per
-# trip in an answer, and characters of an alert's text (header, description).
+# Service alerts: so many per feed, informed entities per alert, active
+# periods per alert (one a night for over a year: an alert whose periods are
+# cut is over once the kept ones are), alerts per trip in an answer, and
+# characters of an alert's text (header, description).
 MAX_ALERTS = 500
 MAX_INFORMED = 200
+MAX_ALERT_PERIODS = 400
 MAX_TRIP_ALERTS = 4
 MAX_ALERT_TEXT = 2000
 # Upstream fetches (cache misses only) per second and the burst on top: every
@@ -120,6 +123,10 @@ MAX_POSITION_AHEAD = 5 * 60
 # number of the answer within 64 bits, which Home Assistant's JSON of the
 # whole service response (orjson) fails on otherwise.
 MAX_TIME_SKEW = 2 * 86400
+# The latest epoch an alert's period is taken to name (2100-01-01): an end
+# past it (2^64-1 for "until further notice") is an open one, a start past
+# it stays there, a period that has not begun. Within 64 bits as above.
+MAX_ALERT_EPOCH = 4102444800
 # Two trips whose predictions at a card's stops are no further apart than
 # this (seconds) are one train listed twice (_pick).
 SAME_PREDICTION = 30
@@ -158,6 +165,9 @@ RESOLVED = "_resolved"
 # The route ids a route_name request's short name was found to be on the
 # planner (_query_mavplusz): its alerts about the route are about these.
 ROUTES = "_routes"
+# And a train request's with a sched: the runs, (trip id without the prefix,
+# service date), the planner's times show to be another day's than the row's.
+OTHER_RUNS = "_other_runs"
 # A route's trip list on mavplusz.hu (for route + start) is kept this long:
 # it is the day's timetable, not live data.
 ROUTE_INTERVAL = 3 * 3600
@@ -218,6 +228,9 @@ _START_IN_TRIP_ID = re.compile(r"^[^_]+_[^_]+_(\d{2})(\d{2})(\d{2})(?:_|$)")
 # 2026-11-09, no pattern on two routes).
 _PATTERN_IN_TRIP_ID = re.compile(r"^([^_]+_[^_]+)_\d{6}(?:_|$)")
 _DIGITS = re.compile(r"\d+")
+# What a stop id begins with, up to its number: SP of Veszprém's SP1826,
+# nothing of Miskolc's 638590 (_calls_elsewhere).
+_STOP_KIND = re.compile(r"\D*")
 
 TaskFactory = Callable[[Coroutine[Any, Any, Any]], "asyncio.Future[Any]"]
 
@@ -385,14 +398,11 @@ class Alert:
                 if (not a or a <= now) and (not b or now <= b):
                     start, end = a, b
                     break
-            # Later periods that carry it on (0 = open end).
-            grew = True
-            while grew and end:
-                grew = False
-                for a, b in spans:
-                    if a <= end and (not b or b > end):
-                        end, grew = b, True
-                        break
+            # Later periods that carry it on (0 = open end), in the order
+            # they start.
+            for a, b in spans:
+                if end and a <= end and (not b or b > end):
+                    end = b
         elif self.periods:
             start = 0 if any(not a for a, _b in self.periods) else min(a for a, _b in self.periods)
             end = 0 if any(not b for _a, b in self.periods) else max(b for _a, b in self.periods)
@@ -553,7 +563,9 @@ def _vehicle_position(buf: bytes, prefix: str) -> Vehicle | None:
                 elif pnum == 5:
                     speed = _float(pval)
         elif num == 4 and wire == 0:
-            status = val
+            # INCOMING_AT, STOPPED_AT, IN_TRANSIT_TO; any other number (a
+            # varint can be past 64 bits) says nothing.
+            status = val if val in (0, 1, 2) else None
         elif num == 5 and wire == 0:
             ts = val
         elif num == 7 and wire == 2:
@@ -598,10 +610,11 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
             start = end = 0
             for pnum, pwire, pval in _fields(val):
                 if pnum == 1 and pwire == 0:
-                    start = pval
+                    start = min(pval, MAX_ALERT_EPOCH)
                 elif pnum == 2 and pwire == 0:
-                    end = pval
-            periods.append((start, end))
+                    end = pval if pval <= MAX_ALERT_EPOCH else 0
+            if len(periods) < MAX_ALERT_PERIODS:
+                periods.append((start, end))
         elif num == 5 and wire == 2:
             informed += 1
             if informed > MAX_INFORMED:
@@ -630,7 +643,7 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
     # or without a word to show is left out.
     if not (header or description) or not selectors:
         return None
-    return Alert(alert_id, header, description, url, periods[:8], tuple(selectors))
+    return Alert(alert_id, header, description, url, periods, tuple(selectors))
 
 
 def trip_alerts(
@@ -1556,18 +1569,19 @@ class RealtimeHub:
                 _LOGGER.debug("Realtime static feeds of %s not loaded within %s s", feed_id, PLANNER_TIMEOUT)
             maps = {i: task.result() for i, task in loads.items() if task not in late_maps}
         # A train without a date is today's run or last night's still on its
-        # way (_find_trip): every trip id of its number on both days, but
+        # way, or with a sched the run of that day or the night before
+        # (_run_days, _find_trip): every trip id of its number on both days, but
         # for the ones the static calendar says do not run that day. The
         # planner lists a trip's scheduled calls on any day, run or not, so
         # only the calendar tells a variant of another weekday from a run.
-        today, yesterday = _train_days(now)
+        today, yesterday = _run_days({}, now)
         train_keys: dict[tuple[int, int], list[mavplusz.TripKey]] = {}
         for i in mav_idx:
             numbers = maps.get(i) or TrainMap()
             prefix = cfg.sources[i].prefix
             for n, r in enumerate(trips):
                 ids = numbers.get(_train_number(r["train"]), ()) if r.get("train") and n not in undated else ()
-                days = (dates[n],) if r.get("date") else (today, yesterday)
+                days = (dates[n],) if r.get("date") else _run_days(r, now)
                 keys = [
                     mavplusz.TripKey(mavplusz.gtfs_id(t, prefix), d, prefix)
                     for d in days for t in ids if numbers.runs(t, d) is not False
@@ -1679,9 +1693,10 @@ class RealtimeHub:
             keys += [k for n in range(len(trips)) for k in cands.get((i, n), ())]
             keys += [k for n in range(len(trips)) for k in train_keys.get((i, n), ())]
             by_src[i] = list(dict.fromkeys(keys))
-        # Last night's runs the train rule added (no request names them):
-        # used only while still on their way (gone).
-        late = {k for ks in train_keys.values() for k in ks if k.date == yesterday} - named
+        # The runs the train rule added (no request names them): used only
+        # until they are over (gone). Of them last night's.
+        added = {k for ks in train_keys.values() for k in ks} - named
+        late = {k for k in added if k.date == yesterday}
         # What each request needs answered at once, in this order on a tie
         # (_mavplusz takes the least recently asked first): the resolved
         # trips (a card's own trip id on a route + start feed is often not
@@ -1694,10 +1709,11 @@ class RealtimeHub:
         answered = await bounded(self._mavplusz(groups, cfg.interval, deadline)) if groups else {}
 
         def gone(k: mavplusz.TripKey, res: mavplusz.TripResult | None) -> mavplusz.TripResult | None:
-            """Last night's run of a train, over for MAX_POSITION_AGE: the
-            planner keeps a finished run's realtime data for hours, which
-            would answer for the train's run today."""
-            if k in late and res is not None and res.ends is not None and res.ends + MAX_POSITION_AGE < now:
+            """A run of a train no request names, over for MAX_POSITION_AGE:
+            the planner keeps a finished run's realtime data for hours, and
+            last night's would answer for the train's run today, today's
+            for tomorrow's on a board past midnight."""
+            if k in added and res is not None and res.ends is not None and res.ends + MAX_POSITION_AGE < now:
                 return mavplusz.TripResult(None, None, res.ends)
             return res
 
@@ -1732,12 +1748,28 @@ class RealtimeHub:
                 return True
             # Or only last night's runs missing while today's calls at the
             # card's stops live: _find_trip takes a trip's run today over
-            # its run last night, so these could not change the answer.
+            # its run last night, so these could not change the answer (but
+            # for a row with a sched, which may be last night's).
             stops = trips[n].get("stops") or []
-            return all(k in late for k in missing) and any(
+            return not trips[n].get("sched") and all(k in late for k in missing) and any(
                 k.date == today and k in got and got[k][1] is not None and _has_stop(got[k][1].trip_update, stops)
                 for k in keys
             )
+
+        def other_runs(n: int) -> frozenset[tuple[str, str]]:
+            """The runs of trips[n]'s train that cannot be at its stop at
+            its sched: it is not between the run's first and last call,
+            the delay of a run on its way allowed for. A canceled run has
+            its times too (TripResult), its trip update none."""
+            sched, out = trips[n]["sched"], set()
+            for i in mav_idx:
+                for k in train_keys.get((i, n), ()):
+                    res = (answered or {}).get(k, (None, None))[1]
+                    if res is None or res.starts is None or res.ends is None:
+                        continue
+                    if not res.starts - MAX_DELAY <= sched <= res.ends - MIN_DELAY:
+                        out.add((_strip(k.gtfs_id, k.prefix), k.date))
+            return frozenset(out)
 
         def needs_feeds(i: int, n: int) -> bool:
             """trips[n] is matched on source i's feeds: a trip id with no
@@ -1820,6 +1852,8 @@ class RealtimeHub:
                     RESOLVED: [k.gtfs_id for i in mav_idx for k in cands.get((i, n), ())],
                     ROUTES: [rk.gtfs_id for i in mav_idx for rk in name_routes.get((i, n), ())],
                 }
+            if req.get("train") and req.get("sched") and not req.get("date"):
+                req = {**req, OTHER_RUNS: other_runs(n)}
             hit = _answer(cfg, loaded, req, now, strict=strict)
             if hit is not None:
                 out[req["key"]] = hit
@@ -2461,10 +2495,11 @@ def _train_number(train: str) -> str:
     return train.lstrip("0") or train
 
 
-def _train_days(now: float) -> tuple[str, str]:
-    """(today, yesterday) in Budapest, YYYYMMDD: the runs a train request
-    without a date can mean."""
-    day = datetime.fromtimestamp(now, mavplusz.BUDAPEST).date()
+def _run_days(req: dict[str, Any], now: float) -> tuple[str, str]:
+    """(day, the one before) in Budapest, YYYYMMDD: the runs a train request
+    without a date can mean, the later first. The day is that of the row's
+    scheduled departure (sched) when the request says it, else today."""
+    day = datetime.fromtimestamp(req.get("sched") or now, mavplusz.BUDAPEST).date()
     return day.strftime("%Y%m%d"), (day - timedelta(days=1)).strftime("%Y%m%d")
 
 
@@ -2546,6 +2581,17 @@ def _has_stop(tu: TripUpdate | None, stops: list[str]) -> bool:
     if tu is None or not stops:
         return False
     return any(_stop_hit(u.stop_id, s) for u in tu.stops for s in stops)
+
+
+def _calls_elsewhere(tu: TripUpdate | None, stops: list[str]) -> bool:
+    """The trip calls at none of the card's stops, though its update names
+    stops the card's way (SP1826): it is another trip, the one from the
+    line's other end at that minute. A feed with stop ids of its own
+    (Miskolc: SP375 for the card's 638590) or no calls cannot tell."""
+    if tu is None or not stops or _has_stop(tu, stops):
+        return False
+    kinds = {_STOP_KIND.match(s).group() for s in stops}
+    return any(u.stop_id and _STOP_KIND.match(u.stop_id).group() in kinds for u in tu.stops)
 
 
 def _runs_card_stops(tu: TripUpdate | None, req: dict[str, Any]) -> bool:
@@ -2663,19 +2709,25 @@ def _find_trip(cfg: FeedConfig, loaded, req: dict[str, Any], now: float, strict:
                 if rid == route and sm is not None and sm % 1440 == start:
                     cands.append((tid, t, v))
         hit = _pick(sorted(cands, key=lambda c: c[0]), stops, strict, req)
-        if hit:
+        # The only one in the feeds may still be the other way's (the
+        # planner not asked, or down: nothing says there are two).
+        if hit and not _calls_elsewhere(hit[1], stops):
             return hit
     if "train" in cfg.match and req.get("train"):
         number = _train_number(req["train"])
-        # The cards send no date for a train: today's run, or last night's
-        # still on its way, never another day's of the same trip id.
-        days = (wanted_date,) if wanted_date else _train_days(now)
+        # Without a date: today's run, or last night's still on its way (of
+        # the day the row's sched is on, when it has one), never another
+        # day's of the same trip id.
+        days = (wanted_date,) if wanted_date else _run_days(req, now)
+        others = req.get(OTHER_RUNS) or ()
         cands = []
         for _src, tu, vp, trains in loaded:
             for tid in (trains or {}).get(number, ()):
                 # One day's run from both feeds: today's update and last
                 # night's vehicle are two trains.
                 for d in days:
+                    if (tid, d) in others:
+                        continue
                     t = tu.trip_update(tid, d) if tu else None
                     v = vp.vehicle(tid, d) if vp else None
                     if t or v:
