@@ -6,12 +6,13 @@ import json
 import os
 import random
 import zipfile
+import zlib
 from datetime import date
 from pathlib import Path
 
 import pytest
 
-from custom_components.hungarian_transport import gtfs_feed, mav_index, served_index
+from custom_components.hungarian_transport import gtfs_feed, mav, mav_daily, mav_index, served_index
 
 FEED = "20261101.M2ChangeID"
 STATIONS = [["Székesfehérvár", 4718361, 1842472], ["Budapest-Kelenföld", 4746432, 1902063]]
@@ -227,3 +228,35 @@ def test_source_info(tmp_path: Path) -> None:
     src.write_bytes(b"not a zip")
     assert served_index.source_info(src) == served_index.FeedInfo()
     assert served_index.source_info(tmp_path / "missing.zip") == served_index.FeedInfo()
+
+
+def _damaged_feed(src: Path, damage: str) -> None:
+    """A feed whose members list, but whose feed_info.txt does not read."""
+    with zipfile.ZipFile(src, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("feed_info.txt", "feed_version\n20261101.M2ChangeID\n")
+    raw = bytearray(src.read_bytes())
+    central = raw.index(b"PK\x01\x02")
+    if damage == "encrypted":
+        raw[6] |= 1
+        raw[central + 8] |= 1
+    elif damage == "deflate64":
+        raw[8] = raw[central + 10] = 9
+    else:
+        # The first block of the stream gets a type deflate does not have.
+        raw[30 + len("feed_info.txt")] |= 0b110
+    src.write_bytes(raw)
+
+
+@pytest.mark.parametrize("damage", ["encrypted", "deflate64", "stream"])
+def test_source_info_of_a_zip_that_does_not_unpack(tmp_path: Path, damage) -> None:
+    """Undated, not an exception: the build of the feed then fails and says
+    so, and the daily index is not held back."""
+    src = tmp_path / "mav-gtfs.zip"
+    _damaged_feed(src, damage)
+    with zipfile.ZipFile(src) as z, pytest.raises((RuntimeError, zlib.error)):
+        z.read("feed_info.txt")
+    assert served_index.source_info(src) == served_index.FeedInfo()
+    out = tmp_path / "mav-index.json.gz"
+    _index(out, "20261001.M2ChangeID")
+    assert mav_daily.decide(FEED, out, src, TODAY) == mav_daily._INSTALL
+    assert mav._startup_decision(src, out, tmp_path / "state.json", TODAY) == mav.BUILD
