@@ -3008,6 +3008,10 @@ def _answer(
     cfg: FeedConfig, loaded, req: dict[str, Any], now: float, *, strict: bool = False
 ) -> dict[str, Any] | None:
     found = _find_trip(cfg, loaded, req, now, strict)
+    # The stops before the boarding one are sent for the delays alone: an
+    # alert about one of them is not about the ride.
+    req_stops = req.get("stops") or []
+    ride = max(0, int(req.get("from") or 0))
     if found is None:
         # No live word on the trip: still the alerts about it, its route or
         # the card's stops (a scheduled departure the feed says nothing of).
@@ -3016,7 +3020,7 @@ def _answer(
         day = None
         if not raw and "train" in cfg.match and req.get("train"):
             tids, day = _train_run(loaded, req, now)
-        alerts = trip_alerts(loaded, tids, _request_routes(cfg, loaded, req), req.get("stops") or [], now, day)
+        alerts = trip_alerts(loaded, tids, _request_routes(cfg, loaded, req), req_stops[ride:], now, day)
         if not alerts:
             return None
         # alerts_only: nothing else is known, so a card keeps what it had.
@@ -3052,7 +3056,7 @@ def _answer(
     skipped = board_rel == 1 or dest_rel == 1
     route_id = (vp.route_id if vp else "") or (tu.route_id if tu else "")
     # An alert may name a stop by the timetable's id or the feed's own.
-    alert_stops = [*(req.get("stops") or []), *stops]
+    alert_stops = [*req_stops[ride:], *stops[ride:]]
     alerts = trip_alerts(loaded, tid, route_id or _request_routes(cfg, loaded, req), alert_stops, now)
     if (
         delay is None and when is None and dest_delay is None and dest_when is None

@@ -174,6 +174,27 @@ def test_a_trip_without_live_data_still_gets_its_stops_alerts() -> None:
     assert _answer(_cfg("trip"), loaded, trip_id="hkir_NOPE", stops=["hkir_1"]) is None
 
 
+def test_alerts_of_stops_passed_before_boarding_are_not_the_rows() -> None:
+    """The card names up to 20 stops before its own, for the delays: four
+    closures there also took the place of the boarding stop's own."""
+    feed = realtime.Feed(timestamp=NOW)
+    names = ["S1", "S2", "S3", "S4", "S5", "S6"]
+    ups = [realtime.StopUpdate(s, None, 60, None, 60, None) for s in names]
+    feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "24", 0, None, ups))
+    feed.alerts = [realtime.Alert(s, {"hu": "Lezárás"}, {}, "", [], (("", "24", s),)) for s in names]
+    loaded = [(realtime.Source("tu", "vp", "", ""), feed, None, None)]
+    for trip, live in (("T1", True), ("T2", False)):
+        hit = _answer(_cfg("trip"), loaded, trip_id=trip, route="24", stops=names, **{"from": 4, "to": 5})
+        assert hit.get("alerts_only", False) is not live
+        assert [a["id"] for a in hit["alerts"]] == ["S5", "S6"], trip
+    # By the feed's own stop ids the same.
+    feed.alerts = [realtime.Alert(s, {"hu": "x"}, {}, "", [], (("", "", s),)) for s in names]
+    hit = _answer(
+        _cfg("trip"), loaded, trip_id="T1", stops=["P1", "P2", "P3"], first=1, calls=6, **{"from": 1, "to": 2}
+    )
+    assert [a["id"] for a in hit["alerts"]] == ["S3", "S4"]
+
+
 def test_a_trip_without_live_data_gets_its_routes_alerts_by_the_feeds_route_id() -> None:
     loaded = _loaded("volan-szekesfehervar", "hkir:")
     loaded[0][1].alerts.append(realtime.Alert("route", {"hu": "Terelés"}, {}, "", [], (("", "R7", ""),)))
