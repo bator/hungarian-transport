@@ -209,8 +209,16 @@ register({
     needIndexes(ix);
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
+    const now = Date.now();
+    const at = Number(opts.time) || now;
+    /* An arrive-by search goes back in time until it has enough
+       itineraries: those that have left by now are no answer to a moment
+       still ahead, and with no other one the next source is asked. A time
+       already past lists what ran then. */
+    const ahead = (found) => (opts.arriveBy && at > now
+      ? found.filter((j) => !j.startMs || j.startMs >= now - 60000) : found);
     const motis = await BkkLib.transitousJourneysResult(origin, dest, opts);
-    let list = motis.list;
+    let list = ahead(motis.list);
     let failed = motis.failed;
     let answered = motis.answered;
     if (!list.length) {
@@ -218,7 +226,7 @@ register({
         const data = await BkkLib.futarPlanTrip(apiKey, origin, dest,
           Object.assign({ numItineraries: '6' }, BkkLib.futarPlanTime(opts)));
         if (data) {
-          list = BkkLib.journeysFromPlan(data).filter((j) => j.legs.some((leg) => !leg.walk));
+          list = ahead(BkkLib.journeysFromPlan(data).filter((j) => j.legs.some((leg) => !leg.walk)));
           answered = true;
         }
       } catch (_e) {
@@ -236,12 +244,6 @@ register({
     if (!list.length && (asked.railFailed || (failed && !answered))) throw new Error('route search unavailable');
     list.forEach((j) => BkkLib.nameJourneyEnds(j, origin, dest));
     list = BkkLib.dropDominatedJourneys(list);
-    const now = Date.now();
-    const at = Number(opts.time) || now;
-    /* An arrive-by search goes back in time until it has enough
-       itineraries: those that have left by now are no answer to a moment
-       still ahead. A time already past lists what ran then. */
-    if (opts.arriveBy && at > now) list = list.filter((j) => !j.startMs || j.startMs >= now - 60000);
     const key = opts.arriveBy ? 'endMs' : 'startMs';
     list.sort((a, b) => (a[key] || at) - (b[key] || at));
     if (opts.arriveBy) {

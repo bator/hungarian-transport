@@ -12676,7 +12676,7 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
      (Transitous): the ones that have left are not listed for a moment still
      ahead, and nothing else means no route. A past moment lists them. */
   const keepBy = { transitousJourneysResult: Lib.transitousJourneysResult, withGtfsCoords: Lib.withGtfsCoords,
-    timedCityRailJourney: Lib.timedCityRailJourney };
+    timedCityRailJourney: Lib.timedCityRailJourney, futarPlanTrip: Lib.futarPlanTrip, journeysFromPlan: Lib.journeysFromPlan };
   let leaving = [[7, 30, 9, 40], [8, 16, 9, 50], [8, 17, 9, 55], [6, 0, 8, 0], [8, 40, 10, 0]];
   const by = {};
   Lib.withGtfsCoords = async (_ix, stops) => stops;
@@ -12691,13 +12691,24 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     by.depart = await starts({ time: at5(6, 0) });
     leaving = leaving.slice(0, 2);
     by.none = await starts({ time: at5(10, 0), arriveBy: true });
+    /* The next sources are asked for one to catch: the city ride and the
+       train, before it FUTÁR (whose own that has left is none either). */
+    const ride = (h, m, h2, m2) => ({ startMs: at5(h, m), endMs: at5(h2, m2), transfers: 0, legs: [{ walk: false, label: 'X' }] });
+    Lib.timedCityRailJourney = async () => ride(8, 45, 9, 58);
+    by.next = await starts({ time: at5(10, 0), arriveBy: true });
+    Lib.futarPlanTrip = async () => ({});
+    Lib.journeysFromPlan = () => [ride(8, 10, 9, 30)];
+    by.futarLeft = await starts({ time: at5(10, 0), arriveBy: true });
+    Lib.journeysFromPlan = () => [ride(8, 10, 9, 30), ride(8, 25, 9, 45)];
+    by.futar = await starts({ time: at5(10, 0), arriveBy: true });
   } finally {
     Date.now = realNow5;
     Object.assign(Lib, keepBy);
   }
-  check('arrive by a moment still ahead lists no itinerary that has left',
+  check('arrive by a moment still ahead lists no itinerary that has left, and asks the next source for one to catch',
     JSON.stringify(by) === JSON.stringify({ ahead: ['08:40', '08:17'],
-      past: ['08:40', '08:17', '08:16', '07:30', '06:00'], depart: ['06:00', '07:30', '08:16', '08:17', '08:40'], none: [] }),
+      past: ['08:40', '08:17', '08:16', '07:30', '06:00'], depart: ['06:00', '07:30', '08:16', '08:17', '08:40'], none: [],
+      next: ['08:45'], futarLeft: ['08:45'], futar: ['08:25'] }),
     JSON.stringify(by));
 
   /* 6. More cards raise the FUTÁR gate's limit: the waiters it now has
