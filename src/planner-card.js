@@ -1,5 +1,5 @@
 import { DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, refreshSeconds, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
-import { BKKHopCard, NARROW_ROWS_PX } from './hop-card.js';
+import { BKKHopCard, NARROW_ROWS_PX, TINY_ROWS_PX } from './hop-card.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
@@ -1192,6 +1192,13 @@ export class BKKPlannerCard extends BKKHopCard {
           background: color-mix(in srgb, var(--ht-fill) 10%, transparent);
         }
       }
+      @container ht-deps (max-width: ${TINY_ROWS_PX}px) {
+        ha-card.is-planner table { font-size: 13px; }
+        ha-card.is-planner tr { padding: 9px 6px; column-gap: 6px; }
+        ha-card.is-planner td:first-child, ha-card.is-planner td:last-child { padding: 0; }
+        ha-card.is-planner td.route .badge { min-width: 2.4em; padding: 3px 6px; }
+        ha-card.is-planner td.when .at { font-size: 14px; }
+      }
 
       .plan { display: flex; flex-direction: column; gap: 10px; }
       /* Scoped to .plan: a bare .route / .when also matched the departure
@@ -1339,6 +1346,19 @@ export class BKKPlannerCard extends BKKHopCard {
         .itin-time { font-size: 16px; }
         .itin-end { font-size: 14px; }
         .itin-dur { font-size: 11px; white-space: normal; line-height: 1.2; }
+      }
+      /* Half a section on a phone: the times on one line, the rides under them. */
+      @container ht-plan (max-width: 215px) {
+        .itin-cols, .itin-head { grid-template-columns: 44px 46px minmax(0, 1fr); row-gap: 4px; }
+        .itin-cols span:nth-child(2) { display: none; }
+        .itin-legs { grid-row: 2; grid-column: 1 / -1; }
+        .pjourney .itin-body { padding: 0 6px 12px; }
+        .pjourney .tl > li { grid-template-columns: 34px minmax(0, 1fr); column-gap: 7px; }
+        .pjourney .tl .tl-b { padding-left: 10px; overflow-wrap: anywhere; }
+      }
+      @container ht-plan (max-width: 130px) {
+        .itin-cols span:last-child { display: none; }
+        .itin-dur { grid-row: 3; grid-column: 1 / -1; text-align: left; }
       }
       .j-badge {
         display: inline-block; flex: 0 0 auto; border-radius: 6px; padding: 2px 7px;

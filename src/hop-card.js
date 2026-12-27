@@ -14,6 +14,10 @@ let leafletPromise = null;
    to the two-line phone layout. A 500 px desktop section column stays above it. */
 export const NARROW_ROWS_PX = 440;
 
+/* Board width of a half-width card (half a section, a two-column grid card):
+   the time columns leave the headsign no room, so it takes a line of its own. */
+export const TINY_ROWS_PX = 235;
+
 /* A sibling card's key that was not found is looked for again after a
    minute (apiKeyFromDashboard keeps a miss that long), then less often. */
 const KEY_RETRY_MS = 60 * 1000;
@@ -295,8 +299,8 @@ export class BKKHopCard extends HTMLElement {
     return Math.max(1, Math.round((44 + rows * 30) / 50));
   }
 
-  /* Sections view: a departure board needs half a 12-column row at least to
-     keep the headsign readable; its height follows the rows. */
+  /* Sections view: a departure board needs half a 12-column row at least
+     (TINY_ROWS_PX is its layout there); its height follows the rows. */
   getGridOptions() {
     return { columns: 12, min_columns: 6, rows: 'auto' };
   }
@@ -649,6 +653,20 @@ export class BKKHopCard extends HTMLElement {
         td.when { grid-area: 1 / 4 / 3 / 5; align-self: start; }
         td.in { grid-area: 1 / 5 / 3 / 6; align-self: start; }
         .sched { display: block; margin-left: 0; }
+      }
+      /* Half a section on a phone: badge, time and countdown on the first
+         line (the countdown wraps rather than leaving the card), the headsign
+         across the second, the icon, the pictograms and the map pin under it. */
+      @container ht-deps (max-width: ${TINY_ROWS_PX}px) {
+        tbody { display: block; }
+        tr { display: flex; flex-wrap: wrap; gap: 3px 8px; }
+        td.route { order: 1; }
+        td.when { order: 2; align-self: center; text-align: left; }
+        td.in { order: 3; align-self: center; margin-left: auto; }
+        td.dest { order: 4; flex: 0 0 100%; }
+        td.icon { order: 5; }
+        td.flags { order: 6; flex: 1 1 0; }
+        td.mapbtn { order: 7; }
       }
     ` + THEME_CSS;
     const card = document.createElement('ha-card');

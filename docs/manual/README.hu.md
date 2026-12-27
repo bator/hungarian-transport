@@ -730,7 +730,8 @@ indulási kártyához hasonlóan mutatja az élő késést. Ha a járat elmarad,
 ### 8.1 Telefon és keskeny oszlop
 
 Keskeny kártyán minden indulás két sorba törik, így a cél olvasható marad.
-Az időoszlopok egymás alatt maradnak.
+Az időoszlopok egymás alatt maradnak. Fél telefonszélességű kártyán a cél
+külön sort kap.
 
 ![A MÁV kártya telefonszélességben](images/hu/card-narrow.webp)
 

@@ -171,6 +171,21 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('wide headsign keeps the one-line ellipsis table cell',
     prop(wideDest, 'max-width') === '0' && prop(wideDest, 'white-space') === 'nowrap'
       && prop(wideDest, 'text-overflow') === 'ellipsis');
+  /* Half a section on a phone (a 144-230 px card): the time columns alone are
+     wider than what the badge leaves, so the row wraps onto lines of its own. */
+  const tiny = hopRules.find((r) => /^ht-deps\s*\(max-width:/.test(r.containerText || '') && r !== narrow);
+  const tinyInner = tiny ? [...tiny.cssRules] : [];
+  const order = (sel) => Number(prop(ruleFor(tinyInner, sel), 'order')) || 0;
+  check('a half-width card wraps its rows and gives the headsign a line of its own',
+    Number(/(\d+)px/.exec(tiny ? tiny.containerText : '0px')[1]) >= 206
+      && hopRules.indexOf(tiny) > hopRules.indexOf(narrow)
+      && prop(ruleFor(tinyInner, 'tr'), 'display') === 'flex' && prop(ruleFor(tinyInner, 'tr'), 'flex-wrap') === 'wrap'
+      && /100%$/.test(prop(ruleFor(tinyInner, 'td.dest'), 'flex')),
+    tiny ? tiny.cssText.slice(0, 200) : 'no second @container ht-deps rule');
+  check('a half-width card keeps every cell of a row',
+    ['td.route', 'td.when', 'td.in', 'td.dest', 'td.icon', 'td.flags', 'td.mapbtn'].map(order).join() === '1,2,3,4,5,6,7'
+      && !tinyInner.some((r) => prop(r, 'display') === 'none'),
+    tinyInner.map((r) => r.selectorText).join());
 
   /* The planner shares the board; its own picker rules must not reach the
      departure cells (a bare .route / .when once turned td.route into a grid). */
@@ -193,6 +208,12 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('planner drops its roomy cell padding on the narrow board',
     ['0', '0px'].includes(plannerCellPad),
     plannerNarrow ? plannerNarrow.cssText.slice(0, 160) : 'no matching planner @container rule');
+  const planTiny = plannerRules.filter((r) => /^ht-plan\s*\(max-width:/.test(r.containerText || ''))[1];
+  const planInner = planTiny ? [...planTiny.cssRules] : [];
+  check('a half-width planner puts the rides under the times',
+    prop(ruleFor(planInner, '.itin-legs'), 'grid-row').startsWith('2')
+      && prop(ruleFor(planInner, '.itin-cols, .itin-head'), 'grid-template-columns').split(/\s+(?![^(]*\))/).length === 3,
+    planTiny ? planTiny.cssText.slice(0, 200) : 'no second @container ht-plan rule');
   pc.remove();
 }
 

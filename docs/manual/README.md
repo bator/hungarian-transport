@@ -694,7 +694,8 @@ looks for another route.
 ### 8.1 Phones and narrow columns
 
 On a narrow card each departure takes two lines, so the headsign stays
-readable. The time columns stay aligned.
+readable. The time columns stay aligned. On a card of half a phone's width
+the headsign gets a line of its own.
 
 ![The MÁV card at phone width](images/en/card-narrow.webp)
 
