@@ -485,6 +485,19 @@ def test_mavplusz_option_says_what_goes_where(lang) -> None:
     assert ("a request already sent gets its answer", "a már elküldött megkapja a válaszát")[lang == "hu"] in text
 
 
+@pytest.mark.parametrize(("lang", "name"), [("en", "Ask mavplusz.hu"), ("hu", "mavplusz.hu használata")])
+def test_actions_name_the_mavplusz_option_as_the_form_does(lang, name) -> None:
+    """The Hungarian get_departures named the English label, planner_trip
+    a third name; none of them is in the Hungarian form."""
+    folder = Path(integration.__file__).parent / "translations"
+    strings = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))
+    label = strings["options"]["step"]["init"]["data"][CONF_MAVPLUSZ]
+    # The label without its "(MÁV's journey planner)".
+    assert " ".join(re.sub(r"\([^)]*\)", "", label).split()) == name
+    for action in ("planner_board", "planner_trip", "get_departures"):
+        assert name in strings["services"][action]["description"], action
+
+
 def _doc(*parts: str) -> str:
     """A doc of the repository, its wrapping undone."""
     text = Path(__file__).parents[1].joinpath(*parts).read_text(encoding="utf-8")
