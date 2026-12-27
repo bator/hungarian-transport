@@ -427,9 +427,9 @@ register({
      "autóbusz-állomás"): rows of two known towns, two cross streets, or
      more than a kilometre apart stay apart, and a row never takes another
      row's town. So do two stops a timetable names apart, unless they stand
-     at one spot: the board takes the picked one only (volanDestHit). `key` is the reachable-list key when there is one, so it
-     finds that destination's routes; `routeKeys` holds every merged
-     source's key. */
+     at one spot: the board takes the picked one only (volanDestHit). `key`
+     is the reachable-list key when there is one, so it finds that
+     destination's routes; `routeKeys` holds every merged source's key. */
   destHitsForQuery(dests, q, extras) {
     const f = BkkLib.fold(q || '');
     const out = [];
