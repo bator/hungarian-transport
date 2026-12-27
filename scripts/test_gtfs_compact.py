@@ -1171,6 +1171,7 @@ def main() -> int:
     failed |= untimed_stop_checks()
     failed |= call_checks()
     failed |= frequency_checks()
+    failed |= early_start_checks()
 
     return 1 if failed else 0
 
@@ -1373,6 +1374,46 @@ def call_checks() -> bool:
     failed |= not check("a frequencies.txt copy whose first call is at two stands starts at the first one",
                         [t[3] for t in copies] == [[484, 510], [514, 540]]
                         and all(t[7] == [[0, 4]] for t in copies), str(copies))
+    return failed
+
+
+def early_start_checks() -> bool:
+    """A zip valid from 4 January with one special day of full size before
+    it: the day was taken for the begin, and every day after it left empty."""
+    def feed(*services: tuple[int, str, str, str, str, str]) -> dict:
+        """(trips, weekdays, first day, last day, days added, days removed)."""
+        return {
+            "c": [[days, first, last] for _n, days, first, last, _a, _r in services],
+            "a": [a.split() for *_s, a, _r in services],
+            "r": [r.split() for *_s, r in services],
+            "t": [[sv] for sv, s in enumerate(services) for _ in range(s[0])],
+        }
+
+    old = feed((90, "1111100", "20260901", "20270630", "", ""), (40, "0000011", "20260901", "20270630", "", ""))
+    workdays = (95, "1111100", "20270104", "20271231", "", "")
+    weekend = (45, "0000011", "20270104", "20271231", "", "")
+    until_begin = ["20261228", "20261229", "20261230", "20261231", "20270101", "20270102", "20270103"]
+    failed = False
+    for trips in (2, 60, 90):
+        special = (trips, "0000000", "", "", "20261230", "")
+        got = gc.early_start([feed(workdays, weekend, special)], old, "20261228")
+        want = [d for d in until_begin if trips == 2 or d != "20261230"]
+        failed |= not check(f"a special day of {trips} trips is not the begin of the timetable after it",
+                            got == ("20270104", want), repr(got))
+        # Asked on that day: still not begun.
+        got = gc.early_start([feed(workdays, weekend, special)], old, "20261230")
+        failed |= not check(f"nor on the special day itself ({trips} trips)", got[0] == "20270104", repr(got))
+    # A timetable that begins on the workday before a holiday goes on after it.
+    began = feed((95, "1111100", "20261224", "20271231", "", "20261225"), (45, "0000011", "20261224", "20271231", "", "20261226"))
+    got = gc.early_start([began], old, "20261224")
+    failed |= not check("a holiday after the first workday of a timetable is not a day before its begin",
+                        got == ("", []), repr(got))
+    # A feed with a service of its own for each day: two workdays show it.
+    days = ["20261222", "20261223", "20261228", "20261229", "20261230", "20261231", "20270104"]
+    daily = feed(*((95, "0000000", "", "", day, "") for day in days))
+    got = gc.early_start([daily], old, "20261222")
+    failed |= not check("in a feed of a service for each day the second full workday is the begin",
+                        got == ("", []), repr(got))
     return failed
 
 

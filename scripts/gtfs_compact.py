@@ -1918,12 +1918,14 @@ def service_days(part: dict, sv: int, first: date, days: int) -> set[int]:
     return (runs - column("r")) | column("a")
 
 
-def _day_trips(parts: list[dict], first: date, days: int) -> list[int]:
-    """How many trips of parts run on each of the days days from first."""
+def _day_trips(parts: list[dict], first: date, days: int, least: int = 1) -> list[int]:
+    """How many trips of parts run on each of the days days from first: those
+    of the services that run on at least least of them."""
     out = [0] * days
     for part in parts:
         for sv, n in Counter(t[0] for t in part.get("t") or []).items():
-            for day in service_days(part, sv, first, days):
+            runs = list(service_days(part, sv, first, days))
+            for day in runs if len(runs) >= least else ():
                 out[day] += n
     return out
 
@@ -1940,10 +1942,13 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
     Saturday, Sunday): a day new hardly runs (EARLY_THIN) is before its
     begin when it did not run in full on such a day until then and does on
     a later one. Without a later one it is a cut, for the guards to judge.
-    A Saturday or Sunday is not before the begin either once new ran in full
-    on a workday: with a start_date a few days back it is the first of its
-    kind, and a holiday. (Not the other way round: a weekend service valid
-    already says nothing of the workdays.)"""
+    One full workday is a begin only when its services go on running: a
+    special day's own service, of any size, is not. In a feed with a service
+    for each day it takes a second full workday. A Saturday or Sunday is not
+    before the begin either once new ran in full on a workday: with a
+    start_date a few days back it is the first of its kind, and a holiday.
+    (Not the other way round: a weekend service valid already says nothing of
+    the workdays.)"""
     base = _date(today)
     if base is None:
         return "", []
@@ -1959,11 +1964,18 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
     since = base - timedelta(days=EARLY_PAST)
     had = _day_trips([old], since, EARLY_PAST + span)
     has = _day_trips(new, since, EARLY_PAST + span)
+    lasting = _day_trips(new, since, EARLY_PAST + span, 2)
+
+    def began(days: list[int], full: float) -> int:
+        """The first of days by which new runs in full, span for none."""
+        in_full = [m for m in days if has[EARLY_PAST + m] >= full]
+        return min([m for m in in_full if lasting[EARLY_PAST + m] >= full][:1] + in_full[1:2], default=span)
+
     # The first workday new ran in full: with EARLY_FULL of the previous
     # index's fullest one, not of a day between holidays.
     workdays = [m for m in range(-EARLY_PAST, EARLY_DAYS + 1) if kind(m) == 4]
     most = max(had[EARLY_PAST + m] for m in workdays)
-    ran = next((m for m in workdays if most and has[EARLY_PAST + m] >= most * EARLY_FULL), span)
+    ran = began(workdays, most * EARLY_FULL) if most else span
 
     early = []
     for n in range(span):
@@ -1975,7 +1987,7 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
             if has[EARLY_PAST + n] >= runs * EARLY_THIN:
                 continue
             alike = [m for m in range(-EARLY_PAST, EARLY_DAYS + 1) if kind(m) == kind(n)]
-            if (kind(n) > 4 and ran < n) or any(has[EARLY_PAST + m] >= full for m in alike if m < n) \
+            if (kind(n) > 4 and ran < n) or began([m for m in alike if m < n], full) < n \
                     or not any(has[EARLY_PAST + m] >= full for m in alike if m > n):
                 continue
         early.append(n)
