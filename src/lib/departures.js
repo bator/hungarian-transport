@@ -191,8 +191,17 @@ register({
     });
     return names;
   },
+  /* Where the rider boards: the call at the row's own pole (origin.pole),
+     of several the one nearest its time (origin.sched), as a loop trip
+     passes the stop twice. Without a pole, or one the trip does not name,
+     the first call at the stop, its area or its name. */
   originIndex(sts, stops, origin) {
     if (!origin) return 0;
+    if (origin.pole) {
+      const off = (i) => Math.abs((sts[i].departureTime || sts[i].arrivalTime || 0) - (origin.sched || 0));
+      const calls = (sts || []).map((s, i) => i).filter((i) => sts[i].stopId === origin.pole);
+      if (calls.length) return calls.reduce((best, i) => (off(i) < off(best) ? i : best));
+    }
     const oid = origin.id || origin;
     const on = origin.name || '';
     const originObj = { id: oid, name: on };
@@ -666,7 +675,6 @@ register({
     /* Each candidate's route and the pole it leaves from, for its pattern
        in the through-check. */
     const routeOfTrip = new Map();
-    const poleOfTrip = new Map();
     try {
       let poles = [];
       const poleRoutes = Array.from(selected);
@@ -798,7 +806,6 @@ register({
           if (dep && !departureStillDue(dep, now)) return;
           seenTrip.add(st.tripId);
           if (rid) routeOfTrip.set(st.tripId, rid);
-          if (st.stopId || entry.stopId) poleOfTrip.set(st.tripId, st.stopId || entry.stopId);
           const fallbackColor = mode === 'volan' ? 'F9AB13' : '4477aa';
           const fallbackText = mode === 'volan' ? '000000' : 'ffffff';
           const veh = st.vehicle || {};
@@ -807,6 +814,7 @@ register({
           candidates.push({
             tripId: st.tripId,
             source: 'futar',
+            pole: st.stopId || entry.stopId || '',
             label: rt.iconDisplayText || rt.shortName || '?',
             color: '#' + String(rt.color || fallbackColor).replace('#', ''),
             text: '#' + String(rt.textColor || fallbackText).replace('#', ''),
@@ -858,19 +866,21 @@ register({
     const headHitsDest = (row) => !!(dest && (
       BkkLib.nameEq(row.head, dest.name) || BkkLib.nameEq(row.head, dest.key)
     ));
+    /* The call the row leaves from (originIndex). */
+    const originOf = (row) => Object.assign({}, origin, { pole: row.pole, sched: row.sched });
     /* A fresh route pattern that never reaches the destination from here
        rules the trip out without its own request. */
     const ruledOut = (row) => {
       const rid = routeOfTrip.get(row.tripId);
       return !!rid && BkkLib.patternMissesDest(BkkLib._cached(cache, rid), origin, destKey,
-        row.head, row.tripId, poleOfTrip.get(row.tripId));
+        row.head, row.tripId, row.pole);
     };
     if (destKey && candidates.length) {
       /* Trips already checked on an earlier poll are answered from the
          cache, so a through trip stays in the first paint instead of
          dropping out until the slowest new trip's details arrive. */
       candidates.forEach((row) => {
-        const known = headHitsDest(row) || BkkLib.knownTripGoesTo(cache, row.tripId, origin, destKey);
+        const known = headHitsDest(row) || BkkLib.knownTripGoesTo(cache, row.tripId, originOf(row), destKey);
         if (known === true) sure.push(row);
         else if (known === undefined && !ruledOut(row)) maybe.push(row);
       });
@@ -909,7 +919,7 @@ register({
             if (picked.length >= maxRows && (open[i].dep || 0) >= (picked[maxRows - 1].dep || 0)) break;
             const chunk = open.slice(i, i + 16);
             const flags = await Promise.all(chunk.map((row) => (
-              BkkLib.tripGoesTo(apiKey, cache, row.tripId, origin, destKey).catch((err) => {
+              BkkLib.tripGoesTo(apiKey, cache, row.tripId, originOf(row), destKey).catch((err) => {
                 if (!missed || (row.dep || 0) < missed.dep) missed = { dep: row.dep || 0, err };
                 return false;
               })

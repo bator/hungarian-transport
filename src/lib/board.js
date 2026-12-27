@@ -515,7 +515,8 @@ async function runBoard(poll, src, knownElvira) {
     const needsTravel = (row) => row.travel == null && BkkLib.rowSource(row) === 'futar';
     const fillTravel = (list) => Promise.all((list || []).map(async (row) => {
       if (!needsTravel(row)) return;
-      row.travel = await src.rideTime(apiKey(), row.tripId, cfg.destKey, row.dep, origin, ctx.tripCache());
+      row.travel = await src.rideTime(apiKey(), row.tripId, cfg.destKey, row.dep,
+        Object.assign({}, origin, { pole: row.pole, sched: row.sched }), ctx.tripCache());
     }));
     /* A live delay moves its row: the first line is the next departure.
        Sorted in place, as the list on screen stays the same array. */

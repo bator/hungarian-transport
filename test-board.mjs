@@ -486,7 +486,7 @@ async function futarBoard(cfg, opts, fn) {
   const keep = { fetch: BkkLib.fetch, originPoles: BkkLib.originPoles, volanDepartures: BkkLib.volanDepartures };
   const fut = { boards: {}, trips: {}, failBoard: {}, failTrip: {}, asked: [], volan: opts.volan };
   const S = {
-    [cfg.stopId]: { id: cfg.stopId, name: cfg.stopName }, FAR: { id: 'FAR', name: 'Far' },
+    [cfg.stopId]: { id: cfg.stopId, name: cfg.stopName }, FAR: { id: 'FAR', name: opts.farName || 'Far' },
     DEST: { id: 'DEST', name: cfg.destName }, END: { id: 'END', name: 'Végállomás' },
   };
   BkkLib.originPoles = async () => ['FAR'];
@@ -570,6 +570,35 @@ test('a trip that could not be asked is not taken for one that does not go there
   await run('BRC', [2], async (fut, poll) => {
     assert.deepEqual(await poll(), ['BKK_BRC1,BKK_BRC3', '']);
   });
+});
+
+test('a trip that calls at the stop twice is asked from the call its row leaves from', async () => {
+  const at = (stopId, min) => ({ stopId, departureTime: T0 + min * 60, arrivalTime: T0 + min * 60 });
+  /* FAR is the same stop's other pole. */
+  const run = async (tag, trip, rows) => {
+    let out = null;
+    await futarBoard(FUTAR_PAIR, { farName: FUTAR_PAIR.stopName }, async (fut, poll, card) => {
+      fut.boards = rows;
+      fut.trips[`BKK_${tag}`] = trip;
+      await poll();
+      /* Twice: from the trip's details, then from the cached ones. */
+      const [got] = await poll();
+      out = got ? [got, card.board.rows[0].travel] : [got];
+    });
+    return out;
+  };
+  /* The destination is behind it by the call on the board. */
+  assert.deepEqual(await run('BUA', [at('FAR', -15), at('DEST', -5), at('BKK_BQ1', 5), at('END', 15)],
+    { BKK_BQ1: [['BKK_BUA', 5, 'Végállomás']] }), ['']);
+  /* Still ahead: the ride starts at that call, not at the earlier one. */
+  assert.deepEqual(await run('BUB', [at('FAR', -15), at('BKK_BQ1', 5), at('DEST', 15), at('END', 20)],
+    { BKK_BQ1: [['BKK_BUB', 5, 'Végállomás']] }), ['BKK_BUB', 10]);
+  /* Twice at one pole: the call at the row's own time. */
+  assert.deepEqual(await run('BUC', [at('BKK_BQ1', -30), at('DEST', -20), at('BKK_BQ1', 5), at('END', 15)],
+    { BKK_BQ1: [['BKK_BUC', 5, 'Végállomás']] }), ['']);
+  /* A pole the trip's details do not name: the stop by its area or name. */
+  assert.deepEqual(await run('BUD', [at('FAR', 5), at('DEST', 17)],
+    { BKK_BQ1: [['BKK_BUD', 5, 'Végállomás']] }), ['BKK_BUD', 12]);
 });
 
 test('the planner’s board says which source failed beside the others, except one it does without', async () => {
