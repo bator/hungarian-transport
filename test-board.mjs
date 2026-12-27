@@ -1450,19 +1450,49 @@ test('a card saved with the retired Székesfehérvár feed takes volan-szekesfeh
 
 test('a retired-feed destination saved without its stop id is found by its name', () => {
   const cfg = normalizeCardConfig(Object.assign({}, OLD_SZFV_RAIL, { destStopId: undefined }));
-  assert.equal(cfg.destStopId, '');
+  assert.equal(cfg.destStopId, 'volan-szekesfehervar:hkir_665908');
   assert.equal(cfg.destName, 'Székesfehérvár, autóbusz-állomás');
   assert.equal(cfg.destKey, 'székesfehérvár, autóbusz-állomás');
   const slash = normalizeCardConfig({ city: 'szekesfehervar', destKey: 'kassai utca / nagyszombati utca' });
   assert.equal(slash.destName, 'Székesfehérvár, Kassai utca/Nagyszombati utca');
-  /* The Volán feed spells it "lakóngyed": the saved place finds it. */
-  const typo = normalizeCardConfig({ city: 'szekesfehervar', destKey: 'tóvárosi lakónegyed',
-    destName: 'Tóvárosi lakónegyed', destLat: 47.1825, destLon: 18.4105 });
-  assert.equal(typo.destName, 'Székesfehérvár, Tóvárosi lakóngyed');
-  assert.equal(typo.destKey, 'székesfehérvár, tóvárosi lakóngyed');
+  /* The old names carry no town: a comma in one is the stop's own. */
+  const hospital = normalizeCardConfig({ city: 'szekesfehervar', destKey: 'kórház, rendelőintézet', destName: 'Kórház, Rendelőintézet' });
+  assert.equal(hospital.destName, 'Székesfehérvár, Kórház, Rendelőintézet');
+  assert.equal(hospital.destStopId, 'volan-szekesfehervar:hkir_665998');
+  /* The Volán feed spells it "lakóngyed", with or without a saved place. */
+  [{ destLat: 47.1825, destLon: 18.4105 }, {}].forEach((at) => {
+    const typo = normalizeCardConfig(Object.assign({ city: 'szekesfehervar', destKey: 'tóvárosi lakónegyed',
+      destName: 'Tóvárosi lakónegyed' }, at));
+    assert.equal(typo.destName, 'Székesfehérvár, Tóvárosi lakóngyed');
+    assert.equal(typo.destKey, 'székesfehérvár, tóvárosi lakóngyed');
+  });
+  /* Another name at the saved place: the stop there. */
+  const place = normalizeCardConfig({ city: 'szekesfehervar', destKey: 'tóváros', destName: 'Tóváros', destLat: 47.1825, destLon: 18.4105 });
+  assert.equal(place.destStopId, 'volan-szekesfehervar:hkir_666081');
   /* Nothing of that name and no place within 100 m: the destination stays. */
   const far = normalizeCardConfig({ city: 'szekesfehervar', destKey: 'sehol', destName: 'Sehol', destLat: 47.3, destLon: 18.6 });
   assert.equal(far.destName, 'Sehol');
+});
+
+test('a migrated card whose destination was saved by name goes to the railway station, not to any stop of the town', () => {
+  const cfg = normalizeCardConfig(Object.assign({}, OLD_SZFV_BUS, { destStopId: undefined, destLat: undefined, destLon: undefined }));
+  assert.equal(cfg.destName, 'Székesfehérvár, vasútállomás');
+  const st = (i, id, name, lat, lon) => ({ i, op: 0, id: 'volan-szekesfehervar:' + id, num: id.slice(5), name,
+    key: BkkLib.norm(name), fold: BkkLib.fold(name), lat, lon });
+  const stops = [
+    st(0, 'hkir_665908', 'Székesfehérvár, autóbusz-állomás', 47.18854, 18.40948),
+    st(1, 'hkir_665935', 'Székesfehérvár, Csapó utca', 47.1935, 18.4137),
+    st(2, 'hkir_666084', 'Székesfehérvár, vasútállomás', 47.18366, 18.42317),
+  ];
+  const at = BkkLib.volanDay(0).mins;
+  const idx = {
+    c: [['1111111', '20000101', '20991231']], ops: [{ i: 0, id: 'volan-szekesfehervar', name: 'Székesfehérvár' }],
+    byNum: new Map(stops.map((s) => ['0:' + s.num, s])), byKey: new Map(), byId: new Map(stops.map((s) => [s.id, s])), stops,
+    t: [[0, '44', [0, 1, 2], [at + 5, at + 7, at + 14]], [0, '12', [0, 1], [at + 6, at + 8]]],
+  };
+  const rows = BkkLib.gtfsDepartures(idx, cfg.stopId, { key: cfg.destKey, name: cfg.destName, id: cfg.destStopId }, cfg.stopName,
+    0, '#0F6FC6', '#ffffff', 'bus', 'BUS', 120);
+  assert.deepEqual(rows.map((r) => [r.label, r.travel]), [['44', 9]]);
 });
 
 test('a stop the retired-feed table does not know keeps its id; other cities are untouched', () => {
