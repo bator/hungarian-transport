@@ -1264,7 +1264,11 @@ register({
     const horizon = clampMinutesAfter(minutesAfter);
     const rowCap = maxDepartureRows(horizon);
     const rows = [];
-    /* Each row's trip and the base of its service day (_sameRun). */
+    /* Two trips of a line in one minute are two buses (the two ways round a
+       loop), unless every call of theirs is the same: one bus filed under
+       two calendars. The trips listed so far, by line and minute: the first
+       in the index stands for the bus, whatever delay either has (its row id
+       and the feed's answer are that trip's, on every poll). */
     const runs = new Map();
     const trips = idx.t || [];
     const wanted = new Set(indexes);
@@ -1333,6 +1337,11 @@ register({
           if (depMin == null || depMin < earliest || depMin > latest) continue;
           if (lastMin != null && depMin - lastMin < LOOP_GAP_MIN) continue;
           const depTs = day.base + depMin * 60;
+          const run = { t, base: day.base };
+          const slot = route + '|' + depTs;
+          const same = runs.get(slot) || [];
+          if (same.some((other) => BkkLib._sameRun(run, other))) continue;
+          runs.set(slot, same.concat(run));
           const late = knownDelay(BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i));
           if (!departureStillDue(depTs + late)) continue;
           lastMin = depMin;
@@ -1365,25 +1374,11 @@ register({
             travel,
           };
           rows.push(row);
-          runs.set(row, { t, base: day.base });
         }
       }
     }
     rows.sort((a, b) => a.dep - b.dep);
-    /* Two trips of a line in one minute are two buses (the two ways round a
-       loop), unless every call of theirs is the same: one bus filed under
-       two calendars. */
-    const uniq = [];
-    const seen = new Map();
-    rows.forEach((row) => {
-      const k = row.label + '|' + row.sched;
-      const same = seen.get(k) || [];
-      const run = runs.get(row);
-      if (same.some((other) => BkkLib._sameRun(run, other))) return;
-      seen.set(k, same.concat(run));
-      uniq.push(row);
-    });
-    return uniq.slice(0, rowCap);
+    return rows.slice(0, rowCap);
   },
   /* A timetable departure's row id: its line, service day, minute and stop,
      and its trip, as two of a line can leave in one minute (an index

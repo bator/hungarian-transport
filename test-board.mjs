@@ -1710,6 +1710,16 @@ test('two trips of one line in the same minute are two departures, one trip unde
     }));
     const joined = BkkLib.mergePlannerGtfs(planned, rows, { color: '', text: '', vehicle: 'coach', rawType: 'COACH' }, dest, 40);
     assert.deepEqual(joined.map((r) => [r.travel, r.rt.trip]), [[12, '737'], [57, '669']]);
+    /* The bus filed twice is late: its row stays that trip's, with its delay
+       (the other copy, on time by the timetable, took its place). */
+    BkkLib._rtRemember(rows[0].tripId, 420);
+    try {
+      const late = await BkkLib.departures(ix, '', 'hkir_100001', [], dest,
+        { mode: 'volan', originName: 'Székesfehérvár, autóbusz-állomás', minutesAfter: 60, deferGps: true });
+      assert.deepEqual(late.map((r) => [r.rt.trip, r.dep - r.sched]).sort(), [['669', 420], ['737', 0]]);
+    } finally {
+      BkkLib._rtKnown.clear();
+    }
   });
 });
 
