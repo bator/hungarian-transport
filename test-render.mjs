@@ -12148,6 +12148,30 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       && Array.isArray(downDepart5) && downDepart5[1] === at5(14, 10),
     JSON.stringify({ depart5, arrive5, downDepart5 }));
 
+  /* A line that runs on tomorrow's service day only (weekday buses, asked
+     on Sunday) is the next ride: the city paths look a day ahead, as the
+     ride's own time does. An extra line of today's stays the earlier one. */
+  const weekday = Object.assign({}, city5, {
+    t: [[0, 'M', [0, 1], [320, 330], 3], [0, 'M', [0, 1], [900, 910], 3], [1, 'S', [0, 1], [840, 855], 3]],
+    c: [['1111100', '20200101', '20991231'], ['0000001', '20200101', '20991231']],
+  });
+  const sunday = {};
+  IX.city = async () => weekday;
+  try {
+    for (const [name, at] of [['morning', Date.UTC(2026, 9, 18, 8)], ['afternoon', Date.UTC(2026, 9, 18, 13)], ['night', Date.UTC(2026, 9, 18, 20, 50)]]) {
+      Date.now = () => at;
+      const j = await Lib.cityRailJourney(IX, '', null, { id: 'miskolc:0', name: 'Búza tér' }, { id: '', name: 'Tiszai pályaudvar' });
+      const leg = j && j.legs[0];
+      sunday[name] = leg ? `${leg.label} ${new Date(leg.startMs).toISOString().slice(5, 16)}` : 'none';
+    }
+  } finally {
+    Date.now = realNow5;
+    IX.city = async () => city5;
+  }
+  check('a city ride that runs only tomorrow is found today',
+    JSON.stringify(sunday) === JSON.stringify({ morning: 'S 10-18T12:00', afternoon: 'M 10-19T03:20', night: 'M 10-19T03:20' }),
+    JSON.stringify(sunday));
+
   /* A city stop to a station elsewhere: Transitous has nothing and the
      trains could not be asked for. That is "try again", not "no route",
      now and for a chosen time; ELVIRA's empty answer is no route. */

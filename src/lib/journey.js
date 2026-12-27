@@ -293,11 +293,13 @@ register({
     if (!viaCity && !futar && (asked.railFailed || (asked.failed && !asked.answered))) throw new Error('route search unavailable');
     return viaCity || futar;
   },
-  /* One operator's ride and walk edges for a service day: the fastest
-     ride between any two stops of a trip (up to 150 minutes), with every
-     route that serves the pair, and walks between same-named stops no
-     further apart than one stop's poles (stopsTooFar). Built
-     once per day, not per question. Yesterday's rides after midnight are
+  /* One operator's ride and walk edges for a service day and the next: the
+     fastest ride between any two stops of a trip (up to 150 minutes), with
+     every route that serves the pair (the ride is timed on the day it runs,
+     so a line that runs tomorrow only is found by today's last search, as
+     nextCityRide looks), and walks between same-named stops no further
+     apart than one stop's poles (stopsTooFar). Built once per day, not per
+     question. Yesterday's rides after midnight are
      night edges of their own (`nightAt`, up to `nightUntil` in yesterday's
      minutes): tonight's 24:xx trips, timed by nextCityRide like any. */
   _cityHubGraphs: new WeakMap(),
@@ -314,6 +316,8 @@ register({
     const dow = tzDow(ymd);
     const yday = tzShiftYmd(ymd, -1);
     const ydow = tzDow(yday);
+    const tomorrow = tzShiftYmd(ymd, 1);
+    const tdow = tzDow(tomorrow);
     const ride = new Map();
     const night = new Map();
     let nightUntil = -1;
@@ -352,7 +356,9 @@ register({
       if (ps.length < 2) continue;
       const first = stops[ps[0]];
       if (!first || first.op !== op) continue;
-      if (BkkLib.volanServiceOk(idx, t[0], ymd, dow)) addPairs(ride, t, -Infinity);
+      if (BkkLib.volanServiceOk(idx, t[0], ymd, dow) || BkkLib.volanServiceOk(idx, t[0], tomorrow, tdow)) {
+        addPairs(ride, t, -Infinity);
+      }
       const last = ms[ps.length - 1];
       if (last > 24 * 60 && BkkLib.volanServiceOk(idx, t[0], yday, ydow)) {
         addPairs(night, t, 24 * 60);
