@@ -4628,11 +4628,12 @@ const waitForPoll = async (hop, ms) => {
   };
   const settle = () => new Promise((res) => setTimeout(res, 20));
   let stations = [];
+  let calls = 0;
   const hass = {
     language: 'en',
     states: {},
     services: { hungarian_transport: { bubi_stations: {} } },
-    connection: { sendMessagePromise: async () => ({ response: { stations: structuredClone(stations) } }) },
+    connection: { sendMessagePromise: async () => { calls += 1; return { response: { stations: structuredClone(stations) } }; } },
   };
   const bubiCard = async (config, attach = true) => {
     const c = document.createElement('hungarian-transport-bubi-card');
@@ -4659,6 +4660,15 @@ const waitForPoll = async (hop, ms) => {
   const pop = counted.shadowRoot.querySelector('.bubi-pop');
   check('Bubi popup: unknown docks are a dash', !!pop && pop.textContent.includes('– free docks'), pop && pop.textContent);
   counted.remove();
+
+  calls = 0;
+  const unseen = await bubiCard({ show_map: false }, false);
+  check('a Bubi card not attached asks nothing', calls === 0 && !unseen._timer, JSON.stringify({ calls, timer: !!unseen._timer }));
+  document.body.appendChild(unseen);
+  await settle();
+  check('a Bubi card polls once attached', calls === 1 && !!unseen._timer, JSON.stringify({ calls, timer: !!unseen._timer }));
+  unseen.remove();
+  check('a Bubi card taken off stops polling', !unseen._timer);
 
   document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
   restoreBubi();

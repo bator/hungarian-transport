@@ -305,7 +305,9 @@ export class BubiMapCard extends HTMLElement {
     this._hass = hass;
     if (first) {
       this._render();
-      this._start();
+      /* Not attached (hidden by a visibility condition): no polling, which
+         only disconnectedCallback ends; connectedCallback starts it. */
+      if (this.isConnected) this._start();
     }
   }
 
