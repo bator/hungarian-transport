@@ -952,7 +952,9 @@ once sets the order. Of the updates a station's stands have in a row,
 `stops[from]` takes the last and `stops[to]` the first; a stand that is the
 next of `stops` itself (a far platform the index lists apart) is not one of
 them, so the card names it even without a destination. A stop with a predicted time but no delay answers
-with `time` and a null `delay`. A feed whose
+with `time` and a null `delay` (`dest_time` and `dest_delay` for the
+destination): the card counts the departure and the ride time from the
+times then. A feed whose
 header timestamp is more than 15 minutes old is a stalled publisher, not live
 data: it answers as unavailable.
 
