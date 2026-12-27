@@ -536,7 +536,9 @@ under one of its own: 462 KÁLMÁN IMRE, 40462 and 50462) once, by its lowest
 number, and so is a city run listed several times under ids alike but for their
 last part (Miskolc's line 14): its live trip, else the first. Over the row cap, the departures of a station's
 poles that are not the card's stop (the card leaves them out) give way
-first. The answer is kept 30 seconds for every card asking the same.
+first. The answer is kept 30 seconds for every card asking the same, and
+stands in for up to three minutes when there are more boards than the rate
+limit carries (see [Polling](#polling)).
 
 **Precedence.** The planner's rows are the board: its list, times and
 delays (its live time is not replaced by the GTFS-Realtime feed; that
@@ -893,7 +895,13 @@ Should either side object, removing the operator from `realtime_feeds.json`
   Volán and city timetables list every route at the stop too). No vehicle or position request: those
   stay the realtime hub's. These share the planner's rate limit, with a
   share of their own (12 in a burst and one every five seconds), so the
-  boards never take a token the delays need; a refused board leaves the
+  boards never take a token the delays need. That carries twelve different
+  boards a minute, the next departure sensors' (one a minute each) included:
+  some nine cards at the default refresh of 45 seconds. Over it they take
+  turns, the one longest without an answer first (a refused one keeps its
+  place three minutes, at most half a burst held for such), and a board
+  whose turn it is not is answered as it was last for up to three minutes;
+  one without such an answer is refused and leaves the
   card on its timetable. A board is asked at most every 30 seconds for the
   same stops, window and cap, whatever the number of cards; an 8-second
   timeout per request, 2 MB per answer at most.
@@ -1016,9 +1024,10 @@ cannot be given has no departures, an `error` and a `detail`:
 `planner_off` (the mavplusz.hu option is off), `planner_no_feed` (the
 operator is not in the planner), `planner_no_stop` (the origin or the
 destination is no planner stop), `planner_rate_limited` (over the boards'
-share of the rate limit) or `planner_unavailable` (mavplusz.hu down or
-backing off, an error in place of the stop's board, the same request
-failed for its own sake within 10 minutes, Home Assistant starting).
+share of the rate limit, and no answer of the last three minutes) or
+`planner_unavailable` (mavplusz.hu down or backing off, an error in place of
+a stop's board, the same request failed for its own sake within 10 minutes,
+Home Assistant starting).
 
 ## Privacy
 

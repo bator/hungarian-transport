@@ -90,6 +90,27 @@ async def test_fresh_says_whether_an_entry_lasts_that_long_more() -> None:
     assert len(cache) == 1  # fresh drops nothing
 
 
+async def test_an_expired_entry_kept_is_for_last_alone() -> None:
+    clock = [0.0]
+    cache = SharedTTLCache(ttl=30, max_entries=2, monotonic=lambda: clock[0], keep=150)
+
+    async def value(text: str) -> str:
+        return text
+
+    assert cache.last("a") is None
+    assert await cache.get("a", lambda: value("old")) == "old"
+    clock[0] = 31.0
+    assert cache.last("a") == "old" and cache.fresh("a") == (False, None)
+    assert await cache.get("b", lambda: value("b")) == "b"
+    # Fetched again, and stored in its own place: no other entry goes.
+    assert await cache.get("a", lambda: value("new")) == "new"
+    assert cache.last("a") == "new" and cache.last("b") == "b"
+    clock[0] = 31.0 + 180
+    assert cache.last("a") is None
+    await cache.get("c", lambda: value("c"))
+    assert len(cache) == 1
+
+
 async def test_expired_entries_go_without_another_call() -> None:
     """Nobody polls once the dashboards close: the last boards are dropped
     when their TTL ends, not at some later store."""

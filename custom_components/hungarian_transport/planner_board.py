@@ -46,10 +46,12 @@ answer is kept BOARD_TTL for every card asking the same stops, destination,
 horizon and cap.
 
 The planner is asked through the integration's one limiter
-(mavplusz.PlannerLimiter, the boards' share of it, BOARD_RATE) and only
-while the "Ask mavplusz.hu" option is on. Every reason it cannot answer is
-a code (responses.py PLANNER_*), never an exception. No Home Assistant
-imports: tests/test_planner_board.py runs it bare.
+(mavplusz.PlannerLimiter, the boards' share of it, BOARD_RATE; over it the
+boards take turns, _Turns, and a board's last answer stands in for
+BOARD_STALE) and only while the "Ask mavplusz.hu" option is on. Every
+reason it cannot answer is a code (responses.py PLANNER_*), never an
+exception. No Home Assistant imports: tests/test_planner_board.py runs it
+bare.
 """
 from __future__ import annotations
 
@@ -140,6 +142,11 @@ MAX_RESOLVED = 1024
 # by default, 20 s at the earliest (src/config.js).
 BOARD_TTL = 30
 MAX_BOARDS = 256
+# Over the boards' share of the rate limit a board's last answer of so long
+# ago stands in, as FUTÁR's does in a browser (src/lib/futar.js), and for so
+# long a refused request keeps its place before those answered since (_Turns).
+BOARD_STALE = 180
+MAX_TURNS = 1024
 # The card's row cap (src/config.js maxDepartureRows: 12 to 40, 80 over
 # eight hours) is the departures asked per pattern (OTP counts them per
 # pattern and per stop): one line alone may fill the card, more than that
@@ -927,6 +934,38 @@ def _decode_parse(parse: Callable[[Any], Any], body: bytearray) -> Any:
         raise _RequestFailed(str(err)) from None
 
 
+class _Turns:
+    """Whose turn a token of the boards' share is. Cards and sensors ask
+    again on a clock and in the same order each time, so first come, first
+    served would refuse the same ones every time. Here the request that has
+    waited longest since its last token (or since it was first asked) goes
+    first: one answered since leaves the tokens for those refused."""
+
+    def __init__(self) -> None:
+        # A request's key -> when it last got a token, or was first asked.
+        self._since: dict[Any, float] = {}
+        # A refused request's key -> until when its place is kept.
+        self._waiting: dict[Any, float] = {}
+
+    def ahead(self, key: Any, now: float) -> int:
+        """How many refused requests have waited longer than key's."""
+        since = self._since.setdefault(key, now)
+        while len(self._since) > MAX_TURNS:
+            self._waiting.pop(next(iter(self._since)), None)
+            del self._since[next(iter(self._since))]
+        for gone in [k for k, until in self._waiting.items() if until <= now]:
+            del self._waiting[gone]
+        return sum(self._since[k] < since for k in self._waiting if k != key)
+
+    def refused(self, key: Any, now: float) -> None:
+        self._waiting[key] = now + BOARD_STALE
+
+    def answered(self, key: Any, now: float) -> None:
+        self._waiting.pop(key, None)
+        self._since.pop(key, None)
+        self._since[key] = now
+
+
 class PlannerDepartures:
     """The cards' departure boards from the planner (services:
     planner_board): query(feed, origin, dest, minutes, at) is the
@@ -959,7 +998,10 @@ class PlannerDepartures:
         self._rate = (limiter or mavplusz.PlannerLimiter(monotonic=monotonic)).client(
             lambda: _NotSent("over the boards' share of the rate limit"), boards=True
         )
-        self._boards = SharedTTLCache(BOARD_TTL, MAX_BOARDS, task_factory, call_later, monotonic)
+        self._turns = _Turns()
+        self._boards = SharedTTLCache(
+            BOARD_TTL, MAX_BOARDS, task_factory, call_later, monotonic, keep=BOARD_STALE - BOARD_TTL
+        )
         self._shapes = SharedTTLCache(TRIP_SHAPE_TTL, MAX_TRIP_SHAPES, task_factory, call_later, monotonic)
         # (feed, Endpoint) -> (monotonic expiry, the planner's stop ids to
         # ask, the stops found themselves: parse_resolve's own).
@@ -1018,7 +1060,17 @@ class PlannerDepartures:
             key = (origin_ids, dest_ids, minutes, limit, when)
             if self._is_failing(key):
                 return error_answer(empty, PLANNER_UNAVAILABLE, "the last such request failed")
-            board = await self._boards.get(key, lambda: self._fetch_board(key, origin_ids, dest_ids, start, minutes, limit))
+            try:
+                board = await self._boards.get(
+                    key, lambda: self._fetch_board(key, origin_ids, dest_ids, start, minutes, limit)
+                )
+            except _Backoff:
+                raise
+            except _NotSent:
+                # Not its turn (_Turns): what it was told last.
+                board = self._boards.last(key)
+                if board is None:
+                    raise
         except _Backoff as err:
             return error_answer(empty, PLANNER_UNAVAILABLE, str(err))
         except _NotSent as err:
@@ -1152,7 +1204,8 @@ class PlannerDepartures:
         else:
             try:
                 results, in_part = await self._post(
-                    body, lambda doc: (parse_resolve(doc, prefix, endpoints, own), failed_lookups(doc)), "stop lookup"
+                    body, lambda doc: (parse_resolve(doc, prefix, endpoints, own), failed_lookups(doc)), "stop lookup",
+                    turn=fail_key,
                 )
             except _RequestFailed:
                 self._fail(fail_key)
@@ -1180,7 +1233,7 @@ class PlannerDepartures:
     ) -> Board:
         body = build_board_query(origin, dest, start, minutes, limit)
         try:
-            board = await self._post(body, lambda doc: parse_board(doc, origin, dest), "board")
+            board = await self._post(body, lambda doc: parse_board(doc, origin, dest), "board", turn=key)
         except _RequestFailed:
             self._fail(key)
             raise
@@ -1207,7 +1260,7 @@ class PlannerDepartures:
             try:
                 found = await self._post(
                     body, lambda doc: parse_order(doc, poles, dest), "calling order",
-                    shared=False, timeout=ORDER_TIMEOUT,
+                    turn=("order", dest), shared=False, timeout=ORDER_TIMEOUT,
                 )
             except _NotSent:
                 found = []
@@ -1252,6 +1305,7 @@ class PlannerDepartures:
         parse: Callable[[Any], Any],
         scope: str,
         *,
+        turn: Any = None,
         shared: bool = True,
         timeout: aiohttp.ClientTimeout = PLANNER_TIMEOUT,
     ) -> Any:
@@ -1264,6 +1318,8 @@ class PlannerDepartures:
         the cap, another HTTP status, one parse cannot read, a bug of the
         reading code: warned about once an hour) is _RequestFailed, with
         no backoff; one not decoded in time is _Failed, with none either.
+        turn is the request's key in _Turns, None for one asked once (a
+        map's trip route), which waits for nobody.
         shared=False (a map's trip route, a board's calling order): the
         planner failing fails this request alone (_RequestFailed), so an
         optional lookup never backs the departure boards off."""
@@ -1271,7 +1327,16 @@ class PlannerDepartures:
             raise _Backoff("closed")
         if self._rate.backing_off():
             raise _Backoff("mavplusz.hu is not asked now (it failed just now, or the option is off)")
-        self._rate.take()
+        if turn is None:
+            self._rate.take()
+        else:
+            now = self._monotonic()
+            try:
+                self._rate.take(self._turns.ahead(turn, now))
+            except _NotSent:
+                self._turns.refused(turn, now)
+                raise
+            self._turns.answered(turn, now)
 
         async def decode(data: bytearray) -> Any:
             if len(data) < EXECUTOR_BYTES:

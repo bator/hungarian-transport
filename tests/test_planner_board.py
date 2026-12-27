@@ -101,7 +101,8 @@ async def _query(deps: pb.PlannerDepartures, name: str, **kwargs) -> dict:
     case = CASES[name]["case"]
     origin, dest = pb.endpoint(case["origin"]), pb.endpoint(case.get("dest"))
     kwargs.setdefault("limit", case.get("limit", pb.DEFAULT_LIMIT))
-    return await deps.query(case["feed"], origin, dest, case.get("minutes", 60), **kwargs)
+    minutes = kwargs.pop("minutes", case.get("minutes", 60))
+    return await deps.query(case["feed"], origin, dest, minutes, **kwargs)
 
 
 # Feeds and names
@@ -818,7 +819,7 @@ async def test_a_caller_giving_up_leaves_the_others_their_lookup(make_departures
 
 async def test_over_the_boards_share(make_departures) -> None:
     clock = FakeClock(stopped=True)
-    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.01, board_burst=2)
+    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.001, board_burst=2)
     deps, fake, _clock = make_departures("mav", clock=clock, limiter=limiter)
     assert "error" not in await _query(deps, "mav")
     assert "error" not in await _query(deps, "mav", limit=10)
@@ -827,6 +828,64 @@ async def test_over_the_boards_share(make_departures) -> None:
     assert len(fake.asked) == 2
     # The delays' share is untouched: the total still has tokens.
     assert limiter.available()
+    # A board answered before is told again for BOARD_STALE, and no longer.
+    clock.now += pb.BOARD_TTL + 1
+    first = await _query(deps, "mav")
+    assert first["departures"] and "error" not in first
+    clock.now += pb.BOARD_STALE - pb.BOARD_TTL
+    assert (await _query(deps, "mav"))["error"] == PLANNER_RATE_LIMITED
+    assert len(fake.asked) == 2
+    deps.close()
+
+
+@pytest.mark.parametrize(("boards", "every", "within"), [
+    (12, 60, 1),  # as many as the share carries: each at every round
+    (13, 60, 2),
+    (15, 45, 2),
+    (30, 60, 4),
+])
+async def test_boards_over_the_share_take_turns(make_departures, boards, every, within) -> None:
+    """Sensors (every 60 s) and cards (45 s) that ask in the same order each
+    round: none is refused every time, and no more requests go."""
+    deps, fake, clock = make_departures("mav")
+    start = clock.now
+    told: dict[int, list[int]] = {n: [] for n in range(boards)}
+    rounds = 40
+    for turn in range(rounds):
+        clock.now = start + turn * every
+        for n in range(boards):
+            asked = len(fake.asked)
+            answer = await _query(deps, "mav", minutes=60 + n)
+            if len(fake.asked) > asked:
+                told[n].append(turn)
+            elif boards <= 15 and turn >= 2:
+                # Not its turn: its last board, not a refusal.
+                assert answer["departures"] and "error" not in answer
+    for turns in told.values():
+        assert max(b - a for a, b in zip([0, *turns], [*turns, rounds])) <= within + 1
+        assert max(b - a for a, b in zip(turns, turns[1:])) <= within
+    assert len(fake.asked) <= mavplusz.BOARD_BURST + mavplusz.BOARD_RATE * rounds * every
+    deps.close()
+
+
+async def test_a_refused_board_nobody_asks_again_holds_no_other_back_for_long(make_departures) -> None:
+    clock = FakeClock(stopped=True)
+    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.01, board_burst=2)
+    deps, fake, _clock = make_departures("mav", clock=clock, limiter=limiter)
+
+    async def asks(minutes: int) -> bool:
+        asked = len(fake.asked)
+        await _query(deps, "mav", minutes=minutes)
+        return len(fake.asked) > asked
+
+    assert [await asks(minutes) for minutes in (60, 61, 62)] == [True, True, False]
+    clock.now += 100
+    assert [await asks(minutes) for minutes in (60, 62)] == [True, False]
+    # The next token is the refused board's, for as long as it may come back.
+    clock.now += 100
+    assert not await asks(60)
+    clock.now += pb.BOARD_STALE - 100
+    assert await asks(60)
     deps.close()
 
 
