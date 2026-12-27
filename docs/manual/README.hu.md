@@ -145,7 +145,8 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   a rajta lévő járatok élő késését és járműpozícióját pedig szintén
   tőle kérdezi le: MÁV- és GYSEV-vonatok, a Volán helyközi és
   a Volánbusz helyi járatai, Paks, Debrecen, Veszprém és Miskolc buszai.
-  Minden [következő indulás szenzor](#35-következő-indulás-szenzorok-automatizálásokhoz)
+  A mavplusz.hu-n szereplő szolgáltatók minden
+  [következő indulás szenzora](#35-következő-indulás-szenzorok-automatizálásokhoz)
   is lekérdezi percenként a saját megállóit, akár látszik kártya, akár nem.
   A többi helyi hálózat táblája az útvonaltervező élő idejét hozza, ahol
   az van (e sorok írásakor Szegeden és Szombathelyen; Pécsen,
@@ -153,8 +154,8 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   Megállóazonosítókat a koordinátáikkal és nevükkel, járat- és
   vonalazonosítókat meg üzemnapokat küld, személyes adatot és kulcsot
   nem. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a
-  kártyákon lévő budapesti megállók és járatok azonosítóit is, hogy a
-  tábláikon akkor is élő idők legyenek. Kikapcsolva a Home Assistant
+  kártyákon és a BKK-szenzorokban lévő budapesti megállók és járatok
+  azonosítóit is, hogy a tábláikon akkor is élő idők legyenek. Kikapcsolva a Home Assistant
   többé semmit nem küld a `mavplusz.hu`-ra: a táblák a menetrendekből és
   az ELVIRA-ból jönnek, a vonatok és a buszok csak a GTFS-Realtime
   feedeket olvassák, a FUTÁR által meg nem válaszolt

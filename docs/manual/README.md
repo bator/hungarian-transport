@@ -135,8 +135,9 @@ key** checkbox.
   timetables and ELVIRA when it cannot answer), and for the live delays
   and vehicle positions of the trips it shows: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses,
   Paks, Debrecen, Veszprém and Miskolc. Each
-  [next departure sensor](#35-next-departure-sensors-automations) also asks
-  for its own stops once a minute, with or without a card open.
+  [next departure sensor](#35-next-departure-sensors-automations) of an
+  operator mavplusz.hu carries also asks for its own stops once a minute,
+  with or without a card open.
   The boards of the other city
   networks carry the planner's live times where it has them (Szeged and
   Szombathely when this was written; Pécs, Kaposvár, Tatabánya and
@@ -144,7 +145,7 @@ key** checkbox.
   coordinates and names, trip ids, route ids and service dates, no
   personal data and no key; with a BKK key, and only
   while BKK FUTÁR does not answer, also the ids of the Budapest stops and
-  trips the cards show, so their boards still come with live times.
+  trips the cards and the BKK sensors show, so their boards still come with live times.
   Untick it and Home Assistant sends nothing more to `mavplusz.hu`:
   the boards come from the timetables and ELVIRA, trains and buses read
   only the GTFS-Realtime feeds, and a Budapest

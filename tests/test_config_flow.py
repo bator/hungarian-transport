@@ -604,6 +604,35 @@ def test_docs_say_the_departure_sensors_ask_without_a_card() -> None:
         assert said in manual[manual.index(start) : manual.index(end)]
 
 
+@pytest.mark.parametrize(
+    ("lang", "manual", "start", "end", "sensors", "bkk"),
+    [
+        ("en", "README.md", "- **Ask mavplusz.hu", "- **Daily MÁV route index",
+         r"[Ee]ach next departure sensor of an operator (mavplusz\.hu|it) carries", "the cards and the BKK sensors show"),
+        ("hu", "README.hu.md", "- **mavplusz.hu (a MÁV", "- **Napi MÁV",
+         r"(mavplusz\.hu-n|ott) szereplő szolgáltatók minden következő indulás szenzora", "BKK-szenzorok"),
+    ],
+    ids=["en", "hu"],
+)
+def test_the_mavplusz_option_names_the_sensors_that_ask_it(hass, lang, manual, start, end, sensors, bkk) -> None:
+    """The option's help and section 3.1 said that every next departure
+    sensor asks mavplusz.hu each minute; a BKK one asks FUTÁR (mavplusz.hu
+    only while FUTÁR fails), a timetable one the local index."""
+    hass.data[DOMAIN] = {departure.PLANNER: "planner", departure.BKK: "bkk", departure.TIMETABLE: "timetable"}
+    entry = MockConfigEntry(domain=DOMAIN, options={CONF_MAVPLUSZ: True})
+    asked = {departure.source(hass, entry, feed)[0] for feed in departure.FEED_OPTIONS}
+    assert asked == {"planner", "bkk", "timetable"}
+    folder = Path(integration.__file__).parent / "translations"
+    init = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"]
+    section = _doc("docs", "manual", manual)
+    section = section[section.index(start) : section.index(end)]
+    for text in (init["data_description"][CONF_MAVPLUSZ], section):
+        # Without the link's target and the line breaks.
+        text = " ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).split())
+        assert re.search(sensors, text)
+        assert bkk in text
+
+
 @pytest.mark.parametrize("doc", [("timetables.md",), ("manual", "README.md"), ("manual", "README.hu.md")])
 def test_docs_name_the_map_tile_host(doc) -> None:
     """Every map loads its background from there, whatever the options;
