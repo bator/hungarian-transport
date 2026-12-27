@@ -9490,11 +9490,12 @@ register({
           poles = [stopId].concat(saved.filter((p) => !kids.has(p)));
         }
         let boardErr = null;
-        const answered = /* @__PURE__ */ new Set();
+        const toldUntil = /* @__PURE__ */ new Map();
         const loadBoards = (ids) => Promise.all(ids.map(async (pid) => {
           try {
             const data = await BkkLib.departureBoard(apiKey, pid, horizon);
-            answered.add(pid);
+            const { count: count2, spanMin } = BkkLib.boardSpanMin(data, now);
+            toldUntil.set(pid, count2 >= BOARD_CAP_ROWS && spanMin + 2 < horizon ? now + spanMin * 60 : Infinity);
             return data;
           } catch (err) {
             if (!boardErr) boardErr = err;
@@ -9558,7 +9559,9 @@ register({
             payloads = payloads.concat(await loadBoards(fresh));
           }
         }
-        if (boardErr) futarFailed(boardErr, (row) => !answered.has(row.board) && !answered.has(row.pole));
+        if (boardErr) {
+          futarFailed(boardErr, (row) => ![row.board, row.pole].some((id) => (row.dep || 0) < (toldUntil.get(id) || 0)));
+        }
         const seenCall = /* @__PURE__ */ new Set();
         payloads.forEach((data, boardIx) => {
           if (!data) return;
