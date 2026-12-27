@@ -69,6 +69,10 @@ STOPS_TTL = 6 * 3600
 # this long: long enough that a refresh asks only for the trips new on the
 # board, short enough that a detour shows within the hour.
 TRIP_TTL = 30 * 60
+# That a trip does not reach the destination, by mavplusz.hu's details in
+# FUTÁR's stead, is kept this long only: they may lack FUTÁR's station id of
+# a stop, and FUTÁR may be back.
+STAND_IN_TTL = 10 * 60
 TRIPS_KEPT = 512
 # trip-details.json calls one refresh makes at most: a first refresh of a
 # busy board checks the first few trips, the next ones the rest.
@@ -372,7 +376,8 @@ class BkkDepartures:
         details = await self._proxy.get(TRIP, {"tripId": row["trip_id"]})
         found = reach(details, row["stop"], origin_ids, dest, dest_ids, row["sched"])
         key = (row["trip_id"], row["stop"], row["sched"], _fold(dest))
-        self._trips[key] = (self._clock() + TRIP_TTL, *found)
+        stand_in = isinstance(details, dict) and details.get("source") == "mavplusz"
+        self._trips[key] = (self._clock() + (STAND_IN_TTL if stand_in and not found[0] else TRIP_TTL), *found)
         self._trips.move_to_end(key)
         while len(self._trips) > TRIPS_KEPT:
             self._trips.popitem(last=False)

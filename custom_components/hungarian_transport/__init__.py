@@ -504,18 +504,20 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 translation_domain=DOMAIN,
                 translation_key="same_station",
             )
-        rows, dest_failure = await boards.between(
+        rows, failure = await boards.between(
             origin,
             dest,
             call.data["minutes_after"],
             call.data["dest_name"],
             call.data.get("at"),
         )
-        if dest_failure is None:
+        if failure is None:
             return {"departures": rows}
         # The rows still come, but without the destination's arrivals their
-        # destHit is not to be trusted.
-        code = ELVIRA_RATE_LIMITED if isinstance(dest_failure, ElviraRateLimited) else ELVIRA_UNAVAILABLE
+        # destHit is not to be trusted, or without tomorrow's origin board
+        # the trains past midnight are missing. One field for both: the cards
+        # keep the trains they had, under the banner.
+        code = ELVIRA_RATE_LIMITED if isinstance(failure, ElviraRateLimited) else ELVIRA_UNAVAILABLE
         return {"departures": rows, "dest_error": code}
 
     hass.services.async_register(

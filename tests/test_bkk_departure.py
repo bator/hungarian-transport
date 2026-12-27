@@ -234,6 +234,30 @@ async def test_a_failed_stop_area_marks_the_board_partial() -> None:
     assert answer["error"] == FUTAR_UNAVAILABLE and answer["departures"] == []
 
 
+async def test_a_stand_in_answers_no_is_not_kept_past_futars_outage() -> None:
+    """mavplusz.hu's details do not name FUTÁR's station of the destination:
+    the trip is asked again soon, not left out for half an hour."""
+    now = [float(NOW)]
+    details = _trip("Móricz Zsigmond körtér M", "Kosztolányi Dezső tér", start_min=25)
+    proxy = _proxy(_board(_st("t6a", 25)), t6a=dict(details, source="mavplusz"))
+    boards = bkk.BkkDepartures(proxy, clock=lambda: now[0])
+
+    async def rows() -> list[str]:
+        answer = await boards.query("Móricz Zsigmond körtér M", "BKK_CSF01110", 60, limit=10)
+        return [r["trip_id"] for r in answer["departures"]]
+
+    assert await rows() == []
+    # FUTÁR is back, its details name the station.
+    details["data"]["references"]["stops"]["s1"]["parentStationId"] = "BKK_CSF01110"
+    proxy.answers[(bkk.TRIP, "t6a")] = details
+    now[0] += 60
+    asked = len(proxy.calls)
+    assert await rows() == []
+    assert [path for path, _ in proxy.calls[asked:]] == [bkk.BOARD]
+    now[0] += 10 * 60
+    assert await rows() == ["t6a"]
+
+
 async def test_unknown_stops_and_failures() -> None:
     proxy = _proxy(_board())
     boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)

@@ -477,7 +477,8 @@ the planner's stops of the card's feed kept that carry the index stop's id
 or its name; a pole of a station is asked as its station (every Volán pole
 of a bus station answers the station's board). MÁV stations are the
 planner's `1:` and their nine-digit code. The lookup is kept 12 hours (one
-that found nothing 30 minutes). A destination is named the same way, when
+that found nothing 30 minutes, one the planner answered in part 10
+minutes). A destination is named the same way, when
 it is at most eight index stops; a destination of a whole town is not
 asked for, and the card stays on its timetable.
 
@@ -485,19 +486,31 @@ asked for, and the card stays on its timetable.
 look-ahead, its row cap a pattern, and the destination's calls over the
 look-ahead and five hours more (arrivals too): a departure is listed only
 when its trip calls at the destination after it, with the timetable's ride
-time. Cancelled departures are left out, a train listed twice (a through
-coach's own trip) once. The answer is kept 30 seconds for every card
-asking the same.
+time. A trip at both stops in one timetable minute (the city feeds' times
+are whole minutes) rides to the destination when another trip of its line,
+headsign and pole does so in a minute or two; else the calls of one such
+trip are asked for, and their order is kept 12 hours for the line, headsign
+and pole. Until the planner has answered that (asked again with the next
+board, or ten minutes after a failure), those trips are left out. Cancelled
+departures are left out, a train listed twice (a through coach's own trip)
+once. Over the row cap, the departures of a station's
+poles that are not the card's stop (the card leaves them out) give way
+first. The answer is kept 30 seconds for every card asking the same.
 
 **Precedence.** The planner's rows are the board: its list, times and
 delays (its live time is not replaced by the GTFS-Realtime feed; that
-still gives positions). A Volán or city row is joined to the timetable
+still gives positions). One exception: a Volán or city row joined to no
+timetable row is left out when the timetable shows its line calling at the
+card's stop but never going on to its destination (the planner answers both
+ends by their whole station, so it also lists a line of a sibling pole). A
+Volán or city row is joined to the timetable
 row of its trip (else of its line within a minute) and takes that row's
-trip id, map geometry and realtime descriptor; a MÁV row takes, by train
+trip id and realtime descriptor; its route on the map is the planner's own
+trip's (`planner_trip`), else the joined timetable row's. A MÁV row takes, by train
 number within five minutes, ELVIRA's line or name (painted in that line's
 colour), train kind, platform (where the planner gave none),
 seat-reservation, reservation-free section, pass, bike and wheelchair
-marks. The joins add and remove no row, and an ELVIRA failure is no banner
+marks. The joins themselves add and remove no row, and an ELVIRA failure is no banner
 over the planner's trains. Every planner row is `source: 'mavplusz'`.
 
 **Fallback.** The card reads its GTFS index (Volán, city) or ELVIRA (MÁV)
@@ -944,8 +957,8 @@ data:
 ```
 
 The answer is `feed` and its `departures`, at most `limit`. A departure
-at a stop the lookup took for the card's own (by id or name, not a
-station's pole) carries `at_origin: true`: the card keeps it although the
+at a stop the lookup took for the card's own (by id or name; of a
+station, only those of its poles) carries `at_origin: true`: the card keeps it although the
 planner's stop id is not the index's (Miskolc). One that
 cannot be given has no departures, an `error` and a `detail`:
 `planner_off` (the mavplusz.hu option is off), `planner_no_feed` (the

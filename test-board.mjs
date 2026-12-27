@@ -660,9 +660,11 @@ test('an ELVIRA outage warns once per station pair; rate limits neither warn nor
   answer = { response: { departures: [], error: 'elvira_unavailable', detail: 'TimeoutError' } };
   await e.ask();
   assert.deepEqual([limited.error, e.warns.length], ['elvira_rate_limited', 3]);
+  /* dest_error: the destination's board, or the origin's of tomorrow. The
+     answer does not say which, so the banner names no station. */
   answer = { response: { departures: [{ tripId: 'elvira:2' }], dest_error: 'elvira_unavailable' } };
   const dest = await e.ask();
-  assert.deepEqual([dest.rows.length, dest.error, dest.detail], [1, 'elvira_unavailable', 'Székesfehérvár: elvira_unavailable']);
+  assert.deepEqual([dest.rows.length, dest.error, dest.detail], [1, 'elvira_unavailable', 'elvira_unavailable']);
 });
 
 test('elvira_between gets a planned time as at, and a destination name cut to 100 characters', async () => {
