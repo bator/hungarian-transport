@@ -30,7 +30,11 @@ trains.
 **Departure board**: the ordered departure rows a hop card shows for its stop
 pair at one moment, with its banner (why rows are missing or old) and its
 phase (partial, board, filled: the Transitous fill of an empty board,
-done, and others). Polling produces a new board from the previous one.
+done, and others). Polling produces a new board from the previous one. A
+source that could not answer a poll, or not for all of it (one pole, a
+trip's stops), is not an empty answer: its rows still due stay beside the
+other sources', and the banner says why, unless the board does without that
+source (FUTÁR on a Volán card).
 
 **MÁV board**: the departure board of a card in MÁV mode, built from
 planner rows (mavplusz.hu) rather than FUTÁR, with ELVIRA rows as the board

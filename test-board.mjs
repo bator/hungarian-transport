@@ -444,6 +444,169 @@ test('a failed poll keeps the FUTÁR rows still due; an empty, departed or fille
   }
 });
 
+test('a source that failed beside the others keeps its rows still due, under the banner', async () => {
+  const before = () => [
+    bus('BKK_T1', 5, { lat: 47.5, lon: 19.05, vehicleId: 'v1' }), bus('BKK_T2', -60),
+    bus('gtfs:9', 7, { label: '9', source: 'gtfs' }), bus('gtfs:8', 8, { label: '8', source: 'gtfs' }),
+  ];
+  const run = async (failed, board) => {
+    const s = sources({
+      timetables: async (_k, _s, _r, _d, o) => {
+        if (failed) o.onSourceError(failed.err, failed.source);
+        return failed && failed.rows ? failed.rows : [bus('gtfs:9', 7, { label: '9', source: 'gtfs' })];
+      },
+      transitous: async () => [bus('motis:BAA', 15)],
+    });
+    const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k', board });
+    await card.poll(s.src);
+    return { rows: ids(card.board.rows), banner: card.board.banner && card.board.banner.message, card, fills: s.count('transitous') };
+  };
+  const err = new Error('BKK timeout');
+  const futar = await run({ err, source: 'futar' }, { rows: before() });
+  assert.deepEqual([futar.rows, futar.banner, futar.fills], ['BKK_T1,gtfs:9', 'BKK timeout', 0]);
+  /* Its position is the last poll's: not a live one. */
+  assert.deepEqual([futar.card.board.rows[0].lat, futar.card.board.rows[0].vehicleId], [null, 'v1']);
+  const gtfs = await run({ err: new Error('HTTP 404'), source: 'gtfs', rows: [bus('BKK_T1', 5)] }, { rows: before() });
+  assert.deepEqual([gtfs.rows, gtfs.banner], ['BKK_T1,gtfs:9,gtfs:8', 'HTTP 404']);
+  /* A source the board does without: its rows stay, nobody is alarmed. */
+  const optional = await run({ err: null, source: 'futar' }, { rows: before() });
+  assert.deepEqual([optional.rows, optional.banner], ['BKK_T1,gtfs:9', '']);
+  /* Nothing to keep: the Transitous fill, still under the banner; rows
+     Transitous had filled are no source's to keep. */
+  const empty = await run({ err, source: 'futar', rows: [] }, { rows: [bus('BKK_T1', 5)], filled: true });
+  assert.deepEqual([empty.rows, empty.banner, empty.card.board.filled], ['motis:BAA', 'BKK timeout', true]);
+  /* The source answers again: its rows are this poll's, the banner goes. */
+  const back = await run(null, { rows: before(), banner: err });
+  assert.deepEqual([back.rows, back.banner], ['gtfs:9', '']);
+});
+
+/* A FUTÁR board through the production sources: departures() on a fake
+   FUTÁR (BkkLib.fetch) with two poles, a stop's own and a far one. */
+async function futarBoard(cfg, opts, fn) {
+  const keep = { fetch: BkkLib.fetch, originPoles: BkkLib.originPoles, volanDepartures: BkkLib.volanDepartures };
+  const fut = { boards: {}, trips: {}, failBoard: {}, failTrip: {}, asked: [], volan: opts.volan };
+  const S = {
+    [cfg.stopId]: { id: cfg.stopId, name: cfg.stopName }, FAR: { id: 'FAR', name: 'Far' },
+    DEST: { id: 'DEST', name: cfg.destName }, END: { id: 'END', name: 'Végállomás' },
+  };
+  BkkLib.originPoles = async () => ['FAR'];
+  BkkLib.volanDepartures = async (ix) => (fut.volan ? fut.volan() : (await ix.volan(), []));
+  BkkLib.fetch = async (_k, path, params) => {
+    if (path === 'trip-details.json') {
+      fut.asked.push(params.tripId);
+      if (fut.failTrip[params.tripId]) throw fut.failTrip[params.tripId];
+      return { data: { entry: { stopTimes: fut.trips[params.tripId] }, references: { stops: S } } };
+    }
+    if (path !== 'arrivals-and-departures-for-stop.json') throw new Error('BKK HTTP 404');
+    if (fut.failBoard[params.stopId]) throw fut.failBoard[params.stopId];
+    const trips = {};
+    const stopTimes = (fut.boards[params.stopId] || []).map(([tripId, min, head]) => {
+      trips[tripId] = { routeId: 'BKK_R', tripHeadsign: head || cfg.destName };
+      return { tripId, stopId: params.stopId, departureTime: T0 + min * 60 };
+    });
+    return { data: { entry: { stopTimes }, references: { trips, routes: { BKK_R: { id: 'BKK_R', shortName: '7', type: 'BUS' } }, stops: S } } };
+  };
+  const card = screen(cfg, { mode: opts.mode, apiKey: 'k' });
+  const src = Object.assign(BkkLib.boardSources(BkkLib.cardContext({ cfg: () => cfg, indexes: () => NO_INDEXES })), {
+    coachGps: async (_hass, rows) => rows,
+    realtime: async () => null,
+    sensors: () => {},
+    transitous: async () => null,
+  });
+  const poll = async () => {
+    BkkLib._boards.clear();
+    await card.poll(src);
+    return [ids(card.board.rows), card.board.banner ? card.board.banner.message : ''];
+  };
+  try {
+    await fn(fut, poll, card);
+  } finally {
+    Object.assign(BkkLib, keep);
+    BkkLib._boards.clear();
+  }
+}
+const FUTAR_PAIR = {
+  stopId: 'BKK_BQ1', stopName: 'Bqhely', destKey: 'bqcel', destName: 'Bqcel', destStopId: 'DEST', routeIds: ['BKK_R'],
+};
+const timeout = () => new Error('BKK timeout');
+
+test('one pole’s board failing keeps that pole’s rows still due and says so', async () => {
+  await futarBoard(FUTAR_PAIR, {}, async (fut, poll) => {
+    fut.boards = { BKK_BQ1: [['BKK_BQ_A', 5]], FAR: [['BKK_BQ_Z', 3], ['BKK_BQ_Y', 9]] };
+    assert.deepEqual(await poll(), ['BKK_BQ_Z,BKK_BQ_A,BKK_BQ_Y', '']);
+    fut.failBoard.FAR = timeout();
+    assert.deepEqual(await poll(), ['BKK_BQ_Z,BKK_BQ_A,BKK_BQ_Y', 'BKK timeout']);
+    /* The pole left has nothing now: that is not "no departures". */
+    delete fut.failBoard.FAR;
+    fut.boards.BKK_BQ1 = [];
+    assert.deepEqual(await poll(), ['BKK_BQ_Z,BKK_BQ_Y', '']);
+    fut.failBoard.FAR = timeout();
+    assert.deepEqual(await poll(), ['BKK_BQ_Z,BKK_BQ_Y', 'BKK timeout']);
+  });
+});
+
+test('a trip that could not be asked is not taken for one that does not go there', async () => {
+  const through = (min) => [
+    { stopId: 'BKK_BQ1', departureTime: T0 + min * 60 }, { stopId: 'DEST', arrivalTime: T0 + min * 60 + 600 }, { stopId: 'END', arrivalTime: T0 + min * 60 + 900 },
+  ];
+  const run = async (tag, failing, fn) => futarBoard(FUTAR_PAIR, {}, async (fut, poll) => {
+    const list = [[`BKK_${tag}1`, 5, 'Végállomás'], [`BKK_${tag}2`, 15, 'Végállomás'], [`BKK_${tag}3`, 25, 'Végállomás']];
+    fut.boards = { BKK_BQ1: list };
+    list.forEach(([id, min]) => { fut.trips[id] = through(min); });
+    failing.forEach((n) => { fut.failTrip[`BKK_${tag}${n}`] = timeout(); });
+    await fn(fut, poll);
+  });
+  /* None could be asked: the banner, not a clean "no departures". */
+  await run('BRA', [1, 2, 3], async (fut, poll) => {
+    assert.deepEqual(await poll(), ['', 'BKK timeout']);
+    fut.failTrip = {};
+    assert.deepEqual(await poll(), ['BKK_BRA1,BKK_BRA2,BKK_BRA3', '']);
+  });
+  /* The next departure may be the one missing. */
+  await run('BRB', [1], async (fut, poll) => {
+    assert.deepEqual(await poll(), ['BKK_BRB2,BKK_BRB3', 'BKK timeout']);
+  });
+  /* The next departure is known: a later gap is no alarm. */
+  await run('BRC', [2], async (fut, poll) => {
+    assert.deepEqual(await poll(), ['BKK_BRC1,BKK_BRC3', '']);
+  });
+});
+
+test('the planner’s board says which source failed beside the others, except one it does without', async () => {
+  const coach = () => [bus('gtfs:bs', 12, { label: '800', vehicle: 'coach', source: 'gtfs' })];
+  const pair = Object.assign({}, FUTAR_PAIR, { routeIds: [] });
+  const coded = (i18nKey) => Object.assign(new Error(i18nKey), { i18nKey });
+  await futarBoard(pair, { mode: 'all', volan: coach }, async (fut, poll) => {
+    fut.boards = { BKK_BQ1: [['BKK_BS_A', 5]] };
+    assert.deepEqual(await poll(), ['BKK_BS_A,gtfs:bs', '']);
+    fut.failBoard = { BKK_BQ1: coded('errApiKeyBad'), FAR: coded('errApiKeyBad') };
+    assert.deepEqual(await poll(), ['BKK_BS_A,gtfs:bs', 'errApiKeyBad']);
+    /* The planner works with no BKK key. */
+    fut.failBoard = { BKK_BQ1: coded('errNoApiKey'), FAR: coded('errNoApiKey') };
+    assert.deepEqual(await poll(), ['BKK_BS_A,gtfs:bs', '']);
+  });
+  /* The indexes beside a BKK stop's own board: extra departures. */
+  await futarBoard(pair, { mode: 'all' }, async (fut, poll) => {
+    fut.boards = { BKK_BQ1: [['BKK_BT_A', 5]] };
+    assert.deepEqual(await poll(), ['BKK_BT_A', '']);
+    fut.volan = coach;
+    await poll();
+    fut.volan = null;
+    assert.deepEqual(await poll(), ['BKK_BT_A,gtfs:bs', '']);
+  });
+  /* A Volán or city stop's own index is no extra. */
+  for (const stopId of ['volan_1', 'hkir_1', 'szeged:1']) {
+    await futarBoard(Object.assign({}, pair, { stopId }), { mode: 'all' }, async (_fut, poll) => {
+      assert.deepEqual(await poll(), ['', 'no index here'], stopId);
+    });
+  }
+  /* A Volán card reads the timetables; FUTÁR only adds to them. */
+  await futarBoard(pair, { mode: 'volan', volan: coach }, async (fut, poll) => {
+    fut.failBoard = { BKK_BQ1: timeout(), FAR: timeout() };
+    assert.deepEqual(await poll(), ['gtfs:bs', '']);
+  });
+});
+
 test('the through-check starts after the first rows are painted; its trips get ride time and GPS', async () => {
   const order = [];
   const through = { fire: null };
