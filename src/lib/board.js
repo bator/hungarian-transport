@@ -430,12 +430,14 @@ async function runBoard(poll, src, knownElvira) {
         onPartial: (list) => {
           if (!live()) return;
           const cur = shown();
-          /* A first paint only: over mavplusz.hu's rows still due the bare
-             timetable would drop the late ones and every delay, on each
-             poll, until the planner answers again. */
+          /* The bare timetable is a first paint only: over mavplusz.hu's rows
+             still due it would drop the late ones and every delay, on each
+             poll, until the planner answers. Its new answer is painted at
+             once, whatever FUTÁR takes. */
           const now = nowSec();
-          if (!cur.filled && (cur.rows || []).some((row) => (
-            BkkLib.rowSource(row) === 'mavplusz' && departureStillDue(row.dep, now)))) return;
+          const planner = (row) => BkkLib.rowSource(row) === 'mavplusz';
+          if (!cur.filled && !list.some(planner)
+            && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
           const kept = (cur.filled ? [] : (cur.rows || []))
             .filter((row) => BkkLib.rowSource(row) === 'futar')
             .map((row) => Object.assign({}, row));

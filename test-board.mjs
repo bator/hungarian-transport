@@ -507,7 +507,8 @@ async function futarBoard(cfg, opts, fn) {
     return { data: { entry: { stopTimes }, references: { trips, routes: { BKK_R: { id: 'BKK_R', shortName: '7', type: 'BUS' } }, stops: S } } };
   };
   const card = screen(cfg, { mode: opts.mode, apiKey: 'k' });
-  const src = Object.assign(BkkLib.boardSources(BkkLib.cardContext({ cfg: () => cfg, indexes: () => NO_INDEXES })), {
+  const src = Object.assign(BkkLib.boardSources(BkkLib.cardContext({ cfg: () => cfg, indexes: () => (
+    opts.volanIndex ? Object.assign({}, NO_INDEXES, { volan: opts.volanIndex }) : NO_INDEXES) })), {
     coachGps: async (_hass, rows) => rows,
     realtime: async () => null,
     sensors: () => {},
@@ -737,6 +738,39 @@ test('the timetable is painted while mavplusz.hu answers on a first load only, n
   assert.equal(ids((await run({ rows: [late()] })).board.rows), 'gtfs:27');
   for (const board of [{ rows: [], loading: true }, { rows: [late({ dep: T0 - 3600 })] }, { rows: [late()], filled: true }]) {
     assert.equal((await run(board)).phases()[0], 'partial', JSON.stringify(board));
+  }
+});
+
+test('mavplusz.hu’s new delays are painted on a Volán card at a BKK stop while FUTÁR still answers', async () => {
+  const names = ['hasPlannerBoard', 'plannerGtfsRows', 'plannerRowsGeo'];
+  const keep = Object.fromEntries(names.map((k) => [k, BkkLib[k]]));
+  const coach = (dep, source) => bus('gtfs:bv', dep, { label: '800', vehicle: 'coach', source, sched: T0 + 300 });
+  const pair = Object.assign({}, FUTAR_PAIR, { routeIds: [] });
+  let late = 5;
+  let release = null;
+  let hold = null;
+  try {
+    await futarBoard(pair, { mode: 'volan', volan: () => [coach(5, 'gtfs')], volanIndex: async () => ({}) }, async (fut, poll, card) => {
+      BkkLib.hasPlannerBoard = () => true;
+      BkkLib.plannerRowsGeo = (_idx, rows) => rows;
+      BkkLib.plannerGtfsRows = async () => [coach(late, 'mavplusz')];
+      const fetch = BkkLib.fetch;
+      BkkLib.fetch = async (...args) => { await hold; return fetch(...args); };
+      await poll();
+      card.shown.length = 0;
+      late = 12;
+      hold = new Promise((r) => { release = r; });
+      const done = poll();
+      await new Promise((r) => setTimeout(r, 10));
+      const painted = card.shown.map((b) => [b.phase, (b.rows[0].dep - T0) / 60]);
+      release();
+      await done;
+      /* The timetable's own +5 is not painted before it. */
+      assert.deepEqual(painted, [['partial', 12]]);
+      assert.equal((card.board.rows[0].dep - T0) / 60, 12);
+    });
+  } finally {
+    Object.assign(BkkLib, keep);
   }
 });
 
