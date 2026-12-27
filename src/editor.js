@@ -335,13 +335,13 @@ export class BKKHopCardEditor extends HTMLElement {
           <label id="lblStop" for="q"></label>
           <input id="q" type="search">
           <div class="chips" id="fav"></div>
-          <div class="picked" id="stopPicked"></div>
+          <div class="picked" id="stopPicked" tabindex="-1"></div>
           <div class="list" id="hits"></div>
         </div>
         <div class="f">
           <label id="lblDest" for="dq"></label>
           <input id="dq" type="search">
-          <div class="picked" id="destPicked"></div>
+          <div class="picked" id="destPicked" tabindex="-1"></div>
           <div class="list" id="destHits"></div>
         </div>
         <div class="f">
@@ -479,23 +479,25 @@ export class BKKHopCardEditor extends HTMLElement {
     const cur = clampMinutesAfter(this._config.minutesAfter);
     const box = this._el('minutesAfterChips');
     if (!box) return;
-    const signature = String(cur);
-    if (box.dataset.cur === signature && box.childElementCount) {
-      Array.from(box.children).forEach((b) => {
-        b.classList.toggle('on', Number(b.getAttribute('data-min')) === cur);
-      });
-      return;
-    }
-    box.innerHTML = '';
-    box.dataset.cur = signature;
     /* A look-ahead set in YAML that no preset has (45) gets a chip of its
        own, marked, so the editor shows what the card uses. */
     const values = MINUTES_AFTER_PRESETS.includes(cur)
       ? MINUTES_AFTER_PRESETS
       : MINUTES_AFTER_PRESETS.concat([cur]).sort((x, y) => x - y);
+    const mark = () => Array.from(box.children).forEach((b) => {
+      const on = Number(b.getAttribute('data-min')) === cur;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    /* The same chips stay, so the pressed one keeps the focus. */
+    const signature = values.join();
+    if (box.dataset.values === signature && box.childElementCount) { mark(); return; }
+    const focused = box.querySelector(':focus');
+    box.innerHTML = '';
+    box.dataset.values = signature;
     values.forEach((n) => {
       const b = document.createElement('button');
-      b.className = 'chip' + (n === cur ? ' on' : '');
+      b.className = 'chip';
       b.type = 'button';
       b.setAttribute('data-min', String(n));
       b.textContent = String(n);
@@ -504,7 +506,9 @@ export class BKKHopCardEditor extends HTMLElement {
         this._emit({ minutesAfter: n });
       });
       box.appendChild(b);
+      if (focused && focused.getAttribute('data-min') === String(n)) b.focus({ preventScroll: true });
     });
+    mark();
   }
 
   _syncApiKey() {
@@ -665,11 +669,15 @@ export class BKKHopCardEditor extends HTMLElement {
   _paintFav() {
     const fav = this._el('fav');
     if (!fav) return;
-    fav.innerHTML = '';
     const mode = this._mode();
     const custom = Array.isArray(this._config.favorites) ? this._config.favorites : null;
     const list = (custom || DEFAULT_FAVORITES[mode] || []).filter((f) => f && f.id && f.name);
     const shown = (!custom && mode === 'all') ? BkkLib.collapseSameNameStops(list) : list;
+    /* The same chips stay, so the pressed one keeps the focus. */
+    const signature = JSON.stringify(shown);
+    if (fav.dataset.shown === signature) return;
+    fav.dataset.shown = signature;
+    fav.innerHTML = '';
     shown.forEach((f) => {
       const b = document.createElement('button');
       b.className = 'chip';
@@ -1090,9 +1098,14 @@ export class BKKHopCardEditor extends HTMLElement {
 
   _pickStop(stop, which) {
     this._cancelSearches();
+    /* The pressed hit goes with its list: whoever had the focus on it finds
+       it on the picked name (the search field would open its list again). */
+    const inList = (list) => !!(list && list.querySelector(':focus'));
+    const toPicked = (id) => { const el = this._el(id); if (el) el.focus({ preventScroll: true }); };
     if (which === 'dest') {
       const box = this._el('destHits');
       const dq = this._el('dq');
+      const focused = inList(box);
       if (box) box.innerHTML = '';
       if (dq) dq.value = stop.label || stop.name;
       const listKey = stop.key || BkkLib.norm(stop.name);
@@ -1113,10 +1126,12 @@ export class BKKHopCardEditor extends HTMLElement {
       this._emit(patch);
       this._syncName();
       this._syncDestLabel();
+      if (focused) toPicked('destPicked');
       return;
     }
     const box = this._el('hits');
     const q = this._el('q');
+    const focused = inList(box);
     if (box) box.innerHTML = '';
     if (q) q.value = stop.label || stop.name;
     this._keepAutoTitle();
@@ -1133,6 +1148,7 @@ export class BKKHopCardEditor extends HTMLElement {
     this._syncDestLabel();
     const dq = this._el('dq');
     if (dq) dq.value = '';
+    if (focused) toPicked('stopPicked');
     /* setConfig, called after config-changed, loads destinations once. */
   }
 }

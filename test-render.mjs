@@ -171,6 +171,60 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('wide headsign keeps the one-line ellipsis table cell',
     prop(wideDest, 'max-width') === '0' && prop(wideDest, 'white-space') === 'nowrap'
       && prop(wideDest, 'text-overflow') === 'ellipsis');
+  /* An alert's tooltip holds its whole text: it wraps, takes no room (the
+     page scrolled sideways) until it is shown, and stays inside a narrow card. */
+  const bubble = ruleFor(hopRules, '.picto::after');
+  const shownTip = hopRules.find((r) => /\.picto:hover::after/.test(r.selectorText || ''));
+  check('a pictogram tooltip wraps and takes no room until it is shown',
+    prop(bubble, 'white-space') === 'normal' && /^\d+px$/.test(prop(bubble, 'max-width'))
+      && prop(bubble, 'display') === 'none' && prop(shownTip, 'display') === 'block'
+      && /\.picto:focus-visible::after/.test(shownTip.selectorText),
+    bubble ? bubble.style.cssText : 'no .picto::after rule');
+  check('a pictogram tooltip on a narrow card is placed on the board, not on the icon',
+    prop(ruleFor(hopRules, '.body'), 'position') === 'relative' && prop(ruleFor(inner, '.picto'), 'position') === 'static'
+      && ['left', 'right'].every((p) => /^0(px)?$/.test(prop(ruleFor(inner, '.picto::after'), p)))
+      && /100%/.test(prop(ruleFor(inner, '.picto::after'), 'max-width')),
+    (ruleFor(inner, '.picto::after') || { cssText: 'no narrow .picto::after rule' }).cssText);
+
+  /* Half a section on a phone (a 144-230 px card): the time columns alone are
+     wider than what the badge leaves, so the row wraps onto lines of its own. */
+  const tiny = hopRules.find((r) => /^ht-deps\s*\(max-width:/.test(r.containerText || '') && r !== narrow);
+  const tinyInner = tiny ? [...tiny.cssRules] : [];
+  const order = (sel) => Number(prop(ruleFor(tinyInner, sel), 'order')) || 0;
+  check('a half-width card wraps its rows and gives the headsign a line of its own',
+    Number(/(\d+)px/.exec(tiny ? tiny.containerText : '0px')[1]) >= 206
+      && hopRules.indexOf(tiny) > hopRules.indexOf(narrow)
+      && prop(ruleFor(tinyInner, 'tr'), 'display') === 'flex' && prop(ruleFor(tinyInner, 'tr'), 'flex-wrap') === 'wrap'
+      && /100%$/.test(prop(ruleFor(tinyInner, 'td.dest'), 'flex')),
+    tiny ? tiny.cssText.slice(0, 200) : 'no second @container ht-deps rule');
+  check('a half-width card keeps every cell of a row',
+    ['td.route', 'td.when', 'td.in', 'td.dest', 'td.icon', 'td.flags', 'td.mapbtn'].map(order).join() === '1,2,3,4,5,6,7'
+      && !tinyInner.some((r) => prop(r, 'display') === 'none'),
+    tinyInner.map((r) => r.selectorText).join());
+
+  /* The map window: header, map and footer share a panel that never leaves
+     the screen, so the map has no height of its own to push the footer out. */
+  const mapRules = rulesOf(card._mapChromeCss());
+  const panel = ruleFor(mapRules, '.ht-map-panel');
+  const mapBox = ruleFor(mapRules, '.ht-map-canvas');
+  check('the map window keeps its footer on a low screen',
+    prop(panel, 'max-height') === '100%' && /^0(px)?$/.test(prop(mapBox, 'min-height')) && !prop(mapBox, 'height')
+      && !prop(ruleFor(mapRules, '.ht-map-canvas .leaflet-container'), 'min-height'),
+    `${panel ? panel.style.cssText : ''} | ${mapBox ? mapBox.style.cssText : ''}`);
+
+  /* A theme's card colour may be translucent: never the only background of a
+     window over the page, nor a text colour. */
+  card._showMapNotice('x');
+  const noticeCss = document.querySelector('.ht-map-overlay style').textContent;
+  card._closeVehicleMap();
+  const backgrounds = [card._mapChromeCss(), noticeCss].map((css) =>
+    /\.ht-map-(?:panel|notice)\{[^}]*?background:(.*?);/.exec(css)[1]);
+  check('the map windows stay opaque with a translucent card colour',
+    backgrounds.every((bg) => /^linear-gradient\(.*--card-background-color.*\),var\(--primary-background-color,#fff\)$/.test(bg)),
+    backgrounds.join(' | '));
+  check('the card colour is not used as a text colour',
+    !/[^-]color:\s*var\(--card-background-color/.test(src) && /--primary-background-color/.test(prop(bubble, 'color')),
+    prop(bubble, 'color'));
 
   /* The planner shares the board; its own picker rules must not reach the
      departure cells (a bare .route / .when once turned td.route into a grid). */
@@ -193,6 +247,12 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('planner drops its roomy cell padding on the narrow board',
     ['0', '0px'].includes(plannerCellPad),
     plannerNarrow ? plannerNarrow.cssText.slice(0, 160) : 'no matching planner @container rule');
+  const planTiny = plannerRules.filter((r) => /^ht-plan\s*\(max-width:/.test(r.containerText || ''))[1];
+  const planInner = planTiny ? [...planTiny.cssRules] : [];
+  check('a half-width planner puts the rides under the times',
+    prop(ruleFor(planInner, '.itin-legs'), 'grid-row').startsWith('2')
+      && prop(ruleFor(planInner, '.itin-cols, .itin-head'), 'grid-template-columns').split(/\s+(?![^(]*\))/).length === 3,
+    planTiny ? planTiny.cssText.slice(0, 200) : 'no second @container ht-plan rule');
   pc.remove();
 }
 
@@ -3264,6 +3324,25 @@ check('mavRouteForRow G43 uses the line code',
   ], { interactive: false });
   check('the small journey preview has pins without labels',
     made.length === 2 && !made.some((m) => m.html.includes('ht-stop-lbl')));
+
+  /* A name opens towards the middle of the map, whichever way the ride goes;
+     two platforms of a transfer keep their names apart. */
+  const byKind = /\.ht-stop-alight \.ht-stop-lbl/.test(plan._stopPinCss());
+  const sides = (stops) => {
+    made.length = 0;
+    plan._drawJourneyPolylines(fakeL, fakeMap, stops.slice(1).map((s, i) => (
+      { walk: !!s[3], color: '#005CA5', shape: [stops[i].slice(0, 2), s.slice(0, 2)], from: stops[i][2], to: s[2] })), { labels: true });
+    return made.map((m) => (m.html.includes('ht-lbl-left') || (byKind && /ht-stop-(alight|end)/.test(m.html)) ? '<' : '>')).join('');
+  };
+  const got = {
+    westToEast: sides([[47.5, 19.0, 'A'], [47.52, 19.1, 'B']]),
+    eastToWest: sides([[47.5, 19.1, 'A'], [47.52, 19.0, 'B']]),
+    transferEast: sides([[47.5, 19.0, 'A'], [47.51, 19.07, 'B'], [47.51, 19.0715, 'C', true], [47.52, 19.1, 'D']]),
+    transferWest: sides([[47.5, 19.1, 'A'], [47.51, 19.0715, 'B'], [47.51, 19.07, 'C', true], [47.52, 19.0, 'D']]),
+  };
+  check('stop names point into the map in both directions and a transfer shows both of its names',
+    got.westToEast === '><' && got.eastToWest === '<>' && got.transferEast === '><><' && got.transferWest === '<><>',
+    JSON.stringify(got));
   window.L = prevL;
   globalThis.requestAnimationFrame = prevRaf;
 }
@@ -5431,6 +5510,19 @@ const deferred = () => {
   }));
   check('Home Assistant layout keys alone do not reload', reloads === beforeLayout, String(reloads));
   pc.remove();
+  /* A row count from the Layout tab is a cell of that height: the card fills
+     it and scrolls. No count (or "auto") keeps the natural height. */
+  for (const tag of ['hungarian-transport-card', 'hungarian-transit-stop-card-plan']) {
+    const c = document.createElement(tag);
+    const fits = (layout) => { c.setConfig(Object.assign({ language: 'hu' }, layout)); return c.matches('[fit-rows]'); };
+    const seen = [{ grid_options: { rows: 3 } }, {}, { layout_options: { grid_rows: 4 } },
+      { grid_options: { rows: 'auto' } }, { grid_options: { columns: 6 }, layout_options: { grid_rows: 4 } }].map(fits);
+    const css = c.shadowRoot.querySelector('style').textContent;
+    check(`${tag}: a fixed row count fills its cell and scrolls inside`,
+      seen.join() === 'true,false,true,false,false'
+        && /:host\(\[fit-rows\]\) \{ position: relative; height: 100%; \}/.test(css)
+        && /:host\(\[fit-rows\]\) ha-card \{ height: 100%;[^}]*overflow: hidden auto; \}/.test(css), seen.join());
+  }
 }
 
 /* Picks, clears and resets cancel the searches still typed or in flight. */
@@ -6249,6 +6341,9 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
     made.length === 3 && big.opts.preferCanvas === false && big.opts.scrollWheelZoom === true
     && fits.length > 0 && /OpenStreetMap France/.test(tiles[tiles.length - 1].o.attribution),
     JSON.stringify(big.opts));
+  const bigPanel = pc._mapOverlay.querySelector('.ht-map-panel');
+  check('the full journey map is named by its title',
+    bigPanel.getAttribute('aria-label') === bigPanel.querySelector('.meta').textContent, String(bigPanel.getAttribute('aria-label')));
   pc._closeVehicleMap();
   const css = Array.from(pc.shadowRoot.querySelectorAll('style')).map((el) => el.textContent).join('\n');
   const el = document.createElement('style');
@@ -6615,6 +6710,22 @@ const settle = async (el) => {
   check('the map moves focus to its close button and back to the row\'s map button',
     hadFocus && focusedClose && backOnRow, JSON.stringify({ hadFocus, focusedClose, backOnRow }));
   await c._openVehicleMap(c._shownRows[0]);
+  /* The window covers the page: it has a name, and Tab goes round inside it
+     (the fake map's container and zoom link stand in for Leaflet's). */
+  const canvas = document.querySelector('.ht-map-overlay .ht-map-canvas');
+  canvas.tabIndex = 0;
+  canvas.innerHTML = '<a href="#">+</a>';
+  const tab = (shiftKey) => {
+    const ev = new dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true });
+    document.dispatchEvent(ev);
+    return (ev.defaultPrevented ? '' : 'native:') + document.activeElement.tagName;
+  };
+  const windowName = document.querySelector('.ht-map-panel').getAttribute('aria-label');
+  const mapTabs = [tab(true), tab(true), tab(false)];
+  document.querySelector('.ht-map-overlay .ht-map-close').blur();
+  mapTabs.push(tab(false));
+  check('the map window has a name and keeps Tab inside',
+    windowName === '7 → Zugló' && mapTabs.join() === 'A,native:A,BUTTON,BUTTON', JSON.stringify({ windowName, mapTabs }));
   c._closeVehicleMap();
   await wait(120);
   check('a map closed right after it opened is not fitted any more', removed && fitAfterRemove === 0,
@@ -6622,6 +6733,10 @@ const settle = async (el) => {
   c._showMapNotice('Nincs adat');
   const ok = document.querySelector('.ht-map-notice button');
   const okFocused = document.activeElement === ok;
+  const noticeTabs = [tab(false), tab(true)];
+  check('the map notice has a name and keeps Tab inside',
+    document.querySelector('.ht-map-notice').getAttribute('aria-label') === 'Nincs adat' && noticeTabs.join() === 'BUTTON,BUTTON',
+    JSON.stringify(noticeTabs));
   document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
   check('the map notice takes focus and closes on Escape',
     okFocused && !document.querySelector('.ht-map-overlay'), JSON.stringify({ okFocused }));
@@ -13336,6 +13451,196 @@ const review5Planner = async (now) => {
     ed.remove();
     Object.assign(Lib, keep);
     Lib._hass = null;
+  }
+}
+
+/* A keyboard user on the board: a poll that only moved the countdowns on
+   leaves the table alone, one that changed a row gives the same control of
+   the same departure the focus back, and nothing else ever takes it. */
+{
+  const realNow = Date.now;
+  const t0 = Math.floor(realNow() / 1000);
+  const c = document.createElement('hungarian-transport-card');
+  c._reloadSafe = () => {};
+  document.body.appendChild(c);
+  try {
+    c.setConfig({ language: 'hu', stopId: 'BKK_F1', stopName: 'A', destKey: 'b', destName: 'B' });
+    const row = (n, more) => Object.assign({
+      label: String(n), headsign: 'B', tripId: 'BKK_' + n, depTs: t0 + n * 300, schedTs: t0 + n * 300,
+      attime: '10:0' + n, predicted_attime: '10:0' + n, wheelchair: true, bikesAllowed: true, delay: 0,
+    }, more);
+    const q = (sel) => c.shadowRoot.querySelector(sel);
+    const on = () => {
+      const el = c.shadowRoot.activeElement;
+      return el ? `${el.closest('tr').querySelector('.badge').textContent}:${el.dataset.tip || el.className}` : 'none';
+    };
+    const poll = (rows) => { c._rows = rows; c._paint(); };
+    poll([row(1), row(2), row(3)]);
+    const table = q('table');
+    q('tr[data-row-index="1"] .map-open').focus();
+    /* The tick moved a countdown, then the poll brings the same rows. */
+    Date.now = () => (t0 + 70) * 1000;
+    c._tickPaint();
+    poll([row(1), row(2), row(3)]);
+    const same = q('table') === table && on();
+    /* The countdown moves on with no tick between two polls. */
+    Date.now = () => (t0 + 140) * 1000;
+    poll([row(1), row(2), row(3)]);
+    const cds = [...c.shadowRoot.querySelectorAll('.cd')].map((el) => el.textContent).join();
+    check('a poll that only moves the countdowns on keeps the table and the focus',
+      same === '2:map-open' && q('table') === table && on() === '2:map-open' && cds === '3 perc,8 perc,13 perc',
+      JSON.stringify({ same, now: on(), cds, table: q('table') === table }));
+    /* A delay, and the first departure leaves: the row has a new index. */
+    poll([row(2, { delay: 120, predicted_attime: '10:04' }), row(3)]);
+    const delayed = on();
+    q('tr[data-row-index="1"] .picto[data-tip="Kerékpár szállítható"]').focus();
+    poll([row(2), row(3, { platform: '5' })]);
+    const picto = on();
+    check('a poll that changes the rows gives the focus back to the same control of the same departure',
+      delayed === '2:map-open' && picto === '3:Kerékpár szállítható', JSON.stringify({ delayed, picto }));
+    poll([row(2)]);
+    const gone = on();
+    q('.map-open').blur();
+    poll([row(2, { delay: 60 }), row(4)]);
+    check('a repaint takes no focus: not when the departure is gone, nor when the focus was elsewhere',
+      gone === 'none' && on() === 'none', JSON.stringify({ gone, now: on() }));
+  } finally {
+    Date.now = realNow;
+    c.remove();
+  }
+}
+
+/* A card of a fixed height is a scroll box: a pictogram's bubble lies over
+   the card, not in it, under its icon and inside the card's width. */
+{
+  const at = Math.floor(Date.now() / 1000) + 600;
+  const c = document.createElement('hungarian-transport-card');
+  c._reloadSafe = () => {};
+  document.body.appendChild(c);
+  try {
+    const cfg = { language: 'hu', stopId: 'BKK_F1', stopName: 'A', destKey: 'b', destName: 'B' };
+    const box = (left, top, width, height) => () => ({ left, top, width, height, right: left + width, bottom: top + height });
+    const paint = (more) => {
+      c._rows = [Object.assign({ label: '9', headsign: 'B', tripId: 'BKK_9', depTs: at, attime: '10:00', wheelchair: true }, more)];
+      c._paint();
+      c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 170, 16, 16);
+    };
+    const tip = () => c.shadowRoot.querySelector('.tip');
+    c.getBoundingClientRect = box(20, 10, 320, 184);
+    c.setConfig(Object.assign({}, cfg, { grid_options: { rows: 3 } }));
+    Object.defineProperty(tip() || {}, 'offsetWidth', { value: 200 });
+    /* jsdom matches no :focus-visible in a shadow tree. */
+    const body = c.shadowRoot.querySelector('.body');
+    const find = body.querySelector.bind(body);
+    body.querySelector = (sel) => (sel === '.picto:focus-visible'
+      ? find('.picto') === c.shadowRoot.activeElement && find('.picto') : find(sel));
+    paint();
+    const idle = !tip() || tip().hidden;
+    c.shadowRoot.querySelector('.picto').focus();
+    const on = tip() && [tip().hidden, tip().textContent, tip().style.left, tip().style.top, tip().style.getPropertyValue('--at')].join();
+    check('the tooltip of a card with a fixed row count lies over the card, not in its scroll box',
+      idle && on === 'false,Akadálymentes, alacsonypadlós jármű,108px,183px,180px' && !c.shadowRoot.querySelector('ha-card').contains(tip()),
+      JSON.stringify({ idle, on }));
+    /* The icon scrolled out of the card, the focus gone, and no row count. */
+    const hidden = () => !tip() || tip().hidden;
+    c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 200, 16, 16);
+    c.shadowRoot.querySelector('ha-card').dispatchEvent(new window.Event('scroll'));
+    const seen = [hidden()];
+    c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 170, 16, 16);
+    c.shadowRoot.querySelector('ha-card').dispatchEvent(new window.Event('scroll'));
+    seen.push(hidden());
+    c.shadowRoot.querySelector('.picto').blur();
+    seen.push(hidden());
+    c.setConfig(cfg);
+    c.shadowRoot.querySelector('.picto').focus();
+    seen.push(hidden());
+    const css = c.shadowRoot.querySelector('style').textContent;
+    check('that tooltip goes with its pictogram, and a card of its own height keeps the one on the icon',
+      seen.join() === 'true,false,true,true'
+        && /:host\(\[fit-rows\]\) \.picto::after, :host\(\[fit-rows\]\) \.picto::before \{ display: none; \}/.test(css), seen.join());
+  } finally {
+    c.remove();
+  }
+}
+
+/* A pick by keyboard does not drop the focus to the page: a chip that stays
+   keeps it, a hit that goes with its list hands it on. */
+{
+  const keep = { reachableDests: Lib.reachableDests, searchStops: Lib.searchStops, searchPlannerStops: Lib.searchPlannerStops };
+  const a = { id: 'BKK_F00001', name: 'Alsó tér', lat: 47.5, lon: 19 };
+  const b = { id: 'BKK_F00002', key: 'felso ter', name: 'Felső tér' };
+  Lib.searchStops = async () => [a];
+  Lib.searchPlannerStops = async () => [a];
+  Lib.reachableDests = async () => ({ dests: [b], destRoutes: { 'felso ter': ['BKK_1'] } });
+  const ed = document.createElement('hungarian-transport-card-editor');
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  document.body.append(ed, pc);
+  try {
+    const hass = { states: {}, language: 'hu', services: {} };
+    ed.hass = hass;
+    ed._probeKey = () => {};
+    ed._canLoadDests = () => true;
+    ed._hasFutar = () => true;
+    ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+    ed.setConfig({ language: 'hu', minutesAfter: 45, favorites: [a, { id: 'BKK_F00003', name: 'Kedvenc' }] });
+    const at = () => {
+      const el = ed.querySelector(':focus');
+      return el ? el.id || el.textContent : 'none';
+    };
+    const press = (sel) => { const el = ed.querySelector(sel); el.focus(); el.click(); return at(); };
+    const pressed = () => [...ed.querySelectorAll('#minutesAfterChips .chip')]
+      .filter((el) => el.getAttribute('aria-pressed') === 'true').map((el) => el.textContent).join();
+    const chips = [pressed(), press('#minutesAfterChips .chip[data-min="60"]'), pressed(),
+      press('#minutesAfterChips .chip[data-min="90"]'), pressed(), press('#fav .chip:nth-child(2)')];
+    check('the editor chips keep the focus when pressed and say which look-ahead is on',
+      chips.join() === '45,60,60,90,90,Kedvenc' && ed._config.stopId === 'BKK_F00003', JSON.stringify(chips));
+    await ed._search('alsó', 'origin');
+    const hits = [press('#hits .hit')];
+    await settleTicks();
+    await ed._search('', 'dest');
+    hits.push(press('#destHits .hit'));
+    check('a hit picked in the editor hands the focus to the picked name',
+      hits.join() === 'stopPicked,destPicked' && ed._config.destName === 'Felső tér', JSON.stringify(hits));
+
+    pc.hass = hass;
+    pc._reloadSafe = () => {};
+    pc._hasFutar = () => true;
+    pc.setConfig({ language: 'hu' });
+    await settleTicks();
+    const inCard = () => {
+      const el = pc.shadowRoot.activeElement;
+      return el ? el.id || el.getAttribute('data-act') || el.textContent : 'none';
+    };
+    /* detail: 0 from the keyboard, 1 from a tap. */
+    const pick = async (sel, detail) => {
+      const el = pc.shadowRoot.querySelector(sel);
+      el.focus();
+      el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, composed: true, detail }));
+      const now = inCard();
+      await settleTicks();
+      return now;
+    };
+    const run = async (detail) => {
+      pc._resetPlan();
+      await pc._searchOrigin('alsó');
+      return [await pick('#phits .hit', detail), await pick('#pdhits .hit', detail)].join();
+    };
+    const byKey = await run(0);
+    const byTap = await run(1);
+    check('a planner pick by keyboard goes on at the next step, a tap opens no on-screen keyboard',
+      byKey === 'pdq,edit' && byTap === 'none,none' && pc._config.destName === 'Felső tér', JSON.stringify({ byKey, byTap }));
+    pc._resetPlan();
+    pc._historyList = [a];
+    pc._paintFav();
+    const fav = pc.shadowRoot.querySelector('.suggest-stop');
+    if (fav) fav.focus();
+    pc._syncPickerLabels();
+    check('a repaint of the pickers keeps the focus on a suggested stop',
+      !!fav && pc.shadowRoot.activeElement === fav, String(!!fav));
+  } finally {
+    ed.remove();
+    pc.remove();
+    Object.assign(Lib, keep);
   }
 }
 

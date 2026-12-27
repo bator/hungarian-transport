@@ -709,12 +709,14 @@ looks for another route.
 ### 8.1 Phones and narrow columns
 
 On a narrow card each departure takes two lines, so the headsign stays
-readable. The time columns stay aligned.
+readable. The time columns stay aligned. On a card of half a phone's width
+the headsign gets a line of its own.
 
 ![The MÁV card at phone width](images/en/card-narrow.webp)
 
 In a **sections** dashboard the card can be resized freely; resizing does
-not reload its data.
+not reload its data. With fewer rows than the departures or the planner
+need, the card scrolls inside.
 
 ### 8.2 Language
 

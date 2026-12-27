@@ -1,5 +1,5 @@
 import { DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, refreshSeconds, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
-import { BKKHopCard, NARROW_ROWS_PX } from './hop-card.js';
+import { BKKHopCard, NARROW_ROWS_PX, TINY_ROWS_PX } from './hop-card.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
@@ -407,7 +407,7 @@ export class BKKPlannerCard extends BKKHopCard {
     /* Boarding and alighting stop of every ride; names only on the big map,
        where there is room for them. */
     const lang = this._lang();
-    BkkLib.journeyStopPins(segs).forEach((pin) => {
+    this._pinSides(BkkLib.journeyStopPins(segs), allPts).forEach((pin) => {
       L.marker(pin.pt, {
         icon: this._stopPinIcon(L, pin, lang, !!opts.labels),
         zIndexOffset: pin.kind === 'alight' ? 500 : 520,
@@ -896,7 +896,7 @@ export class BKKPlannerCard extends BKKHopCard {
       ]);
       overlay.innerHTML = `
         <style>${this._mapChromeCss()}</style>
-        <div class="ht-map-panel" role="dialog" aria-modal="true">
+        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(title)}">
           <div class="ht-map-head">
             <div class="meta">${BkkLib.esc(title)}</div>
             <button type="button" class="ht-map-close" aria-label="${BkkLib.esc(t(lang, 'mapClose'))}">\u00d7</button>
@@ -908,10 +908,7 @@ export class BKKPlannerCard extends BKKHopCard {
       (document.documentElement || document.body).appendChild(overlay);
       this._mapOverlay = overlay;
       this._openMapKey = 'journey';
-      this._onMapKey = (ev) => {
-        if (ev.key === 'Escape') this._closeVehicleMap();
-      };
-      document.addEventListener('keydown', this._onMapKey);
+      this._bindWindowKeys(overlay);
       const closeBtn = overlay.querySelector('.ht-map-close');
       closeBtn.addEventListener('click', () => this._closeVehicleMap());
       try { closeBtn.focus(); } catch (_e) { /* ignore */ }
@@ -1192,6 +1189,13 @@ export class BKKPlannerCard extends BKKHopCard {
           background: color-mix(in srgb, var(--ht-fill) 10%, transparent);
         }
       }
+      @container ht-deps (max-width: ${TINY_ROWS_PX}px) {
+        ha-card.is-planner table { font-size: 13px; }
+        ha-card.is-planner tr { padding: 9px 6px; column-gap: 6px; }
+        ha-card.is-planner td:first-child, ha-card.is-planner td:last-child { padding: 0; }
+        ha-card.is-planner td.route .badge { min-width: 2.4em; padding: 3px 6px; }
+        ha-card.is-planner td.when .at { font-size: 14px; }
+      }
 
       .plan { display: flex; flex-direction: column; gap: 10px; }
       /* Scoped to .plan: a bare .route / .when also matched the departure
@@ -1251,7 +1255,7 @@ export class BKKPlannerCard extends BKKHopCard {
       }
       .seg button.on {
         background: var(--primary-text-color); border-color: var(--primary-text-color);
-        color: var(--card-background-color, #fff);
+        color: var(--primary-background-color, #fff);
       }
       .plan .horizon { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
       .plan .horizon .label {
@@ -1339,6 +1343,19 @@ export class BKKPlannerCard extends BKKHopCard {
         .itin-time { font-size: 16px; }
         .itin-end { font-size: 14px; }
         .itin-dur { font-size: 11px; white-space: normal; line-height: 1.2; }
+      }
+      /* Half a section on a phone: the times on one line, the rides under them. */
+      @container ht-plan (max-width: 215px) {
+        .itin-cols, .itin-head { grid-template-columns: 44px 46px minmax(0, 1fr); row-gap: 4px; }
+        .itin-cols span:nth-child(2) { display: none; }
+        .itin-legs { grid-row: 2; grid-column: 1 / -1; }
+        .pjourney .itin-body { padding: 0 6px 12px; }
+        .pjourney .tl > li { grid-template-columns: 34px minmax(0, 1fr); column-gap: 7px; }
+        .pjourney .tl .tl-b { padding-left: 10px; overflow-wrap: anywhere; }
+      }
+      @container ht-plan (max-width: 130px) {
+        .itin-cols span:last-child { display: none; }
+        .itin-dur { grid-row: 3; grid-column: 1 / -1; text-align: left; }
       }
       .j-badge {
         display: inline-block; flex: 0 0 auto; border-radius: 6px; padding: 2px 7px;
@@ -1718,6 +1735,7 @@ ${this._stopPinCss()}
     /* Before hass there is no user to load suggestions for. */
     if (!this._hass) {
       box.innerHTML = '';
+      delete box.dataset.shown;
       return;
     }
     const conn = this._hass.connection || null;
@@ -1735,7 +1753,6 @@ ${this._stopPinCss()}
         if (!BkkLib.stopHistoryKept(hass)) retry();
       }).catch(retry);
     }
-    box.innerHTML = '';
     const shortName = (name) => String(name || '')
       .replace(/^Budapest,\s*/, '')
       .replace(/^Budapest-/, '')
@@ -1744,6 +1761,11 @@ ${this._stopPinCss()}
       .replace(/\s+p\u00e1lyaudvar$/, '');
     const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
     const here = this._nearPlace();
+    /* The same chips stay: a repaint must not take the focus off one. */
+    const shown = JSON.stringify([this._lang(), here ? here.name : null, list]);
+    if (box.dataset.shown === shown) return;
+    box.dataset.shown = shown;
+    box.innerHTML = '';
     if (!list.length && !here) return;
     const marks = { mav: 'M', volan: 'V', bkk: 'B', city: 'H' };
     const row = document.createElement('div');
@@ -1773,7 +1795,7 @@ ${this._stopPinCss()}
         button.appendChild(feed);
       }
       button.appendChild(document.createTextNode(shortName(fav.name)));
-      button.addEventListener('click', () => this._pickOrigin(fav));
+      button.addEventListener('click', (ev) => this._pickOrigin(fav, ev));
       stops.appendChild(button);
     });
     row.appendChild(stops);
@@ -1835,9 +1857,9 @@ ${this._stopPinCss()}
           BkkLib.esc(t(lang, 'plannerNearDistance', st.distance))}</span></button>`
       )).join('');
       box.querySelectorAll('.hit').forEach((btn) => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (ev) => {
           const st = hits.find((h) => h.id === btn.getAttribute('data-id'));
-          if (st) this._pickOrigin(st);
+          if (st) this._pickOrigin(st, ev);
         });
       });
     } catch (err) {
@@ -2033,10 +2055,10 @@ ${this._stopPinCss()}
         `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`
       )).join('');
       box.querySelectorAll('.hit').forEach((btn) => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (ev) => {
           const id = btn.getAttribute('data-id');
           const st = hits.find((h) => h.id === id);
-          if (st) this._pickOrigin(st);
+          if (st) this._pickOrigin(st, ev);
         });
       });
     } catch (err) {
@@ -2056,7 +2078,15 @@ ${this._stopPinCss()}
     }).catch(() => { /* suggestions only */ });
   }
 
-  async _pickOrigin(stop) {
+  /* A pick removes the pressed button. A keyboard user (such a click has no
+     detail) goes on at the next step; a tap must not open the on-screen
+     keyboard of a search field. */
+  _pickedByKey(ev) {
+    return !!ev && ev.detail === 0 && !!ev.currentTarget && this.shadowRoot.activeElement === ev.currentTarget;
+  }
+
+  async _pickOrigin(stop, ev) {
+    const byKey = this._pickedByKey(ev);
     this._rememberStop(stop);
     this._config = Object.assign({}, this._config, {
       stopId: stop.id,
@@ -2077,6 +2107,8 @@ ${this._stopPinCss()}
     this._destRoutes = {};
     this._clearPickerInputs();
     this._paint();
+    const next = byKey && this._planEl('pdq');
+    if (next) next.focus({ preventScroll: true });
     await this._loadDests();
   }
 
@@ -2203,9 +2235,9 @@ ${this._stopPinCss()}
       `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || '')}">${BkkLib.esc(BkkLib.plannerHitLabel(d, this._lang()))}</button>`
     )).join('');
     box.querySelectorAll('.hit').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (ev) => {
         const d = shown[Number(btn.getAttribute('data-ix'))];
-        if (d) this._pickDest(Object.assign({}, d));
+        if (d) this._pickDest(Object.assign({}, d), ev);
       });
     });
   }
@@ -2230,7 +2262,8 @@ ${this._stopPinCss()}
     this._renderDestHits(hits, 'mode.destEmpty');
   }
 
-  _pickDest(dest) {
+  _pickDest(dest, ev) {
+    const byKey = this._pickedByKey(ev);
     this._rememberStop(dest);
     /* A key without its town ("aut all") matches every town's bus station;
        a named town stays in the destination key. */
@@ -2253,5 +2286,7 @@ ${this._stopPinCss()}
     this._editRoute = false;
     this._syncPickerLabels();
     this._reloadSafe();
+    const edit = byKey && this._elHead.querySelector('[data-act="edit"]');
+    if (edit) edit.focus({ preventScroll: true });
   }
 }

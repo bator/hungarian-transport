@@ -221,16 +221,25 @@ async function runBoard(poll, src, knownElvira) {
      the lookup replaces or drops it, a failing lookup drops it once the
      fix is two minutes old, and a sensor or EMMA position
      (enrichFromHass) replaces it and clears the mark. FUTÁR rows bring
-     their own vehicle position on every poll. */
+     their own vehicle position on every poll.
+     So do the alerts the realtime feeds answered with (their list, and the
+     focus on it, went at every poll), until this poll's answer replaces
+     them: rtHeard, by trip. A feed that stays silent keeps them for that
+     one poll only. */
+  const rtHeard = new Map();
   const carryOver = (list) => {
     const prev = new Map();
     (shown().rows || []).forEach((row) => {
-      if (row && row.tripId) prev.set(String(row.tripId), row);
+      if (!row || !row.tripId) return;
+      prev.set(String(row.tripId), row);
+      if (row.rtAnswered) rtHeard.set(String(row.tripId), (row.alerts || []).filter((a) => a.src === 'rt'));
     });
     if (!prev.size) return;
     list.forEach((row) => {
       const old = row && row.tripId ? prev.get(String(row.tripId)) : null;
       if (!old || old === row) return;
+      const heard = (rtHeard.get(String(row.tripId)) || []).filter((a) => BkkLib.alertActive(a, nowSec()));
+      if (heard.length) row.alerts = BkkLib.mergeAlerts(row.alerts, heard);
       if (row.travel == null && old.travel != null) {
         row.travel = old.travelSched != null ? old.travelSched : old.travel;
       }

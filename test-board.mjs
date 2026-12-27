@@ -668,6 +668,46 @@ test('a departure the failed source listed too takes the delay of the source tha
   assert.deepEqual([kept.board.rows[0].lat, kept.board.rows[0].gpsCarried, kept.board.rows[0].gpsAt], [47.5, true, T0 - 90]);
 });
 
+/* The timetable's new rows know no realtime alerts: without the last answer's
+   the alerts' line went at every poll, and the keyboard focus on it. */
+test('the realtime alerts of the last poll stay on the rows until the feed answers again', async () => {
+  const alert = (id, extra) => Object.assign({ id, header: id }, extra);
+  let answer = null;
+  const { src } = sources({
+    timetables: async (_k, _s, _r, _d, o) => {
+      o.onPartial([bus('gtfs:1', 5, { source: 'gtfs' })]);
+      return [bus('gtfs:1', 5, { source: 'gtfs' })];
+    },
+    realtime: async (_h, rows) => {
+      if (!answer) return false;
+      rows.forEach((row) => { row.rtAnswered = true; });
+      return BkkLib._rtSetAlerts(rows[0], answer, T0);
+    },
+  });
+  const card = screen({ helyi: true, city: 'volan-pecs', stopId: 'volan-pecs:1', stopName: 'A', destKey: 'b', destName: 'B' });
+  /* The alerts of the row on every painted snapshot of one poll. */
+  const poll = async (list) => {
+    answer = list;
+    card.shown.length = 0;
+    await card.poll(src);
+    return card.shown.filter((b) => !b.quiet).map((b) => (b.rows[0].alerts || []).map((a) => a.id).join('+'));
+  };
+  const every = (seen, want) => assert.ok(seen.length > 2 && seen.every((s) => s === want), JSON.stringify(seen));
+  assert.equal((await poll([alert('detour')])).pop(), 'detour');
+  every(await poll([alert('detour')]), 'detour');
+  /* The answer is the word: a new alert comes, a withdrawn one goes. */
+  const changed = await poll([alert('works')]);
+  assert.deepEqual([changed[0], changed.at(-1)], ['detour', 'works']);
+  /* A silent feed keeps them for one poll, not for good. */
+  every(await poll(null), 'works');
+  every(await poll(null), '');
+  /* One that has ended does not come back. */
+  await poll([alert('over', { end: T0 + 60 })]);
+  assert.equal(card.board.rows[0].alerts.length, 1);
+  card.board.rows[0].alerts[0].end = T0 - 1;
+  assert.equal((await poll([]))[0], '');
+});
+
 test('two FUTÁR trips of one line in the same minute stay two departures while FUTÁR fails', async () => {
   /* On a whole minute: the pairing rounds to it. */
   const at = (Math.floor(T0 / 60) + 10) * 60;
