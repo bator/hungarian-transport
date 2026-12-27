@@ -406,6 +406,17 @@ would find the indexes a few minutes too young and leave them to the
 afternoon run, and the rebuild would drift later week by week. With half a
 day to spare, the same morning run of the next week rebuilds them.
 
+A publisher's next zip often comes only on the day the last one ends, or a
+few days later, and the town would then have no departures until the weekly
+rebuild. So the afternoon run (one that starts at 12:00 UTC or later) also
+builds the city index on the last service day of any operator in it, and 1,
+3 and 6 days after it, to look for that operator's next zip (`ends` in
+`timetables.json`; `LOOK_DAYS` in `scripts/pages_timetables.py`). When one of
+them has a later timetable, the index is published like any other build;
+otherwise it is thrown away and the published one stays, so an operator whose
+season is over (Bahart) costs a few builds, not a daily one, and the installs
+download nothing. After the sixth day the weekly rebuild finds it.
+
 The rebuild runs the builders (`scripts/build_volan_index.py`,
 `scripts/build_city_index.py`) of the latest stable release, never main's:
 the highest `vX.Y.Z` that is not a prerelease, checked out for the job, as
@@ -473,6 +484,7 @@ and counts here are examples):
    "url": "city-index.json.gz", "size": 1400000, "sha256": "…",
    "feed": "miskolc:1.3;veszprem:20260831-1;…", "built_at": "2026-11-09T10:35:00Z",
    "trips": 60000, "stops": 7000, "operators": 22,
+   "ends": {"miskolc": "20270131", "veszprem": "20261230", "…": "…"},
    "shapes": {"dir": "city-shapes-…", "n": 64, "files": {"…": {}}}
   }
  }
@@ -485,7 +497,10 @@ and counts here are examples):
 - Per index: `url`, `size` and `sha256` of the index file; `feed`, exactly
   the index's own `"feed"` (the Volán feed version, or the city operators'
   feed versions); `built_at`, when that index was built; `trips`, `stops`,
-  and for the city index `operators`.
+  and for the city index `operators` and `ends`: the last service day of
+  each operator, for a few days also of one that left the index because its
+  calendar ended (manifests from before it lack it, and the integration
+  ignores it: it tells the next runs when to look for a new zip, above).
 - `shapes` names the folder from the index's head (`dir`), its number of
   files (`n`, 64) and the size and sha256 of each, `00.json.gz` to
   `63.json.gz`; it is `null` for an index without shapes.
@@ -1231,8 +1246,10 @@ A feed whose calendar has ended is left out of the index with a warning.
 That is not a failure once the timetable the index had for it has ended as
 well: Bahart after the last sailing of the season, the Kecskemét narrow-gauge
 railway out of season, or a feed published for a few weeks at a time
-(Miskolc) whose next zip is late. It comes back with the publisher's next
-zip. A Volán index whose calendar has ended is refused outright, and so is
+(Miskolc) whose next zip is late. It comes back with the
+rebuild that finds the publisher's next zip: on GitHub Pages one of the looks
+on the days after its end, or the weekly one
+([above](#the-volán-and-city-indexes)). A Volán index whose calendar has ended is refused outright, and so is
 one whose timetable starts after today while the index in place still runs
 (the publisher put the next one up early, also when a small part of it runs
 already, told as for a city feed above): the index in place stays, and the

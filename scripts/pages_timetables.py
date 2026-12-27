@@ -11,7 +11,8 @@ site. The integration reads timetables.json
 
   timetables.json             format, schema, built_at, commit, and per
                               index (volan, city) its url, size, sha256,
-                              feed, built_at, trips, stops (city: operators),
+                              feed, built_at, trips, stops (city: operators,
+                              and ends, the last service day of each),
                               release_feed (the feed of the latest stable
                               release's index of that name when it was
                               built, when known), release_version (that
@@ -69,9 +70,15 @@ gtfs_compact.INDEX_SCHEMA), not this checkout's:
            integration compares its own version with release_version,
            weekly_timetables.release_newer, so an index built against an
            older release with the same feeds still holds a release's
-           installs back). --release-out:
+           installs back). An index that is not due is still built, only
+           to look for an operator's next zip, on the LOOK_DAYS after the
+           last service day the published manifest names for it (looks;
+           in the afternoon run, not on a day it was built already). --release-out:
            those feeds as JSON, {"indexes": {name: feed}}, for part, with
-           "release": --release-tag when the feeds were read.
+           "release": --release-tag when the feeds were read, "ends":
+           {name: {operator: last day}} of the operators whose calendar
+           ended in the last LOOK_DAYS, and "look": the same of those an
+           index is built for only to look.
   baseline (--live-url URL | --live-dir DIR) [--release-url URL |
            --release-file ZIP] --out DIR
            Puts each published index and its shapes, verified against the
@@ -86,8 +93,11 @@ gtfs_compact.INDEX_SCHEMA), not this checkout's:
            it and its shapes folder into DIR and records its manifest entry
            and N in DIR/part.json (built_at now; release_feed the feed
            --release-feeds, due's --release-out, names for it, and
-           release_version its "release"). Exit 1 for
-           an index that does not hold up. With --baseline, a notice says
+           release_version its "release"; ends, with the operators that
+           left the index because their calendar ended in the last days).
+           Exit 1 for an index that does not hold up, 3 (nothing packed,
+           the published one stays) for one built only to look for the next
+           zip of operators it still has nothing new of. With --baseline, a notice says
            when the content (index_digest.py) is the baseline's.
   assemble --out SITE --commit SHA (--live-url URL | --live-dir DIR)
            [--mav-part DIR] [--timetables-part DIR] [--schema N]
@@ -156,7 +166,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 import zlib
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -166,7 +176,7 @@ import mav_pages_site as mav_site  # noqa: E402
 import sign_manifest  # noqa: E402
 # INDEX_SCHEMA: only assemble's last resort for a site without any index
 # (the schema of the code that builds the indexes is passed as --schema).
-from gtfs_compact import INDEX_SCHEMA, UA, shapes_stem  # noqa: E402
+from gtfs_compact import INDEX_SCHEMA, UA, operator_stats_of, shapes_stem  # noqa: E402
 from index_digest import digest  # noqa: E402
 # The integration's own reading of an index head and a feed's date, from
 # its package folder, put on sys.path here as well (gtfs_compact does it
@@ -191,6 +201,17 @@ DUE_AFTER = timedelta(days=6, hours=12)
 # A published index this old was refused, or failed to build, on every run
 # since it was due (two or three a day): no longer one publisher's bad day.
 STALE_AFTER = timedelta(days=9)
+# A publisher's next zip often comes only when the last one ends, or days
+# later (Kaposvár in December 2026): waiting for the weekly rebuild would
+# leave the town without departures for up to a week. So an index is also
+# built this many days after an operator's last service day (0: that day,
+# for a zip put up in time), by a run that starts at LOOK_HOUR UTC or later:
+# the afternoon one, with what the publishers put up that day. A few builds
+# per end, and an index with nothing new is not published: neither the
+# publishers nor the installs get a daily rebuild while a zip stays away, or
+# a season is over.
+LOOK_DAYS = (0, 1, 3, 6)
+LOOK_HOUR = 12
 MAX_MANIFEST = 64 * 1024
 # The integration's caps (weekly_timetables.py): an index, a shard, and an
 # index with all of its shards.
@@ -584,6 +605,7 @@ def build_entry(index: Path, built_at: str, schema: int, now: datetime | None = 
                    "trips": len(trips), "stops": len(stops)}
     if isinstance(data.get("o"), list):
         entry["operators"] = len(data["o"])
+        entry["ends"] = {op: end for op, (_trips, end) in sorted((operator_stats_of(data) or {}).items()) if end}
     sh = data.get("sh")
     if sh is None:
         entry["shapes"] = None
@@ -726,6 +748,61 @@ def due(live: dict | None, why: str, force: bool, now: datetime, schema: int,
                     + ("" if release is None else ", against the latest stable release's"
                        + ("" if release_tag is None else f" ({release_tag})")))
     return names, "; ".join(reasons)
+
+
+def entry_ends(entry: object) -> dict[str, str]:
+    """Operator -> last service day (YYYYMMDD) as a manifest entry records
+    them (ends); {} for an entry without them (the Volán index's, one built
+    before they were recorded)."""
+    ends = entry.get("ends") if isinstance(entry, dict) else None
+    if not isinstance(ends, dict):
+        return {}
+    return {op: end for op, end in ends.items()
+            if re.fullmatch(r"[\w.-]{1,64}", op) and isinstance(end, str) and days_since(end, date.min) is not None}
+
+
+def days_since(day: str, today: date) -> int | None:
+    """Days from day (YYYYMMDD) to today; None when it is no date."""
+    if not re.fullmatch(r"[0-9]{8}", day):
+        return None
+    try:
+        return (today - date(int(day[:4]), int(day[4:6]), int(day[6:]))).days
+    except ValueError:
+        return None
+
+
+def looks(live: dict | None, now: datetime) -> dict[str, dict[str, str]]:
+    """Name -> {operator: last service day} of the published indexes to
+    build in this run for these operators' next zips (LOOK_DAYS,
+    LOOK_HOUR), whatever their age. Not one built today already."""
+    if now.astimezone(timezone.utc).hour < LOOK_HOUR:
+        return {}
+    indexes = live.get("indexes") if live is not None else None
+    today = now.astimezone(timezone.utc).date()
+    out = {}
+    for name in INDEXES:
+        entry = indexes.get(name) if isinstance(indexes, dict) else None
+        built = parse_time(entry.get("built_at")) if isinstance(entry, dict) else None
+        if built is None or built.astimezone(timezone.utc).date() >= today:
+            continue
+        ended = {op: end for op, end in entry_ends(entry).items() if days_since(end, today) in LOOK_DAYS}
+        if ended:
+            out[name] = ended
+    return out
+
+
+def just_ended(live: dict | None, now: datetime) -> dict[str, dict[str, str]]:
+    """Name -> {operator: last service day} of the operators whose calendar
+    ended before today, with a day of LOOK_DAYS still to come or today."""
+    indexes = live.get("indexes") if live is not None else None
+    today = now.astimezone(timezone.utc).date()
+    out = {}
+    for name in INDEXES:
+        ended = {op: end for op, end in entry_ends(indexes.get(name) if isinstance(indexes, dict) else None).items()
+                 if 0 < days_since(end, today) <= LOOK_DAYS[-1]}
+        if ended:
+            out[name] = ended
+    return out
 
 
 def stale(live: dict | None, now: datetime) -> list[str]:
@@ -1046,6 +1123,17 @@ def read_release(path: Path | None) -> tuple[dict[str, str], str | None]:
             tag if isinstance(tag, str) and RELEASE_TAG_RE.fullmatch(tag) else None)
 
 
+def read_ends(path: Path | None, key: str, name: str) -> dict[str, str]:
+    """Operator -> last service day under key ("ends", "look") of due's
+    --release-out file for the index name; {} without them."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path is not None and path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+    ends = data.get(key) if isinstance(data, dict) else None
+    return entry_ends({"ends": ends.get(name)}) if isinstance(ends, dict) else {}
+
+
 def cmd_part(args: argparse.Namespace, now: datetime) -> int:
     try:
         entry = build_entry(args.index, utc_text(now), args.schema, now)
@@ -1053,6 +1141,16 @@ def cmd_part(args: argparse.Namespace, now: datetime) -> int:
         print(f"::warning title=Index not published::{args.index.name}: {err}")
         return 1
     name = next(k for k, v in INDEXES.items() if v == args.index.name)
+    look = read_ends(args.release_feeds, "look", name)
+    if look and not any(entry.get("ends", {}).get(op, "") > end for op, end in look.items()):
+        print(f"::notice title=No new timetable yet::The {name} index was built to look for the next zip of"
+              f" {', '.join(sorted(look))}, whose timetable ends or has ended; there is none yet, and the published"
+              " index stays.")
+        return 3
+    if "ends" in entry:
+        # The builder leaves an operator out once its calendar has ended;
+        # its end stays here for the looks still to come.
+        entry["ends"] = read_ends(args.release_feeds, "ends", name) | entry["ends"]
     feeds, tag = read_release(args.release_feeds)
     release = feeds.get(name)
     if release is not None:
@@ -1680,13 +1778,24 @@ def main(argv: list[str]) -> int:
                 for name in INDEXES:
                     print(f"latest stable release, {name} index: "
                           + (f"feed {release[name][:120]}" if name in release else "none"))
+        names, reason = due(live_man, why, args.force == "true", now, args.schema, release,
+                            args.release_tag if release else None)
+        look = {n: ops for n, ops in looks(live_man, now).items() if n not in names}
+        if look:
+            reason = "; ".join(([reason] if names else [])
+                               + [f"the {n} index only to look for the next zip of {', '.join(sorted(ops))}, whose"
+                                  " timetable ends or has ended" for n, ops in look.items()])
+            names = [n for n in INDEXES if n in names or n in look]
         if args.release_out is not None:
             out = {"indexes": release or {}}
             if release and args.release_tag:
                 out["release"] = args.release_tag
+            ended = just_ended(live_man, now)
+            if ended:
+                out["ends"] = ended
+            if look:
+                out["look"] = look
             args.release_out.write_text(json.dumps(out, ensure_ascii=False) + "\n", encoding="utf-8")
-        names, reason = due(live_man, why, args.force == "true", now, args.schema, release,
-                            args.release_tag if release else None)
         print(f"{'due: ' + ', '.join(names) if names else 'not due'}: {reason}")
         # live_built: the built_at of the published timetables.json, its
         # signature verified, for the site job's assemble

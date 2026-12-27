@@ -18,7 +18,9 @@ name: Daily timetables (GitHub Pages)
 # release's index feed) or release_version (its tag, by which installs
 # decide); both when the manifest is missing or of another schema, or
 # the dispatch input timetables asks for it, as release.yml's does after a
-# stable release) with the release's builders and guards, and the
+# stable release; the city one also on a few days after an operator's
+# calendar ends, published then only when there is a newer timetable:
+# pages_timetables.py LOOK_DAYS) with the release's builders and guards, and the
 # integration installs them from the same site (weekly_timetables.py, by
 # timetables.json and its signature timetables.json.sig). The
 # builders are the latest stable release's (the highest vX.Y.Z that is no
@@ -463,7 +465,9 @@ jobs:
       # update and, once its calendar ran out, the city guard would refuse
       # the whole city index. The manifest's signature covers what is built.
       # Each part records the release's feed of its index (release_feed) and
-      # the release's tag (release_version).
+      # the release's tag (release_version). An index that is due only to look
+      # for the next zip of an operator whose calendar ended is packed only
+      # when it has one (part's exit 3): the published one stays otherwise.
       - name: Build the Volán and city indexes
         id: indexes
         if: steps.due.outputs.due == 'true'
