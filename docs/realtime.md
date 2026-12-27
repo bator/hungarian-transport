@@ -559,10 +559,11 @@ as without the planner when the action is not there (an older or unloaded
 integration), when it answers no departures, or answers `planner_off` (the
 option is off; not asked again for five minutes), `planner_no_feed`,
 `planner_no_stop` (not asked again for ten minutes), `planner_rate_limited`
-or `planner_unavailable` (mavplusz.hu down, backing off, Home Assistant
-starting), when the destination is more than eight stops or the stop not in
-the index, and when the call throws or takes over 20 seconds (three in a row
-pause it for two minutes). A Volán or city card also stays on its timetable
+or `planner_unavailable` (mavplusz.hu down, backing off or without an answer
+for one of the card's stops or poles, Home Assistant starting), when the
+destination is more than eight stops or the stop not in the index, and when
+the call throws or takes over 20 seconds (three in a row pause it for two
+minutes). A Volán or city card also stays on its timetable
 when the planner answered but none of its rows is a ride from the card's
 stop to its destination. The timetable's rows are painted while the planner
 answers.

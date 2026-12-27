@@ -1027,11 +1027,13 @@ class PlannerDepartures:
         except _Failed as err:
             return error_answer(empty, PLANNER_UNAVAILABLE, str(err) or type(err).__name__)
         for which, ep, known in (("origin", origin, board.known), ("destination", dest, board.dest_known)):
+            if any(alias.startswith(which[0]) for alias in board.failed):
+                # An error in place of a stop, not that there is none; of one
+                # pole of several too: the next departure may be that one's,
+                # and the card would take the rest for the whole board.
+                return error_answer(empty, PLANNER_UNAVAILABLE, f"no answer for a stop of the {which}")
             if known:
                 continue
-            if any(alias.startswith(which[0]) for alias in board.failed):
-                # An error in place of the stop: not that there is none.
-                return error_answer(empty, PLANNER_UNAVAILABLE, f"no answer for the {which}")
             # The planner no longer has the stops looked up: looked up again.
             self._forget(prefix, ep)
             return error_answer(empty, PLANNER_NO_STOP, f"the {which} is not a stop of mavplusz.hu")

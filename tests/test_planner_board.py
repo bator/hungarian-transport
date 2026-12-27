@@ -723,23 +723,29 @@ async def test_a_destination_the_planner_no_longer_has(make_departures) -> None:
     deps.close()
 
 
-@pytest.mark.parametrize(("alias", "which"), [("o0", "origin"), ("d0", "destination")])
-async def test_an_error_in_place_of_a_stop_is_not_a_missing_stop(make_departures, alias, which) -> None:
+@pytest.mark.parametrize(("name", "alias", "which"), [
+    ("volan", "o0", "origin"),
+    ("volan", "d0", "destination"),
+    # One of a stop's two poles: the other's departures are not the board.
+    ("miskolc", "o0", "origin"),
+    ("miskolc", "o1", "origin"),
+])
+async def test_an_error_in_place_of_a_stop_is_not_a_missing_stop(make_departures, name, alias, which) -> None:
     """The planner failed on the stop's part of the answer: unavailable for
     now (a sensor keeps its departures, a card asks at its next poll), and
     the stop is not looked up again."""
-    deps, fake, clock = make_departures("volan")
-    assert (await _query(deps, "volan"))["departures"]
+    deps, fake, clock = make_departures(name)
+    assert (await _query(deps, name))["departures"]
     board = fake.case["board"]
     fake.case["board"] = {"data": {**board["data"], alias: None}, "errors": [{"message": "timeout", "path": [alias]}]}
     clock.now += pb.BOARD_TTL + 1
-    answer = await _query(deps, "volan")
+    answer = await _query(deps, name)
     assert answer["error"] == PLANNER_UNAVAILABLE and which in answer["detail"]
     assert answer["departures"] == []
     fake.case["board"] = board
     clock.now += pb.BOARD_TTL + 1
     asked = len(fake.asked)
-    assert (await _query(deps, "volan"))["departures"]
+    assert (await _query(deps, name))["departures"]
     assert len(fake.asked) == asked + 1
     deps.close()
 
