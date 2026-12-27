@@ -42,7 +42,7 @@ Where the data comes from:
 | Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR; when FUTÁR fails, MÁV's journey planner (mavplusz.hu, with the mavplusz option on) | Yes, real-time positions and delays |
 | MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration) | Delays and platforms |
 | Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
-| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
+| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
 | Stop search and transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback | — |
 
 Volán coaches, the Volánbusz town networks, Veszprém, Miskolc, Paks,
@@ -483,7 +483,7 @@ departures. Here
 The available cities include Debrecen, Miskolc, Pécs, Szeged, Kecskemét,
 Szombathely, Veszprém, Paks, Dombóvár, Budaörs, Hódmezővásárhely (when its operator has a current
 timetable), Kaposvár,
-Kiskunhalas, Orosháza, Székesfehérvár, Tatabánya, Várpalota, Üröm, the
+Kiskunhalas, Mór, Orosháza, Székesfehérvár, Tatabánya, Várpalota, Üröm, the
 Kecskemét narrow-gauge railway, the Budavári Sikló and the Zugligeti Libegő
 (under Budapest), the Bahart Balaton ferries, the Dunakeszi–Horány and the
 Pásztor (Szentendre–Szigetmonostor) ferries, and Volánbusz local networks such

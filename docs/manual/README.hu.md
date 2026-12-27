@@ -47,7 +47,7 @@ Honnan jönnek az adatok:
 | Budapesti busz, villamos, troli, metró, HÉV, elővárosi vonat | BKK FUTÁR; ha a FUTÁR nem válaszol, a MÁV útvonaltervezője (mavplusz.hu, bekapcsolt mavplusz beállítással) | Igen, valós idejű pozíció és késés |
 | MÁV vonatok | Elsőként a MÁV útvonaltervezője (mavplusz.hu): indulások, élő idők és vágányok; a MÁV ELVIRA hozzáadja a helyjegyet (és a vágányt, ha az útvonaltervezőnél nincs), és ő a tábla, ha az útvonaltervező nem válaszol (BKK FUTÁR csak az integráció nélkül) | Késés és vágány |
 | Volán buszok | Elsőként a MÁV útvonaltervezője (mavplusz.hu); ha nem válaszol, az országos Volán GTFS (opendata.utas.hu, tartalékként KTI), a kártyával együtt települ, és hetente frissül a GitHubról | Élő idő az útvonaltervezőből, késés és pozíció a GTFS-Realtime adatból, egyébként menetrend |
-| Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Üröm, a kecskeméti kisvasút, a Sikló, a dunakeszi, a szentendrei és a Szántód–Tihany komp, valamint a BKV villamosok be- és kiállásai) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
+| Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, a kecskeméti kisvasút, a Sikló, a dunakeszi, a szentendrei és a Szántód–Tihany komp, valamint a BKV villamosok be- és kiállásai) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
 | Megállókeresés és átszállás | [Transitous](https://transitous.org/), tartalékként a BKK FUTÁR | — |
 
 A Volán buszok, a Volánbusz városi hálózatai, Veszprém, Miskolc, Paks,
@@ -509,7 +509,7 @@ messzire nézzen előre a kártya. Itt a *60* egy képernyőn tartja a sűrűn j
 
 Választható többek között Debrecen, Miskolc, Pécs, Szeged, Kecskemét,
 Szombathely, Veszprém, Paks, Dombóvár, Budaörs, Hódmezővásárhely (ha van
-érvényes menetrendje), Kaposvár, Kiskunhalas, Orosháza, Székesfehérvár, Tatabánya, Várpalota, Üröm, a
+érvényes menetrendje), Kaposvár, Kiskunhalas, Mór, Orosháza, Székesfehérvár, Tatabánya, Várpalota, Üröm, a
 Kecskeméti Kisvasút, a Budavári Sikló és a Zugligeti Libegő (Budapest alatt),
 a Bahart balatoni hajói, a Dunakeszi–Horány és a Pásztor-rév
 (Szentendre–Szigetmonostor) kompja, valamint a Volánbusz helyi hálózatai,

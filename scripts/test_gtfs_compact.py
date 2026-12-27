@@ -108,6 +108,7 @@ def main() -> int:
         "debrecen",
         "kecskemet",
         "oroshaza",
+        "mor",
         "urom",
         "budapest-siklo",
         "budapest-libego",

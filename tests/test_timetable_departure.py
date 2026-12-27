@@ -189,6 +189,7 @@ DOCUMENTED = {
     "varpalota": ("Várpalota", "Várpalota"),
     "kecskemet-kisvasut": ("the Kecskemét narrow-gauge railway", "a kecskeméti kisvasút"),
     "oroshaza": ("Orosháza", "Orosháza"),
+    "mor": ("Mór", "Mór"),
     "urom": ("Üröm", "Üröm"),
     "budapest-siklo": ("the Sikló", "a Sikló"),
     "dunakeszi-komp": ("the Dunakeszi", "a dunakeszi"),

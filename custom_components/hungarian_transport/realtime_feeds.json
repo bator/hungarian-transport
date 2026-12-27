@@ -6,7 +6,7 @@
   "route_start = route_id (without prefix) and the HHMMSS start in the trip_id; train = the train number from the source's static GTFS (trip_short_name).",
   "mavplusz: true = ask mavplusz.hu (M\u00c1V's OpenTripPlanner) first for the trips a card names by trip_id, by route + start or by train number (resolved to trip ids by the static GTFS), these feeds only when it fails; remove the key to read only these feeds (docs/realtime.md).",
   "route_name = a request without a trip_id (an index built without the feed's trip ids) is found on mavplusz.hu by its route's short name among the source's \"agencies\" (planner agency ids) and the trip's first scheduled departure; the planner alone answers it (docs/realtime.md).",
-  "alerts = the source's own GTFS-Realtime Service Alerts feed (jbb alerts.pb), read every ALERTS_INTERVAL even when mavplusz.hu answers the trips; its alerts join those of the trip updates (docs/realtime.md)."
+  "alerts = the source's own GTFS-Realtime Service Alerts feed (jbb alerts.pb), read every ALERTS_INTERVAL even when mavplusz.hu answers the trips; its alerts join those of the trip updates (docs/realtime.md). A source may have this feed alone (M\u00f3r); alerts_on_change: true = it is written only when an alert changes, so an old header is no outage; alert_agency = its alerts naming only this agency are about every trip."
  ],
  "aliases": {
   "dkv": "debrecen",
@@ -1160,6 +1160,19 @@
      "trip_updates": "https://gtfs.gpspositions.net/storage/realtime/OROSH_V_ONK/trip_updates.pb",
      "vehicle_positions": "https://gtfs.gpspositions.net/storage/realtime/OROSH_V_ONK/vehicle_positions.pb",
      "alerts": "https://gtfs.gpspositions.net/storage/realtime/OROSH_V_ONK/service_alerts.pb",
+     "prefix": ""
+    }
+   ],
+   "match": [
+    "trip"
+   ]
+  },
+  "mor": {
+   "sources": [
+    {
+     "alerts": "https://helyi.morikozlekedes.hu/gtfs-rt/alerts.pb",
+     "alerts_on_change": true,
+     "alert_agency": "mhj",
      "prefix": ""
     }
    ],

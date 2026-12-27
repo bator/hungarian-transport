@@ -43,6 +43,7 @@ FEEDS: tuple[str, ...] = (
     "varpalota",
     "kecskemet-kisvasut",
     "oroshaza",
+    "mor",
     "urom",
     "budapest-siklo",
     "dunakeszi-komp",

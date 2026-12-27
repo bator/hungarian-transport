@@ -147,7 +147,7 @@ dashboards that still hold one. Keep it in the integration.
 | MÁV trains | [mavplusz.hu](https://mavplusz.hu/), MÁV's journey planner, first (departures, live times; [opt out][manual-settings]); MÁV ELVIRA adds platforms and seat reservations and is the board when the planner cannot answer; BKK FUTÁR only without the integration. See [Departure boards from mavplusz.hu](docs/realtime.md#departure-boards-from-mavpluszhu) |
 | Volán coaches | [mavplusz.hu](https://mavplusz.hu/) first, for the card's stops only; when it cannot answer, the national Volán GTFS ([opendata.utas.hu](https://opendata.utas.hu/), [KTI](https://gtfs.kti.hu/) as fallback), shipped with each release; between releases the index rebuilt weekly, fetched from GitHub Pages when it is newer ([opt out][timetables-pages] in the integration's options) |
 | Live delays and positions outside Budapest (Volán, the Volánbusz towns, Veszprém, Miskolc, Paks, Debrecen, Orosháza, MÁV and GYSEV trains) | [mavplusz.hu](https://mavplusz.hu/), MÁV's journey planner, first, asked for the trips a card shows (every operator here but Orosháza; [opt out][manual-settings] in the integration's options); as its backup, and for Orosháza, the public GTFS-Realtime feeds [Transitous](https://github.com/public-transport/transitous/blob/main/feeds/hu.json) lists, most of them from [jbb.ghsq.de](https://jbb.ghsq.de/gtfs-feeds), Orosháza's from gpspositions.net. Fetched by the integration only while a card shows them, at most once a minute. Boards from mavplusz.hu also show its live times for the other networks it carries, where it has them. See [Live delays and positions](docs/realtime.md) |
-| City networks | [mavplusz.hu](https://mavplusz.hu/) first for Pécs, Szeged, Szombathely, Debrecen, Miskolc, Veszprém, Paks, Kaposvár, Tatabánya, Kecskemét, the Volánbusz towns, the Bahart ferries and the Libegő; when it cannot answer, and always for Dombóvár, Budaörs, Hódmezővásárhely (when its operator has a current timetable), Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips, each operator's GTFS, shipped with each release; between releases the index rebuilt weekly, like Volán's |
+| City networks | [mavplusz.hu](https://mavplusz.hu/) first for Pécs, Szeged, Szombathely, Debrecen, Miskolc, Veszprém, Paks, Kaposvár, Tatabánya, Kecskemét, the Volánbusz towns, the Bahart ferries and the Libegő; when it cannot answer, and always for Dombóvár, Budaörs, Hódmezővásárhely (when its operator has a current timetable), Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips, each operator's GTFS, shipped with each release; between releases the index rebuilt weekly, like Volán's |
 | Stop search | Planner: [Transitous](https://transitous.org/) with the Volán and city indexes and BKK FUTÁR. Card editor: the Volán and city indexes, BKK FUTÁR for BKK and MÁV stops |
 | Transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback |
 | MÁV train routes on the map | [MÁV GTFS][timetables-mav] matched to the OSM rails with pfaedle, shipped with each release built with the MÁV secrets; or add the feed yourself |
@@ -189,9 +189,10 @@ of [opendata.utas.hu](https://opendata.utas.hu/) and
 [jbb.ghsq.de](https://jbb.ghsq.de/gtfs-feeds), and the city operators MVK,
 Tüke Busz, SZKT, Blaguss, V-Busz, Paksbusz, PTKE, Kecskeméti Kisvasút, HOMM,
 Bahart, HVSZ, KKZRT, Halasbusz, T-Busz, THURY-BUSZ,
-DKV (Debrecen), KeKo (Kecskemét) and Orosháza Önkormányzat (its
-gpspositions.net export). The timetables of the Budavári Sikló, the
-Zugligeti Libegő, the Dunakeszi–Horány, Pásztor (Szentendre–Szigetmonostor)
+DKV (Debrecen), KeKo (Kecskemét), Orosháza Önkormányzat (its
+gpspositions.net export) and Mór helyi járat – M-BUSSAL Kft.
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The
+timetables of the Budavári Sikló, the Zugligeti Libegő, the Dunakeszi–Horány, Pásztor (Szentendre–Szigetmonostor)
 and Szántód–Tihany ferries, the Üröm minibus, Dombóvár's buses (Inter
 Tan-Ker) and BKV's tram pull-outs and pull-ins (with their live updates) are
 [Máté Gyöngyösi's feeds](https://github.com/gy-mate/gtfs-feeds)

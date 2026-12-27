@@ -1303,6 +1303,12 @@ feed states a licence; KeKo's own address
 (<https://timetable.keko.hu/Kecskemet_GTFS.zip>) answers 401. Orosháza's
 local buses come from the town's own export at gpspositions.net.
 
+Mór's local buses (`mor`, lines 1, 1A, 2 and 3, run by M-BUSSAL Kft.) come from
+the network's own zip, <https://helyi.morikozlekedes.hu/letoltes/gtfs.zip>,
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by its
+[developer page](https://helyi.morikozlekedes.hu/fejlesztoknek.html). Its
+service alerts are read too ([realtime.md](realtime.md#service-alerts)).
+
 Szeged's trams and trolleybuses come from SZKT's own zip,
 <https://gtfs.szkt.hu/zipstore/szkt-szeged-hu.zip> (its
 [developer page](https://szkt.hu/fejlesztoknek-gtfs-adatbazis), NAP profile
