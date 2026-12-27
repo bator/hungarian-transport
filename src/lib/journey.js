@@ -761,7 +761,7 @@ register({
               hubLat: destPt ? destPt[0] : undefined,
               hubLon: destPt ? destPt[1] : undefined,
               nearOnly: true,
-            });
+            }, opts && opts.asked);
           } catch (_e) {
             station = null;
           }
@@ -1457,8 +1457,10 @@ register({
      (Székesfehérvár, Szombathely, Kaposvár …) or "Főpályaudvar" (Pécs)
      share no word with the station ("Székesfehérvár", "Pécs"), so the town
      names it then; a town with two stations goes by the hub's own word
-     (Miskolc "Gömöri pályaudvar" is Miskolc-Gömöri, not Miskolc-Tiszai). */
-  async railStationAtHub(ix, apiKey, cityName, path) {
+     (Miskolc "Gömöri pályaudvar" is Miskolc-Gömöri, not Miskolc-Tiszai).
+     A search that failed, with no station from the others, tells `asked`
+     (railFailed): that is not "no station here". */
+  async railStationAtHub(ix, apiKey, cityName, path, asked) {
     needIndexes(ix);
     const hubPt = BkkLib.finiteLatLon(path.hubLat, path.hubLon);
     const want = path.hubFold || path.hubName || '';
@@ -1472,12 +1474,14 @@ register({
     if (hubPt && path.hubName && queries.indexOf(path.hubName) < 0) queries.push(path.hubName);
     if (cityName && queries.indexOf(cityName) < 0) queries.push(cityName);
     const dist = (pt) => BkkLib.haversineMeters(hubPt, pt);
+    const how = {};
     for (let i = 0; i < queries.length; i++) {
       let hits = [];
       try {
-        hits = (await BkkLib.searchStops(ix, apiKey, queries[i], 'mav')) || [];
+        hits = (await BkkLib.searchStops(ix, apiKey, queries[i], 'mav', null, how)) || [];
       } catch (_e) {
         hits = [];
+        how.partial = true;
       }
       const near = hubPt ? hits
         .map((hit) => ({ hit, pt: BkkLib.finiteLatLon(hit.lat, hit.lon) }))
@@ -1504,12 +1508,13 @@ register({
         .sort((x, y) => extra(x) - extra(y))[0] : null;
       if (byTown) return byTown;
     }
+    if (how.partial && asked) asked.railFailed = true;
     return null;
   },
   async railAfterCity(ix, apiKey, hass, cityName, path, dest, readySec, asked) {
     needIndexes(ix);
     if (!path || !path.hubName) return null;
-    const station = await BkkLib.railStationAtHub(ix, apiKey, cityName, path);
+    const station = await BkkLib.railStationAtHub(ix, apiKey, cityName, path, asked);
     if (!station || !station.id) return null;
     const walkStart = readySec;
     const walkEnd = readySec + 6 * 60;

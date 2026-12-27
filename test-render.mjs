@@ -12228,7 +12228,7 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
      trains could not be asked for. That is "try again", not "no route",
      now and for a chosen time; ELVIRA's empty answer is no route. */
   const keepRail = { transitousJourneysResult: Lib.transitousJourneysResult, transitousJourney: Lib.transitousJourney,
-    withGtfsCoords: Lib.withGtfsCoords, railStationAtHub: Lib.railStationAtHub };
+    withGtfsCoords: Lib.withGtfsCoords, railStationAtHub: Lib.railStationAtHub, searchStops: Lib.searchStops };
   const warnRail = console.warn;
   const railSaid = {};
   let railAsked = 0;
@@ -12256,15 +12256,37 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
         await said(Lib.planJourneys(IX, '', o, d, hass, { time: at5(12, 0), arriveBy: true })),
       ];
     }
+    /* Nor is a failed search for the station itself "no station": the one
+       at the city's hub, and the one by a stop of another town's. */
+    Lib.railStationAtHub = keepRail.railStationAtHub;
+    const far = { ...cityStops[1], i: 2, id: 'szeged:2', name: 'Vasútállomás', op: 1, key: Lib.norm('Vasútállomás'), fold: Lib.fold('Vasútállomás'), lat: 46.24, lon: 20.14 };
+    const stops = [...cityStops, far];
+    IX.city = async () => ({ ...city5, stops, byId: new Map(stops.map((st) => [st.id, st])),
+      ops: [...city5.ops, { i: 1, id: 'szeged', name: 'Szeged — helyi' }] });
+    const hassRail = { states: {}, services: { hungarian_transport: { elvira_between: {} } }, callService: answers.none };
+    for (const [name, search] of [['stationDown', async () => { throw new Error('FUTÁR timeout'); }], ['noStation', async () => []]]) {
+      Lib.searchStops = search;
+      railSaid[name] = [];
+      for (const d of [{ id: 'BKK_005501024', name: 'Budapest-Keleti' }, { id: far.id, name: far.name }]) {
+        for (const plan of [(...of) => Lib.planJourney(...of, {}), (...of) => Lib.planJourneys(...of, { time: at5(9, 0) })]) {
+          railSaid[name].push(await plan(IX, '', { id: 'miskolc:0', name: 'Búza tér' }, d, hassRail)
+            .then((j) => (j && j.length !== 0 ? 'found' : 'no route'), (err) => err.message));
+        }
+      }
+    }
   } finally {
     Date.now = realNow5;
+    IX.city = async () => city5;
     console.warn = warnRail;
     Object.assign(Lib, keepRail);
   }
   const outageRail = Array(3).fill('route search unavailable');
   check('a city stop’s train that could not be looked up is a failed search, not "no route"',
-    railAsked >= 9 && JSON.stringify(railSaid) === JSON.stringify({ rejected: outageRail, down: outageRail, none: Array(3).fill('no route') }),
+    railAsked >= 9 && JSON.stringify([railSaid.rejected, railSaid.down, railSaid.none]) === JSON.stringify([outageRail, outageRail, Array(3).fill('no route')]),
     JSON.stringify({ railAsked, railSaid }));
+  check('a failed search for the station of a city stop is a failed search too, a place without one is not',
+    JSON.stringify([railSaid.stationDown, railSaid.noStation]) === JSON.stringify([Array(4).fill('route search unavailable'), Array(4).fill('no route')]),
+    JSON.stringify(railSaid));
 
   /* An arrive-by search goes back in time until it has enough itineraries
      (Transitous): the ones that have left are not listed for a moment still
