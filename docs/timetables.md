@@ -814,7 +814,9 @@ new one replaces the old) when:
 
 - the daily MÁV index was installed (the feed's date, trains and lines).
   MÁV publishes almost daily, so this one calls the service below only with
-  *Also notify about daily MÁV index installs* on;
+  *Also notify about daily MÁV index installs* on. Not when the round only
+  installs again the index it installed last (a HACS update put the
+  release's older one back in the meantime);
 - the Volán or city index from GitHub Pages was installed, naming which
   and the day of their feeds (the Volán feed's date; for the city index,
   the newest of its operators' feed dates), in the style of the one about

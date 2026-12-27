@@ -156,6 +156,29 @@ async def test_installed_daily_index_notifies_with_the_extra_service(
     assert script_calls == ([{"title": created[0]["title"], "message": created[0]["message"]}] if daily else [])
 
 
+async def test_the_daily_index_installed_again_is_no_news(
+    hass: HomeAssistant, aioclient_mock, card_assets, budapest, notes, script_calls
+) -> None:
+    """A HACS update put the release's older index back: the round installs
+    the last one again, and nobody is told twice. A newer feed is news."""
+    await budapest
+    options = {**ON, CONF_NOTIFY_SERVICE: "script.ertesit", CONF_NOTIFY_DAILY: True}
+    await _setup(hass, options)
+    notifier = timetable_notify.UpdateNotifier(hass, options)
+    created, _ = notes
+    for feed, news in ((NEW, 1), (NEW, 1), ("20261102.M2ChangeID", 2)):
+        (card_assets / mav.INDEX_NAME).write_bytes(_index(OLD))
+        raw = _index(feed)
+        aioclient_mock.clear_requests()
+        _serve(aioclient_mock, raw, _manifest(raw, feed))
+        done = await _real_update(hass, card_assets)
+        assert done.result == mav_daily.INSTALLED
+        await notifier.async_daily_result(done)
+        await hass.async_block_till_done()
+        assert _ids(created) == [timetable_notify.NOTIFICATION_MAV_DAILY] * news
+        assert len(script_calls) == news
+
+
 async def test_installed_daily_index_in_hungarian(
     hass: HomeAssistant, aioclient_mock, card_assets, freezer, budapest, notes, monkeypatch
 ) -> None:

@@ -414,7 +414,7 @@ class UpdateNotifier:
         hass = self._hass
         text = _text(hass)
         result = done.result
-        if result == mav_daily.INSTALLED and self.enabled:
+        if result == mav_daily.INSTALLED and not done.again and self.enabled:
             await self.async_notify(
                 NOTIFICATION_MAV_DAILY,
                 text["mav_daily_title"],
