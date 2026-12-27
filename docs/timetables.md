@@ -1230,7 +1230,8 @@ railway out of season, or a feed published for a few weeks at a time
 (Miskolc) whose next zip is late. It comes back with the publisher's next
 zip. A Volán index whose calendar has ended is refused outright, and so is
 one whose timetable starts after today while the index in place still runs
-(the publisher put the next one up early): the index in place stays, and the
+(the publisher put the next one up early, also when a small part of it runs
+already, told as for a city feed above): the index in place stays, and the
 same zip is taken from its first day on. A release run fails until then.
 
 To accept a loss on purpose, set `HUNGARIAN_TRANSPORT_ALLOW_MISSING` to the

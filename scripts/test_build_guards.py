@@ -1677,6 +1677,31 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a Volán zip that starts after today is written where nothing runs yet",
           err is None and again is None and "early" in feed_in(fresh), repr((err, again)))
 
+    # The same with a few services that run already: they do not make the
+    # zip current (min(calendar_start) alone took it, and the index then had
+    # those few trips a day until the 12th).
+    mixed = Path(tmp) / "mixed" / "volan-index.json.gz"
+    mixed.parent.mkdir()
+    build_index(gtfs_zip(Path(tmp) / "forty.zip", city_feed("1001", trips=40)), mixed, min_trips=3, today="20261109")
+    files = city_feed("1001", trips=44)
+    files["calendar.txt"] += f"S2,1,1,1,1,1,1,1,20261112,{FAR_END}\n"
+    files["trips.txt"] = "route_id,service_id,trip_id\n" + "".join(
+        f"R1,{'S1' if i < 4 else 'S2'},T{i}\n" for i in range(44))
+    files["feed_info.txt"] = "feed_publisher_name,feed_version\nx,early\n"
+    mzip = gtfs_zip(Path(tmp) / "mixed.zip", files)
+    err = raises(lambda: build_index(mzip, mixed, min_trips=3, today="20261109"))
+    check("a Volán zip put up early with a few services valid already does not replace an index that still runs",
+          isinstance(err, IndexGuardError) and err.until == "20261111" and "2026-11-12" in str(err)
+          and "early" not in feed_in(mixed), repr((err, feed_in(mixed))))
+    err = raises(lambda: build_index(mzip, mixed, min_trips=3, today="20261112"))
+    check("it does on the day its timetable begins", err is None and "early" in feed_in(mixed), repr(err))
+    # A cut (9 of 40 trips, no more on a later day) is no early zip.
+    fewer = gtfs_zip(Path(tmp) / "fewer.zip", {**city_feed("1001", trips=9),
+                                               "feed_info.txt": "feed_publisher_name,feed_version\nx,fewer\n"})
+    err = raises(lambda: build_index(fewer, mixed, min_trips=3, today="20261112"))
+    check("a zip that only has fewer trips is not refused as one put up early",
+          "the new timetable starts" not in str(err), repr(err))
+
 # ---- 5. MÁV: MAV_GTFS_URL refresh, audit before write ----------------------
 
 with tempfile.TemporaryDirectory() as tmp:
