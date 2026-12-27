@@ -225,6 +225,9 @@ _START_IN_TRIP_ID = re.compile(r"^[^_]+_[^_]+_(\d{2})(\d{2})(\d{2})(?:_|$)")
 # 2026-11-09, no pattern on two routes).
 _PATTERN_IN_TRIP_ID = re.compile(r"^([^_]+_[^_]+)_\d{6}(?:_|$)")
 _DIGITS = re.compile(r"\d+")
+# What a stop id begins with, up to its number: SP of Veszprém's SP1826,
+# nothing of Miskolc's 638590 (_calls_elsewhere).
+_STOP_KIND = re.compile(r"\D*")
 
 TaskFactory = Callable[[Coroutine[Any, Any, Any]], "asyncio.Future[Any]"]
 
@@ -2555,6 +2558,17 @@ def _has_stop(tu: TripUpdate | None, stops: list[str]) -> bool:
     return any(_stop_hit(u.stop_id, s) for u in tu.stops for s in stops)
 
 
+def _calls_elsewhere(tu: TripUpdate | None, stops: list[str]) -> bool:
+    """The trip calls at none of the card's stops, though its update names
+    stops the card's way (SP1826): it is another trip, the one from the
+    line's other end at that minute. A feed with stop ids of its own
+    (Miskolc: SP375 for the card's 638590) or no calls cannot tell."""
+    if tu is None or not stops or _has_stop(tu, stops):
+        return False
+    kinds = {_STOP_KIND.match(s).group() for s in stops}
+    return any(u.stop_id and _STOP_KIND.match(u.stop_id).group() in kinds for u in tu.stops)
+
+
 def _runs_card_stops(tu: TripUpdate | None, req: dict[str, Any]) -> bool:
     """A route_name candidate runs the card's way: it calls at the card's
     boarding stop (stops[from]) and, when the card names its destination
@@ -2670,7 +2684,9 @@ def _find_trip(cfg: FeedConfig, loaded, req: dict[str, Any], now: float, strict:
                 if rid == route and sm is not None and sm % 1440 == start:
                     cands.append((tid, t, v))
         hit = _pick(sorted(cands, key=lambda c: c[0]), stops, strict, req)
-        if hit:
+        # The only one in the feeds may still be the other way's (the
+        # planner not asked, or down: nothing says there are two).
+        if hit and not _calls_elsewhere(hit[1], stops):
             return hit
     if "train" in cfg.match and req.get("train"):
         number = _train_number(req["train"])

@@ -11843,6 +11843,37 @@ const review5Planner = async (now) => {
     check('a trip without repeated stops sends no repeat', plain.repeat === undefined, JSON.stringify(plain));
   }
 
+  /* Miskolc's feed names stops by ids of its own: a trip whose line starts
+     at the same minute from its other end that day is not asked by its start,
+     which would take the other way's bus for it. */
+  {
+    const idx = {
+      stops: ['miskolc:1', 'miskolc:2', 'miskolc:3', 'miskolc:4', 'pecs:1', 'pecs:2'].map((id) => ({ id })),
+      c: [['1111100', '20261101', '20261231'], ['0000011', '20261101', '20261231']], a: [[], []], r: [[], []],
+      t: [
+        [0, '14', [0, 1], [430, 450], 3, -1, 'M1'], [0, '14', [2, 3], [430, 450], 3, -1, 'M2'],
+        [0, '14', [0, 1], [460, 480], 3, -1, 'M3'], [1, '14', [2, 3], [460, 480], 3, -1, 'M4'],
+        [0, '7', [0, 1], [430, 450], 3, -1, 'M5'], [0, '7', [4, 5], [430, 450], 3, -1, 'P1'],
+        [0, '8', [0, 1], [430, 450], 3, -1, 'M6'], [0, '8', [0, 1, 2], [430, 450, 455], 3, -1, 'M7'],
+      ],
+    };
+    const start = (feed, n, ymd) => {
+      const d = Lib.rtGtfsDescriptor(feed, idx, idx.t[n], 0, 1, ymd);
+      return Lib.rtRequest({ tripId: 'gtfs:x', rt: d }, {}).req.start;
+    };
+    const got = {
+      bothEnds: [start('miskolc', 0, '20261102'), start('miskolc', 1, '20261102')],
+      otherDaysTrip: start('miskolc', 2, '20261102'),
+      otherTown: start('miskolc', 4, '20261102'),
+      sameWay: start('miskolc', 6, '20261102'),
+      ownStopIds: start('veszprem', 0, '20261102'),
+    };
+    check('a Miskolc trip sharing its line and minute with the other end is not asked by its start, any other is',
+      JSON.stringify(got) === JSON.stringify({ bothEnds: [undefined, undefined], otherDaysTrip: 460, otherTown: 430,
+        sameWay: 430, ownStopIds: 430 }),
+      JSON.stringify(got));
+  }
+
   /* A stop the build renamed to an older id (keep_stop_ids) is sent to the
      integration by the feed's own id, which the realtime feed names. */
   {

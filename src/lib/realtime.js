@@ -1,4 +1,5 @@
 import './alerts.js';
+import { tzDow } from '../config.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* GTFS-Realtime delays and vehicle positions from the integration's
@@ -22,6 +23,10 @@ const RT_STOP_ID_MAX = 64;
 /* Stops before the boarding stop sent along: a stop without an update of
    its own takes the nearest earlier one's delay. */
 const RT_STOPS_BEFORE = 20;
+/* City feeds whose stop ids are not the index's (SP375 for 638590): the
+   integration finds a trip there by its line and first minute alone, and
+   cannot tell the trips of both ends at one minute apart by the stops. */
+const RT_FOREIGN_STOPS = new Set(['miskolc']);
 /* Cards on one dashboard asking about the same feed and trips within this
    long share one call; a card polls every 15–45 s. */
 const RT_CACHE_MS = 25000;
@@ -92,6 +97,26 @@ register({
     BkkLib._rtKnown.set(key, { delay, at: nowMs == null ? Date.now() : nowMs });
     while (BkkLib._rtKnown.size > 500) BkkLib._rtKnown.delete(BkkLib._rtKnown.keys().next().value);
   },
+  /* The index's trips by line and first minute of the day, per index. */
+  _rtStarts: new WeakMap(),
+  /* Another trip of the operator's line starts at t's minute on ymd and
+     does not call at t's boarding stop: the line's other end. */
+  rtSharedStart(feed, idx, t, oidx, ymd) {
+    const keyOf = (x) => x[1] + '|' + (Number((x[3] || [])[0]) % 1440);
+    let starts = BkkLib._rtStarts.get(idx);
+    if (!starts) {
+      starts = new Map();
+      (idx.t || []).forEach((x) => {
+        const list = starts.get(keyOf(x));
+        if (list) list.push(x);
+        else starts.set(keyOf(x), [x]);
+      });
+      BkkLib._rtStarts.set(idx, starts);
+    }
+    const mine = (x) => String((idx.stops[(x[2] || [])[0]] || {}).id || '').indexOf(feed + ':') === 0;
+    return (starts.get(keyOf(t)) || []).some((x) => x !== t && mine(x) && !x[2].includes(t[2][oidx])
+      && BkkLib.volanServiceOk(idx, x[0], ymd, tzDow(ymd)));
+  },
   /* The trip a GTFS departure row is, as gtfsDepartures saw it in the index:
      the index's trip_id (trip element 6, when the index has it), its route
      and first time, and its stops up to the alighting stop, without the
@@ -124,6 +149,8 @@ register({
       stops,
       from: oidx - lo,
     };
+    /* Without the start neither trip is taken for the other. */
+    if (RT_FOREIGN_STOPS.has(feed) && BkkLib.rtSharedStart(feed, idx, t, oidx, out.date)) out.start = null;
     if (repeat.length) out.repeat = repeat;
     if (typeof t[6] === 'string' && t[6]) out.trip = t[6];
     if (hi === didx && didx >= 0) out.to = didx - lo;

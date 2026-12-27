@@ -327,7 +327,11 @@ and GYSEV's own) are read this way:
   (`1140_1446_084500_A_HP` starts at 08:45) and their `route_id` is the line
   number. The card sends the line and its trip's first time; two trips of a
   line starting at the same minute (both ends of the line) are told apart by
-  the card's stops, else neither is used. Only the positions feed names the
+  the card's stops, else neither is used. The only one in the feeds must
+  call at one of them too (the card's own may be missing), where the feed's
+  stop ids are the card's. Miskolc's are not, so there the card asks a trip
+  whose line starts at the same minute from its other end that day without
+  its start, and it keeps the timetable. Only the positions feed names the
   route, in each vehicle; the trip updates do not. The integration remembers
   the route of each trip id's pattern (`1140_1446` of
   `1140_1446_084500_A_HP`) from the vehicles it has seen, and a trip update

@@ -451,6 +451,23 @@ def test_route_and_start_match_for_feeds_with_other_trip_ids() -> None:
     assert _answer(cfg, loaded, route="3", start=523 + 1440, stops=["SP1826"], **{"from": 0}) is not None
 
 
+def test_the_only_trip_at_that_minute_must_call_at_the_cards_stops() -> None:
+    """Route 3 starts at 08:43 from both ends; the card's own trip is not in
+    the feeds: the other way's bus, not calling at the card's stop, is not
+    the card's, whatever the planner said of the minute."""
+    ((src, tu, vp, _tr),) = loaded = _loaded("veszprem", "VBUSZ:")
+    own, other = "1140_1457_084300_A_HP", "1140_2058_084300_A_HP"
+    del tu.trip_updates[own], vp.vehicles[own]
+    cfg = _cfg("trip", "route_start")
+    assert _answer(cfg, loaded, route="3", start=523, stops=["SP1826"], **{"from": 0}) is None
+    # Its own card's stop, or a card naming none, as ever.
+    assert _answer(cfg, loaded, route="3", start=523, stops=["SP1724"], **{"from": 0})["trip_id"] == other
+    assert _answer(cfg, loaded, route="3", start=523)["trip_id"] == other
+    # One of the card's stops is enough: a stop the feed lacks beside it.
+    hit = _answer(cfg, loaded, route="3", start=523, stops=["SP9999", "SP1724"], **{"from": 0})
+    assert hit["trip_id"] == other
+
+
 def test_feed_with_foreign_stop_ids_gives_the_current_delay() -> None:
     loaded = _loaded("miskolc", "mvkzrt:")
     hit = _answer(_cfg("route_start"), loaded, route="32", start=515, stops=["638481"], **{"from": 0})
