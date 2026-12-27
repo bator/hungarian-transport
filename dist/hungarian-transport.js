@@ -3724,7 +3724,7 @@ var RT_NIGHT_END_MIN = 6 * 60;
 var RT_CALLS_MAX = 1e3;
 var RT_BY_POSITION = /* @__PURE__ */ new Set(["debrecen"]);
 var RT_STOPS_BEFORE = 20;
-var RT_FOREIGN_STOPS = /* @__PURE__ */ new Set(["miskolc"]);
+var RT_FOREIGN_STOPS = /* @__PURE__ */ new Set(["miskolc", "debrecen"]);
 var RT_CACHE_MS = 25e3;
 var RT_FAIL_LIMIT = 3;
 var RT_FAIL_ROUND_MS = 15e3;
@@ -3805,24 +3805,28 @@ register({
   },
   /* The trip a GTFS departure row is, as gtfsDepartures saw it in the index:
      the index's trip_id (trip element 6, when the index has it), its route
-     and first time, and its stops up to the alighting stop, without the
-     city index's operator prefix. */
+     and first time, and its stops up to the alighting stop (the boarding
+     one without a destination), without the city index's operator prefix. */
   rtGtfsDescriptor(feed, idx, t2, oidx, didx, ymd) {
     if (!feed || !t2) return null;
     const ps = t2[2] || [];
     const start = Number(BkkLib.gtfsArrMin(t2, 0));
-    const hi = didx >= 0 && didx - oidx < RT_MAX_STOPS - RT_STOPS_BEFORE ? didx : oidx;
+    let hi = didx >= 0 && didx - oidx < RT_MAX_STOPS - RT_STOPS_BEFORE ? didx : oidx;
     const lo = Math.max(0, oidx - RT_STOPS_BEFORE);
     const pre = feed + ":";
+    const idOf = (i) => {
+      const st = idx.stops[ps[i]];
+      const id = String(st && (st.fid || st.id) || "");
+      return id.indexOf(pre) === 0 ? id.slice(pre.length) : id;
+    };
+    if (hi === oidx && oidx + 1 < ps.length && idOf(oidx + 1).indexOf(idOf(oidx) + "_") === 0) hi += 1;
     const stops = [];
     const calls = /* @__PURE__ */ new Map();
     ps.forEach((p) => calls.set(p, (calls.get(p) || 0) + 1));
     const repeat = [];
     for (let i = lo; i <= hi && stops.length < RT_MAX_STOPS; i++) {
-      const st = idx.stops[ps[i]];
-      const id = String(st && (st.fid || st.id) || "");
       if (calls.get(ps[i]) > 1) repeat.push(stops.length);
-      stops.push(id.indexOf(pre) === 0 ? id.slice(pre.length) : id);
+      stops.push(idOf(i));
     }
     const out = {
       feed,
@@ -3901,15 +3905,16 @@ register({
     return out;
   },
   /* The service call. An integration updated on disk and not restarted yet
-     refuses the whole call for a field its schema does not know (sched):
-     the trips are then asked without it, as the card before did. */
+     refuses the whole call for a field its schema does not know (sched,
+     first, calls), naming one of them: the trips are then asked without all
+     three, as the card before did. */
   async _rtCall(hass, feed, trips) {
     const ask = (list) => BkkLib.callServiceResponse(hass, "hungarian_transport", "realtime", { feed, trips: list });
     try {
       return await ask(trips);
     } catch (err) {
-      if (!/extra keys not allowed.*\bsched\b/.test(String(err && err.message || err))) throw err;
-      return ask(trips.map(({ sched, ...rest }) => rest));
+      if (!/extra keys not allowed.*\b(sched|first|calls)\b/.test(String(err && err.message || err))) throw err;
+      return ask(trips.map(({ sched, first, calls, ...rest }) => rest));
     }
   },
   /* One service call per feed and set of trips, shared by the cards that
@@ -10476,8 +10481,8 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
   const terminusOf = (row) => String((BkkLib.rowRole(row) === "elvira" ? row.end || row.head : row.head) || "").trim();
   const sameTrain = (p, row) => BkkLib.isTrainRow(p) && minuteOf(p) === minuteOf(row) && !!railKindOf(p) && railKindOf(p) === railKindOf(row) && !!terminusOf(p) && BkkLib.nameEq(terminusOf(p), terminusOf(row)) && !otherTrain(p, row);
   const byTimePaired = /* @__PURE__ */ new Set();
-  const timeMatch = (tk, row) => {
-    const rows = (byTime.get(tk) || []).filter((i) => !otherTrain(out[i], row));
+  const timeMatch = (tk, row, isHost) => {
+    const rows = (byTime.get(tk) || []).filter((i) => !otherTrain(out[i], row) && !(isHost && BkkLib.rowSource(out[i]) !== BkkLib.rowSource(row)));
     const tid = String(row.tripId || "");
     const own = tid ? rows.find((i) => String(out[i].tripId || "") === tid) : void 0;
     if (own !== void 0) return own;
@@ -10485,7 +10490,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     if (free !== void 0) return free;
     return rows.length ? rows[0] : -1;
   };
-  const add = (row, skipUnmatched, asNew) => {
+  const add = (row, skipUnmatched, asNew, isHost) => {
     const strict = skipUnmatched || !!asNew;
     if (!row || !departureStillDue(row.dep || row.sched)) return;
     const n = BkkLib.rowTrainNumber(row);
@@ -10529,7 +10534,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
       }
     }
     const tk = timeOf(row);
-    const timed = strict ? -1 : timeMatch(tk, row);
+    const timed = strict ? -1 : timeMatch(tk, row, isHost);
     if (timed >= 0) {
       overlay(out[timed], row);
       byTimePaired.add(timed);
@@ -10550,7 +10555,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     registerNumber(n, idx);
     registerNumber(looseNumber(row), idx, byLoose);
   };
-  hosts.forEach((row) => add(row, false));
+  hosts.forEach((row) => add(row, false, null, true));
   extra.forEach((row) => {
     const own = addUnmatched ? addUnmatched(row) : null;
     add(row, overlayOnly && !own, own);
@@ -10923,6 +10928,12 @@ async function runBoard(poll, src, knownElvira) {
   let lostErr = null;
   const before = shown().filled ? [] : shown().rows || [];
   const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
+  const standApart = (rows, list) => {
+    const have = new Set(list.map((row) => String(row.tripId || "")));
+    const slot = (row) => `${String(row.label || "").toUpperCase()}|${Math.round(Number(row.sched || row.dep || 0) / 60)}`;
+    const taken = new Set(before.filter((row) => row && have.has(String(row.tripId || ""))).map(slot));
+    return rows.filter((row) => !have.has(String(row.tripId || "")) && taken.has(slot(row)));
+  };
   const keepLost = (list) => {
     if (!lost.size) return list;
     const have = new Set(list.map((row) => String(row.tripId || "")));
@@ -10936,7 +10947,8 @@ async function runBoard(poll, src, knownElvira) {
     if (!kept.length) return list;
     const keptTrip = new Map(kept.map((row) => [String(row.tripId || ""), row]));
     const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
-    const rows = BkkLib.mergeRows(list, kept, cap);
+    const apart = standApart(kept, list);
+    const rows = BkkLib.mergeRows(list, kept.filter((row) => !apart.includes(row)), cap).concat(apart);
     own.forEach(({ row, tripId, source }) => {
       const old = keptTrip.get(String(row.tripId || ""));
       if (!old) return;
@@ -11044,7 +11056,10 @@ async function runBoard(poll, src, knownElvira) {
           if (!cur.filled && !list.some(planner) && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
           const kept = (cur.filled ? [] : cur.rows || []).filter((row) => delaySource(row) === "futar" && !lost.has("futar")).map((row) => Object.assign({}, row));
           const fresh = list.map((row) => Object.assign({}, row));
-          listed("partial", keepLost(kept.length ? BkkLib.mergeRows(kept, fresh, cap) : fresh));
+          const apart = standApart(kept, fresh);
+          const beside = kept.filter((row) => !apart.includes(row));
+          const own = keepLost((beside.length ? BkkLib.mergeRows(beside, fresh, cap) : fresh).concat(apart));
+          listed("partial", BkkLib.overlayRows(own, elviraPending ? keepAdded([]) : [], cap, addElvira));
         },
         /* departures() hands its through-check over instead of starting
            it: it runs once the first rows are painted (below). */
