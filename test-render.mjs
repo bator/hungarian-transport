@@ -4604,6 +4604,29 @@ const waitForPoll = async (hop, ms) => {
     src.includes("document.addEventListener('visibilitychange'") && src.includes("document.removeEventListener('visibilitychange'"));
 }
 
+/* Editor: Local switched off drops the city, and the select shows that. */
+{
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  ed._ctx = { indexes: () => ({ city: async () => ({ ops: [{ id: 'szeged', name: 'Szeged' }, { id: 'pecs', name: 'Pécs' }] }) }) };
+  ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+  ed.setConfig({ helyi: true, city: 'szeged' });
+  const wait = () => new Promise((res) => setTimeout(res, 0));
+  await wait();
+  const city = ed.querySelector('#city');
+  const helyi = ed.querySelector('#helyi');
+  const before = city.value;
+  for (const on of [false, true]) {
+    helyi.checked = on;
+    helyi.dispatchEvent(new Event('change'));
+    await wait();
+  }
+  check('Local off and on again: the city select shows no city, as the config has none',
+    before === 'szeged' && ed._config.helyi === true && !ed._config.city && city.value === '',
+    JSON.stringify({ before, city: ed._config.city, shown: city.value }));
+  ed.remove();
+}
+
 /* The Bubi map card on the real Leaflet: jsdom lays nothing out, so the
    map's size is what the test says. */
 {
