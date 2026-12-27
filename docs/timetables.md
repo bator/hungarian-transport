@@ -987,7 +987,7 @@ December timetable up on 26 November, valid from 1 December) keeps the
 previous index's trips of that operator for the days before it, with a
 warning naming the days bridged; every city build does this, from the
 previous index. So does one of which only a small part runs already (a night
-line, the weekend service, a single special day of any size): a day with under a quarter
+line, the weekend service, a few special days of any size): a day with under a quarter
 of the previous index's trips is bridged when the new zip runs at least half
 of them on a later day of the same kind (workday, Saturday or Sunday) within
 five weeks, and did not on such a day in the four weeks before (a special

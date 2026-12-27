@@ -1403,6 +1403,15 @@ def early_start_checks() -> bool:
         # Asked on that day: still not begun.
         got = gc.early_start([feed(workdays, weekend, special)], old, "20261230")
         failed |= not check(f"nor on the special day itself ({trips} trips)", got[0] == "20270104", repr(got))
+    # Several special days, each with a service of its own or all with one.
+    for name, services in (
+        ("two special days", [(95, "0000000", "", "", day, "") for day in ("20261229", "20261231")]),
+        ("three special days of one service", [(95, "0000000", "", "", "20261229 20261230 20261231", "")]),
+    ):
+        full = {day for *_s, days, _r in services for day in days.split()}
+        got = gc.early_start([feed(workdays, weekend, *services)], old, "20261228")
+        failed |= not check(f"{name} are not the begin of the timetable after them",
+                            got == ("20270104", [d for d in until_begin if d not in full]), repr(got))
     # A timetable that begins on the workday before a holiday goes on after it.
     began = feed((95, "1111100", "20261224", "20271231", "", "20261225"), (45, "0000011", "20261224", "20271231", "", "20261226"))
     got = gc.early_start([began], old, "20261224")
