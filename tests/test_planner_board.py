@@ -353,9 +353,11 @@ def test_an_answer_of_the_wrong_shape_is_a_value_error() -> None:
         pb.parse_board({"data": {"o0": []}}, ("x:1",), ())
     with pytest.raises(ValueError):
         pb.parse_board({"errors": [{"message": "boom"}], "data": {}}, ("x:1",), ())
-    # An error naming a stop: that stop is unknown.
-    board = pb.parse_board({"errors": [{"message": "no", "path": ["o0"]}], "data": {"o0": {}}}, ("x:1",), ())
-    assert board == pb.Board((), False)
+    # An error naming a stop: that stop is unknown, and among the failed.
+    error = {"message": "no", "path": ["o0"]}
+    for errors in ([error], error):
+        board = pb.parse_board({"errors": errors, "data": {"o0": {}}}, ("x:1",), ())
+        assert board == pb.Board((), False, failed=("o0",))
 
 
 # The service's answers
@@ -584,6 +586,27 @@ async def test_a_destination_the_planner_no_longer_has(make_departures) -> None:
     clock.now += pb.BOARD_TTL + 1
     answer = await _query(deps, "volan")
     assert answer["departures"] == [] and "error" not in answer
+    deps.close()
+
+
+@pytest.mark.parametrize(("alias", "which"), [("o0", "origin"), ("d0", "destination")])
+async def test_an_error_in_place_of_a_stop_is_not_a_missing_stop(make_departures, alias, which) -> None:
+    """The planner failed on the stop's part of the answer: unavailable for
+    now (a sensor keeps its departures, a card asks at its next poll), and
+    the stop is not looked up again."""
+    deps, fake, clock = make_departures("volan")
+    assert (await _query(deps, "volan"))["departures"]
+    board = fake.case["board"]
+    fake.case["board"] = {"data": {**board["data"], alias: None}, "errors": [{"message": "timeout", "path": [alias]}]}
+    clock.now += pb.BOARD_TTL + 1
+    answer = await _query(deps, "volan")
+    assert answer["error"] == PLANNER_UNAVAILABLE and which in answer["detail"]
+    assert answer["departures"] == []
+    fake.case["board"] = board
+    clock.now += pb.BOARD_TTL + 1
+    asked = len(fake.asked)
+    assert (await _query(deps, "volan"))["departures"]
+    assert len(fake.asked) == asked + 1
     deps.close()
 
 

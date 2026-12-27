@@ -1005,8 +1005,8 @@ cannot be given has no departures, an `error` and a `detail`:
 operator is not in the planner), `planner_no_stop` (the origin or the
 destination is no planner stop), `planner_rate_limited` (over the boards'
 share of the rate limit) or `planner_unavailable` (mavplusz.hu down or
-backing off, the same request failed for its own sake within 10 minutes,
-Home Assistant starting).
+backing off, an error in place of the stop's board, the same request
+failed for its own sake within 10 minutes, Home Assistant starting).
 
 ## Privacy
 

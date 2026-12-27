@@ -632,13 +632,16 @@ def route_name(value: Any) -> str:
 class Board(NamedTuple):
     """One planner answer: the departures (rows, in time order), whether
     the planner knew any of the origin's stops, whether any of the
-    destination's (True without one), and the departures whose times do not
-    say whether they ride to the destination or come from it (_onward)."""
+    destination's (True without one), the departures whose times do not say
+    whether they ride to the destination or come from it (_onward), and the
+    aliases (o0, d1) a GraphQL error left without an answer: such a stop is
+    not known here, though the planner may well have it."""
 
     rows: tuple[dict[str, Any], ...]
     known: bool
     dest_known: bool = True
     unsure: tuple[dict[str, Any], ...] = ()
+    failed: tuple[str, ...] = ()
 
 
 def _in_time(row: dict[str, Any]) -> tuple[int, int, str]:
@@ -681,9 +684,15 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     number, one time) once, and with a destination only the trips that call there
     after the origin, with the timetable's ride time (those that may do so
     or not are its unsure ones). A stop a GraphQL
-    error names counts as unknown; any other error or an answer of the
-    wrong shape is a ValueError."""
-    data = _partial(doc) if isinstance(doc, dict) and doc.get("errors") else mavplusz._data(doc)
+    error names counts as unknown, and is among its failed ones; any other
+    error or an answer of the wrong shape is a ValueError."""
+    failed: tuple[str, ...] = ()
+    if isinstance(doc, dict) and doc.get("errors"):
+        data = _partial(doc)
+        errors = doc["errors"]
+        failed = tuple(err["path"][0] for err in (errors if isinstance(errors, list) else [errors]))
+    else:
+        data = mavplusz._data(doc)
     arrivals = _dest_calls(data, dest) if dest else None
     rows: list[dict[str, Any]] = []
     known = False
@@ -720,7 +729,7 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     # and the card's cap come after (query), and a filtered line may leave
     # later than the stop's first hundreds of departures.
     dest_known = not dest or any(data.get(f"d{i}") is not None for i in range(len(dest)))
-    return Board(tuple(rows), known, dest_known, tuple(unsure))
+    return Board(tuple(rows), known, dest_known, tuple(unsure), failed)
 
 
 def _way(row: dict[str, Any]) -> tuple[str, str, str]:
@@ -901,10 +910,14 @@ class PlannerDepartures:
         except _Failed as err:
             return error_answer(empty, PLANNER_UNAVAILABLE, str(err) or type(err).__name__)
         for which, ep, known in (("origin", origin, board.known), ("destination", dest, board.dest_known)):
-            if not known:
-                # The planner no longer has the stops looked up: looked up again.
-                self._forget(prefix, ep)
-                return error_answer(empty, PLANNER_NO_STOP, f"the {which} is not a stop of mavplusz.hu")
+            if known:
+                continue
+            if any(alias.startswith(which[0]) for alias in board.failed):
+                # An error in place of the stop: not that there is none.
+                return error_answer(empty, PLANNER_UNAVAILABLE, f"no answer for the {which}")
+            # The planner no longer has the stops looked up: looked up again.
+            self._forget(prefix, ep)
+            return error_answer(empty, PLANNER_NO_STOP, f"the {which} is not a stop of mavplusz.hu")
         cut = self._wall() - START_BACK
         wanted = route_filter(routes)
         rows = [row for row in board.rows if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)]
