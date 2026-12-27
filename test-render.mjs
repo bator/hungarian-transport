@@ -12479,6 +12479,29 @@ const review5Planner = async (now) => {
       JSON.stringify({ dep: row.dep - s0, delay: row.delay, travel: row.travel }));
   }
 
+  /* The BKV depot trams' feed gives times and no delays: the arrival is the
+     feed's too, not the departure's with the timetable's ride time. */
+  {
+    const s0 = 1793605800;
+    const row = { tripId: 'gtfs:rt-times', sched: s0, dep: s0, delay: 0, travel: 30 };
+    const said = (time, destTime) => Lib.applyRealtimeRow(row,
+      { delay: null, time, dest_delay: null, dest_time: destTime, approx: false }, s0);
+    said(s0 + 60, s0 + 1620);
+    const early = row.travel;
+    said(s0 + 60, s0 + 1620);
+    const twice = row.travel;
+    said(s0 + 60, s0 + 2040);
+    check('the ride time follows the feed’s arrival time when it gives no delays',
+      row.dep === s0 + 60 && early === 26 && twice === 26 && row.travel === 33 && row.travelSched === 30,
+      JSON.stringify({ dep: row.dep - s0, early, twice, travel: row.travel, travelSched: row.travelSched }));
+    /* Another run's arrival, or one before the departure, says nothing. */
+    const kept = { tripId: 'gtfs:rt-times2', sched: s0, dep: s0, delay: 0, travel: 5 };
+    [s0 + 86400, s0 + 30].forEach((destTime) => Lib.applyRealtimeRow(kept,
+      { delay: null, time: s0 + 60, dest_delay: null, dest_time: destTime, approx: false }, s0));
+    check('an arrival time the ride cannot have leaves the timetable’s ride time',
+      kept.travel === 5 && kept.dep === s0 + 60, JSON.stringify(kept));
+  }
+
   /* A station the coach reaches at one stand and leaves from another six
      minutes later: the integration answers for the boarding stand, the row
      keeps the later departure and the ride its length. */

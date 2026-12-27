@@ -174,6 +174,27 @@ def test_a_trip_without_live_data_still_gets_its_stops_alerts() -> None:
     assert _answer(_cfg("trip"), loaded, trip_id="hkir_NOPE", stops=["hkir_1"]) is None
 
 
+def test_alerts_of_stops_passed_before_boarding_are_not_the_rows() -> None:
+    """The card names up to 20 stops before its own, for the delays: four
+    closures there also took the place of the boarding stop's own."""
+    feed = realtime.Feed(timestamp=NOW)
+    names = ["S1", "S2", "S3", "S4", "S5", "S6"]
+    ups = [realtime.StopUpdate(s, None, 60, None, 60, None) for s in names]
+    feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "24", 0, None, ups))
+    feed.alerts = [realtime.Alert(s, {"hu": "Lezárás"}, {}, "", [], (("", "24", s),)) for s in names]
+    loaded = [(realtime.Source("tu", "vp", "", ""), feed, None, None)]
+    for trip, live in (("T1", True), ("T2", False)):
+        hit = _answer(_cfg("trip"), loaded, trip_id=trip, route="24", stops=names, **{"from": 4, "to": 5})
+        assert hit.get("alerts_only", False) is not live
+        assert [a["id"] for a in hit["alerts"]] == ["S5", "S6"], trip
+    # By the feed's own stop ids the same.
+    feed.alerts = [realtime.Alert(s, {"hu": "x"}, {}, "", [], (("", "", s),)) for s in names]
+    hit = _answer(
+        _cfg("trip"), loaded, trip_id="T1", stops=["P1", "P2", "P3"], first=1, calls=6, **{"from": 1, "to": 2}
+    )
+    assert [a["id"] for a in hit["alerts"]] == ["S3", "S4"]
+
+
 def test_a_trip_without_live_data_gets_its_routes_alerts_by_the_feeds_route_id() -> None:
     loaded = _loaded("volan-szekesfehervar", "hkir:")
     loaded[0][1].alerts.append(realtime.Alert("route", {"hu": "Terelés"}, {}, "", [], (("", "R7", ""),)))
@@ -193,6 +214,24 @@ def test_a_route_name_request_matches_route_alerts_by_the_planners_ids_not_its_n
     assert hit is None
     hit = _answer(cfg, loaded, route="7", start=600, **{realtime.ROUTES: ["hkir:hkir_R7"]})
     assert hit is not None and [a["id"] for a in hit["alerts"]] == ["found"]
+
+
+def test_a_train_without_live_data_gets_its_trips_alerts() -> None:
+    """All the trips of the number that may run that day; not a run the
+    planner's times showed to be another day's (OTHER_RUNS)."""
+    feed = realtime.Feed(timestamp=NOW, alerts=[
+        realtime.Alert(tid, {"hu": "A vonat nem közlekedik."}, {}, "", [], ((tid, "", ""),)) for tid in ("T1", "T2", "T3")
+    ])
+    loaded = [(realtime.Source("tu", "vp", "1:", ""), feed, None, _trains("822", "T1", "T2"))]
+    hit = _answer(_cfg("train"), loaded, train="0822", stops=["S1"])
+    assert hit["alerts_only"] and [a["id"] for a in hit["alerts"]] == ["T1", "T2"]
+    others = frozenset({("T1", "20261102")})
+    hit = _answer(_cfg("train"), loaded, train="822", sched=NOW, **{realtime.OTHER_RUNS: others})
+    assert [a["id"] for a in hit["alerts"]] == ["T2"]
+    # No such train, no numbers loaded, or a feed not matching by them.
+    assert _answer(_cfg("train"), loaded, train="823") is None
+    assert _answer(_cfg("train"), [(*loaded[0][:3], None)], train="822") is None
+    assert _answer(_cfg("trip"), loaded, train="822") is None
 
 
 def test_an_answer_with_a_failed_feed_is_partial() -> None:
@@ -278,6 +317,24 @@ def test_train_numbers_know_the_days_their_trips_run() -> None:
     assert trains.runs("nope", "20261118") is None and trains.runs("7", "2026-11-18") is None
 
 
+def test_train_numbers_know_the_hours_of_their_trips(monkeypatch) -> None:
+    """The first and last call of each trip of a train, the rows in any
+    order, a time missing or malformed left out."""
+    buf = io.BytesIO(_calendar_zip(None, None))
+    with zipfile.ZipFile(buf, "a") as zf:
+        zf.writestr(
+            "stop_times.txt",
+            "trip_id,arrival_time,departure_time,stop_sequence\n"
+            "1:7,25:10:00,,3\n1:7,,22:42:30,1\n1:7,23:59:00,24:01:00,2\n1:8,x,1:2,1\n1:55,08:00:00,08:00:00,1\n",
+        )
+    trains = realtime.train_numbers_from_static(buf.getvalue(), "1:")
+    assert trains.times == {"7": (22 * 3600 + 42 * 60 + 30, 25 * 3600 + 600)}
+    # Over MAX_STOP_TIMES_ROWS: the numbers alone.
+    monkeypatch.setattr(realtime, "MAX_STOP_TIMES_ROWS", 4)
+    trains = realtime.train_numbers_from_static(buf.getvalue(), "1:")
+    assert trains.times == {} and trains["4510"] == ["7", "8"]
+
+
 def test_a_date_outside_the_calendar_is_not_known() -> None:
     """A copy kept from an older download (its last day past) or a calendar
     that starts later says nothing of today: runs is None, so the train is
@@ -360,6 +417,13 @@ def _loaded(name: str, prefix: str, trains: dict | None = None, static: str = ""
     return [(src, _feed(f"{name}-trip-updates", prefix), _feed(f"{name}-vehicle-positions", prefix), trains)]
 
 
+def _trains(number: str, *tids: str) -> realtime.TrainMap:
+    """A static feed's train number and its trips, no calendar read."""
+    trains = realtime.TrainMap()
+    trains[number] = list(tids)
+    return trains
+
+
 def _cfg(*match: str) -> realtime.FeedConfig:
     return realtime.FeedConfig("t", (), frozenset(match), 60, 60)
 
@@ -390,6 +454,25 @@ def test_a_stop_without_its_own_update_takes_the_earlier_stops_delay() -> None:
         stops=["hkir_666060", "hkir_999999"], **{"from": 1},
     )
     assert (hit["delay"], hit["approx"]) == (119, False)
+
+
+def test_a_destination_without_its_own_update_takes_the_delay_the_vehicle_left_with() -> None:
+    def ask(*ups: realtime.StopUpdate) -> tuple[int | None, int | None]:
+        feed = realtime.Feed(timestamp=NOW)
+        feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "R", 0, None, list(ups)))
+        loaded = [(realtime.Source("tu", "vp", "", ""), feed, None, None)]
+        hit = _answer(_cfg("trip"), loaded, trip_id="T1", stops=["A", "B", "C"], **{"from": 0, "to": 2})
+        return hit["delay"], hit["dest_delay"]
+
+    # On time at the origin, leaving five minutes late.
+    origin = realtime.StopUpdate("A", None, 0, None, 300, None)
+    assert ask(origin) == (300, 300)
+    # Held at B: the delay it left B with, not the one it came with.
+    held = realtime.StopUpdate("B", None, 60, None, 480, None)
+    assert ask(origin, held) == (300, 480)
+    # Without a departure delay there, its arrival's; its own update first.
+    assert ask(origin, realtime.StopUpdate("B", None, 60, None, None, None)) == (300, 60)
+    assert ask(origin, held, realtime.StopUpdate("C", None, 420, None, 0, None)) == (300, 420)
 
 
 def test_an_implausible_delay_is_dropped_but_the_position_stays() -> None:
@@ -506,7 +589,7 @@ def test_a_feed_with_the_cards_trip_ids_and_other_stop_ids_goes_by_position() ->
     assert (hit["skipped"], hit["delay"]) == (True, None)
     # Another number of calls, or a card that does not say: no position to go
     # by, so the current delay as before.
-    for data, ask in ((ups[1:], at), (ups, req), (ups, {**at, "first": 2})):
+    for data, ask in ((ups[1:], at), ([up(10, 0), *ups], at), (ups, req), (ups, {**at, "first": 2})):
         hit = _answer(cfg, loaded(*data), **ask)
         assert (hit["delay"], hit["dest_delay"], hit["approx"]) == (0, None, True)
     # A trip found by its line and start is not the card's own: no position.
@@ -878,7 +961,7 @@ def test_one_feeds_other_run_is_not_the_days_vehicle() -> None:
     tu = _runs((b"20261101", 600), (b"20261102", 60))
     vp = realtime.Feed(timestamp=NOW)
     vp.add_vehicle(_vehicle_on("20261101"))
-    loaded = [(realtime.Source("tu", "vp", "", ""), tu, vp, {"822": ["T1"]})]
+    loaded = [(realtime.Source("tu", "vp", "", ""), tu, vp, _trains("822", "T1"))]
     req = {"trip_id": "T1", "stops": ["S1"], "from": 0}
     hit = _answer(_cfg("trip"), loaded, date="20261102", **req)
     assert (hit["delay"], hit["vehicle"]) == (60, None)
@@ -890,7 +973,7 @@ def test_one_feeds_other_run_is_not_the_days_vehicle() -> None:
     # The other way round: last night's update only, both vehicles.
     tu = _runs((b"20261101", 600))
     vp.add_vehicle(_vehicle_on("20261102"))
-    loaded = [(realtime.Source("tu", "vp", "", ""), tu, vp, {"822": ["T1"]})]
+    loaded = [(realtime.Source("tu", "vp", "", ""), tu, vp, _trains("822", "T1"))]
     hit = _answer(_cfg("trip"), loaded, date="20261102", **req)
     assert hit["delay"] is None and hit["vehicle"] is not None
     assert vp.vehicle("T1", "20261102").start_date == "20261102"
@@ -901,7 +984,7 @@ def test_one_feeds_other_run_is_not_the_days_vehicle() -> None:
 def test_a_train_is_todays_or_last_nights_run(day, found) -> None:
     """The cards send no date for a train: a run of its trip id on another
     day is not it."""
-    loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, {"822": ["T1"]})]
+    loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, _trains("822", "T1"))]
     hit = _answer(_cfg("train"), loaded, train="822", stops=["S1"], **{"from": 0})
     assert (hit is not None) is found
     # A date the request names is matched as it is.
@@ -918,7 +1001,7 @@ def test_a_trains_sched_says_which_days_runs_it_can_be() -> None:
         (b"20261101", {midnight - 600: True, midnight + 600: True, midnight + 86400 + 1800: False}),
         (b"20261102", {midnight - 600: False, midnight + 600: True, midnight + 86400 + 1800: True}),
     ):
-        loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, {"822": ["T1"]})]
+        loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, _trains("822", "T1"))]
         for sched, found in scheds.items():
             assert (_answer(_cfg("train"), loaded, sched=sched, **req) is not None) is found, (day, sched - midnight)
         # A date it names is the run, whatever the sched.

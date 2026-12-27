@@ -971,7 +971,8 @@ trips:
     vehicle: {lat: 47.19302, lon: 18.403648, bearing: 327.0, speed: 1.9, timestamp: 1793605748, stop_id: hkir_665955_2, status: 1}
 ```
 
-A stop without an update of its own takes the nearest earlier stop's delay.
+A stop without an update of its own takes the nearest earlier stop's delay,
+the one the vehicle left it with.
 A stop the feed marks SKIPPED has no delay (`skipped`), and one marked
 NO_DATA (or after a NO_DATA stop) has none either, not even the approximate
 one. A stop a loop trip calls at twice (listed in `repeat`) takes its first
@@ -981,7 +982,9 @@ once sets the order. Of the updates a station's stands have in a row,
 `stops[from]` takes the last and `stops[to]` the first; a stand that is the
 next of `stops` itself (a far platform the index lists apart) is not one of
 them, so the card names it even without a destination. A stop with a predicted time but no delay answers
-with `time` and a null `delay`. A feed whose
+with `time` and a null `delay` (`dest_time` and `dest_delay` for the
+destination): the card counts the departure and the ride time from the
+times then. A feed whose
 header timestamp is more than 15 minutes old is a stalled publisher, not live
 data: it answers as unavailable.
 
@@ -1104,7 +1107,8 @@ take about 0.3 s on a laptop.
 A feed's Alert entities are kept with its trip updates (at most 500 a feed,
 200 informed entities and 400 active periods each). The `realtime` service's answer for a trip
 carries, under `alerts`, up to four alerts in force now that are about the
-trip, its route or one of the card's stops. Each informed entity is matched
+trip, its route or one of the card's stops from the boarding one on (the
+earlier ones a request names are there for the delays). Each informed entity is matched
 whole: one about route R at stop S is shown on R's trips at S only. An alert
 about an agency or a route type alone is left out. A trip the feed has no
 update or position for gets an answer with `alerts_only: true` and its
@@ -1112,6 +1116,21 @@ alerts alone, so a card keeps the rest of what it knew. Its route
 alerts are matched on the feed's route id: the card's route with and
 without the source's prefix, or for a route_name request (whose route is a
 short name) the route ids the planner found it on, none without them.
+The Volán index has the line's number for a route too (`1131` for
+`hkir_V-O-200-1131`), so a row with a trip id is also matched on the route
+the planner gives for the trip, live or not. With the planner off or down
+only a live coach's route is known: the others get no route alerts.
+A train row names no trip, and MÁV's alerts name nothing else ("A vonat nem
+közlekedik."): they are matched on the trips of its number in the static
+GTFS that run on the row's service day by its calendar (often two: an
+InterCity and a gyorsvonat trip of the same train). For a row with a
+`sched` the first and last call of those trips (`stop_times.txt`, read with
+the numbers) tell last night's run from tonight's, with the planner down
+too. The alert must be in force on that day as well, so today's cancellation
+is not shown on tomorrow's run of the same trip id. A run past midnight also
+takes one that starts before it is over, but not one starting at midnight
+sharp: a whole day's notice about the next night's run. An alert that names
+a stop and no trip is shown whichever day's run the row is.
 While a feed of the answer failed or is stale the answer has
 `partial: true`: the cards then add its alerts to the realtime ones they
 have rather than replace them, since the failed feed's are missing, not

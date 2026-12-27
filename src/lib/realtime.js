@@ -435,15 +435,22 @@ register({
       }
       row.rtDelay = true;
       BkkLib._rtRemember(row.tripId, row.delay, now * 1000);
-      const destDelay = Number(hit.dest_delay);
-      if (row.travel != null && hit.dest_delay != null && Number.isFinite(destDelay) && !hit.approx) {
-        /* From the timetable's ride time, so a row answered twice in one
-           poll (or carried to the next) is not shifted twice. */
-        if (row.travelSched == null) row.travelSched = Number(row.travel);
+      /* From the timetable's ride time, so a row answered twice in one
+         poll (or carried to the next) is not shifted twice. */
+      const rideSched = Number(row.travelSched == null ? row.travel : row.travelSched);
+      let destDelay = hit.dest_delay == null ? NaN : Number(hit.dest_delay);
+      /* A feed without delays (the BKV depot trams) gives the arrival's
+         time, plausible or not as the departure's. */
+      if (hit.dest_delay == null && sched > 0 && Number(hit.dest_time) > 0) {
+        const late = Number(hit.dest_time) - sched - rideSched * 60;
+        if (late >= RT_EARLY_MAX_S && late <= RT_LATE_MAX_S) destDelay = late;
+      }
+      if (row.travel != null && Number.isFinite(destDelay) && !hit.approx) {
+        row.travelSched = rideSched;
         /* Against the departure the row shows (the feed's time, when it
            gave one), not the delay field beside it. */
         const boardDelay = sched > 0 ? row.delay : delay;
-        const travel = Math.round(row.travelSched + (destDelay - boardDelay) / 60);
+        const travel = Math.round(rideSched + (destDelay - boardDelay) / 60);
         if (travel > 0) row.travel = travel;
       }
       changed = true;
