@@ -7,9 +7,18 @@ import os
 import re
 import sys
 import urllib.parse
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from gtfs_compact import IndexGuardError, download_feed, load_env_files, load_parts, write_index
+from gtfs_compact import (
+    IndexGuardError,
+    calendar_start,
+    download_feed,
+    load_env_files,
+    load_parts,
+    read_index,
+    write_index,
+)
 
 # MÁV's announced home of the Volán feed; the KTI address served the same
 # zip before it and is the fallback. VOLAN_GTFS_URL (environment, .env or
@@ -39,7 +48,26 @@ def include_long(short: str, agency: str, _aid: str) -> bool:
     return bool(re.fullmatch(r"\d{4}", short)) or (bool(short) and is_helykozi(agency))
 
 
-def build_index(zpath: Path, out: Path, *, min_trips: int = MIN_TRIPS) -> dict:
+def _refuse_early(parts: list[dict], out: Path, today: str) -> None:
+    """Refuse a zip whose first service day is after today while the index
+    in place still has departures: the publisher put its next timetable up
+    early, and the new index would show none until it begins. The same zip is
+    taken from that day on (IndexGuardError.until)."""
+    starts = [day for day in (calendar_start(p, today) for p in parts) if day]
+    if not starts or min(starts) <= today:
+        return
+    now = calendar_start(read_index(out) or {}, today)
+    if not now or now > today:
+        return
+    first = datetime.strptime(min(starts), "%Y%m%d").date()
+    raise IndexGuardError(
+        f"refusing to replace {out.name}: the new timetable starts on {first}, the one in place still runs",
+        until=(first - timedelta(days=1)).strftime("%Y%m%d"),
+    )
+
+
+def build_index(zpath: Path, out: Path, *, min_trips: int = MIN_TRIPS, today: str | None = None) -> dict:
+    today = today or date.today().strftime("%Y%m%d")
     parts = load_parts(
         zpath,
         include_long,
@@ -50,7 +78,8 @@ def build_index(zpath: Path, out: Path, *, min_trips: int = MIN_TRIPS) -> dict:
     trips = sum(len(p["t"]) for p in parts)
     if trips < min_trips:
         raise IndexGuardError(f"refusing to write {out.name}: {trips} trips, expected at least {min_trips}")
-    return write_index(parts, out, with_operators=False)
+    _refuse_early(parts, out, today)
+    return write_index(parts, out, with_operators=False, today=today)
 
 
 def volan_urls(primary: str = GTFS_URL, fallback: str = FALLBACK_URL) -> list[str]:

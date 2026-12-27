@@ -97,7 +97,14 @@ _MDB_ACCESS: str | None = None
 
 
 class IndexGuardError(RuntimeError):
-    """A rebuilt index lost too much against the one it would replace."""
+    """A rebuilt index lost too much against the one it would replace.
+
+    until (YYYYMMDD): the last day the same zip is refused, when it only
+    came too early; "" when time does not change the verdict."""
+
+    def __init__(self, message: str, until: str = "") -> None:
+        super().__init__(message)
+        self.until = until
 
 
 class IncompleteDownload(OSError):
