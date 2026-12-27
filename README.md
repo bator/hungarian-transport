@@ -59,7 +59,7 @@ every screen, step by step, with screenshots.
   the picked stations, grouping of nearby stations, height and refresh
   (YAML: `stations`, `show_others`, `show_map`, `show_list`, `cluster`, `scroll_zoom`,
   `height`, `refresh`, `title`). Pins show the free bikes (green, amber
-  under 3, red when empty, grey when closed); an admin can also add a
+  under 3, red when empty, grey when closed or not known); an admin can also add a
   station sensor from a pin's popup.
 - **Any other GBFS system:** "Add another GBFS system (by URL)" takes the
   `gbfs.json` URL of any public GBFS feed (a city's bike share, Lime,

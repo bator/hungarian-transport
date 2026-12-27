@@ -16,6 +16,7 @@ export const BUBI_REFRESH_S = 60;
 const MIN_REFRESH_S = 30;
 /* Budapest's centre: the map before the first answer. */
 const CENTER = [47.4979, 19.054];
+const DEFAULT_HEIGHT = 420;
 const LOW_BIKES = 3;
 /* The station systems of the bubi_stations action, by their names. */
 export const BUBI_SYSTEMS = { molbubi: 'MOL Bubi', donkey: 'Donkey Republic' };
@@ -82,8 +83,8 @@ const TEXT = {
     edOthers: 'Show the other stations on the map too',
     edMap: 'Show the map',
     edList: 'Show the list of the picked stations',
-    edHeight: 'Map height (px)',
-    edRefresh: 'Refresh (seconds)',
+    edHeight: `Map height (px, empty: ${DEFAULT_HEIGHT})`,
+    edRefresh: `Refresh (seconds, empty: ${BUBI_REFRESH_S})`,
     edCluster: 'Group nearby stations when zoomed out',
     edScroll: 'Zoom with the mouse wheel',
     edLoading: 'Loading MOL Bubi’s stations…',
@@ -112,8 +113,8 @@ const TEXT = {
     edOthers: 'A többi állomás is látsszon a térképen',
     edMap: 'Térkép mutatása',
     edList: 'A kiválasztott állomások listája',
-    edHeight: 'Térkép magassága (px)',
-    edRefresh: 'Frissítés (másodperc)',
+    edHeight: `Térkép magassága (px, üres: ${DEFAULT_HEIGHT})`,
+    edRefresh: `Frissítés (másodperc, üres: ${BUBI_REFRESH_S})`,
     edCluster: 'Közeli állomások csoportosítása kicsinyítve',
     edScroll: 'Nagyítás egérgörgővel',
     edLoading: 'A MOL Bubi állomások betöltése…',
@@ -132,24 +133,28 @@ function esc(text) {
   })[c]);
 }
 
+/* A coordinate or a count as a number; NaN for none (null, "", a boolean),
+   which Number() would take for 0: a pin in the Gulf of Guinea, "0 free
+   docks" at a station that did not say how many. */
+const numeric = (v) => (v == null || v === '' || typeof v === 'boolean' ? NaN : Number(v));
+/* A count as shown: a dash when it is not known. */
+const count = (v) => (Number.isFinite(numeric(v)) ? numeric(v) : '–');
+
 /* The marker's look: how many bikes, and whether the station works. */
 export function stationLevel(st) {
   if (!st || st.renting === false || st.stale) return 'off';
-  const bikes = Number(st.bikes);
+  const bikes = numeric(st.bikes);
   if (!Number.isFinite(bikes)) return 'off';
   if (bikes <= 0) return 'empty';
   return bikes < LOW_BIKES ? 'low' : 'ok';
 }
 
 /* The stations of a bubi_stations answer that can go on the map. */
-/* A coordinate as a number; NaN for none (null, "", a boolean), which
-   Number() would take for 0 and put the pin in the Gulf of Guinea. */
-const coord = (v) => (v == null || v === '' || typeof v === 'boolean' ? NaN : Number(v));
 export function mappableStations(payload) {
   const rows = payload && Array.isArray(payload.stations) ? payload.stations : [];
   return rows.filter((st) => st && st.id != null
-    && Number.isFinite(coord(st.lat)) && Number.isFinite(coord(st.lon))
-    && Math.abs(coord(st.lat)) <= 90 && Math.abs(coord(st.lon)) <= 180);
+    && Number.isFinite(numeric(st.lat)) && Number.isFinite(numeric(st.lon))
+    && Math.abs(numeric(st.lat)) <= 90 && Math.abs(numeric(st.lon)) <= 180);
 }
 
 let leafletPromise = null;
@@ -188,8 +193,10 @@ export function normalizeBubiConfig(config) {
   const cfg = config && typeof config === 'object' ? config : {};
   const height = Number(cfg.height);
   const refresh = Number(cfg.refresh);
-  const stations = Array.isArray(cfg.stations)
-    ? [...new Set(cfg.stations.map((v) => String(v == null ? '' : v).trim()).filter(Boolean))]
+  /* One id not in a list (`stations: 2101`) is a list of it. */
+  const listed = ['string', 'number'].includes(typeof cfg.stations) ? [cfg.stations] : cfg.stations;
+  const stations = Array.isArray(listed)
+    ? [...new Set(listed.map((v) => String(v == null ? '' : v).trim()).filter(Boolean))]
     : [];
   return {
     system: isBubiSystem(cfg.system) ? cfg.system : 'molbubi',
@@ -200,7 +207,7 @@ export function normalizeBubiConfig(config) {
     show_list: cfg.show_list !== false,
     cluster: cfg.cluster !== false,
     scroll_zoom: cfg.scroll_zoom !== false,
-    height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : 420,
+    height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : DEFAULT_HEIGHT,
     refresh: Number.isFinite(refresh) && refresh >= MIN_REFRESH_S ? Math.round(refresh) : BUBI_REFRESH_S,
     /* Before the station picker: only the stations with a sensor. */
     only_configured: cfg.only_configured === true,
@@ -233,7 +240,7 @@ const CLUSTER_UNTIL_ZOOM = 15;
 const CLUSTER_PX = 44;
 
 function bikesOf(st) {
-  return Number.isFinite(Number(st.bikes)) ? Number(st.bikes) : 0;
+  return Number.isFinite(numeric(st.bikes)) ? numeric(st.bikes) : 0;
 }
 
 export class BubiMapCard extends HTMLElement {
@@ -301,7 +308,9 @@ export class BubiMapCard extends HTMLElement {
     this._hass = hass;
     if (first) {
       this._render();
-      this._start();
+      /* Not attached (hidden by a visibility condition): no polling, which
+         only disconnectedCallback ends; connectedCallback starts it. */
+      if (this.isConnected) this._start();
     }
   }
 
@@ -404,14 +413,13 @@ export class BubiMapCard extends HTMLElement {
       el.innerHTML = '';
       return;
     }
-    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : '–');
     el.innerHTML = this._picked().map((id) => {
       const st = this._all.get(id);
       if (!st) return '';
-      const eb = st.ebikes != null ? ` · ⚡ ${num(st.ebikes)}` : '';
+      const eb = st.ebikes != null ? ` · ⚡ ${count(st.ebikes)}` : '';
       return `<div class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}`
         + `<span class="bubi-row-name">${esc(st.name || id)}</span>`
-        + `<span class="bubi-row-num">🚲 ${num(st.bikes)}${eb} · 🅿️ ${num(st.docks)}</span></div>`;
+        + `<span class="bubi-row-num">🚲 ${count(st.bikes)}${eb} · 🅿️ ${count(st.docks)}</span></div>`;
     }).join('');
   }
 
@@ -503,22 +511,21 @@ export class BubiMapCard extends HTMLElement {
       }
     }
     this._drawMarkers();
+    if (this._open) this._repaintPopup(this._open.id, false);
   }
 
   _pinHtml(st, onMap = true) {
     const id = String(st.id);
     const mine = this._configured.has(id) ? ' bubi-mine' : '';
     const picked = onMap && this._config.show_others && this._picked().includes(id) ? ' bubi-picked' : '';
-    const bikes = Number.isFinite(Number(st.bikes)) ? String(st.bikes) : '–';
-    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}">${esc(bikes)}</div>`;
+    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}">${count(st.bikes)}</div>`;
   }
 
   _popupHtml(st) {
     const id = String(st.id);
-    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : '–');
     const lines = [`<b>${esc(st.name || id)}</b>`];
-    lines.push(`🚲 ${num(st.bikes)} ${esc(this._t('bikes'))}${st.ebikes != null ? ` · ⚡ ${num(st.ebikes)} ${esc(this._t('ebikes'))}` : ''}`);
-    lines.push(`🅿️ ${num(st.docks)} ${esc(this._t('docks'))}${st.capacity != null ? ` · ${esc(this._t('capacity'))} ${num(st.capacity)}` : ''}`);
+    lines.push(`🚲 ${count(st.bikes)} ${esc(this._t('bikes'))}${st.ebikes != null ? ` · ⚡ ${count(st.ebikes)} ${esc(this._t('ebikes'))}` : ''}`);
+    lines.push(`🅿️ ${count(st.docks)} ${esc(this._t('docks'))}${st.capacity != null ? ` · ${esc(this._t('capacity'))} ${count(st.capacity)}` : ''}`);
     if (st.renting === false) lines.push(`<span class="bubi-warn">${esc(this._t('closed'))}</span>`);
     if (st.stale) lines.push(`<span class="bubi-warn">${esc(this._t('stale'))}</span>`);
     const note = this._note.get(id);
@@ -561,11 +568,16 @@ export class BubiMapCard extends HTMLElement {
     this._drawMarkers();
   }
 
-  _repaintPopup(id) {
+  /* The open popup with the station as it is now. A refresh does not move
+     the map back to it (autoPan) when the user has moved on. */
+  _repaintPopup(id, autoPan = true) {
     const open = this._open;
     const st = this._all.get(id);
     if (!open || open.id !== id || !st) return;
-    open.popup.setContent(this._popupHtml(st));
+    const html = this._popupHtml(st);
+    if (open.popup.getContent() === html) return;
+    open.popup.options.autoPan = autoPan;
+    open.popup.setContent(html);
     this._wirePopup(open.popup, id);
   }
 
@@ -588,7 +600,10 @@ export class BubiMapCard extends HTMLElement {
     const map = this._map;
     if (!L || !map || !this._layer) return;
     const rows = [...this._stations.values()];
-    if (!this._fitted && rows.length) {
+    const size = map.getSize();
+    /* A map not laid out (0 × 0) would fit at the closest zoom: fitted once
+       it has a size, by the moveend of the ResizeObserver's invalidateSize. */
+    if (!this._fitted && rows.length && size.x && size.y) {
       /* The picked stations when there are any, else all shown. */
       const own = this._picked().map((id) => this._all.get(id)).filter(Boolean);
       const pts = (own.length ? own : rows).map((st) => [Number(st.lat), Number(st.lon)]);
@@ -694,11 +709,10 @@ export class BubiMapCardEditor extends HTMLElement {
   }
 
   _schema() {
-    const picked = (this._config.stations || []).map(String);
+    const { stations: picked, system: current } = normalizeBubiConfig(this._config);
     const known = new Set((this._options || []).map((o) => o.value));
     /* A picked station the feed no longer lists stays removable. */
     const options = [...(this._options || []), ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
-    const current = normalizeBubiConfig(this._config).system;
     /* Donkey Republic lists no Budapest station (December 2026): offered
        only to a card that already shows it. */
     const offered = (value) => !RETIRED_SYSTEMS.has(value) || value === current;
@@ -782,8 +796,11 @@ export class BubiMapCardEditor extends HTMLElement {
       show_list: cfg.show_list,
       cluster: cfg.cluster,
       scroll_zoom: cfg.scroll_zoom,
-      height: cfg.height,
-      refresh: cfg.refresh,
+      /* As configured, half-typed or none: the form fires on every
+         keystroke, and the card's own value put back would replace the
+         number being typed. */
+      height: this._config.height,
+      refresh: this._config.refresh,
     };
   }
 }

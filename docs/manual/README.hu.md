@@ -368,7 +368,8 @@ e-rollereket és e-bringákat számolja: húzd a jelölőt, állítsd be a kör
 méretét (legfeljebb 5 km sugárral), és ha akarod, adj neki nevet (Otthon, Iroda). Az
 állapot a körön belüli járművek száma; az attribútumok `scooters`, `bikes`,
 `radius`, valamint a legközelebbi jármű távolsága (`nearest_m`), fajtája,
-hatótávja és helye. Az URL-lel felvett szenzor annak a rendszernek az
+hatótávja és helye. Amíg az adatfolyam járműtípusait egyszer sem sikerült
+beolvasni, a `scooters`, a `bikes` és a fajta kimarad, nem 0. Az URL-lel felvett szenzor annak a rendszernek az
 adatfolyamát olvassa; a korábban felvett Dott szenzor a Dott magyarországi
 nyilvános GBFS adatfolyamát (`gbfs.api.ridedott.com`, kulcs nélkül). Minden
 adatfolyamot percenként egyszer olvas, az összes szenzorának együtt; a

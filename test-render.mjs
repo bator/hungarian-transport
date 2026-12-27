@@ -4604,6 +4604,176 @@ const waitForPoll = async (hop, ms) => {
     src.includes("document.addEventListener('visibilitychange'") && src.includes("document.removeEventListener('visibilitychange'"));
 }
 
+/* Editor: Local switched off drops the city, and the select shows that. */
+{
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  ed._ctx = { indexes: () => ({ city: async () => ({ ops: [{ id: 'szeged', name: 'Szeged' }, { id: 'pecs', name: 'Pécs' }] }) }) };
+  ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+  ed.setConfig({ helyi: true, city: 'szeged' });
+  const wait = () => new Promise((res) => setTimeout(res, 0));
+  await wait();
+  const city = ed.querySelector('#city');
+  const helyi = ed.querySelector('#helyi');
+  const before = city.value;
+  for (const on of [false, true]) {
+    helyi.checked = on;
+    helyi.dispatchEvent(new Event('change'));
+    await wait();
+  }
+  check('Local off and on again: the city select shows no city, as the config has none',
+    before === 'szeged' && ed._config.helyi === true && !ed._config.city && city.value === '',
+    JSON.stringify({ before, city: ed._config.city, shown: city.value }));
+  ed.remove();
+}
+
+/* The Bubi map card on the real Leaflet: jsdom lays nothing out, so the
+   map's size is what the test says. */
+{
+  const { readFile: rf } = await import('node:fs/promises');
+  const keep = { L: window.L, RO: globalThis.ResizeObserver };
+  const proto = dom.window.HTMLElement.prototype;
+  const size = { w: 400, h: 420 };
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => size.w });
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => size.h });
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(fn) { this.fn = fn; observers.push(this); }
+    observe() {}
+    disconnect() {}
+  };
+  new Function(await rf('./dist/leaflet/leaflet.js', 'utf8'))();
+  const restoreBubi = () => {
+    delete proto.clientWidth;
+    delete proto.clientHeight;
+    window.L = keep.L;
+    globalThis.ResizeObserver = keep.RO;
+  };
+  const settle = () => new Promise((res) => setTimeout(res, 20));
+  let stations = [];
+  let calls = 0;
+  const hass = {
+    language: 'en',
+    states: {},
+    services: { hungarian_transport: { bubi_stations: {} } },
+    connection: { sendMessagePromise: async () => { calls += 1; return { response: { stations: structuredClone(stations) } }; } },
+  };
+  const bubiCard = async (config, attach = true) => {
+    const c = document.createElement('hungarian-transport-bubi-card');
+    c.setConfig(config);
+    if (attach) document.body.appendChild(c);
+    c.hass = hass;
+    await settle();
+    return c;
+  };
+
+  stations = [
+    { id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 3, docks: null },
+    { id: '2', name: 'B', lat: 47.51, lon: 19.07, bikes: null, docks: 5 },
+    { id: '3', name: 'C', lat: 47.52, lon: 19.09, bikes: 0, docks: 0 },
+  ];
+  const counted = await bubiCard({ stations: ['1', '2', '3'] });
+  const nums = [...counted.shadowRoot.querySelectorAll('.bubi-row-num')].map((el) => el.textContent);
+  check('Bubi list: a count the feed does not give is a dash, not 0',
+    nums.join('|') === '🚲 3 · 🅿️ –|🚲 – · 🅿️ 5|🚲 0 · 🅿️ 0', nums.join('|'));
+  const pins = [...counted.shadowRoot.querySelectorAll('.bubi-map .bubi-pin')].map((el) => `${el.className} ${el.textContent}`);
+  check('Bubi pin: unknown bikes are a grey dash, none a red 0',
+    pins.join('|') === 'bubi-pin bubi-ok 3|bubi-pin bubi-off –|bubi-pin bubi-empty 0', pins.join('|'));
+  counted._focus('1');
+  const pop = counted.shadowRoot.querySelector('.bubi-pop');
+  check('Bubi popup: unknown docks are a dash', !!pop && pop.textContent.includes('– free docks'), pop && pop.textContent);
+  counted.remove();
+
+  calls = 0;
+  const unseen = await bubiCard({ show_map: false }, false);
+  check('a Bubi card not attached asks nothing', calls === 0 && !unseen._timer, JSON.stringify({ calls, timer: !!unseen._timer }));
+  document.body.appendChild(unseen);
+  await settle();
+  check('a Bubi card polls once attached', calls === 1 && !!unseen._timer, JSON.stringify({ calls, timer: !!unseen._timer }));
+  unseen.remove();
+  check('a Bubi card taken off stops polling', !unseen._timer);
+
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const inView = (c) => {
+    const b = c._map.getBounds();
+    return stations.filter((st) => b.contains([st.lat, st.lon])).length;
+  };
+  const seen = await bubiCard({});
+  const zoom = seen._map.getZoom();
+  check('the Bubi map opens on every station', inView(seen) === 41, String(inView(seen)));
+  seen.remove();
+  Object.assign(size, { w: 0, h: 0 });
+  const later = await bubiCard({});
+  Object.assign(size, { w: 400, h: 420 });
+  observers.at(-1).fn();
+  check('a Bubi map drawn while hidden opens on every station once shown',
+    inView(later) === 41 && later._map.getZoom() === zoom, JSON.stringify({ inView: inView(later), zoom: later._map.getZoom(), want: zoom }));
+  later._map.setZoom(zoom + 2, { animate: false });
+  await later._refresh();
+  observers.at(-1).fn();
+  check('and keeps the user’s zoom after that', later._map.getZoom() === zoom + 2, String(later._map.getZoom()));
+  later.remove();
+
+  stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 5, docks: 2 }];
+  hass.user = { is_admin: true };
+  const open = await bubiCard({});
+  open._focus('1');
+  const popText = () => open.shadowRoot.querySelector('.bubi-pop').textContent;
+  const firstPop = open.shadowRoot.querySelector('.bubi-pop');
+  await open._refresh();
+  check('an open Bubi popup is left alone while nothing changes', open.shadowRoot.querySelector('.bubi-pop') === firstPop);
+  open._map.panBy([600, 600], { animate: false });
+  const at = open._map.getCenter();
+  Object.assign(stations[0], { bikes: 0, docks: 7 });
+  await open._refresh();
+  check('an open Bubi popup follows the refresh', popText().includes('🚲 0 bikes') && popText().includes('7 free docks'), popText());
+  await settle();
+  check('and does not pull the map back to it', open._map.getCenter().equals(at), String(open._map.getCenter()));
+  const added = [];
+  open._add = (id) => added.push(id);
+  open.shadowRoot.querySelector('.bubi-pop button[data-add]').click();
+  check('the Add button works after a refresh', added.join() === '1', added.join());
+  open.remove();
+  delete hass.user;
+
+  const bubiEditor = async (config) => {
+    const ed = document.createElement('hungarian-transport-bubi-card-editor');
+    /* Home Assistant hands the changed config back to the editor. */
+    ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+    ed.setConfig(config);
+    ed.hass = hass;
+    await settle();
+    return ed;
+  };
+  const typed = await bubiEditor({ height: 500, refresh: 90 });
+  const type = (key, value) => {
+    const form = typed.querySelector('ha-form');
+    form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { ...form.data, [key]: value } } }));
+    return form.data[key];
+  };
+  const steps = [type('height', 50), type('height', undefined), type('height', 6), type('height', 60), type('height', 600), type('refresh', 1)];
+  check('Bubi editor: a half-typed or cleared number is not replaced by the default',
+    JSON.stringify(steps) === JSON.stringify([50, undefined, 6, 60, 600, 1]), JSON.stringify(steps));
+  check('Bubi editor: the default of an empty number is in its label',
+    typed.querySelector('ha-form').computeLabel({ name: 'height' }) === 'Map height (px, empty: 420)'
+    && typed.querySelector('ha-form').computeLabel({ name: 'refresh' }) === 'Refresh (seconds, empty: 60)');
+
+  for (const [given, want] of [[1, '1'], ['1', '1'], [{ a: 1 }, '']]) {
+    const ed = await bubiEditor({ stations: given });
+    const form = ed.querySelector('ha-form');
+    check(`Bubi editor: stations: ${JSON.stringify(given)} in the YAML still opens the form`,
+      !!form && Array.isArray(form.schema) && form.data.stations.join() === want, JSON.stringify(form && form.data));
+  }
+  const single = await bubiCard({ stations: 1 });
+  check('Bubi card: one station id not in a list is that station', single.shadowRoot.querySelectorAll('.bubi-row').length === 1);
+  single.remove();
+
+  document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
+  restoreBubi();
+}
+
 /* Editor: typing the title must not restart a destination load in flight. */
 {
   const ed = document.createElement('hungarian-transport-card-editor');

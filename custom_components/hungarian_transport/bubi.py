@@ -30,7 +30,7 @@ import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-import json
+from functools import partial
 import logging
 import math
 import time
@@ -48,6 +48,7 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
+from . import jsonsafe
 from .const import DOMAIN
 from .planner_board import fold
 
@@ -179,6 +180,13 @@ FETCH_TIMEOUT = 15
 MAX_BYTES = 4 * 1024 * 1024
 # Dott's whole country in one free_bike_status: thousands of vehicles.
 MAX_VEHICLE_BYTES = 12 * 1024 * 1024
+# An answer this large or larger is decoded in the executor (_decode), as
+# FUTÁR's are (futar.FUTAR_EXECUTOR_BYTES says why).
+EXECUTOR_BYTES = 512 * 1024
+# A number of the feed beyond this is none: no count or time is that large,
+# and the action's answer (orjson) refuses an integer over 64 bits. Up to
+# here the card's JavaScript reads it exactly.
+MAX_NUM = 2**53
 MAX_STATIONS = 2000
 MAX_VEHICLES = 20000
 # A station whose last report is older than this is stale: unavailable.
@@ -194,13 +202,24 @@ class GbfsError(Exception):
 def _num(value: Any) -> int | None:
     if isinstance(value, bool):
         return int(value)
-    if isinstance(value, int):
-        return value
-    # Finite only: json reads 1e999 as inf, which int() refuses (an int is
-    # checked apart: math.isfinite overflows on a huge one).
-    if isinstance(value, float) and math.isfinite(value):
+    # The bound leaves out inf too, which json reads 1e999 as and int()
+    # refuses, and nan.
+    if isinstance(value, (int, float)) and -MAX_NUM <= value <= MAX_NUM:
         return int(value)
     return None
+
+
+def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An object of the answer, the same dict json.loads makes of it: being
+    Python, the call lets the event loop run while a large answer is decoded
+    in the executor (json.loads holds the GIL while it runs in C)."""
+    return dict(pairs)
+
+
+def _decode(body: bytearray, read: Callable[[Any], Any] | None) -> Any:
+    """A large answer, decoded and read, in the executor."""
+    data = jsonsafe.loads(body, object_pairs_hook=_object)
+    return data if read is None else read(data)
 
 
 def _coord(value: Any) -> float | None:
@@ -328,10 +347,11 @@ def form_factors(types: Any) -> dict[str, str]:
     }
 
 
-def vehicles(status: Any, kinds: Mapping[str, str]) -> list[dict[str, Any]]:
+def vehicles(status: Any, kinds: Mapping[str, str] | None) -> list[dict[str, Any]]:
     """The free vehicles of free_bike_status (vehicle_status): lat, lon,
-    kind (scooter, bicycle or other), range in metres. Reserved, disabled
-    and docked ones are left out (a docked one is a station's)."""
+    kind (scooter, bicycle or other; None while the types are not known,
+    kinds None), range in metres. Reserved, disabled and docked ones are
+    left out (a docked one is a station's)."""
     data = status.get("data") if isinstance(status, Mapping) else None
     rows = None
     if isinstance(data, Mapping):
@@ -350,15 +370,18 @@ def vehicles(status: Any, kinds: Mapping[str, str]) -> list[dict[str, Any]]:
         lat, lon = _coord(row.get("lat")), _coord(row.get("lon"))
         if lat is None or lon is None:
             continue
-        form = kinds.get(str(row.get("vehicle_type_id")), "")
-        kind = "scooter" if form.startswith("scooter") else "bicycle" if form in ("bicycle", "cargo_bicycle") else "other"
+        kind = None
+        if kinds is not None:
+            form = kinds.get(str(row.get("vehicle_type_id")), "")
+            kind = "scooter" if form.startswith("scooter") else "bicycle" if form in ("bicycle", "cargo_bicycle") else "other"
         out.append({"lat": lat, "lon": lon, "kind": kind, "range": _num(row.get("current_range_meters"))})
     return out
 
 
 def near(rows: list[Mapping[str, Any]], lat: float, lon: float, radius: float) -> dict[str, Any]:
     """The vehicles within radius metres of (lat, lon): how many, of which
-    kind, and the nearest (its distance and place)."""
+    kind (None, not 0, while the kinds are not known), and the nearest (its
+    distance and place)."""
     # A box around the circle first (cheap), the distance only inside it,
     # and only what is inside the circle sorted: a country's feed has
     # thousands of vehicles, read on the event loop every minute.
@@ -372,10 +395,11 @@ def near(rows: list[Mapping[str, Any]], lat: float, lon: float, radius: float) -
         if d <= radius:
             found.append((d, row))
     found.sort(key=lambda pair: pair[0])
+    split = all(r["kind"] is not None for _d, r in found)
     out: dict[str, Any] = {
         "count": len(found),
-        "scooters": sum(1 for _d, r in found if r["kind"] == "scooter"),
-        "bikes": sum(1 for _d, r in found if r["kind"] == "bicycle"),
+        "scooters": sum(1 for _d, r in found if r["kind"] == "scooter") if split else None,
+        "bikes": sum(1 for _d, r in found if r["kind"] == "bicycle") if split else None,
     }
     if found:
         dist, first = found[0]
@@ -397,11 +421,11 @@ def statuses(status: Any, electric: frozenset[str]) -> dict[str, dict[str, Any]]
         ebikes = None
         kinds = row.get("vehicle_types_available")
         if electric and isinstance(kinds, list):
-            ebikes = sum(
+            ebikes = _num(sum(
                 _num(k.get("count")) or 0
                 for k in kinds
                 if isinstance(k, Mapping) and str(k.get("vehicle_type_id")) in electric
-            )
+            ))
         bikes = row.get("num_bikes_available")
         if bikes is None:
             # GBFS 3.0's name.
@@ -507,10 +531,15 @@ class GbfsClient:
         self._urls: dict[str, str] = {}
         self._info: dict[str, dict[str, Any]] = {}
         self._electric: frozenset[str] = frozenset()
+        # When vehicle_types is asked next; None: read, with the information.
+        self._types_due: float | None = None
+        # How long it is left alone after its next failure.
+        self._types_hold = FAIL_HOLD
         self._info_at: float | None = None
         self._status: dict[str, dict[str, Any]] = {}
         self._status_at: float | None = None
-        self._kinds: dict[str, str] = {}
+        # None until vehicle_types is read once.
+        self._kinds: dict[str, str] | None = None
         self._vehicles: list[dict[str, Any]] = []
         self._vehicles_at: float | None = None
         # After a failed request, until when every station gets that error
@@ -518,7 +547,9 @@ class GbfsClient:
         self._failed_until = 0.0
         self._failure: GbfsError | None = None
 
-    async def _get(self, url: str, cap: int = MAX_BYTES) -> Any:
+    async def _get(self, url: str, cap: int = MAX_BYTES, read: Callable[[Any], Any] | None = None) -> Any:
+        """The feed's answer, decoded; read(answer) with a read, which runs
+        where the answer is decoded (off the event loop for a large one)."""
         try:
             async with self._session.get(
                 url,
@@ -531,37 +562,52 @@ class GbfsClient:
                 if resp.status != 200:
                     raise GbfsError(f"HTTP {resp.status}")
                 # read(n) may give a part: to the end, at most MAX_BYTES.
-                chunks: list[bytes] = []
-                size = 0
+                body = bytearray()
                 async for chunk in resp.content.iter_chunked(64 * 1024):
-                    size += len(chunk)
-                    if size > cap:
+                    body += chunk
+                    if len(body) > cap:
                         raise GbfsError("answer too large")
-                    chunks.append(chunk)
-                body = b"".join(chunks)
         except (aiohttp.ClientError, TimeoutError) as err:
             raise GbfsError(str(err) or type(err).__name__) from err
         try:
-            return json.loads(body)
-        except ValueError as err:
+            if len(body) >= EXECUTOR_BYTES:
+                return await asyncio.get_running_loop().run_in_executor(None, _decode, body, read)
+            data = jsonsafe.loads(body)
+        # RecursionError: nested deeper than jsonsafe decodes.
+        except (ValueError, RecursionError) as err:
             raise GbfsError("not JSON") from err
+        return data if read is None else read(data)
 
     async def _refresh_info(self) -> None:
         now = self._clock()
-        if self._info_at is not None and now - self._info_at < INFO_TTL and (self._info or self._urls):
+        if self._info_at is None or now - self._info_at >= INFO_TTL or not (self._info or self._urls):
+            urls = feed_urls(await self._get(self._discovery), _host(self._discovery))
+            info = stations(await self._get(urls["station_information"])) if "station_information" in urls else {}
+            self._urls, self._info = urls, info
+            self._info_at = self._types_due = now
+        await self._refresh_types(now)
+
+    async def _refresh_types(self, now: float) -> None:
+        """The vehicle types, read with the information. A failed read keeps
+        those known (the e-bike and scooter counts are made with them) and
+        is tried again after FAIL_HOLD, not at the next INFO_TTL; after each
+        further failure twice as late, up to INFO_TTL: the status waits for
+        this read, up to FETCH_TIMEOUT when the feed hangs."""
+        if self._types_due is None or now < self._types_due:
             return
-        urls = feed_urls(await self._get(self._discovery), _host(self._discovery))
-        info = stations(await self._get(urls["station_information"])) if "station_information" in urls else {}
         electric: frozenset[str] = frozenset()
         kinds: dict[str, str] = {}
-        if "vehicle_types" in urls:
+        if "vehicle_types" in self._urls:
             try:
-                types = await self._get(urls["vehicle_types"])
+                types = await self._get(self._urls["vehicle_types"])
                 electric, kinds = electric_types(types), form_factors(types)
             except GbfsError as err:
                 _LOGGER.debug("GBFS vehicle types of %s not read: %s", self._discovery, err)
-        self._urls, self._info, self._electric, self._kinds = urls, info, electric, kinds
-        self._info_at = now
+                self._types_due = self._clock() + self._types_hold
+                self._types_hold = min(self._types_hold * 2, INFO_TTL)
+                return
+        self._electric, self._kinds, self._types_due = electric, kinds, None
+        self._types_hold = FAIL_HOLD
 
     def _held(self) -> None:
         if self._failure is not None and self._clock() < self._failed_until:
@@ -638,8 +684,8 @@ class GbfsClient:
                     raise GbfsError("the system has no free-floating vehicles")
                 now = self._clock()
                 if self._vehicles_at is None or now - self._vehicles_at >= STATUS_TTL:
-                    self._vehicles = vehicles(
-                        await self._get(self._urls["free_bike_status"], MAX_VEHICLE_BYTES), self._kinds
+                    self._vehicles = await self._get(
+                        self._urls["free_bike_status"], MAX_VEHICLE_BYTES, partial(vehicles, kinds=self._kinds)
                     )
                     self._vehicles_at = now
             except GbfsError as err:
