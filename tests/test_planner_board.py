@@ -333,6 +333,46 @@ async def test_a_filtered_line_after_a_busy_stops_first_departures(make_departur
     deps.close()
 
 
+def _station(case: dict, lines: int, every: int) -> None:
+    """case (Miskolc's) with its two poles at one station of `lines` poles,
+    a line at each every `every` minutes for three hours: the card's own
+    are mvkzrt:SP282 and :SP283, the others named otherwise."""
+    for edge in [e for alias in case["resolve"]["data"].values() for e in alias["edges"]]:
+        edge["node"]["stop"]["parentStation"] = {"gtfsId": "mvkzrt:CS1"}
+    one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
+    first = case["wall"] - one["serviceDay"]
+    times = []
+    for minute in range(0, 180, every):
+        for n in range(lines):
+            st = copy.deepcopy(one)
+            st["trip"]["gtfsId"], st["trip"]["route"]["shortName"] = f"mvkzrt:{n}_{minute}", str(n)
+            st["stop"]["gtfsId"] = f"mvkzrt:SP{282 + n}"
+            st["scheduledDeparture"] = st["realtimeDeparture"] = first + 60 * minute + n
+            times.append(st)
+    case["board"] = {"data": {"o0": {"gtfsId": "mvkzrt:CS1", "stoptimesWithoutPatterns": times}}}
+
+
+async def test_the_row_cap_keeps_the_cards_own_poles_of_a_station(make_departures) -> None:
+    """The planner answers a pole's whole station, and the card leaves out
+    its other poles' departures: those give way first, so the card's own
+    are listed over its whole window."""
+    deps, fake, _clock = make_departures("miskolc")
+    _station(fake.case, lines=8, every=10)
+    answer = await _query(deps, "miskolc", limit=40)
+    assert fake.asked[-1]["variables"]["o0"] == "mvkzrt:CS1" and "o1" not in fake.asked[-1]["variables"]
+    rows = answer["departures"]
+    assert len(rows) == 40
+    own = [r for r in rows if r.get("at_origin")]
+    assert {r["stop"] for r in own} == {"mvkzrt:SP282", "mvkzrt:SP283"}
+    assert len(own) == 2 * 18
+    assert [r["dep"] for r in rows] == sorted(r["dep"] for r in rows)
+    # More of its own than the cap: the earliest of them, and no other.
+    rows = (await _query(deps, "miskolc", limit=20))["departures"]
+    assert len(rows) == 20 and all(r.get("at_origin") for r in rows)
+    assert rows == own[:20]
+    deps.close()
+
+
 async def test_departures_gone_are_not_answered(make_departures) -> None:
     case = CASES["miskolc"]
     deps, _fake, _clock = make_departures("miskolc")

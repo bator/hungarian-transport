@@ -363,13 +363,17 @@ def _num(value: Any) -> float | None:
     return mavplusz._num(value)
 
 
-def parse_resolve(doc: Any, prefix: str, endpoints: Sequence[Endpoint]) -> list[tuple[str, ...]]:
+def parse_resolve(
+    doc: Any, prefix: str, endpoints: Sequence[Endpoint], own: list[set[str]] | None = None
+) -> list[tuple[str, ...]]:
     """Per endpoint of build_resolve_query(prefix, endpoints): the planner
     stops of the card's feed that are its stop, nearest first, a pole of a
     station as its station. Near one of its points: one carrying the index
     stop's id (candidates) or its name (same_name). Asked by id, one of
     that name; by name, a Volán pole of the stop. A GraphQL error naming an alias leaves that alias out; any
-    other error or an answer of the wrong shape is a ValueError."""
+    other error or an answer of the wrong shape is a ValueError. own, a set
+    per endpoint, gets the stops found themselves: of a station its poles
+    that are the card's stop."""
     data = mavplusz._data(doc) if not (isinstance(doc, dict) and doc.get("errors")) else _partial(doc)
     out: list[tuple[str, ...]] = []
     feed = prefix + ":"
@@ -386,6 +390,7 @@ def parse_resolve(doc: Any, prefix: str, endpoints: Sequence[Endpoint]) -> list[
             direct: frozenset[str] = direct,
             poles: tuple[str, ...] = poles,
             ep: Endpoint = ep,
+            n: int = n,
         ) -> None:
             if not isinstance(stop, dict):
                 return
@@ -395,6 +400,8 @@ def parse_resolve(doc: Any, prefix: str, endpoints: Sequence[Endpoint]) -> list[
             hit = (by_id and _id_hit(gid, direct, poles)) or (by_name and same_name(stop.get("name"), ep.name))
             if not hit:
                 return
+            if own is not None:
+                own[n].add(gid)
             # A pole's board is its station's (every Volán pole of a bus
             # station answers the station's 70 departures): the station is
             # asked once instead.
@@ -732,8 +739,9 @@ class PlannerDepartures:
         )
         self._boards = SharedTTLCache(BOARD_TTL, MAX_BOARDS, task_factory, call_later, monotonic)
         self._shapes = SharedTTLCache(TRIP_SHAPE_TTL, MAX_TRIP_SHAPES, task_factory, call_later, monotonic)
-        # (feed, Endpoint) -> (monotonic expiry, the planner's stop ids).
-        self._resolved: dict[tuple[str, Endpoint], tuple[float, tuple[str, ...]]] = {}
+        # (feed, Endpoint) -> (monotonic expiry, the planner's stop ids to
+        # ask, the stops found themselves: parse_resolve's own).
+        self._resolved: dict[tuple[str, Endpoint], tuple[float, tuple[str, ...], frozenset[str]]] = {}
         self._resolving: dict[tuple[str, Endpoint], asyncio.Future[tuple[str, ...]]] = {}
         # A board key or a lookup -> monotonic when its request failed for
         # its own sake (REQUEST_FAIL_TTL).
@@ -799,19 +807,28 @@ class PlannerDepartures:
             return error_answer(empty, PLANNER_NO_STOP, "the origin is not a stop of mavplusz.hu")
         cut = self._wall() - START_BACK
         wanted = route_filter(routes)
-        rows = [
-            dict(row) for row in board.rows
-            if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)
-        ]
+        rows = [row for row in board.rows if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)]
         # A row at a stop the lookup took for the card's own (by id or by
-        # name, not a station's pole): at the origin, whatever its id. The
-        # card cannot tell from the id alone where the planner numbers the
-        # stops anew (Miskolc's Népkert miskolc:638644 is mvkzrt:SP283).
-        own = frozenset(origin_ids)
-        for row in rows:
-            if row["stop"] in own:
-                row["at_origin"] = True
-        return {"feed": feed, "departures": rows[:limit]}
+        # name, not a station's other pole): at the origin, whatever its id.
+        # The card cannot tell from the id alone where the planner numbers
+        # the stops anew (Miskolc's Népkert miskolc:638644 is mvkzrt:SP283).
+        hit = self._resolved.get((prefix, origin))
+        own = frozenset(origin_ids) | (hit[2] if hit is not None else frozenset())
+        direct, poles = candidates(prefix, origin)
+
+        def at_origin(row: dict[str, Any]) -> bool:
+            return row["stop"] in own or _id_hit(row["stop"], direct, poles)
+
+        if len(rows) > limit and not origin.named:
+            # The card leaves out a station's departures from its other
+            # poles: over the cap they give way to the card's own stop's,
+            # which would else end early (a station of eight poles).
+            rows = sorted(rows, key=lambda row: not at_origin(row))[:limit]
+            rows.sort(key=lambda row: (row["dep"], row["sched"], row["trip_id"]))
+        return {
+            "feed": feed,
+            "departures": [{**row, "at_origin": True} if at_origin(row) else dict(row) for row in rows[:limit]],
+        }
 
     async def trip_shape(self, trip_id: str, date: str) -> dict[str, Any]:
         """A trip's route for a card's map: {"trip_id", "points", "stops"}
@@ -888,6 +905,7 @@ class PlannerDepartures:
         try:
             body = build_resolve_query(prefix, endpoints)
             fail_key = ("resolve", prefix, tuple(endpoints))
+            own: list[set[str]] = [set() for _ep in endpoints]
             if body is None:
                 results: list[tuple[str, ...]] = [() for _ep in endpoints]
                 partial: frozenset[int] = frozenset()
@@ -896,7 +914,7 @@ class PlannerDepartures:
             else:
                 try:
                     results, partial = await self._post(
-                        body, lambda doc: (parse_resolve(doc, prefix, endpoints), failed_lookups(doc)), "stop lookup"
+                        body, lambda doc: (parse_resolve(doc, prefix, endpoints, own), failed_lookups(doc)), "stop lookup"
                     )
                 except _RequestFailed:
                     self._fail(fail_key)
@@ -909,7 +927,7 @@ class PlannerDepartures:
                     # soon as a request that failed is.
                     ttl = REQUEST_FAIL_TTL
                 self._resolved.pop((prefix, ep), None)
-                self._resolved[(prefix, ep)] = (now + ttl, ids)
+                self._resolved[(prefix, ep)] = (now + ttl, ids, frozenset(own[n]))
                 futures[ep].set_result(ids)
             while len(self._resolved) > MAX_RESOLVED:
                 del self._resolved[next(iter(self._resolved))]

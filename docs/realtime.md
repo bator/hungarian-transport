@@ -461,7 +461,8 @@ the planner's stops of the card's feed kept that carry the index stop's id
 or its name; a pole of a station is asked as its station (every Volán pole
 of a bus station answers the station's board). MÁV stations are the
 planner's `1:` and their nine-digit code. The lookup is kept 12 hours (one
-that found nothing 30 minutes). A destination is named the same way, when
+that found nothing 30 minutes, one the planner answered in part 10
+minutes). A destination is named the same way, when
 it is at most eight index stops; a destination of a whole town is not
 asked for, and the card stays on its timetable.
 
@@ -470,8 +471,9 @@ look-ahead, its row cap a pattern, and the destination's calls over the
 look-ahead and five hours more (arrivals too): a departure is listed only
 when its trip calls at the destination after it, with the timetable's ride
 time. Cancelled departures are left out, a train listed twice (a through
-coach's own trip) once. The answer is kept 30 seconds for every card
-asking the same.
+coach's own trip) once. Over the row cap, the departures of a station's
+poles that are not the card's stop (the card leaves them out) give way
+first. The answer is kept 30 seconds for every card asking the same.
 
 **Precedence.** The planner's rows are the board: its list, times and
 delays (its live time is not replaced by the GTFS-Realtime feed; that
@@ -920,8 +922,8 @@ data:
 ```
 
 The answer is `feed` and its `departures`, at most `limit`. A departure
-at a stop the lookup took for the card's own (by id or name, not a
-station's pole) carries `at_origin: true`: the card keeps it although the
+at a stop the lookup took for the card's own (by id or name; of a
+station, only those of its poles) carries `at_origin: true`: the card keeps it although the
 planner's stop id is not the index's (Miskolc). One that
 cannot be given has no departures, an `error` and a `detail`:
 `planner_off` (the mavplusz.hu option is off), `planner_no_feed` (the
