@@ -7118,11 +7118,11 @@ const settle = async (el) => {
       ready: tr.arr,
     };
   };
-  const viaHubAt = async (trips) => {
+  const viaHubAt = async (trips, hass = null) => {
     IX.city = async () => cityOf(['Búza tér', 'Tiszai pályaudvar', 'Gömöri pályaudvar'], trips);
     Date.now = () => at(8, 17);
     try {
-      return await Lib.cityRailJourney(IX, '', null, { id: 'miskolc:0', name: 'Búza tér' }, { id: 'BKK_005501024', name: 'Kelenföld' });
+      return await Lib.cityRailJourney(IX, '', hass, { id: 'miskolc:0', name: 'Búza tér' }, { id: 'BKK_005501024', name: 'Kelenföld' });
     } finally {
       Date.now = realNow;
     }
@@ -7276,6 +7276,40 @@ const settle = async (el) => {
   check('a plan never takes a trip the feed was not asked about, and asks at most 40 a call, five calls',
     feedCalls.length > 1 && feedCalls.length <= 5 && feedCalls.every((c) => c.length <= 40)
     && crowdedRides.every((l) => l.delay === 120), JSON.stringify({ calls: feedCalls.map((c) => c.length), plan: say(crowded) }));
+  /* A bus every two minutes, each one asked about cancelled: after five
+     calls the next of them is still unknown. */
+  const fast = [];
+  for (let m = hm(8, 20); m <= hm(10, 0); m += 2) fast.push(trip('A', [0, 1], [m, m + 5]));
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const sureRide = await planLive(three, fast.concat([trip('Z', [0, 1], [hm(8, 25), hm(9, 40)])]), 8, 17);
+  const sureCalls = feedCalls.length;
+  useFeed(() => 'x');
+  const onlyUnasked = await planLive(three, fast, 8, 17);
+  const wasAsked = (j) => feedCalls.flat().includes(`A@${Lib.hm(j.legs.find((l) => !l.walk).startMs / 1000)}`);
+  check('after the last call a ride asked about is taken before one nobody asked about, which stays when it is the only one',
+    say(sureRide) === 'Z 08:25-09:40' && sureCalls === 5
+    && /^A \d\d:\d\d-\d\d:\d\d$/.test(say(onlyUnasked)) && !wasAsked(onlyUnasked) && feedCalls.length === 5,
+    JSON.stringify({ sure: say(sureRide), sureCalls, only: say(onlyUnasked), calls: feedCalls.length }));
+  /* The poll learns that it is cancelled too: the next plan goes on. */
+  Date.now = () => at(8, 18);
+  let refreshed;
+  try { refreshed = await Lib.refreshLiveJourneys(liveHass, [onlyUnasked]); } finally { Date.now = realNow; }
+  const calledOff = say(onlyUnasked);
+  feedCalls = [];
+  const nextPlan = await planLive(three, fast, 8, 18);
+  check('the plan made after a poll found its ride cancelled does not take that ride again',
+    refreshed.broken.length === 1 && calledOff.endsWith(' cancelled') && feedCalls.length <= 5
+    && nextPlan.startMs > onlyUnasked.startMs, JSON.stringify({ calledOff, next: say(nextPlan), calls: feedCalls.length }));
+  /* The same buses to Tiszai, one on time to Gömöri; both have a train. */
+  trainFrom = (_hub, ready) => ({ dep: ready + 600, arr: ready + 4200 });
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const sureHub = await viaHubAt(fast.concat([trip('Y', [0, 2], [hm(8, 25), hm(9, 40)])]), liveHass);
+  trainFrom = (hub, ready) => (hub === 'Gömöri pályaudvar' ? null : { dep: ready + 600, arr: ready + 4200 });
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const onlyHub = await viaHubAt(fast.concat([trip('Y', [0, 2], [hm(8, 25), hm(9, 40)])]), liveHass);
+  check('nor is the station reached on a ride nobody asked about chosen, unless only it has a train',
+    fromOf(sureHub) === 'Gömöri pályaudvar' && fromOf(onlyHub) === 'Tiszai pályaudvar',
+    JSON.stringify({ sure: say(sureHub), only: say(onlyHub) }));
   /* At 08:40 the 08:20 bus is 25 minutes late: due at 08:45. */
   useFeed((id) => (id === 'A@08:20' ? 25 : 0));
   const stillDue = say(await planLive(three, [trip('A', [0, 1], [hm(8, 20), hm(8, 22)]), trip('A', [0, 1], [hm(9, 5), hm(9, 7)])], 8, 40));

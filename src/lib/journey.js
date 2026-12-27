@@ -747,14 +747,18 @@ register({
       }
       /* The train decides: a station reached first may have none to the
          destination, or a later one. The three stations the city reaches
-         first are asked, and the earliest arrival at the destination wins. */
+         first are asked, and the earliest arrival at the destination wins,
+         one on a ride the feeds were not asked about (liveCityPaths) only
+         when there is no other. */
       const hubs = Array.from(bestAt.values()).sort((a, b) => a.ready - b.ready).slice(0, 3);
       const rails = await Promise.all(hubs.map((city) => BkkLib.railAfterCity(ix, apiKey, hass, cityName, city.path, railDest, city.ready)
         .catch(() => null)));
       best = null;
       let railBest = null;
       rails.forEach((rail, n) => {
-        if (rail && (!railBest || rail.ready < railBest.ready)) {
+        if (!rail) return;
+        const later = railBest && (!!hubs[n].unasked - !!best.unasked || rail.ready - railBest.ready);
+        if (!railBest || later < 0) {
           railBest = rail;
           best = hubs[n];
         }
@@ -856,8 +860,11 @@ register({
      LIVE_ALTS before and after it): one call of at most
      RT_MAX_TRIPS trips, the most a feed answers. A best path (of the
      first `stations`) that now takes a trip not asked yet has it asked
-     and the paths are chosen again, LIVE_ROUNDS times at most, so a plan
-     is not made on a delay nobody looked up.
+     and the paths are chosen again, LIVE_ROUNDS times at most. A best
+     path that takes one even then gives way to the station's best of trips
+     the feeds were asked about, if there is one; else it stays, `unasked`,
+     after the other stations'. A ride a feed said lately is gone
+     (rtKnownFlags) counts as gone until it is asked again.
      When no path can be ridden at all, the timetable's stay, with the
      delays known and the ride that is gone or missed marked. */
   async liveCityPaths(hass, idx, timedAll, opts) {
@@ -913,6 +920,12 @@ register({
         .concat(near.filter((r) => r.dep > dep).slice(0, LIVE_ALTS))
         .map((ride) => add(line, ride));
     };
+    /* A ride an earlier plan or poll was told is gone: the plan made
+       because of that does not take it again for want of asking. */
+    const saidGone = (leg) => {
+      const flags = leg.live && BkkLib.rtKnownFlags({ tripId: keyOf(leg), rt: leg.live.rt });
+      return flags ? { gone: true, canceled: flags.canceled } : null;
+    };
     const timesOf = (leg) => {
       const hit = live.get(keyOf(leg));
       if (hit) {
@@ -920,36 +933,41 @@ register({
         return hit.timeless ? Object.assign({}, hit, { startMs: leg.startMs, endMs: leg.endMs }) : hit;
       }
       const known = leg.live && tripHit(leg.live.trip, leg.live.rt && leg.live.rt.date);
-      if (!known) return { startMs: leg.startMs, endMs: leg.endMs };
+      if (!known) return saidGone(leg) ? null : { startMs: leg.startMs, endMs: leg.endMs };
       if (known.gone) return null;
       const { delay } = known;
       return { startMs: leg.startMs + delay * 1000, endMs: leg.endMs + delay * 1000, delay, arrDelay: delay };
     };
-    /* The timetable's first of the trips nothing is known of. */
+    /* The timetable's first of the trips nothing is known of, as a pick. */
     const nextUnknown = (line, ready) => {
       const { fromI, toI, routes } = line.edge;
       const seen = (trip, dep) => line.rides.some((r) => r.trip === trip && r.dep === dep);
       for (;;) {
         const ride = BkkLib.nextCityRide(idx, fromI, toI, routes, ready, atMs, seen);
-        if (!ride || !tripHit(ride.trip, ride.ymd)) return ride;
-        add(line, ride);
+        if (!ride) return null;
+        const leg = rideLeg(line.edge, ride);
+        if (!tripHit(ride.trip, ride.ymd) && !saidGone(leg)) {
+          return { line, ride, leg, at: { startMs: ride.dep * 1000, endMs: ride.arr * 1000 } };
+        }
+        add(line, ride, leg);
       }
     };
-    const pick = (edge, ready) => {
+    const toAsk = ({ leg }) => !asked.has(keyOf(leg)) && liveAskable(leg, nowSec, LIVE_ALT_BACK_S);
+    /* Its trip, at least, was asked about. */
+    const isAsked = (leg) => asked.has(keyOf(leg))
+      || !!(leg.live && tripHit(leg.live.trip, leg.live.rt && leg.live.rt.date));
+    const pick = (edge, ready, askedOnly) => {
       const line = lineOf(edge);
-      if (!line.rest.has(ready)) {
-        const ride = nextUnknown(line, ready);
-        line.rest.set(ready, ride && { line, ride, leg: rideLeg(edge, ride), at: { startMs: ride.dep * 1000, endMs: ride.arr * 1000 } });
-      }
+      if (!askedOnly && !line.rest.has(ready)) line.rest.set(ready, nextUnknown(line, ready));
       let best = null;
       line.rides.forEach(({ leg }) => {
         const at = timesOf(leg);
-        if (!at) return;
+        if (!at || (askedOnly && !isAsked(leg))) return;
         if (Math.round(at.startMs / 1000) < ready - 30) return;
         if (!best || at.endMs < best.at.endMs
           || (at.endMs === best.at.endMs && at.startMs > best.at.startMs)) best = { line, leg, at };
       });
-      const rest = line.rest.get(ready);
+      const rest = askedOnly ? null : line.rest.get(ready);
       return rest && (!best || rest.at.endMs < best.at.endMs) ? rest : best;
     };
     const own = [];
@@ -967,30 +985,41 @@ register({
     });
     await ask(own.concat(near));
     if (!live.size) return null;
+    const order = (a, b) => (beats(a, b) ? -1 : (beats(b, a) ? 1 : 0));
+    /* Each station's best path now, by station. */
+    const choose = (pickRide) => {
+      const kept = new Map();
+      timedAll.forEach((timed) => {
+        const next = BkkLib.withLiveCityLegs(timed, startSec, pickRide);
+        if (next && beats(next, kept.get(timed.key))) kept.set(timed.key, next);
+      });
+      return kept;
+    };
     for (let round = 0; ; round++) {
       /* A trip answered since may be another ride's first unknown one. */
       lines.forEach((line) => line.rest.clear());
-      const kept = new Map();
-      timedAll.forEach((timed) => {
-        const next = BkkLib.withLiveCityLegs(timed, startSec, pick);
-        if (next && beats(next, kept.get(timed.key))) kept.set(timed.key, next);
-      });
-      const best = Array.from(kept.values()).sort((a, b) => (beats(a, b) ? -1 : (beats(b, a) ? 1 : 0)));
+      const best = Array.from(choose(pick).values()).sort(order);
       if (!best.length) break;
-      const taken = [];
-      const around = [];
-      if (round < LIVE_ROUNDS) {
-        best.slice(0, stations).forEach((timed) => timed.picks.forEach(({ line, ride, leg, ready }) => {
-          if (asked.has(keyOf(leg)) || !liveAskable(leg, nowSec, LIVE_ALT_BACK_S)) return;
-          taken.push(ride ? add(line, ride, leg) : leg);
-          around.push(...addNear(line, ready, leg.live.sched));
-        }));
+      const taken = best.slice(0, stations).flatMap((timed) => timed.picks.filter(toAsk));
+      if (!taken.length) return best;
+      if (round === LIVE_ROUNDS) {
+        const sure = choose((edge, ready) => pick(edge, ready, true));
+        return best.map((timed) => {
+          if (!timed.picks.some((p) => toAsk(p) && !isAsked(p.leg))) return timed;
+          return sure.get(timed.key) || Object.assign(timed, { unasked: true });
+        }).sort((a, b) => !!a.unasked - !!b.unasked || order(a, b));
       }
-      if (!taken.length || !(await ask(taken.concat(around)))) return best;
+      const theirs = [];
+      const around = [];
+      taken.forEach(({ line, ride, leg, ready }) => {
+        theirs.push(ride ? add(line, ride, leg) : leg);
+        around.push(...addNear(line, ready, leg.live.sched));
+      });
+      await ask(theirs.concat(around));
     }
     const marked = new Map();
     timedAll.forEach((timed) => {
-      const hits = new Map(timed.legs.filter((leg) => live.has(keyOf(leg))).map((leg) => [leg, live.get(keyOf(leg))]));
+      const hits = new Map(timed.legs.map((leg) => [leg, live.get(keyOf(leg)) || saidGone(leg)]).filter(([, hit]) => hit));
       const next = BkkLib.retimeLiveJourney(timed, hits);
       if (next) {
         timed.legs.forEach((leg, i) => Object.assign(leg, next.legs[i]));

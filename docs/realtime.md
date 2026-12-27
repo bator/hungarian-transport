@@ -418,12 +418,16 @@ up to three hours ahead, at most 40 trips a call:
   on time while the timetable's is late). It takes the one that arrives
   first live among those it can still catch, and when none of them can
   be, the lines' next trip however much later. A trip the feed cancelled
-  or that passes its stop by is never taken. A bus serving two stations is
+  or that passes its stop by is not taken, as far as it was asked about. A bus serving two stations is
   asked once per station, each with its own arrival.
 - The earliest paths' rides go into the first call. When the best path
   then takes a trip that was not in it (over the 40, or a later one), that
   trip is asked too and the paths are chosen again, at most four times, so
-  no plan costs more than five calls.
+  no plan costs more than five calls. When the best path still takes one
+  nobody asked about, the best path of asked trips is shown instead. Only
+  when there is none does the plan show a ride at its timetable time that
+  the feed may have cancelled: the next poll asks for it, and if it is, the
+  new plan leaves out every ride the feeds called off in the last minutes.
 - When no path can be ridden at all (the last bus of the feed's days is
   cancelled), the timetable's plan stays with the ride marked: **Cancelled**
   or **Not stopping**, its times struck through, or **Missed** when it leaves
