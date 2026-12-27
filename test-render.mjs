@@ -2526,7 +2526,10 @@ check('railAfterCity picks Tiszai not G\u00f6m\u00f6ri',
   const later = await picked([tr('IC', 25, 120), tr('EX', 35, 110), tr('S', 10, 200)]);
   const timed = await picked([tr('S', 10, 0), tr('IC', 25, 120)]);
   const only = await picked([tr('S', 10, 0), tr('Z', 20, 0)]);
+  const runs = await picked([Object.assign(tr('IC', 25, 120), { canceled: true }), tr('S', 10, 200)]);
+  const none = await picked([Object.assign(tr('IC', 25, 120), { canceled: true })]);
   Lib.elviraBetween = prevBetween;
+  check('railAfterCity takes no train ELVIRA says does not run', runs === 'S' && none == null, JSON.stringify({ runs, none }));
   check('railAfterCity takes the train that arrives first',
     ic === 'IC' && later === 'EX' && timed === 'IC' && only === 'S', JSON.stringify({ ic, later, timed, only }));
 }

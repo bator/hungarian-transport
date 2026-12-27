@@ -530,6 +530,35 @@ test('a MÁV board lists the planner’s trains first, with ELVIRA’s data on t
   }
 });
 
+test('a train ELVIRA says does not run is cancelled, whatever mavplusz.hu says, on both MÁV boards', async () => {
+  const painted = (row) => BkkLib.asRow(Object.assign({}, row), '', 'hu').canceled;
+  const answer = (canceled) => ({ rows: [elviraTrain('x', '746', 'BÉKÉS', 10, { canceled }),
+    elviraTrain('y', '3316', 'S50', 15, { canceled: false })], error: '', detail: '' });
+  /* mavplusz.hu lists the train as running, and so says its realtime
+     answer (Kelenföld, 3522 on 2026-12-27). */
+  const realtime = async (_h, rows) => {
+    rows.forEach((row) => BkkLib.applyRealtimeRow(row, { canceled: false, delay: 0 }, T0));
+    return true;
+  };
+  for (const planner of [async () => BkkLib.plannerMavRows(PLANNED, T0, 40), async () => null]) {
+    let elvira = async () => answer(true);
+    const card = mavScreen({ planner, elvira: () => elvira(), realtime });
+    await card.poll();
+    assert.ok(card.count('realtime') > 0);
+    assert.deepEqual(card.board.rows.map(painted), [true, false]);
+    /* The next poll's rows have it from their first paint, and keep it
+       when ELVIRA does not answer. */
+    const before = card.shown.length;
+    elvira = async () => ({ rows: [], error: 'elvira_unavailable', detail: 'down' });
+    await card.poll();
+    card.shown.slice(before).forEach((b) => assert.deepEqual(b.rows.map(painted), [true, false], b.phase));
+    /* Withdrawn by ELVIRA: running again. */
+    elvira = async () => answer(false);
+    await card.poll();
+    assert.deepEqual(card.board.rows.map(painted), [false, false]);
+  }
+});
+
 test('a planner train ELVIRA names a line (G43, Z30, S30) takes that line’s colour, not the Sz grey it was first painted', async () => {
   /* The planner gives only the kind ("személyvonat"): the row is listed as
      Sz and painted Sz grey, then ELVIRA names its line. 1.10.28 kept the

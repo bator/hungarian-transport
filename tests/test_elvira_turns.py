@@ -234,7 +234,7 @@ class _Response:
 
 
 class _Session:
-    def post(self, url, *, json, headers, timeout):
+    def post(self, url, *, json, headers, timeout, allow_redirects):
         return _Response()
 
 

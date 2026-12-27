@@ -18,7 +18,9 @@ is configured.
 - With a destination, a trip counts when it stops there after the row's
   own call at the origin (reach: a loop line calls there twice;
   trip-details.json, kept per trip for TRIP_TTL, at most NEW_TRIPS new
-  trips a refresh); its ride time is from the same answer.
+  trips a refresh, none after one FUTÁR did not answer); its ride time is from the same answer. The rows end
+  before a trip not known to go there or not (its details failed, or are
+  left for the next refresh): the one after it is not the next departure.
 
 query() answers as planner_board.PlannerDepartures.query does: {"feed",
 "departures"}, or with "error" (PLANNER_NO_STOP for a name FUTÁR does not
@@ -43,6 +45,7 @@ from .futar import (
     FutarBadRequest,
     FutarError,
     FutarRateLimited,
+    FutarStatusError,
 )
 from .responses import (
     FUTAR_AUTH,
@@ -362,11 +365,11 @@ class BkkDepartures:
             self._stops[key] = (now + STOPS_TTL, ids)
         return ids
 
-    def _known(self, row: Mapping[str, Any], dest: str) -> tuple[bool, int | None] | None:
-        """Whether row's trip reaches dest (and its ride time) as kept; None
-        when it is not kept."""
+    def _known(self, row: Mapping[str, Any], dest: str, expired: bool = False) -> tuple[bool, int | None] | None:
+        """Whether row's trip reaches dest (and its ride time) as kept, with
+        `expired` past its time too; None when it is not kept."""
         hit = self._trips.get((row["trip_id"], row["stop"], row["sched"], _fold(dest)))
-        if hit and hit[0] > self._clock():
+        if hit and (expired or hit[0] > self._clock()):
             return hit[1], hit[2]
         return None
 
@@ -442,23 +445,33 @@ class BkkDepartures:
         origin_ids = frozenset(ids)
         out: list[dict[str, Any]] = []
         asked = 0
+        failure = None
         for row in rows:
             if len(out) >= limit:
                 break
             found = self._known(row, dest)
-            if found is None:
-                if asked >= NEW_TRIPS:
-                    continue
+            if found is None and asked < NEW_TRIPS:
                 asked += 1
                 try:
                     found = await self._ask_trip(row, origin_ids, dest, frozenset(dest_ids))
                 except FutarError as err:
-                    if not out:
+                    failure = err
+                    if not isinstance(err, FutarStatusError):
+                        # FUTÁR does not answer (a status is its answer about
+                        # this trip): the others would each wait for their
+                        # timeout, one after the other. The next refresh asks.
+                        asked = NEW_TRIPS
+            if found is None:
+                # Not asked now, or in vain: what an earlier answer said
+                # stands in.
+                found = self._known(row, dest, expired=True)
+                if found is None:
+                    if failure is not None and not out:
                         # Whether this trip, the first not yet known, goes
                         # there is unknown: the next departure is too. The
                         # error lets the sensor keep its last rows.
-                        return {"feed": FEED, "departures": [], **_error(err)}
-                    continue
+                        return {"feed": FEED, "departures": [], **_error(failure)}
+                    break
             reaches, travel = found
             if not reaches:
                 continue

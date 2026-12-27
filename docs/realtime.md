@@ -413,6 +413,13 @@ paint (a cancellation per trip, a skipped stop per trip and the card's
 boarding and destination stops, since another card's destination on the
 same departure is another answer), and an answer without it clears it.
 
+A train whose ELVIRA notice says it does not run ("Nem közlekedik.") is
+cancelled the same way, on ELVIRA's own rows and on the FUTÁR or planner row
+of the same train. That mark is ELVIRA's: an answer of the feed or the planner
+without one does not clear it (mavplusz.hu can list such a train as running),
+only ELVIRA's next answer does. Its other notices (a missing coach, a train
+that runs on a part of its way) are no cancellation.
+
 ### Precedence
 
 Live data the card already has stays: BKK FUTÁR's own predictions and

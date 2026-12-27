@@ -783,8 +783,9 @@ register({
   },
   /* ELVIRA's answer onto the planner's trains, by number within
      PLANNER_ELVIRA_JOIN_SEC: its line or name for a label, its platform
-     where the planner gave none, its booking, pass and bike flags. No row
-     is added or removed. */
+     where the planner gave none, its booking, pass and bike flags, and
+     whether it is cancelled (the planner may list such a train as running).
+     No row is added or removed. */
   enrichPlannerFromElvira(rows, elviraRows) {
     const byNum = new Map();
     (elviraRows || []).forEach((e) => {
@@ -830,6 +831,7 @@ register({
       ['booking', 'nationalPass', 'reservationFreeSection', 'bikesAllowed', 'wheelchair'].forEach((k) => {
         if (best[k]) out[k] = true;
       });
+      if (best.canceled != null) out.canceled = !!best.canceled;
       return out;
     });
   },
