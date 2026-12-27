@@ -604,6 +604,16 @@ def test_docs_say_the_departure_sensors_ask_without_a_card() -> None:
         assert said in manual[manual.index(start) : manual.index(end)]
 
 
+@pytest.mark.parametrize("doc", [("timetables.md",), ("manual", "README.md"), ("manual", "README.hu.md")])
+def test_docs_name_the_map_tile_host(doc) -> None:
+    """Every map loads its background from there, whatever the options;
+    timetables.md said that no third-party service is involved."""
+    host = re.search(r"MAP_TILES = 'https://\{s\}\.([^/']+)/", _doc("src", "config.js"))[1]
+    text = _doc("docs", *doc)
+    assert f"`{host}`" in text
+    assert "no third-party service is involved" not in text
+
+
 def test_timetables_privacy_names_every_request() -> None:
     """The privacy paragraph lists the signatures fetched with each
     manifest, the settle re-read and the retries."""

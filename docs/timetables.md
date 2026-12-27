@@ -881,7 +881,11 @@ has no such trip, or the option is off, the route is the feed's own
 `shapes.txt`. The shapes are simplified (10 m) and shipped next to
 the indexes in `volan-shapes-<hash>/` and `city-shapes-<hash>/`, split into 64
 small files, so a map downloads one file of at most ~140 kB, from Home
-Assistant: with the option off no third-party service is involved. A trip
+Assistant: with the option off, this route needs no third-party service. The
+map's background does, whatever the option: the browser loads every map's
+tiles from OpenStreetMap France (`tile.openstreetmap.fr`), which sees the
+browser's IP address and the area shown. When those tiles fail, the map takes
+them from Home Assistant's own tile proxy (2026.9 or newer). A trip
 without a route from either falls back to Transitous, and then to a line through its stops. City trams, trolleybuses,
 the ferries, the Sikló (funicular) and the Libegő (aerial lift) keep their
 GTFS vehicle type.

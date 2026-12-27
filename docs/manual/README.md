@@ -558,6 +558,11 @@ any third-party service:
 
 ![Map of Szeged tram 2](images/en/map-city.webp)
 
+The background of every map, the planner's too, comes from OpenStreetMap
+France: your browser loads its tiles from `tile.openstreetmap.fr`, whatever
+the **Ask mavplusz.hu** option is. When those tiles fail, Home Assistant's own
+tile proxy stands in (Home Assistant 2026.9 or newer).
+
 Close the map with **×** or the **Escape** key. Zoom with the **+** and
 **−** buttons, the mouse wheel or two fingers.
 

@@ -585,6 +585,12 @@ saját menetrendi adataiból jön, külső szolgáltatás nélkül:
 
 ![A szegedi 2-es villamos térképe](images/hu/map-city.webp)
 
+Minden térkép háttere, a tervezőé is, az OpenStreetMap France-tól jön: a
+böngésződ a `tile.openstreetmap.fr` címről tölti le a csempéit, a
+**mavplusz.hu használata** beállítástól függetlenül. Ha ezek a csempék nem
+érhetők el, a Home Assistant saját csempeproxyja lép a helyükre (Home
+Assistant 2026.9-től).
+
 A térképet a **×** gombbal vagy az **Esc** billentyűvel zárhatod be.
 Nagyítani a **+** és **−** gombbal, az egérgörgővel vagy két ujjal lehet.
 
