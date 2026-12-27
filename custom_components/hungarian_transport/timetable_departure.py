@@ -5,9 +5,11 @@ The cards read the same index (www/city-index.json.gz, kept current by
 weekly_timetables.py) in the browser (src/lib/gtfs.js gtfsDepartures). Here
 a sensor names its stops as the index does ("Hősök tere", "Autóbusz-
 állomás"; the town may be left out), compared folded (planner_board.fold):
-the index is read once per change of the file, and only the trips that call
-at a sensor's origin (then its destination) are kept, so a sensor costs a
-few hundred trips of memory, not the 56,000 of the whole index.
+only the trips that call at a sensor's origin (then its destination) are
+kept, so a sensor costs a few hundred trips of memory, not the 56,000 of the
+whole index. The index is read when a stop is first asked for and after a
+change of the file; the queries waiting for it then (every sensor's, at a
+start) share one read.
 
 The board has no live times: realtime is False and delay 0 on every row.
 """
@@ -17,7 +19,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import gzip
-import json
 import logging
 from pathlib import Path
 import threading
@@ -25,6 +26,7 @@ import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .jsonsafe import loads_by_row
 from .planner_board import fold
 from .responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE
 
@@ -251,6 +253,8 @@ class TimetableDepartures:
         self._lock = threading.Lock()
         self._stamp: tuple[int, int] | None = None
         self._boards: dict[tuple[str, str, str], tuple[_Board | None, str | None]] = {}
+        # The boards queries wait for: whichever reads the index extracts all.
+        self._wanted: set[tuple[str, str, str]] = set()
 
     def _stat(self) -> tuple[int, int] | None:
         try:
@@ -263,7 +267,7 @@ class TimetableDepartures:
         self, keys: list[tuple[str, str, str]]
     ) -> dict[tuple[str, str, str], tuple[_Board | None, str | None]]:
         """The boards of keys, read from the index (in the executor) when
-        not yet extracted. Returned under the lock: a reload by another
+        not yet extracted, with those other queries wait for. Returned under the lock: a reload by another
         query after it cannot take them away."""
         with self._lock:
             stamp = self._stat()
@@ -276,7 +280,9 @@ class TimetableDepartures:
             if stamp[1] > MAX_INDEX_BYTES:
                 raise ValueError(f"{INDEX_NAME} is over {MAX_INDEX_BYTES} bytes")
             with gzip.open(self._path, "rt", encoding="utf-8") as fh:
-                index = json.load(fh)
+                index = loads_by_row(fh.read())
+            # copy() is one step: the event loop adds to the set meanwhile.
+            missing += [k for k in self._wanted.copy() if k not in self._boards and k not in missing]
             for key in missing:
                 feed, origin, dest = key
                 self._boards[key] = extract(index, feed, origin, dest or None)
@@ -300,11 +306,14 @@ class TimetableDepartures:
         if feed not in FEEDS:
             return {**empty, "error": PLANNER_NO_FEED, "detail": f"{feed} has no timetable board"}
         key = (feed, origin, dest or "")
+        self._wanted.add(key)
         try:
             boards = await self._run(self._load, [key])
         except (OSError, ValueError, EOFError) as err:
             _LOGGER.debug("City index not read: %s", err)
             return {**empty, "error": PLANNER_UNAVAILABLE, "detail": "the city timetable cannot be read"}
+        finally:
+            self._wanted.discard(key)
         board, missing = boards.get(key, (None, "index"))
         if board is None:
             if missing in ("origin", "destination"):

@@ -1,5 +1,6 @@
 """The next departure boards read from the city timetable index."""
 
+import asyncio
 from datetime import date, datetime
 import gzip
 import json
@@ -7,7 +8,7 @@ import json
 import pytest
 
 from custom_components.hungarian_transport import timetable_departure as td
-from custom_components.hungarian_transport.responses import PLANNER_NO_FEED, PLANNER_NO_STOP
+from custom_components.hungarian_transport.responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE
 
 DAY = date(2026, 12, 14)  # a Monday
 YMD = DAY.strftime("%Y%m%d")
@@ -81,6 +82,48 @@ async def test_query_reads_the_index_once_per_change(tmp_path) -> None:
     assert boards._stamp is not None and len(boards._boards) == 1
     assert (await boards.query("pecs", "x", None, 180, limit=5))["error"] == PLANNER_NO_FEED
     assert (await boards.query("budaors", "Sehol", None, 180, limit=5))["error"] == PLANNER_NO_STOP
+
+
+async def test_queries_waiting_together_share_one_read(tmp_path, monkeypatch) -> None:
+    """Every sensor asks at a start: one read of the index for all, decoded
+    row by row (the decoder keeps the GIL). A broken index is asked again."""
+    path = tmp_path / td.INDEX_NAME
+    index = _index()
+    index["t"] = index["t"] * 200
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        json.dump(index, fh)
+    reads, spans = [], []
+    opened, decode = gzip.open, json.JSONDecoder.raw_decode
+    monkeypatch.setattr(gzip, "open", lambda *args, **kw: reads.append(args) or opened(*args, **kw))
+
+    def raw_decode(self, text, idx=0):
+        value, end = decode(self, text, idx)
+        spans.append(end - idx)
+        return value, end
+
+    monkeypatch.setattr(json.JSONDecoder, "raw_decode", raw_decode)
+
+    async def run(func, *args):
+        await asyncio.sleep(0)
+        return func(*args)
+
+    boards = td.TimetableDepartures(tmp_path, run, clock=lambda: BASE + 590 * 60)
+    ends = [("Városi uszoda", None), ("Városi uszoda", "Kálvária"), ("Kálvária", None), ("Sehol", None)]
+
+    async def ask():
+        return await asyncio.gather(*(boards.query("budaors", o, d, 180, limit=1) for o, d in ends))
+
+    answers = await ask()
+    assert [[r["headsign"] for r in a["departures"]] for a in answers] == [
+        ["Budaörsi lakótelep"], ["Budaörs, Kálvária"], ["Budaörsi lakótelep"], []
+    ]
+    assert answers[3]["error"] == PLANNER_NO_STOP
+    assert len(reads) == 1 and max(spans) < 200
+    assert boards._wanted == set()
+
+    path.write_bytes(b"no gzip")
+    assert {a["error"] for a in await ask()} == {PLANNER_UNAVAILABLE}
+    assert boards._wanted == set()
 
 
 def test_a_board_reads_the_waits_and_the_calls_that_only_set_down_or_take_on() -> None:
