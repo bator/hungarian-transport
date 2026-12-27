@@ -7546,6 +7546,32 @@ const settle = async (el) => {
   check('the plan made after a poll found its ride cancelled does not take that ride again',
     refreshed.broken.length === 1 && calledOff.endsWith(' cancelled') && feedCalls.length <= 5
     && nextPlan.startMs > onlyUnasked.startMs, JSON.stringify({ calledOff, next: say(nextPlan), calls: feedCalls.length }));
+  /* The feed (or the call) fails just then: the cancellation is still
+     known, for the whole trip (not only to the stop it was asked for), and
+     no further call goes to a feed that said nothing. With no other bus the
+     plan shows the cancelled one as cancelled. */
+  const callOff = async (trips, fail, oneDay) => {
+    useFeed(() => 0);
+    const planned = await planLive(three, trips, 8, 17, oneDay);
+    useFeed((id) => (id === 'A@08:20' ? 'x' : 0));
+    Date.now = () => at(8, 18);
+    try { await Lib.refreshLiveJourneys(liveHass, [planned]); } finally { Date.now = realNow; }
+    const polled = say(planned);
+    let calls = 0;
+    const warn = console.warn;
+    console.warn = () => {};
+    Lib.callServiceResponse = async () => { calls += 1; return fail(); };
+    try { return [polled, say(await planLive(three, trips, 8, 19, oneDay)), calls]; } finally { console.warn = warn; }
+  };
+  const viaVamos = [trip('A', [0, 2, 1], [hm(8, 20), hm(8, 30), hm(8, 40)]), trip('A', [0, 2, 1], [hm(9, 0), hm(9, 10), hm(9, 20)]),
+    trip('C', [2, 1], [hm(8, 45), hm(8, 55)])];
+  const rtDown = async () => ({ response: { trips: {}, error: 'rt_unavailable' } });
+  const calledOffDown = [await callOff(viaVamos, rtDown), await callOff(viaVamos, async () => { throw new Error('timeout'); }),
+    await callOff(viaVamos.slice(0, 1), rtDown, true)];
+  check('nor does it when the feed fails for that plan, to or from another stop of the trip either',
+    JSON.stringify(calledOffDown) === JSON.stringify([
+      ['A 08:20-08:40 cancelled', 'A 09:00-09:20', 1], ['A 08:20-08:40 cancelled', 'A 09:00-09:20', 1],
+      ['A 08:20-08:40 cancelled', 'A 08:20-08:40 cancelled', 1]]), JSON.stringify(calledOffDown));
   /* The same buses to Tiszai, one on time to Gömöri; both have a train. */
   trainFrom = (_hub, ready) => ({ dep: ready + 600, arr: ready + 4200 });
   useFeed((id) => (id[0] === 'A' ? 'x' : 0));

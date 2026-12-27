@@ -23,6 +23,13 @@ const liveAskable = (leg, nowSec, behindS) => {
   if (!lv || !lv.rt || !(lv.sched > 0) || lv.sched > nowSec + LIVE_AHEAD_S) return false;
   return Math.max(lv.schedArr, (leg.endMs || 0) / 1000) >= nowSec - behindS;
 };
+/* The key a trip's cancellation is kept under (realtime.js _rtFlagSet)
+   whatever its stops, from its realtime descriptor: the feed's trip, else
+   the line and its start; '' when neither tells which trip it is. */
+const cancelKey = (rt) => {
+  if (!rt || !(rt.trip || rt.start != null)) return '';
+  return ['c|trip', rt.feed, rt.trip || rt.route + '@' + rt.start, rt.date].join('|');
+};
 /* A list of alerts as one string: whether a ride's changed (an alert
    reworded under its id too). */
 const alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
@@ -867,7 +874,7 @@ register({
   },
   /* cityRailJourney's timed paths (timeCityPath's) again on the live times,
      each station's best (`beats`), the earliest station first; null when
-     the feeds say nothing about any ride.
+     the feeds say nothing about any ride, now or lately.
      A ride is taken on whichever trip of its lines gets there first among
      those leaving once the path is at the stop: by the live times of the
      trips asked (one cancelled or passing the stop by is none), by the
@@ -940,6 +947,7 @@ register({
     /* A ride an earlier plan or poll was told is gone: the plan made
        because of that does not take it again for want of asking. */
     const saidGone = (leg) => {
+      if (leg.live && BkkLib._rtFlagGet(cancelKey(leg.live.rt), Date.now())) return { gone: true, canceled: true };
       const flags = leg.live && BkkLib.rtKnownFlags({ tripId: keyOf(leg), rt: leg.live.rt });
       return flags ? { gone: true, canceled: flags.canceled } : null;
     };
@@ -1001,7 +1009,9 @@ register({
       });
     });
     await ask(own.concat(near));
-    if (!live.size) return null;
+    /* No answer at all (the feed or the call failed): the timetable's plan,
+       unless it takes a ride said gone lately. */
+    if (!live.size && !own.some(saidGone)) return null;
     const order = (a, b) => (beats(a, b) ? -1 : (beats(b, a) ? 1 : 0));
     /* Each station's best path now, by station. */
     const choose = (pickRide) => {
@@ -1018,7 +1028,7 @@ register({
       const best = Array.from(choose(pick).values()).sort(order);
       if (!best.length) break;
       const taken = best.slice(0, stations).flatMap((timed) => timed.picks.filter(toAsk));
-      if (!taken.length) return best;
+      if (!taken.length || !live.size) return best;
       if (round === LIVE_ROUNDS) {
         const sure = choose((edge, ready) => pick(edge, ready, true));
         return best.map((timed) => {
@@ -1092,6 +1102,9 @@ register({
       return out;
     }
     rows.forEach((row) => {
+      /* Kept for the whole trip: a plan made next does not take the bus
+         to or from another of its stops either (liveCityPaths). */
+      if (row.rtCanceled != null) BkkLib._rtFlagSet(cancelKey(row.rt), row.rtCanceled, now * 1000);
       /* A ride the feed cancelled, or that passes its boarding or
          alighting stop by, is no ride: its paths are dropped. */
       if (row.rtCanceled || row.rtSkipped) {
