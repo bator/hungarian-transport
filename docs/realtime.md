@@ -560,9 +560,12 @@ answers. When the planner did not answer (`planner_rate_limited`,
 while Home Assistant restarts), a Volán or city card keeps what it last
 told for five minutes: the late departures whose time in the timetable has
 passed, the trips the timetable lacks, and the delays of the others (the
-realtime feed may replace those). After that the board is the plain
-timetable, as it is at once for `planner_off`, `planner_no_feed` and
-`planner_no_stop`.
+realtime feed may replace those). A timetable trip that the last answer
+left out though it covered its time (cancelled, or with another id and time
+in a timetable newer than the index) does not come back beside them; one
+that enters the card's window meanwhile is listed. After that, and once no
+departure of the last answer is left, the board is the plain timetable, as
+it is at once for `planner_off`, `planner_no_feed` and `planner_no_stop`.
 
 ## BKK boards when FUTÁR fails
 

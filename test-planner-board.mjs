@@ -337,6 +337,62 @@ test('a Volán or city card keeps the planner’s late departure and delays thro
   }
 });
 
+test('a timetable row the planner’s last answer left out does not come back while the planner fails', async (t) => {
+  const noon = new Date();
+  noon.setHours(12, 0, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: noon.getTime() });
+  for (const mode of ['volan', 'helyi']) {
+    BkkLib._plannerReset();
+    t.mock.timers.setTime(noon.getTime());
+    const day = BkkLib.volanDay(0);
+    const at = day.base + day.mins * 60;
+    const city = mode === 'helyi' ? 'volan-szekesfehervar' : '';
+    const id = (stop) => (city ? `${city}:${stop}` : stop);
+    const names = ['Székesfehérvár, autóbusz-állomás', 'Székesfehérvár, Halász utca'];
+    const trip = (label, min, tid) => [0, label, [0, 1], [day.mins + min, day.mins + min + 9], 3, -1, tid];
+    /* The planner's timetable is newer than the index: the 44s have other
+       ids and leave two or three minutes off, the 48 does not run. The 46
+       comes into the card's hour only while the planner fails. */
+    const idx = {
+      v: 29, feed: 'test', sh: {}, o: city ? [[city, 'Székesfehérvár']] : [],
+      s: names.map((name, i) => (city ? [id(`hkir_${i + 1}`), name, String(i + 1), 0] : [`hkir_${i + 1}`, name, i + 1])),
+      g: [4718854, 1840948, 4718700, 1841500],
+      c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+      t: [trip('44', 12, 'hkir_a'), trip('47', 25, 'hkir_b'), trip('48', 30, 'hkir_c'), trip('44', 43, 'hkir_d'), trip('46', 62, 'hkir_e')],
+    };
+    const told = (tid, route, min) => ({ trip_id: `hkir:${tid}`, date: day.ymd, route, route_type: 3, headsign: 'Halász utca',
+      sched: at + min * 60, dep: at + min * 60, delay: 0, realtime: true, platform: '', travel: 9 });
+    const known = '44@14 47@25 44@40';
+    let fail = '';
+    const { hass } = plannerHass(() => ({ feed: city || 'hkir', error: fail,
+      departures: fail ? [] : [told('hkir_a2', '44', 14), told('hkir_b', '47', 25), told('hkir_d2', '44', 40)] }));
+    await withIndex(idx, async () => {
+      const ix = BkkLib.indexResolver({ cityIndex: 'https://own.invalid/szfv-city.json.gz', volanIndex: 'https://own.invalid/volan.json.gz' });
+      const cfg = { stopId: id('hkir_1'), stopName: names[0], destStopId: id('hkir_2'), destKey: 'halász utca', destName: names[1],
+        routeIds: [], minutesAfter: 60, [mode]: true, city };
+      const ctx = BkkLib.cardContext({ cfg: () => cfg, hass: () => hass, apiKey: () => '', tripCache: () => ({}), indexes: () => ix });
+      const src = Object.assign({}, BkkLib.boardSources(ctx), { transitous: async () => [], coachGps: async (_h, rows) => rows });
+      const board = { rows: [], banner: '', loading: true, filled: false };
+      const state = { viaFutarUntil: 0 };
+      const poll = async (sec) => {
+        t.mock.timers.setTime(noon.getTime() + sec * 1000);
+        const shown = [];
+        await BkkLib.nextBoard({ ctx, mode, state, board: () => board, current: () => true, sources: src, show: (b) => {
+          Object.assign(board, { rows: b.rows, banner: b.banner, loading: b.loading, filled: b.filled });
+          shown.push(b.rows.map((r) => `${r.label}@${Math.round((r.sched - at) / 60)}`).join(' '));
+        } });
+        return shown;
+      };
+      assert.equal((await poll(0)).pop(), known, mode);
+      fail = 'planner_unavailable';
+      /* On no paint of the failed polls either. */
+      for (const sec of [45, 90]) assert.deepEqual([...new Set(await poll(sec))], [known], `${mode} after ${sec} s`);
+      for (const sec of [135, 180, 225, 270]) assert.equal((await poll(sec)).pop(), `${known} 46@62`, `${mode} after ${sec} s`);
+      assert.equal((await poll(315)).pop(), '44@12 47@25 48@30 44@43 46@62', mode);
+    });
+  }
+});
+
 test('a planner trip the timetable lacks does not take the row of another trip of the answer', () => {
   const day = BkkLib.volanDay(0);
   const base = day.base + 600 * 60;

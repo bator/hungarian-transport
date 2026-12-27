@@ -75,6 +75,10 @@ const PLANNER_FAILED = Object.freeze([]);
    longer than PLANNER_FAIL_LIMIT failed polls and the pause after them.
    After that the board is the plain timetable. */
 const PLANNER_KNOWN_MS = 5 * 60 * 1000;
+/* An answer's window ends up to this much before the card's own: the
+   service starts it two minutes back (START_BACK), and an answer may be a
+   cached one (its BOARD_TTL, then PLANNER_CACHE_MS). */
+const PLANNER_EDGE_SEC = 3 * 60;
 /* A card's stop or destination: so many index stops at most (the service's
    MAX_CARD_STOPS). A destination matching more (a whole town) is not asked
    for: the card stays on its timetable. */
@@ -747,6 +751,12 @@ register({
       : { color: '#F9AB13', text: '#000000', vehicle: 'coach', rawType: 'COACH' };
     let merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec,
       data.origin && data.origin.stops);
+    /* plannerTo: up to when (scheduled time) the answer is the whole board.
+       A full one ends at its last departure, else it is the card's window. */
+    const last = Math.max(...merged.map((r) => Number(r.sched)));
+    const end = (opts.nowSec || Math.floor(Date.now() / 1000)) + data.minutes_after * 60 - PLANNER_EDGE_SEC;
+    const plannerTo = rows.length < data.limit ? Math.max(last, end) : last;
+    merged.forEach((r) => { r.plannerTo = plannerTo; });
     /* The planner's own trips of a line this timetable runs from the
        card's stop but never on to its destination: left out (_lineRides). */
     const ends = BkkLib.plannerCardStops(idx, opts.stopId, opts.originName, opIx, opts.dest);

@@ -378,17 +378,41 @@ async function runBoard(poll, src, knownElvira) {
       return false;
     });
   };
-  const keepLost = (list) => {
-    if (!lost.size) return list;
-    const have = new Set(list.map((row) => String(row.tripId || '')));
+  /* A row of the planner's last answer still due, while that one stands. */
+  const plannerKnown = (row) => !!row && !!row.plannerTo && departureStillDue(row.dep, nowSec())
+    && BkkLib.plannerStillKnown(row, nowSec());
+  /* The timetable's rows while the planner does not answer (kept: its rows
+     of the last board, plannerKept): not one its last answer left out. That
+     trip is cancelled, or has another id and time in the planner's newer
+     timetable: it would stand beside itself. With no row of that answer
+     left the timetable is the board, not an empty one. */
+  const plannerLeft = (list, kept) => {
+    if (!lost.has('mavplusz')) return list;
+    const told = new Map(before.filter(plannerKnown).map((row) => [String(row.tripId || ''), row]));
+    if (!told.size) return list;
+    const were = new Set(before.concat(kept).map((row) => String((row && row.tripId) || '')));
+    const to = Math.max(...Array.from(told.values(), (row) => row.plannerTo));
+    const left = list.filter((row) => {
+      const id = String(row.tripId || '');
+      const old = told.get(id);
+      /* The next failed poll reads it from the timetable's row. */
+      if (old) Object.assign(row, { plannerAt: old.plannerAt, plannerTo: old.plannerTo });
+      return were.has(id) || BkkLib.rowSource(row) !== 'gtfs' || Number(row.sched || row.dep || 0) > to;
+    });
+    return left.length || kept.length ? left : list;
+  };
+  const keepLost = (all) => {
+    if (!lost.size) return all;
+    const have = new Set(all.map((row) => String(row.tripId || '')));
     const now = nowSec();
     const kept = before
       .filter((row) => row && (isLost(row, row.delayFrom) || isLost(row, BkkLib.rowSource(row)))
         && departureStillDue(row.dep, now)
         && (row.delayFrom || planned(row) || !have.has(String(row.tripId || ''))))
-      .map((row) => Object.assign({}, planned(row) ? plannerKept(row, list) : row, {
+      .map((row) => Object.assign({}, planned(row) ? plannerKept(row, all) : row, {
         lat: null, lon: null, vehicleStatus: '', stopDistancePercent: null,
       }));
+    const list = plannerLeft(all, kept);
     if (!kept.length) return list;
     const keptTrip = new Map(kept.map((row) => [String(row.tripId || ''), row]));
     const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
@@ -534,12 +558,13 @@ async function runBoard(poll, src, knownElvira) {
           if (!live()) return;
           const cur = shown();
           /* The bare timetable is a first paint only: over mavplusz.hu's rows
-             still due it would drop the late ones and every delay, on each
-             poll, until the planner answers. Its new answer is painted at
-             once, whatever FUTÁR takes. */
+             still due it would drop the late ones and every delay, and list
+             what the planner left out, on each poll, until the planner
+             answers. Its new answer is painted at once, whatever FUTÁR
+             takes. */
           const now = nowSec();
           if (!cur.filled && !list.some(plannerTold)
-            && (cur.rows || []).some((row) => plannerTold(row) && departureStillDue(row.dep, now))) return;
+            && (cur.rows || []).some((row) => plannerKnown(row) || (plannerTold(row) && departureStillDue(row.dep, now)))) return;
           const kept = (cur.filled ? [] : (cur.rows || []))
             .filter((row) => delaySource(row) === 'futar' && !isLost(row, 'futar'))
             .map((row) => Object.assign({}, row));
