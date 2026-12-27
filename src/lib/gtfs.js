@@ -832,7 +832,9 @@ register({
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsSearchStops(idx, q, BkkLib.opIx(idx, city), limit);
+    /* No operator (-1) is a city the index lacks, not the national pool. */
+    const op = BkkLib.opIx(idx, city);
+    return op < 0 ? [] : BkkLib.gtfsSearchStops(idx, q, op, limit);
   },
   /* An empty query lists one city's every stop (the editor shows them on
      focus, so nobody has to know a name first); the national pool needs a

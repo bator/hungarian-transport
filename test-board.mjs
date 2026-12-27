@@ -1515,6 +1515,15 @@ test('a card of a city the index lacks finds no stop, departure or destination o
   });
 });
 
+test('the stop search of a city the index lacks offers no other city’s stops', async () => {
+  await kaposvarBoard(GONE_CITY, async (_idx, ix) => {
+    const names = async (q, city) => (await BkkLib.searchStops(ix, '', q, 'helyi', city)).map((s) => s.id);
+    assert.deepEqual(await names('Autóbusz', 'kaposvar'), []);
+    assert.deepEqual(await names('', 'kaposvar'), []);
+    assert.deepEqual(await names('Autóbusz', 'pecs'), ['pecs:38401']);
+  });
+});
+
 test('a city board Transitous fills is looked up in its own town only, also one the index lacks', async () => {
   await kaposvarBoard(GONE_CITY, async (_idx, ix) => {
     const cfg = { helyi: true, city: 'kaposvar', stopId: 'kaposvar:720886', stopName: 'Autóbusz-állomás', routeIds: [] };
