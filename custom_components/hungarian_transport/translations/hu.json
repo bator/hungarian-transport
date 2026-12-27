@@ -31,7 +31,7 @@
   "services": {
     "elvira_between": {
       "name": "MÁV indulások lekérése",
-      "description": "MÁV menetrend és kötelező helyjegy információ két állomás között. Ha a MÁV ELVIRA nem érhető el, a válaszban nincs indulás, csak hiba: elvira_unavailable (a MÁV nem válaszol) vagy elvira_rate_limited (túl sok lekérés ebből a Home Assistantból; a következő frissítés újra próbálja). Ha egy célállomási érkezési tábla nem jött meg, az indulások megjönnek, de dest_error is van (elvira_unavailable vagy elvira_rate_limited): ilyenkor a destHit nem megbízható.",
+      "description": "MÁV menetrend és kötelező helyjegy információ két állomás között. Ha a MÁV ELVIRA nem érhető el, a válaszban nincs indulás, csak hiba: elvira_unavailable (a MÁV nem válaszol) vagy elvira_rate_limited (túl sok lekérés ebből a Home Assistantból; a következő frissítés újra próbálja). Ha egy célállomási érkezési tábla nem jött meg, az indulások megjönnek, de dest_error is van (elvira_unavailable vagy elvira_rate_limited): ilyenkor a destHit nem megbízható. Ugyanez a dest_error jön, ha a kiinduló állomás másnapi táblája nem jött meg: ilyenkor az éjfél utáni indulások hiányoznak.",
       "fields": {
         "origin_code": {
           "name": "Indulási állomás kódja",
