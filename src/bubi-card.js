@@ -591,7 +591,10 @@ export class BubiMapCard extends HTMLElement {
     const map = this._map;
     if (!L || !map || !this._layer) return;
     const rows = [...this._stations.values()];
-    if (!this._fitted && rows.length) {
+    const size = map.getSize();
+    /* A map not laid out (0 × 0) would fit at the closest zoom: fitted once
+       it has a size, by the moveend of the ResizeObserver's invalidateSize. */
+    if (!this._fitted && rows.length && size.x && size.y) {
       /* The picked stations when there are any, else all shown. */
       const own = this._picked().map((id) => this._all.get(id)).filter(Boolean);
       const pts = (own.length ? own : rows).map((st) => [Number(st.lat), Number(st.lon)]);

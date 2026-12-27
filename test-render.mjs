@@ -4670,6 +4670,29 @@ const waitForPoll = async (hop, ms) => {
   unseen.remove();
   check('a Bubi card taken off stops polling', !unseen._timer);
 
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const inView = (c) => {
+    const b = c._map.getBounds();
+    return stations.filter((st) => b.contains([st.lat, st.lon])).length;
+  };
+  const seen = await bubiCard({});
+  const zoom = seen._map.getZoom();
+  check('the Bubi map opens on every station', inView(seen) === 41, String(inView(seen)));
+  seen.remove();
+  Object.assign(size, { w: 0, h: 0 });
+  const later = await bubiCard({});
+  Object.assign(size, { w: 400, h: 420 });
+  observers.at(-1).fn();
+  check('a Bubi map drawn while hidden opens on every station once shown',
+    inView(later) === 41 && later._map.getZoom() === zoom, JSON.stringify({ inView: inView(later), zoom: later._map.getZoom(), want: zoom }));
+  later._map.setZoom(zoom + 2, { animate: false });
+  await later._refresh();
+  observers.at(-1).fn();
+  check('and keeps the user’s zoom after that', later._map.getZoom() === zoom + 2, String(later._map.getZoom()));
+  later.remove();
+
   document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
   restoreBubi();
 }
