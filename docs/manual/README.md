@@ -42,7 +42,7 @@ Where the data comes from:
 | Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR; when FUTÁR fails, MÁV's journey planner (mavplusz.hu, with the mavplusz option on) | Yes, real-time positions and delays |
 | MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration) | Delays and platforms |
 | Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
-| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló and the Dunakeszi and Szentendre ferries) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
+| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
 | Stop search and transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback | — |
 
 Volán coaches, the Volánbusz town networks, Veszprém, Miskolc, Paks,
@@ -283,12 +283,12 @@ already known from those stand in for up to 15 minutes. A very busy stop's
 board ends after about 60 departures, so with a far look-ahead its last rows
 may be missing.
 
-**City networks mavplusz.hu does not carry** (Hódmezővásárhely, Budaörs, Dombóvár, Kiskunhalas, Várpalota and the Kecskemét narrow-gauge
-railway, marked *timetable* in the list): the sensor reads the city
-timetable the cards use, kept current by the weekly timetables. Name the
-stops as the departure card's editor lists them (`Autóbusz-állomás`,
-`Városi uszoda`). These sensors have no live times and need neither a key
-nor the **Ask mavplusz.hu** option.
+**City networks mavplusz.hu does not carry** (the entries marked
+*timetable* in the list, such as Dombóvár, Orosháza or the Szántód–Tihany
+ferry): the sensor reads the city timetable the cards use, kept current by
+the weekly timetables. Name the stops as the departure card's editor lists
+them (`Autóbusz-állomás`, `Városi uszoda`). These sensors have no live times
+and need neither a key nor the **Ask mavplusz.hu** option.
 
 ```yaml
 triggers:

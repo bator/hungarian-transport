@@ -47,7 +47,7 @@ Honnan jönnek az adatok:
 | Budapesti busz, villamos, troli, metró, HÉV, elővárosi vonat | BKK FUTÁR; ha a FUTÁR nem válaszol, a MÁV útvonaltervezője (mavplusz.hu, bekapcsolt mavplusz beállítással) | Igen, valós idejű pozíció és késés |
 | MÁV vonatok | Elsőként a MÁV útvonaltervezője (mavplusz.hu): indulások, élő idők és vágányok; a MÁV ELVIRA hozzáadja a helyjegyet (és a vágányt, ha az útvonaltervezőnél nincs), és ő a tábla, ha az útvonaltervező nem válaszol (BKK FUTÁR csak az integráció nélkül) | Késés és vágány |
 | Volán buszok | Elsőként a MÁV útvonaltervezője (mavplusz.hu); ha nem válaszol, az országos Volán GTFS (opendata.utas.hu, tartalékként KTI), a kártyával együtt települ, és hetente frissül a GitHubról | Élő idő az útvonaltervezőből, késés és pozíció a GTFS-Realtime adatból, egyébként menetrend |
-| Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Üröm, a kecskeméti kisvasút, a Sikló, valamint a dunakeszi és a szentendrei komp) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
+| Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Üröm, a kecskeméti kisvasút, a Sikló, a dunakeszi, a szentendrei és a Szántód–Tihany komp, valamint a BKV villamosok be- és kiállásai) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
 | Megállókeresés és átszállás | [Transitous](https://transitous.org/), tartalékként a BKK FUTÁR | — |
 
 A Volán buszok, a Volánbusz városi hálózatai, Veszprém, Miskolc, Paks,
@@ -301,13 +301,13 @@ onnan már ismert indulások legfeljebb 15 percig megmaradnak.
 Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
 előretekintésnél az utolsó sorok hiányozhatnak.
 
-**A mavplusz.hu-n nem szereplő városi hálózatok** (Hódmezővásárhely, Budaörs, Dombóvár, Kiskunhalas, Várpalota és a Kecskeméti
-Kisvasút, a listában *menetrend* jelöléssel): a szenzor a kártyák városi
-menetrendjét olvassa, amelyet a heti menetrendfrissítés tart naprakészen. A
-megállókat úgy add meg, ahogy az indulási kártya szerkesztője listázza őket
-(`Autóbusz-állomás`, `Városi uszoda`). Ezeknek a szenzoroknak nincs élő
-időadatuk, és sem kulcs, sem a **mavplusz.hu használata** beállítás nem kell
-hozzájuk.
+**A mavplusz.hu-n nem szereplő városi hálózatok** (a listában *menetrend*
+jelöléssel, például Dombóvár, Orosháza vagy a Szántód–Tihany komp): a
+szenzor a kártyák városi menetrendjét olvassa, amelyet a heti
+menetrendfrissítés tart naprakészen. A megállókat úgy add meg, ahogy az
+indulási kártya szerkesztője listázza őket (`Autóbusz-állomás`, `Városi
+uszoda`). Ezeknek a szenzoroknak nincs élő időadatuk, és sem kulcs, sem a
+**mavplusz.hu használata** beállítás nem kell hozzájuk.
 
 ```yaml
 triggers:

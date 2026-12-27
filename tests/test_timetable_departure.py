@@ -3,6 +3,7 @@
 from datetime import date, datetime
 import gzip
 import json
+from pathlib import Path
 
 import pytest
 
@@ -113,3 +114,39 @@ def test_a_minute_keeps_two_ends_and_a_loop_its_next_visit() -> None:
     assert [(r["route"], r["dep"]) for r in rows] == [("37", BASE + 665 * 60)]
     rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
     assert sorted(r["headsign"] for r in rows if r["route"] == "288") == ["Budaörs, Kálvária", "Budaörsi lakótelep"]
+
+
+# How the docs' coverage lists name the networks mavplusz.hu lacks (English, Hungarian).
+DOCUMENTED = {
+    "hodmezovasarhely": ("Hódmezővásárhely", "Hódmezővásárhely"),
+    "budaors": ("Budaörs", "Budaörs"),
+    "dombovar": ("Dombóvár", "Dombóvár"),
+    "kiskunhalas": ("Kiskunhalas", "Kiskunhalas"),
+    "varpalota": ("Várpalota", "Várpalota"),
+    "kecskemet-kisvasut": ("the Kecskemét narrow-gauge railway", "a kecskeméti kisvasút"),
+    "oroshaza": ("Orosháza", "Orosháza"),
+    "urom": ("Üröm", "Üröm"),
+    "budapest-siklo": ("the Sikló", "a Sikló"),
+    "dunakeszi-komp": ("the Dunakeszi", "a dunakeszi"),
+    "szentendre-rev": ("Szentendre", "a szentendrei"),
+    "balaton-komp": ("Szántód–Tihany ferries", "Szántód–Tihany komp"),
+    "budapest-villamos-kiallas": ("BKV's tram", "a BKV villamosok be- és kiállásai"),
+}
+
+
+@pytest.mark.parametrize(
+    ("doc", "start", "end", "lang"),
+    [
+        ("README.md", "| City networks |", "shipped with each release", 0),
+        ("docs/realtime.md", "It lacks Dombóvár", "`planner_no_feed`", 0),
+        ("docs/manual/README.md", "| City networks (", "| Stop search", 0),
+        ("docs/manual/README.hu.md", "| Helyi hálózatok (", "| Megállókeresés", 1),
+    ],
+)
+def test_the_docs_list_every_network_mavplusz_lacks(doc, start, end, lang) -> None:
+    """The lists left out the Szántód–Tihany ferry and the tram depot trips."""
+    assert set(DOCUMENTED) == set(td.FEEDS)
+    text = " ".join((Path(__file__).parents[1] / doc).read_text(encoding="utf-8").split())
+    at = text.index(start)
+    listed = text[at : text.index(end, at)]
+    assert [feed for feed, names in DOCUMENTED.items() if names[lang] not in listed] == []

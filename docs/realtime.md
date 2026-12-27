@@ -489,9 +489,10 @@ Pécs, Szeged, Szombathely, Debrecen, Miskolc (`mvkzrt`), Veszprém
 (`VBUSZ`), Paks, Kaposvár, Tatabánya, Kecskemét, the Bahart ferries and
 the Zugligeti Libegő (`BKK`). It lacks Dombóvár, Budaörs, Hódmezővásárhely,
 Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway,
-the Sikló and the Dunakeszi and Szentendre ferries: those cards read only
-their GTFS index (the action answers `planner_no_feed`, and the card does
-not ask again for six hours).
+the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's
+tram pull-outs and pull-ins: those cards read only their GTFS index (the
+action answers `planner_no_feed`, and the card does not ask again for six
+hours).
 
 **Stops.** The planner's stop ids are not the index's. A card's stop (the
 index stops it boards at, at most eight: a city stop's same-named poles)
