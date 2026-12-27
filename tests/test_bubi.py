@@ -158,6 +158,53 @@ async def test_a_failed_vehicle_types_read_keeps_the_types_known(monkeypatch) ->
     assert asked.count(base + "vehicle_types.json") == 1
 
 
+async def test_a_hanging_vehicle_types_does_not_delay_every_refresh(monkeypatch) -> None:
+    """FAIL_HOLD is shorter than the sensors' refresh: held only that long,
+    a feed that times out made each refresh wait FETCH_TIMEOUT."""
+    base = "https://gbfs.urbansharing.com/molbubi.hu/"
+    answers = {
+        bubi.DISCOVERY_URL: DISCOVERY,
+        base + "station_information.json": INFO,
+        base + "station_status.json": STATUS,
+        base + "vehicle_types.json": TYPES,
+    }
+    down = True
+    asked: list[float] = []
+    now = [1000.0]
+    client = bubi.GbfsClient(None, clock=lambda: now[0])  # type: ignore[arg-type]
+
+    async def get(url, _cap=0, read=None):
+        if url.endswith("vehicle_types.json"):
+            asked.append(now[0])
+            if down:
+                now[0] += bubi.FETCH_TIMEOUT
+                raise bubi.GbfsError("TimeoutError")
+        return read(answers[url]) if read else answers[url]
+
+    monkeypatch.setattr(client, "_get", get)
+
+    async def refreshes(count):
+        asked.clear()
+        for _ in range(count):
+            await client.station("101")
+            now[0] += bubi.SCAN_INTERVAL.total_seconds()
+        return len(asked)
+
+    # The first retry comes at the next refresh, the later ones ever rarer.
+    assert await refreshes(2) == 2
+    assert await refreshes(28) <= 4
+    # A long outage: about the once an hour of a feed that answers.
+    await refreshes(120)
+    assert await refreshes(240) <= 8
+    # Read again, then failing again: the first retry is soon once more.
+    down = False
+    await refreshes(61)
+    assert (await client.station("101"))["ebikes"] == 2
+    down = True
+    now[0] += bubi.INFO_TTL
+    assert await refreshes(2) == 2
+
+
 async def test_the_kinds_are_unknown_until_the_types_are_read(monkeypatch) -> None:
     base = "https://gbfs.urbansharing.com/molbubi.hu/"
     answers = {

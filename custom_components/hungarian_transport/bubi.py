@@ -533,6 +533,8 @@ class GbfsClient:
         self._electric: frozenset[str] = frozenset()
         # When vehicle_types is asked next; None: read, with the information.
         self._types_due: float | None = None
+        # How long it is left alone after its next failure.
+        self._types_hold = FAIL_HOLD
         self._info_at: float | None = None
         self._status: dict[str, dict[str, Any]] = {}
         self._status_at: float | None = None
@@ -588,7 +590,9 @@ class GbfsClient:
     async def _refresh_types(self, now: float) -> None:
         """The vehicle types, read with the information. A failed read keeps
         those known (the e-bike and scooter counts are made with them) and
-        is tried again after FAIL_HOLD, not at the next INFO_TTL."""
+        is tried again after FAIL_HOLD, not at the next INFO_TTL; after each
+        further failure twice as late, up to INFO_TTL: the status waits for
+        this read, up to FETCH_TIMEOUT when the feed hangs."""
         if self._types_due is None or now < self._types_due:
             return
         electric: frozenset[str] = frozenset()
@@ -599,9 +603,11 @@ class GbfsClient:
                 electric, kinds = electric_types(types), form_factors(types)
             except GbfsError as err:
                 _LOGGER.debug("GBFS vehicle types of %s not read: %s", self._discovery, err)
-                self._types_due = self._clock() + FAIL_HOLD
+                self._types_due = self._clock() + self._types_hold
+                self._types_hold = min(self._types_hold * 2, INFO_TTL)
                 return
         self._electric, self._kinds, self._types_due = electric, kinds, None
+        self._types_hold = FAIL_HOLD
 
     def _held(self) -> None:
         if self._failure is not None and self._clock() < self._failed_until:
