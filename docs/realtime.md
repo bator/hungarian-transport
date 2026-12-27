@@ -367,7 +367,10 @@ and GYSEV's own) are read this way:
   static zips are read whichever source answers.
 
 A stop without its own update takes the nearest earlier stop's delay
-(GTFS-Realtime delays propagate down the trip). Delays more than 20 minutes
+(GTFS-Realtime delays propagate down the trip). At a station the trip calls
+at from two stands in a row (a Volán coach sets down at one and takes on at
+another), the departure is the last stand's and an arrival the first one's,
+as in the card's timetable. Delays more than 20 minutes
 early or six hours late are dropped as feed glitches (a vehicle logged on to
 the wrong trip reports -85 minutes on every stop), and a position older than
 15 minutes, or stamped more than 5 minutes ahead of now (it would never
@@ -888,7 +891,8 @@ NO_DATA (or after a NO_DATA stop) has none either, not even the approximate
 one. A stop a loop trip calls at twice (listed in `repeat`) takes its first
 update after the previous stop's, or its first one when there is none after
 it (a feed that dropped the calls already served); a stop the trip calls at
-once sets the order. A stop with a predicted time but no delay answers
+once sets the order. Of the updates a station's stands have in a row,
+`stops[from]` takes the last and `stops[to]` the first. A stop with a predicted time but no delay answers
 with `time` and a null `delay`. A feed whose
 header timestamp is more than 15 minutes old is a stalled publisher, not live
 data: it answers as unavailable.

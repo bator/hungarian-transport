@@ -672,6 +672,69 @@ def test_an_out_and_back_trip_takes_each_calls_own_update() -> None:
     assert (hit["delay"], hit["dest_delay"]) == (30, 40)
 
 
+@pytest.mark.parametrize("timed", [False, True], ids=["delays", "delays-and-times"])
+def test_a_stations_two_stands_are_left_from_the_last_and_reached_at_the_first(timed: bool) -> None:
+    """The coach sets down at B_99 and takes on at B_5 six minutes later: one
+    call of the card's index, at the later stand's minute. The wait takes up
+    a delay of the arrival, so the first stand's is not the departure's."""
+    plan = {"A_1": 0, "B_99": 1740, "B_5": 2100, "C_1": 3600}
+
+    def up(stop: str, delay: int | None, rel: int = 0) -> realtime.StopUpdate:
+        when = NOW + plan[stop] + delay if timed and delay is not None else None
+        return realtime.StopUpdate(stop, None, delay, when, delay, when, rel)
+
+    def ask(*ups: realtime.StopUpdate, **req):
+        feed = realtime.Feed(timestamp=NOW)
+        feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "1010", 0, None, list(ups)))
+        req = {"stops": ["A", "B", "C"], "from": 1, "to": 2, **req}
+        return _answer(_cfg("trip"), [(realtime.Source("tu", "vp", "", ""), feed, None, None)], trip_id="T1", **req)
+
+    def at(stop: str, delay: int) -> int | None:
+        return NOW + plan[stop] + delay if timed else None
+
+    late = (up("A_1", 600), up("B_99", 600), up("B_5", 240), up("C_1", 200))
+    hit = ask(*late)
+    assert (hit["delay"], hit["time"]) == (240, at("B_5", 240))
+    assert (hit["dest_delay"], hit["dest_time"]) == (200, at("C_1", 200))
+    # On time: no departure at the arrival stand's time.
+    assert ask(up("A_1", 0), up("B_99", 0), up("B_5", 0), up("C_1", 0))["time"] == at("B_5", 0)
+    # A ride to the station ends at the arrival stand.
+    hit = ask(*late, **{"from": 0, "to": 1})
+    assert (hit["delay"], hit["dest_delay"], hit["dest_time"]) == (600, 600, at("B_99", 600))
+    # A stop after it without an update takes the delay the coach left with.
+    assert ask(*late[:3])["dest_delay"] == 240
+    # The boarding stand skipped, or without a prediction: so is the departure.
+    hit = ask(late[0], late[1], up("B_5", None, 1), late[3])
+    assert (hit["delay"], hit["skipped"]) == (None, True)
+    hit = ask(late[0], late[1], up("B_5", None, 2), late[3])
+    assert (hit["delay"], hit["time"], hit["approx"], hit["skipped"]) == (None, None, False, False)
+    # Only the arrival stand skipped: the coach still leaves from the other.
+    hit = ask(late[0], up("B_99", None, 1), late[2], late[3])
+    assert (hit["delay"], hit["skipped"]) == (240, False)
+    # An empty update there takes the arrival stand's delay, not its time.
+    hit = ask(late[0], late[1], up("B_5", None), late[3])
+    assert (hit["delay"], hit["time"]) == (600, None)
+
+
+def test_a_later_call_or_a_far_platform_is_no_stand_of_the_same_call() -> None:
+    cfg = _cfg("trip")
+    # Out and back past a two-stand station: each call has its own two.
+    loaded = _one_trip(*(_stu(s, i, d) for i, (s, d) in enumerate(
+        [(b"B_9", 0), (b"B_5", 10), (b"C", 20), (b"B_9", 30), (b"B_5", 40), (b"D", 50)], start=1)))
+    req = {"trip_id": "T1", "stops": ["B", "C", "B", "D"], "repeat": [0, 2]}
+    hit = _answer(cfg, loaded, **req, **{"from": 0, "to": 2})
+    assert (hit["delay"], hit["dest_delay"]) == (10, 30)
+    assert _answer(cfg, loaded, **req, **{"from": 2, "to": 3})["delay"] == 40
+    # A loop whose stops between the feed leaves out: the same stand again is
+    # the later call.
+    loaded = _one_trip(_stu(b"B_5", 1, 10), _stu(b"B_5", 9, 90), _stu(b"D", 10, 95))
+    assert _answer(cfg, loaded, **req, **{"from": 0, "to": 3})["delay"] == 10
+    # A platform the index split off its station (the card's next stop).
+    loaded = _one_trip(_stu(b"B_9", 1, 10), _stu(b"B_5", 2, 90))
+    hit = _answer(cfg, loaded, trip_id="T1", stops=["B", "B_5"], **{"from": 0, "to": 1})
+    assert (hit["delay"], hit["dest_delay"]) == (10, 90)
+
+
 def test_a_predicted_time_without_a_delay_is_answered() -> None:
     loaded = _one_trip(_stu(b"A", 1, 60), _stu(b"B", 2, when=NOW + 600))
     hit = _answer(_cfg("trip"), loaded, trip_id="T1", stops=["A", "B"], **{"from": 1})
