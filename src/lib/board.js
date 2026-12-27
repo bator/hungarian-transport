@@ -494,6 +494,9 @@ async function runBoard(poll, src, knownElvira) {
       if (!needsTravel(row)) return;
       row.travel = await src.rideTime(apiKey(), row.tripId, cfg.destKey, row.dep, origin, ctx.tripCache());
     }));
+    /* A live delay moves its row: the first line is the next departure.
+       Sorted in place, as the list on screen stays the same array. */
+    const byDeparture = (list) => list.sort((a, b) => (a.dep || 0) - (b.dep || 0));
     /* Live delays and positions from the GTFS-Realtime feeds, after the
        coach GPS so a bkk_stop position keeps its place (realtime.js). */
     const rtCtx = { mode, stopId: cfg.stopId, destStopId: cfg.destStopId || '' };
@@ -505,7 +508,7 @@ async function runBoard(poll, src, knownElvira) {
         show('gps', { rows: withGps });
         const rt = await src.realtime(hass(), withGps, rtCtx);
         if (!rt || !live() || shown().rows !== withGps) return;
-        show('realtime', { rows: withGps });
+        show('realtime', { rows: byDeparture(withGps) });
       }),
       fillTravel(firstRows),
     ]);
@@ -572,7 +575,7 @@ async function runBoard(poll, src, knownElvira) {
       if (!live() || shown().rows !== latest) return;
       await src.realtime(hass(), withGps, rtCtx);
       if (!live() || shown().rows !== latest) return;
-      last = withGps;
+      last = byDeparture(withGps);
     }
     show('done', { rows: last });
   } catch (err) {

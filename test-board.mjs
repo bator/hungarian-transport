@@ -311,6 +311,37 @@ test('a board ELVIRA is not asked for lists its rows once: one GPS and realtime 
   assert.equal(ids(card.board.rows), 'BKK_C1,BKK_C2');
 });
 
+test('a live delay moves its row: the board is in the order of departure after the realtime pass too', async () => {
+  const delayed = async (_hass, rows) => {
+    const row = rows.find((r) => r.tripId === 'elvira:700');
+    if (!row || row.delay) return false;
+    row.delay = 2400;
+    row.dep += 2400;
+    return true;
+  };
+  const { src } = sources({
+    elvira: async () => ({ error: '', detail: '', rows: [ic('700', '700', 'A', 10), ic('701', '701', 'B', 15), ic('702', '702', 'C', 20)] }),
+    realtime: delayed,
+  });
+  const card = screen(Object.assign({ mav: true }, KELENFOLD), { hass: ELVIRA_HASS });
+  for (let i = 0; i < 2; i++) {
+    card.shown.length = 0;
+    await card.poll(src);
+    const after = card.shown.filter((b) => ['realtime', 'done'].includes(b.phase));
+    assert.deepEqual(after.map((b) => b.phase), ['realtime', 'done']);
+    after.forEach((b) => assert.equal(ids(b.rows), 'elvira:701,elvira:702,elvira:700', b.phase));
+  }
+  /* Coach positions come in a new list: the last pass sorts its own. */
+  const copy = sources({
+    timetables: async () => [bus('BKK_C1', 1), bus('elvira:700', 2), bus('BKK_C2', 5)],
+    coachGps: async (_hass, rows) => rows.slice(),
+    realtime: delayed,
+  });
+  const other = screen(Object.assign({ apiKey: 'k' }, KELENFOLD), { apiKey: 'k' });
+  await other.poll(copy.src);
+  assert.equal(ids(other.board.rows), 'BKK_C1,BKK_C2,elvira:700');
+});
+
 test('a coach GPS lookup that fails after the poll went stale is no unhandled rejection', async () => {
   const unhandled = [];
   const onUnhandled = (err) => { unhandled.push(err); };
