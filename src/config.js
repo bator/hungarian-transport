@@ -107,10 +107,8 @@ function retiredNearest(stops, lat, lon) {
    place, and its boarding and alighting stops the stops that took theirs:
    id, name and place, and the destination key the editor saves for that
    stop. A destination saved without its stop id is found by its name, else
-   by its saved place, and gets that stop's id: the new feed's
-   "Székesfehérvár, vasútállomás" by name alone reads as the whole town
-   (gtfs.js gtfsDestMatch). A stop the table does not know keeps what it
-   has. */
+   by its saved place, and gets that stop's id, as a picked one has (gtfs.js
+   _pickedDestStop). A stop the table does not know keeps what it has. */
 export function migrateRetiredCity(cfg) {
   const city = String((cfg && cfg.city) || '');
   if (!city || !Object.prototype.hasOwnProperty.call(RETIRED_CITIES, city)) return cfg;

@@ -1490,9 +1490,13 @@ test('a migrated card whose destination was saved by name goes to the railway st
     byNum: new Map(stops.map((s) => ['0:' + s.num, s])), byKey: new Map(), byId: new Map(stops.map((s) => [s.id, s])), stops,
     t: [[0, '44', [0, 1, 2], [at + 5, at + 7, at + 14]], [0, '12', [0, 1], [at + 6, at + 8]]],
   };
-  const rows = BkkLib.gtfsDepartures(idx, cfg.stopId, { key: cfg.destKey, name: cfg.destName, id: cfg.destStopId }, cfg.stopName,
-    0, '#0F6FC6', '#ffffff', 'bus', 'BUS', 120);
-  assert.deepEqual(rows.map((r) => [r.label, r.travel]), [['44', 9]]);
+  const board = (c) => BkkLib.gtfsDepartures(idx, c.stopId, { key: c.destKey, name: c.destName, id: c.destStopId }, c.stopName,
+    0, '#0F6FC6', '#ffffff', 'bus', 'BUS', 120).map((r) => [r.label, r.travel]);
+  assert.deepEqual(board(cfg), [['44', 9]]);
+  /* One migrated and saved again in the editor before the id was filled. */
+  const saved = normalizeCardConfig(Object.assign({}, cfg, { destStopId: '' }));
+  assert.equal(saved.destStopId, '');
+  assert.deepEqual(board(saved), [['44', 9]]);
 });
 
 test('a stop the retired-feed table does not know keeps its id; other cities are untouched', () => {

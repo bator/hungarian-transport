@@ -1057,26 +1057,44 @@ register({
   },
   /* The index stop a destination was picked as, by its id: the index's own,
      or a Volán stop's as another feed writes it (hkir_665908 is
-     hu-volan-helykozi_hkir:hkir_665908_1 on Transitous). Null for a
-     destination without an id, with another feed's, or whose saved name is
-     not that stop's (renamed since, or the town "Csorna" a search joined
-     with the id of its station): those are matched by name. */
+     hu-volan-helykozi_hkir:hkir_665908_1 on Transitous). A destination
+     without an id, with another feed's, or whose saved name is not that
+     stop's (renamed since, or the town "Csorna" a search joined with the id
+     of its station) is a stop only by a station's whole name
+     (_namedDestStation); else null, and it is matched by name. */
   _pickedDestStop(idx, dest, opIx) {
-    const id = String((dest && (dest.id || dest.stopId)) || '');
-    if (!idx || !id) return null;
+    if (!idx || !dest) return null;
+    const id = String(dest.id || dest.stopId || '');
     const named = (st) => (dest.name ? BkkLib.wholeFold(st.name) === BkkLib.wholeFold(dest.name)
       : BkkLib.fold(st.name) === BkkLib.fold(dest.key || ''));
     const mine = (st) => (st && (opIx == null || st.op === opIx) && named(st) ? st : null);
-    const own = mine(BkkLib.gtfsStopById(idx, id));
+    const own = id ? mine(BkkLib.gtfsStopById(idx, id)) : null;
     if (own) return own;
     const num = id.match(/(?:^volan_|(?:^|:|_)hkir_)(\d+)/i);
-    return num && idx.byNum ? mine(idx.byNum.get((opIx == null ? 0 : opIx) + ':' + num[1])) : null;
+    return (num && idx.byNum && mine(idx.byNum.get((opIx == null ? 0 : opIx) + ':' + num[1])))
+      || BkkLib._namedDestStation(idx, dest, opIx);
+  },
+  /* The stop of a destination saved as "Csorna, vasútállomás" without its
+     id (older cards kept the name only): fold() leaves the town of such a
+     name. "Csorna" itself is the town. */
+  _namedDestStation(idx, dest, opIx) {
+    const name = dest.name || dest.key || '';
+    const whole = BkkLib.wholeFold(name);
+    const fold = BkkLib.fold(name);
+    if (whole === fold || !BkkLib._isTownName(idx, name)) return null;
+    return (idx.stops || []).find((st) => st.fold === fold && (opIx == null || st.op === opIx)
+      && BkkLib.wholeFold(st.name) === whole) || null;
+  },
+  /* Whether a destination's name reads as a whole town of the index. */
+  _isTownName(idx, name) {
+    const fold = BkkLib.fold(name);
+    return !!fold && !BkkLib.splitCityPrefix(name) && BkkLib.gtfsTowns(idx).has(fold);
   },
   /* How a timetable's stop is the card's destination (volanDestHit's
      arguments): its key, its folded name and the options. A destination
-     picked as an index stop is that stop and its poles, not its town:
-     "Ercsi, vasútállomás" read as a town took the 1B to Ercsi, áruház,
-     2 km off. A town saved by its name is any stop of it. */
+     that is an index stop (_pickedDestStop) is that stop and its poles, not
+     its town: "Ercsi, vasútállomás" read as a town took the 1B to Ercsi,
+     áruház, 2 km off. A town saved by its name is any stop of it. */
   gtfsDestMatch(idx, dest, opIx) {
     const destKey = dest && dest.key;
     const destFold = BkkLib.fold((dest && dest.name) || destKey || '');
@@ -1088,8 +1106,7 @@ register({
       return { destKey, destFold, destOpts: { town: false, lat: at.lat, lon: at.lon, place, townOf: town, whole } };
     }
     const destOpts = {
-      town: !!destFold && !BkkLib.splitCityPrefix((dest && dest.name) || destKey || '')
-        && BkkLib.gtfsTowns(idx).has(destFold),
+      town: BkkLib._isTownName(idx, (dest && dest.name) || destKey || ''),
       lat: dest && dest.lat,
       lon: dest && dest.lon,
       place: BkkLib.placeNameKey({ name: destName }),

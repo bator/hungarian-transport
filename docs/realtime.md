@@ -465,9 +465,11 @@ that found nothing 30 minutes). A destination is named the same way, when
 it is at most eight index stops. One picked as a stop of the index (its
 saved id) is that stop and its poles, on the timetable and in the request
 alike: the stops of its very name, or of the same place within 150 m
-("Honvéd tér" and "Honvéd tér (Tisza Lajos körút)"). A town's name saved
-without a stop of the index is any stop of that town; more than eight
-stops are not asked for, and the card stays on its timetable.
+("Honvéd tér" and "Honvéd tér (Tisza Lajos körút)"). So is a station saved
+by its whole name without an id ("Csorna, vasútállomás"), as older cards
+did. A town's name ("Csorna") saved without a stop of the index is any stop
+of that town; more than eight stops are not asked for, and the card stays
+on its timetable.
 
 **The board.** One request asks the origin's departures over the card's
 look-ahead, its row cap a pattern, and the destination's calls over the
