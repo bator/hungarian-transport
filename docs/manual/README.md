@@ -42,7 +42,7 @@ Where the data comes from:
 | Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR; when FUTÁR fails, MÁV's journey planner (mavplusz.hu, with the mavplusz option on) | Yes, real-time positions and delays |
 | MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration) | Delays and platforms |
 | Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
-| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló and the Dunakeszi and Szentendre ferries) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
+| City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
 | Stop search and transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback | — |
 
 Volán coaches, the Volánbusz town networks, Veszprém, Miskolc, Paks,
@@ -134,14 +134,18 @@ key** checkbox.
   first (only the card's stops, its look-ahead and its row count; the
   timetables and ELVIRA when it cannot answer), and for the live delays
   and vehicle positions of the trips it shows: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses,
-  Paks, Debrecen, Veszprém and Miskolc. The boards of the other city
+  Paks, Debrecen, Veszprém and Miskolc. Each
+  [next departure sensor](#35-next-departure-sensors-automations) of an
+  operator mavplusz.hu carries also asks for its own stops once a minute,
+  with or without a card open.
+  The boards of the other city
   networks carry the planner's live times where it has them (Szeged and
   Szombathely when this was written; Pécs, Kaposvár, Tatabánya and
   Kecskemét had none). It sends stop ids with their
   coordinates and names, trip ids, route ids and service dates, no
   personal data and no key; with a BKK key, and only
   while BKK FUTÁR does not answer, also the ids of the Budapest stops and
-  trips the cards show, so their boards still come with live times.
+  trips the cards and the BKK sensors show, so their boards still come with live times.
   Untick it and Home Assistant sends nothing more to `mavplusz.hu`:
   the boards come from the timetables and ELVIRA, trains and buses read
   only the GTFS-Realtime feeds, and a Budapest
@@ -285,12 +289,12 @@ already known from those stand in for up to 15 minutes. A very busy stop's
 board ends after about 60 departures, so with a far look-ahead its last rows
 may be missing.
 
-**City networks mavplusz.hu does not carry** (Hódmezővásárhely, Budaörs, Dombóvár, Kiskunhalas, Várpalota and the Kecskemét narrow-gauge
-railway, marked *timetable* in the list): the sensor reads the city
-timetable the cards use, kept current by the weekly timetables. Name the
-stops as the departure card's editor lists them (`Autóbusz-állomás`,
-`Városi uszoda`). These sensors have no live times and need neither a key
-nor the **Ask mavplusz.hu** option.
+**City networks mavplusz.hu does not carry** (the entries marked
+*timetable* in the list, such as Dombóvár, Orosháza or the Szántód–Tihany
+ferry): the sensor reads the city timetable the cards use, kept current by
+the weekly timetables. Name the stops as the departure card's editor lists
+them (`Autóbusz-állomás`, `Városi uszoda`). These sensors have no live times
+and need neither a key nor the **Ask mavplusz.hu** option.
 
 ```yaml
 triggers:
@@ -557,6 +561,11 @@ any third-party service:
 
 ![Map of Szeged tram 2](images/en/map-city.webp)
 
+The background of every map, the planner's too, comes from OpenStreetMap
+France: your browser loads its tiles from `tile.openstreetmap.fr`, whatever
+the **Ask mavplusz.hu** option is. When those tiles fail, Home Assistant's own
+tile proxy stands in (Home Assistant 2026.9 or newer).
+
 Close the map with **×** or the **Escape** key. Zoom with the **+** and
 **−** buttons, the mouse wheel or two fingers.
 
@@ -618,7 +627,11 @@ letter in front shows the network: **B** BKK, **M** MÁV, **V** Volán,
 - **Near me** (first in the row) lists the stops within 1 km of where your
   Home Assistant person is (the Companion app's location; or the card's
   `nearEntity`), nearest first, with the distance. It shows only while that
-  place has coordinates.
+  place has coordinates. Clicking it sends those exact coordinates from your
+  browser to Transitous (`api.transitous.org`), which finds the BKK and MÁV
+  stops there; nothing is sent before the click. The planner also sends
+  Transitous the text you type into the search fields and the places of the
+  trips it plans.
 
 A ride of an itinerary with a service change (from Transitous) shows it in a
 yellow box under the ride, linked where the operator gives a link.
@@ -748,8 +761,10 @@ For daily Volán and city updates on your own Home Assistant, follow
 [Keeping the GTFS indexes current](../timetables.md#keeping-the-gtfs-indexes-current)
 in the timetables guide. In short:
 
-1. Copy `scripts/` to `/config/hungarian-transport/`.
-2. Copy `packages/hungarian_transport.yaml` into your packages folder.
+1. Copy the files `scripts/*.py` and `scripts/run_update.sh` straight into
+   `/config/hungarian-transport/` (the files, not the `scripts` folder).
+2. Copy `packages/hungarian_transport.yaml` into your packages folder, and
+   replace `notify.admins` in it (twice) with your own notifier.
 3. Restart. The update runs every day at 04:30 and five minutes after each
    start, and rebuilds only the feeds that changed.
 
@@ -789,6 +804,11 @@ entities:
     attribute: result
     name: Daily MÁV check result
 ```
+
+The ids follow the language Home Assistant had when the sensors were
+created, and do not change by themselves later. On a Hungarian Home Assistant they
+are `sensor.hungarian_transport_mav_utvonal_index`, `…_volan_menetrend`,
+`…_varosi_menetrendek` and `…_napi_mav_ellenorzes`.
 
 Every attribute is listed in
 [Timetable sensors](../timetables.md#timetable-sensors).
@@ -863,6 +883,8 @@ minutesAfter: 180
 The planner takes the same `language`, `theme`, `name`, `apiKey` and `minutesAfter`
 options. `nearEntity` (a `person.`, `device_tracker.` or `zone.` entity) is
 where **Near me** looks from; without it, the person of the user looking at
-the dashboard. Origin and destination can be set in the editor or left to the
-card. The planner spans every operator, so its editor does not offer
+the dashboard. Origin and destination are picked on the card itself, not in
+the editor; in YAML, `stopId`, `destKey` and `destName` preset them (see
+[7.1](#71-adding-the-planner)).
+The planner spans every operator, so its editor does not offer
 *By operator*: pick one operator's colours or keep Home Assistant's.

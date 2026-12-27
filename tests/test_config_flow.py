@@ -34,7 +34,7 @@ from custom_components.hungarian_transport.const import (
     CONF_PAGES_TIMETABLES,
     DOMAIN,
 )
-from custom_components.hungarian_transport import mav_daily, weekly_timetables
+from custom_components.hungarian_transport import departure, mav_daily, weekly_timetables
 from custom_components.hungarian_transport.futar import BKK_API
 
 SEARCH = f"{BKK_API}/search.json"
@@ -485,6 +485,19 @@ def test_mavplusz_option_says_what_goes_where(lang) -> None:
     assert ("a request already sent gets its answer", "a már elküldött megkapja a válaszát")[lang == "hu"] in text
 
 
+@pytest.mark.parametrize(("lang", "name"), [("en", "Ask mavplusz.hu"), ("hu", "mavplusz.hu használata")])
+def test_actions_name_the_mavplusz_option_as_the_form_does(lang, name) -> None:
+    """The Hungarian get_departures named the English label, planner_trip
+    a third name; none of them is in the Hungarian form."""
+    folder = Path(integration.__file__).parent / "translations"
+    strings = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))
+    label = strings["options"]["step"]["init"]["data"][CONF_MAVPLUSZ]
+    # The label without its "(MÁV's journey planner)".
+    assert " ".join(re.sub(r"\([^)]*\)", "", label).split()) == name
+    for action in ("planner_board", "planner_trip", "get_departures"):
+        assert name in strings["services"][action]["description"], action
+
+
 def _doc(*parts: str) -> str:
     """A doc of the repository, its wrapping undone."""
     text = Path(__file__).parents[1].joinpath(*parts).read_text(encoding="utf-8")
@@ -520,6 +533,114 @@ def test_manual_says_what_the_mavplusz_option_stops(lang, sent) -> None:
     assert "on its way when you save stops" not in manual
     assert "már úton lévő kérés sem megy el" not in manual
     assert "jbb.ghsq.de" not in manual
+
+
+@pytest.mark.parametrize(
+    ("lang", "start", "end"),
+    [("README.md", "In short: 1. ", " 3. Restart."), ("README.hu.md", "Röviden: 1. ", " 3. Indítsd újra.")],
+)
+def test_manual_update_steps_fit_the_package(lang, start, end) -> None:
+    """The steps copied the scripts folder itself, so run_update.sh was not
+    where the package runs it, and did not say that notify.admins is the
+    user's to replace."""
+    package = _doc("packages", "hungarian_transport.yaml")
+    assert "/bin/bash /config/hungarian-transport/run_update.sh automation:" in package
+    assert package.count("action: notify.admins") == 2
+    manual = _doc("docs", "manual", lang)
+    first, second = manual[manual.index(start) + len(start) : manual.index(end)].split(" 2. ")
+    assert "`scripts/*.py`" in first and "`scripts/run_update.sh`" in first
+    assert "`scripts/`" not in first
+    assert "`notify.admins`" in second
+
+
+@pytest.mark.parametrize(
+    ("lang", "start", "end", "coordinates"),
+    [
+        ("README.md", "- **Near me**", "A ride of an itinerary", "sends those exact coordinates"),
+        ("README.hu.md", "- A **Közelben**", "Ha egy útvonal egyik", "ezt a pontos koordinátát küldi el"),
+    ],
+)
+def test_manual_says_where_near_me_sends_the_coordinates(lang, start, end, coordinates) -> None:
+    """The planner asks Transitous for the stops near the person."""
+    host = re.search(r"TRANSITOUS = 'https://([^']+)'", _doc("src", "config.js"))[1]
+    manual = _doc("docs", "manual", lang)
+    near = manual[manual.index(start) : manual.index(end)]
+    assert f"`{host}`" in near and coordinates in near
+
+
+@pytest.mark.parametrize(
+    ("lang", "start", "link"),
+    [
+        ("README.md", "### Planner ", "(#71-adding-the-planner)"),
+        ("README.hu.md", "### Tervező ", "(#71-a-tervező-hozzáadása)"),
+    ],
+)
+def test_manual_reference_sets_the_planners_stops_in_yaml(lang, start, link) -> None:
+    """The planner's editor hides its stop fields (planner-editor.js
+    _hideModeControls); the reference said to set them there."""
+    assert "['modeSwitches', 'q', 'dq', 'minutesAfterChips'].forEach" in _doc("src", "planner-editor.js")
+    manual = _doc("docs", "manual", lang)
+    planner = manual[manual.index(start) :]
+    for part in ("`stopId`", "`destKey`", "`destName`", link):
+        assert part in planner
+
+
+def test_docs_say_the_departure_sensors_ask_without_a_card() -> None:
+    """realtime.md said nothing is fetched in the background, but every
+    next departure sensor asks mavplusz.hu each SCAN_INTERVAL."""
+    assert departure.SCAN_INTERVAL.total_seconds() == 60
+    doc = _doc("docs", "realtime.md")
+    assert "Nothing is fetched in the background" not in doc
+    assert "nothing in the background" not in doc
+    terms = doc[doc.index("- **mavplusz.hu.** MÁV's legal notice") : doc.index("- **Not redistributed.**")]
+    polling = doc[doc.index("- **On demand.**") : doc.index("- **Outages.**")]
+    for part in (terms, polling[polling.index("- **Departure boards.**") :]):
+        assert "next departure sensor" in part and "once a minute" in part
+    for lang, start, end, said in (
+        ("README.md", "- **Ask mavplusz.hu", "- **Daily MÁV route index", "once a minute, with or without a card open"),
+        ("README.hu.md", "- **mavplusz.hu (a MÁV", "- **Napi MÁV", "percenként a saját megállóit"),
+    ):
+        manual = _doc("docs", "manual", lang)
+        assert said in manual[manual.index(start) : manual.index(end)]
+
+
+@pytest.mark.parametrize(
+    ("lang", "manual", "start", "end", "sensors", "bkk"),
+    [
+        ("en", "README.md", "- **Ask mavplusz.hu", "- **Daily MÁV route index",
+         r"[Ee]ach next departure sensor of an operator (mavplusz\.hu|it) carries", "the cards and the BKK sensors show"),
+        ("hu", "README.hu.md", "- **mavplusz.hu (a MÁV", "- **Napi MÁV",
+         r"(mavplusz\.hu-n|ott) szereplő szolgáltatók minden következő indulás szenzora", "BKK-szenzorok"),
+    ],
+    ids=["en", "hu"],
+)
+def test_the_mavplusz_option_names_the_sensors_that_ask_it(hass, lang, manual, start, end, sensors, bkk) -> None:
+    """The option's help and section 3.1 said that every next departure
+    sensor asks mavplusz.hu each minute; a BKK one asks FUTÁR (mavplusz.hu
+    only while FUTÁR fails), a timetable one the local index."""
+    hass.data[DOMAIN] = {departure.PLANNER: "planner", departure.BKK: "bkk", departure.TIMETABLE: "timetable"}
+    entry = MockConfigEntry(domain=DOMAIN, options={CONF_MAVPLUSZ: True})
+    asked = {departure.source(hass, entry, feed)[0] for feed in departure.FEED_OPTIONS}
+    assert asked == {"planner", "bkk", "timetable"}
+    folder = Path(integration.__file__).parent / "translations"
+    init = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"]
+    section = _doc("docs", "manual", manual)
+    section = section[section.index(start) : section.index(end)]
+    for text in (init["data_description"][CONF_MAVPLUSZ], section):
+        # Without the link's target and the line breaks.
+        text = " ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).split())
+        assert re.search(sensors, text)
+        assert bkk in text
+
+
+@pytest.mark.parametrize("doc", [("timetables.md",), ("manual", "README.md"), ("manual", "README.hu.md")])
+def test_docs_name_the_map_tile_host(doc) -> None:
+    """Every map loads its background from there, whatever the options;
+    timetables.md said that no third-party service is involved."""
+    host = re.search(r"MAP_TILES = 'https://\{s\}\.([^/']+)/", _doc("src", "config.js"))[1]
+    text = _doc("docs", *doc)
+    assert f"`{host}`" in text
+    assert "no third-party service is involved" not in text
 
 
 def test_timetables_privacy_names_every_request() -> None:
@@ -595,6 +716,19 @@ async def test_options_form_has_the_notification_fields(hass) -> None:
     assert selector.config["mode"] == "dropdown"
     assert selector.config["translation_key"] == CONF_NOTIFY_SERVICE
     assert selector.config["options"][0] == {"value": NO_SERVICE, "label": "— none —"}
+
+
+@pytest.mark.parametrize(("lang", "above"), [("en", "the service above"), ("hu", "a fenti szolgáltatást")])
+async def test_daily_installs_help_points_where_the_service_field_is(hass, lang, above) -> None:
+    """The help said "the service below"; the field is above it."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    order = [str(key) for key in result["data_schema"].schema]
+    assert order.index(CONF_NOTIFY_SERVICE) < order.index(CONF_NOTIFY_DAILY)
+    folder = Path(integration.__file__).parent / "translations"
+    init = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"]
+    assert above in init["data_description"][CONF_NOTIFY_DAILY]
 
 
 def _options(result) -> list[dict[str, str]]:

@@ -904,7 +904,11 @@ has no such trip, or the option is off, the route is the feed's own
 `shapes.txt`. The shapes are simplified (10 m) and shipped next to
 the indexes in `volan-shapes-<hash>/` and `city-shapes-<hash>/`, split into 64
 small files, so a map downloads one file of at most ~140 kB, from Home
-Assistant: with the option off no third-party service is involved. A trip
+Assistant: with the option off, this route needs no third-party service. The
+map's background does, whatever the option: the browser loads every map's
+tiles from OpenStreetMap France (`tile.openstreetmap.fr`), which sees the
+browser's IP address and the area shown. When those tiles fail, the map takes
+them from Home Assistant's own tile proxy (2026.9 or newer). A trip
 without a route from either falls back to Transitous, and then to a line through its stops. City trams, trolleybuses,
 the ferries, the Sikló (funicular) and the Libegő (aerial lift) keep their
 GTFS vehicle type.
@@ -1110,6 +1114,13 @@ cards use and when they changed:
 | `sensor.hungarian_transport_volan_timetable` (Volán timetable) | date in the Volán index's feed version (`volan:01716.20261102` → 2026-11-02) | `feed_version`, `trips`, `stops`, `updated_at` (the index's build time from its gzip header, else the file's time, which an install from Pages sets to the entry's `built_at`), `source`: `pages` when it is the index the integration installed from [GitHub Pages](#the-volán-and-city-indexes), `local_updater` when the updater's copy in `/config/hungarian-transport` is this index, else `release`; `pages_checked_at`, `pages_result`, `pages_reason`, `pages_settling` (below) |
 | `sensor.hungarian_transport_city_timetables` (City timetables) | when the city index was built (timestamp) | `operators`, `trips`, and `feeds` (operator → feed version) when there are at most 10; `source`: `pages`, `local_updater` or `release`, as for Volán; `pages_checked_at`, `pages_result`, `pages_reason`, `pages_settling` (below) |
 | `sensor.hungarian_transport_daily_mav_check` (Daily MÁV check) | when the daily MÁV index last ran (timestamp; unknown before its first round) | `result`: `installed`, `up_to_date`, `superseded` (www/ serves a newer feed than the manifest's), `local_wins`, `busy`, `failed`, `unsupported`, or `disabled` with the option off; `reason` when it failed or was unsupported (as `pages_reason` below); `manifest_feed`, `manifest_built_at`; `pages_settling` while a check looks again (as below; the other attributes stay the last check's); `next_run` (UTC), `failure_streak` (days in a row) |
+
+These are the ids of a Home Assistant that was not set to Hungarian when the
+sensors were created; they do not change by themselves later. Created in
+Hungarian, they are, in the table's order, `sensor.hungarian_transport_mav_utvonal_index`,
+`sensor.hungarian_transport_volan_menetrend`,
+`sensor.hungarian_transport_varosi_menetrendek` and
+`sensor.hungarian_transport_napi_mav_ellenorzes`.
 
 `pages_checked_at` is when the integration last read `timetables.json`
 (UTC), and `pages_result` what that check did for this index: `installed`,

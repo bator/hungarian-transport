@@ -47,7 +47,7 @@ Honnan jönnek az adatok:
 | Budapesti busz, villamos, troli, metró, HÉV, elővárosi vonat | BKK FUTÁR; ha a FUTÁR nem válaszol, a MÁV útvonaltervezője (mavplusz.hu, bekapcsolt mavplusz beállítással) | Igen, valós idejű pozíció és késés |
 | MÁV vonatok | Elsőként a MÁV útvonaltervezője (mavplusz.hu): indulások, élő idők és vágányok; a MÁV ELVIRA hozzáadja a helyjegyet (és a vágányt, ha az útvonaltervezőnél nincs), és ő a tábla, ha az útvonaltervező nem válaszol (BKK FUTÁR csak az integráció nélkül) | Késés és vágány |
 | Volán buszok | Elsőként a MÁV útvonaltervezője (mavplusz.hu); ha nem válaszol, az országos Volán GTFS (opendata.utas.hu, tartalékként KTI), a kártyával együtt települ, és hetente frissül a GitHubról | Élő idő az útvonaltervezőből, késés és pozíció a GTFS-Realtime adatból, egyébként menetrend |
-| Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Üröm, a kecskeméti kisvasút, a Sikló, valamint a dunakeszi és a szentendrei komp) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
+| Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Üröm, a kecskeméti kisvasút, a Sikló, a dunakeszi, a szentendrei és a Szántód–Tihany komp, valamint a BKV villamosok be- és kiállásai) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
 | Megállókeresés és átszállás | [Transitous](https://transitous.org/), tartalékként a BKK FUTÁR | — |
 
 A Volán buszok, a Volánbusz városi hálózatai, Veszprém, Miskolc, Paks,
@@ -145,14 +145,17 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   a rajta lévő járatok élő késését és járműpozícióját pedig szintén
   tőle kérdezi le: MÁV- és GYSEV-vonatok, a Volán helyközi és
   a Volánbusz helyi járatai, Paks, Debrecen, Veszprém és Miskolc buszai.
+  A mavplusz.hu-n szereplő szolgáltatók minden
+  [következő indulás szenzora](#35-következő-indulás-szenzorok-automatizálásokhoz)
+  is lekérdezi percenként a saját megállóit, akár látszik kártya, akár nem.
   A többi helyi hálózat táblája az útvonaltervező élő idejét hozza, ahol
   az van (e sorok írásakor Szegeden és Szombathelyen; Pécsen,
   Kaposváron, Tatabányán és Kecskeméten nem volt).
   Megállóazonosítókat a koordinátáikkal és nevükkel, járat- és
   vonalazonosítókat meg üzemnapokat küld, személyes adatot és kulcsot
   nem. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a
-  kártyákon lévő budapesti megállók és járatok azonosítóit is, hogy a
-  tábláikon akkor is élő idők legyenek. Kikapcsolva a Home Assistant
+  kártyákon és a BKK-szenzorokban lévő budapesti megállók és járatok
+  azonosítóit is, hogy a tábláikon akkor is élő idők legyenek. Kikapcsolva a Home Assistant
   többé semmit nem küld a `mavplusz.hu`-ra: a táblák a menetrendekből és
   az ELVIRA-ból jönnek, a vonatok és a buszok csak a GTFS-Realtime
   feedeket olvassák, a FUTÁR által meg nem válaszolt
@@ -304,13 +307,13 @@ onnan már ismert indulások legfeljebb 15 percig megmaradnak.
 Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
 előretekintésnél az utolsó sorok hiányozhatnak.
 
-**A mavplusz.hu-n nem szereplő városi hálózatok** (Hódmezővásárhely, Budaörs, Dombóvár, Kiskunhalas, Várpalota és a Kecskeméti
-Kisvasút, a listában *menetrend* jelöléssel): a szenzor a kártyák városi
-menetrendjét olvassa, amelyet a heti menetrendfrissítés tart naprakészen. A
-megállókat úgy add meg, ahogy az indulási kártya szerkesztője listázza őket
-(`Autóbusz-állomás`, `Városi uszoda`). Ezeknek a szenzoroknak nincs élő
-időadatuk, és sem kulcs, sem a **mavplusz.hu használata** beállítás nem kell
-hozzájuk.
+**A mavplusz.hu-n nem szereplő városi hálózatok** (a listában *menetrend*
+jelöléssel, például Dombóvár, Orosháza vagy a Szántód–Tihany komp): a
+szenzor a kártyák városi menetrendjét olvassa, amelyet a heti
+menetrendfrissítés tart naprakészen. A megállókat úgy add meg, ahogy az
+indulási kártya szerkesztője listázza őket (`Autóbusz-állomás`, `Városi
+uszoda`). Ezeknek a szenzoroknak nincs élő időadatuk, és sem kulcs, sem a
+**mavplusz.hu használata** beállítás nem kell hozzájuk.
 
 ```yaml
 triggers:
@@ -586,6 +589,12 @@ saját menetrendi adataiból jön, külső szolgáltatás nélkül:
 
 ![A szegedi 2-es villamos térképe](images/hu/map-city.webp)
 
+Minden térkép háttere, a tervezőé is, az OpenStreetMap France-tól jön: a
+böngésződ a `tile.openstreetmap.fr` címről tölti le a csempéit, a
+**mavplusz.hu használata** beállítástól függetlenül. Ha ezek a csempék nem
+érhetők el, a Home Assistant saját csempeproxyja lép a helyükre (Home
+Assistant 2026.9-től).
+
 A térképet a **×** gombbal vagy az **Esc** billentyűvel zárhatod be.
 Nagyítani a **+** és **−** gombbal, az egérgörgővel vagy két ujjal lehet.
 
@@ -649,7 +658,11 @@ választasz a leggyakrabban. Az előttük álló betű a hálózatot jelzi:
 - A **Közelben** (a sor elején) az 1 km-en belüli megállókat sorolja ahhoz
   képest, ahol a Home Assistant személyed van (a Companion alkalmazás
   helyzete; vagy a kártya `nearEntity` kulcsa), a legközelebbivel kezdve, a
-  távolsággal. Csak akkor látszik, ha annak a helynek van koordinátája.
+  távolsággal. Csak akkor látszik, ha annak a helynek van koordinátája. A
+  kattintás ezt a pontos koordinátát küldi el a böngésződből a Transitousnak
+  (`api.transitous.org`), amely az ottani BKK- és MÁV-megállókat keresi meg;
+  kattintás előtt semmi nem megy el. A tervező a keresőmezőkbe írt szöveget
+  és a megtervezett utak helyeit is a Transitousnak küldi.
 
 Ha egy útvonal egyik szakaszán forgalmi változás van (a Transitous
 szerint), az a szakasz alatt sárga dobozban látszik, hivatkozással, ha a
@@ -786,8 +799,10 @@ Assistantodon kövesd a menetrend-útmutató
 [Keeping the GTFS indexes current](../timetables.md#keeping-the-gtfs-indexes-current)
 részét. Röviden:
 
-1. Másold a `scripts/` mappát a `/config/hungarian-transport/` alá.
-2. Másold a `packages/hungarian_transport.yaml` fájlt a packages mappádba.
+1. Másold a `scripts/*.py` és a `scripts/run_update.sh` fájlokat közvetlenül a
+   `/config/hungarian-transport/` mappába (a fájlokat, ne a `scripts` mappát).
+2. Másold a `packages/hungarian_transport.yaml` fájlt a packages mappádba, és
+   írd át benne a `notify.admins` nevet (két helyen) a saját értesítődre.
 3. Indítsd újra. A frissítés minden nap 04:30-kor és minden indulás után öt
    perccel fut, és csak a megváltozott feedeket építi újra.
 
@@ -819,17 +834,23 @@ Egy entitáskártya hozzájuk:
 type: entities
 title: Menetrendek
 entities:
-  - sensor.hungarian_transport_mav_route_index
-  - sensor.hungarian_transport_volan_timetable
-  - entity: sensor.hungarian_transport_city_timetables
+  - sensor.hungarian_transport_mav_utvonal_index
+  - sensor.hungarian_transport_volan_menetrend
+  - entity: sensor.hungarian_transport_varosi_menetrendek
     format: relative
-  - entity: sensor.hungarian_transport_daily_mav_check
+  - entity: sensor.hungarian_transport_napi_mav_ellenorzes
     format: relative
   - type: attribute
-    entity: sensor.hungarian_transport_daily_mav_check
+    entity: sensor.hungarian_transport_napi_mav_ellenorzes
     attribute: result
     name: Napi MÁV ellenőrzés eredménye
 ```
+
+Ezek a magyar nyelvű Home Assistant azonosítói. Az azonosítók a szenzorok
+létrejöttekor beállított nyelvet követik, és később maguktól nem változnak:
+ha a Home Assistant akkor nem magyar volt, angolok
+(`sensor.hungarian_transport_mav_route_index`, `…_volan_timetable`,
+`…_city_timetables`, `…_daily_mav_check`).
 
 Az összes attribútum leírása:
 [Timetable sensors](../timetables.md#timetable-sensors).
@@ -904,7 +925,8 @@ minutesAfter: 180
 A tervező ugyanazokat a `language`, `theme`, `name`, `apiKey` és `minutesAfter`
 kulcsokat fogadja. A `nearEntity` (egy `person.`, `device_tracker.` vagy
 `zone.` entitás) az, ahonnan a **Közelben** keres; nélküle a dashboardot
-néző felhasználó személye. A forrást és a célt a szerkesztőben is megadhatod, vagy
-rábízhatod a kártyára. A tervező minden szolgáltatót átfog, ezért a
+néző felhasználó személye. A forrást és a célt magán a kártyán választod ki,
+nem a szerkesztőben; YAML-ben a `stopId`, a `destKey` és a `destName` adja meg
+őket előre (lásd [7.1](#71-a-tervező-hozzáadása)). A tervező minden szolgáltatót átfog, ezért a
 szerkesztője nem kínálja a *Szolgáltató szerint* témát: válassz egy
 szolgáltatót, vagy maradj a Home Assistant témájánál.
