@@ -359,6 +359,29 @@ register({
     if (names.length) data.routes = names;
     return data;
   },
+  /* The planner_board request of a city card whose city the index lacks: the
+     card's own stop ids, which the service looks up as they are, where they
+     are that city's ("kaposvar:720886"); else null. */
+  plannerBareRequest(opts) {
+    const feed = String(opts.city || '');
+    const end = (id, name) => {
+      const own = String(id || '');
+      if (own.indexOf(feed + ':') !== 0 || own.length > 64) return null;
+      const out = { stops: [own] };
+      const text = String(name || '').slice(0, 100);
+      if (text) out.name = text;
+      return out;
+    };
+    const origin = feed ? end(opts.stopId, opts.originName) : null;
+    if (!origin) return null;
+    const data = { feed, origin, minutes_after: opts.minutesAfter, limit: maxDepartureRows(opts.minutesAfter) };
+    const dest = opts.dest;
+    if (dest && (dest.key || dest.name)) {
+      data.dest = end(dest.id || dest.stopId, dest.name || dest.key);
+      if (!data.dest) return null;
+    }
+    return data;
+  },
   /* Whether a planner departure's stop (its gtfsId: "pecs:27907",
      "hkir:hkir_445031_1") is one of the card's origin stops (index ids:
      "pecs:27907", "volan-bataszek:hkir_445031"): the same stop, or one of
@@ -703,9 +726,10 @@ register({
   async plannerGtfsRows(hass, idx, gtfsRows, opts) {
     if (!BkkLib.hasPlannerBoard(hass) || !idx) return null;
     const opIx = opts.city ? BkkLib.opIx(idx, opts.city) : null;
-    if (opIx != null && opIx < 0) return null;
-    const data = BkkLib.plannerGtfsRequest(idx, opts.stopId, opts.originName, opIx, opts.dest,
-      opts.minutesAfter, opts.routes);
+    const data = opIx != null && opIx < 0
+      ? BkkLib.plannerBareRequest(opts)
+      : BkkLib.plannerGtfsRequest(idx, opts.stopId, opts.originName, opIx, opts.dest,
+        opts.minutesAfter, opts.routes);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
     if (!rows || !rows.length) return null;

@@ -1475,6 +1475,66 @@ test('a city board without stop coordinates fills from its GTFS stop’s coordin
   }
 });
 
+/* A feed whose calendar ended is left out of the index (Kaposvár, December
+   2026), and a card of that city stays: its board looked its stop up in
+   every city, and showed Pécs's buses. */
+const GONE_CITY = {
+  v: 29,
+  s: [['pecs:38401', 'Autóbusz-állomás', '38401', 0], ['pecs:2', 'Kertváros', '2', 0], ['szeged:3', 'Autóbusz-állomás', '3', 1]],
+  g: [4606000, 1823000, 4604000, 1821000, 4625000, 2014000],
+  o: [['pecs', 'Pécs — Tüke Busz'], ['szeged', 'Szeged — SZKT']],
+  c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+  t: [[0, '3', [0, 1], [0, 5], 3, -1, 'p1']],
+};
+const kaposvarBoard = async (raw, run) => {
+  const keep = { fetch: BkkLib._fetchIndexBytes, geo: BkkLib.transitousGeocode, get: BkkLib.transitousFetch };
+  BkkLib._fetchIndexBytes = async () => ({ status: 200, bytes: new TextEncoder().encode(JSON.stringify(raw)) });
+  try {
+    const idx = await BkkLib._loadGtfsIndex('http://x/city-index.json?v=20261227', 'errCityHttp', 'errCityGunzip');
+    await run(idx, Object.assign({}, NO_INDEXES, { city: async () => idx }));
+  } finally {
+    Object.assign(BkkLib, { _fetchIndexBytes: keep.fetch, transitousGeocode: keep.geo, transitousFetch: keep.get });
+  }
+};
+
+test('a card of a city the index lacks finds no stop, departure or destination of another city', async () => {
+  const day = BkkLib.volanDay(0);
+  const at = Math.max(0, day.mins + 10);
+  const raw = Object.assign({}, GONE_CITY, { t: [[0, '3', [0, 1], [at, at + 5], 3, -1, 'p1']] });
+  await kaposvarBoard(raw, async (idx, ix) => {
+    const gone = { id: 'kaposvar:720886', name: 'Autóbusz-állomás' };
+    assert.equal(BkkLib.opIx(idx, 'kaposvar'), -1);
+    assert.equal(BkkLib.volanMatchStop(idx, gone, -1), null);
+    assert.deepEqual(BkkLib.cityStopIndexes(idx, gone, -1), []);
+    assert.deepEqual(await BkkLib.departures(ix, '', gone.id, [], null,
+      { mode: 'helyi', city: 'kaposvar', originName: gone.name, minutesAfter: 60, deferGps: true }), []);
+    assert.deepEqual((await BkkLib.cityReachableDests(ix, gone, 'kaposvar')).dests, []);
+    /* The other city's own card is as it was. */
+    assert.deepEqual((await BkkLib.departures(ix, '', 'pecs:38401', [], null,
+      { mode: 'helyi', city: 'pecs', originName: gone.name, minutesAfter: 60, deferGps: true })).map((r) => r.label), ['3']);
+  });
+});
+
+test('a city board Transitous fills is looked up in its own town only, also one the index lacks', async () => {
+  await kaposvarBoard(GONE_CITY, async (_idx, ix) => {
+    const cfg = { helyi: true, city: 'kaposvar', stopId: 'kaposvar:720886', stopName: 'Autóbusz-állomás', routeIds: [] };
+    const src = BkkLib.boardSources(BkkLib.cardContext({ cfg: () => cfg, indexes: () => ix }));
+    const queries = [];
+    const plans = [];
+    let hits = [{ id: 'hu-pecs_38401', name: 'Autóbusz-állomás', lat: 46.06, lon: 18.23, areas: [{ name: 'Pécs' }] }];
+    BkkLib.transitousGeocode = async (q) => { queries.push(q); return hits; };
+    BkkLib.transitousFetch = async (_path, params) => { plans.push(params.fromPlace); return { itineraries: [] }; };
+    const from = { id: cfg.stopId, name: cfg.stopName };
+    const to = { id: 'kaposvar:632229', key: 'kórház', name: 'Kórház' };
+    assert.deepEqual(await src.transitous([], from, to, { mode: 'helyi', minutesAfter: 61 }), []);
+    assert.deepEqual(plans, []);
+    assert.ok(queries.indexOf('Autóbusz-állomás kaposvar') >= 0);
+    hits = hits.concat({ id: 'hu-kaposvar_1', name: 'Autóbusz-állomás', lat: 46.35416, lon: 17.79016, areas: [{ name: 'Kaposvár' }] });
+    await src.transitous([], from, to, { mode: 'helyi', minutesAfter: 62 });
+    assert.deepEqual(plans, ['46.35416,17.79016']);
+  });
+});
+
 /* Loading a GTFS index (gtfs.js _loadGtfsIndex): its stops and lookup
    maps are built in slices, the page getting the event loop back in
    between. */

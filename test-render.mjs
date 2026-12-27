@@ -5134,7 +5134,7 @@ const deferred = () => {
   Lib.transitousFetch = async (path, params) => {
     if (/geocode/.test(path)) {
       asked.geocode += 1;
-      return [{ id: 'hu-szeged_' + params.text, name: params.text, lat: 46.25, lon: 20.15 }];
+      return [{ id: 'hu-szeged_' + params.text, name: params.text, lat: 46.25, lon: 20.15, areas: [{ name: 'Szeged' }] }];
     }
     if (/plan/.test(path)) asked.plan += 1;
     return { itineraries: [] };

@@ -1223,7 +1223,11 @@ That is not a failure once the timetable the index had for it has ended as
 well: Bahart after the last sailing of the season, the Kecskemét narrow-gauge
 railway out of season, or a feed published for a few weeks at a time
 (Miskolc) whose next zip is late. It comes back with the publisher's next
-zip. A Volán index whose calendar has ended is refused outright, and so is
+zip. Until then a card of that city lists what mavplusz.hu or Transitous has
+for its own stop, and no departures otherwise: never those of a stop of the
+same name in another city.
+
+A Volán index whose calendar has ended is refused outright, and so is
 one whose timetable starts after today while the index in place still runs
 (the publisher put the next one up early): the index in place stays, and the
 same zip is taken from its first day on. A release run fails until then.

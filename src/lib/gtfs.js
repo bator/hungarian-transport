@@ -612,13 +612,16 @@ register({
       return out;
     });
   },
+  /* A city's operator in the index, -1 when the index has none: a feed whose
+     calendar ended is left out of it (Kaposvár, December 2026). No stop is
+     that city's then; null, not -1, is the Volán index without operators. */
   opIx(idx, city) {
     if (!idx || !city) return -1;
     const hit = (idx.ops || []).find((o) => o.id === city);
     return hit ? hit.i : -1;
   },
   cityStops(idx, opIx) {
-    if (opIx < 0) return idx.stops || [];
+    if (opIx < 0) return [];
     return (idx.stops || []).filter((s) => s.op === opIx);
   },
   /* One GTFS service day. GTFS times count from noon minus 12 h, not from
@@ -676,7 +679,7 @@ register({
     return out.length ? out : [origin.i];
   },
   volanMatchStop(idx, stop, opIx) {
-    if (!idx || !stop) return null;
+    if (!idx || !stop || (opIx != null && opIx < 0)) return null;
     const op = (opIx == null) ? 0 : opIx;
     const pool = opIx == null ? idx.stops : BkkLib.cityStops(idx, op);
     /* A stop the feed renumbered, by its old id ("al"): before the number,
@@ -1073,16 +1076,19 @@ register({
     };
   },
   /* City name of a local operator ("Székesfehérvár — helyi" → Székesfehérvár),
-     so Transitous stop lookups stay inside that city. */
+     so Transitous stop lookups stay inside that city. One the index cannot
+     name (its feed left out, the download failed) is named by its feed's id,
+     which the lookups compare folded ("kaposvar"). */
   async stopArea(ix, cfg) {
     needIndexes(ix);
     if (BkkLib.mode(cfg || {}) !== 'helyi' || !cfg.city) return '';
+    const byId = String(cfg.city).replace(/^volan-/i, '');
     try {
       const idx = await ix.city();
       const op = (idx.ops || []).find((o) => o.id === cfg.city);
-      return op ? String(op.name || '').split(' \u2014 ')[0].trim() : '';
+      return op ? String(op.name || '').split(' \u2014 ')[0].trim() : byId;
     } catch (_e) {
-      return '';
+      return byId;
     }
   },
   /* The index stop a destination was picked as, by its id: the index's own,

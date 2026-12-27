@@ -730,8 +730,9 @@ register({
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
          one not in the index (a destination by name) the board's town: by
-         name alone a city board's "Kossuth tér" is any town's. Volán stop
-         names carry their town already. */
+         name alone a city board's "Kossuth tér" is any town's. Its own
+         stop is looked up in that town only: rows of another town's stop
+         are worse than none. Volán stop names carry their town already. */
       transitous: async (rows, origin, dest, opts) => {
         if ((Array.isArray(rows) && rows.length) || BkkLib.mode(ctx.cfg()) !== 'helyi') {
           return BkkLib.fillTransitousIfEmpty(rows, origin, dest, opts);
@@ -740,7 +741,7 @@ register({
         const bare = (s) => !!s && !s.area && !BkkLib.finiteLatLon(s.lat, s.lon);
         if (stops.some(bare)) {
           const area = await BkkLib.stopArea(ix, ctx.cfg());
-          if (area) stops = stops.map((s) => (bare(s) ? Object.assign({}, s, { area }) : s));
+          stops = stops.map((s, i) => (bare(s) ? Object.assign({}, s, { area }, i === 0 ? { townOnly: true } : {}) : s));
         }
         return BkkLib.fillTransitousIfEmpty(rows, stops[0], stops[1], opts);
       },
