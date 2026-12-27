@@ -602,7 +602,7 @@ export class BKKHopCard extends HTMLElement {
       .picto::after {
         content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 7px);
         transform: translateX(-50%); background: var(--primary-text-color, #222);
-        color: var(--card-background-color, #fff); padding: 4px 7px; border-radius: 6px;
+        color: var(--primary-background-color, #fff); padding: 4px 7px; border-radius: 6px;
         font-size: 11px; font-weight: 500; letter-spacing: normal; line-height: 1.35;
         white-space: normal; overflow-wrap: anywhere; box-sizing: border-box;
         width: max-content; max-width: 280px; pointer-events: none;
@@ -1239,6 +1239,13 @@ export class BKKHopCard extends HTMLElement {
       + `<span class="ht-veh-dot-core"><ha-icon icon="${esc(icon)}"></ha-icon></span></div>`;
   }
 
+  /* The card's colour for a window over the page. A theme's may be
+     translucent, so it is laid over the opaque page colour. */
+  _windowBg() {
+    const card = 'var(--card-background-color,#fff)';
+    return `linear-gradient(${card},${card}),var(--primary-background-color,#fff)`;
+  }
+
   _mapChromeCss() {
     /* Leaflet CSS (shipped next to the card) can still fail to apply. Without pane
        positioning the SVG route is laid out below the tiles and clipped. */
@@ -1246,7 +1253,7 @@ export class BKKHopCard extends HTMLElement {
        the map gives way, never the header or the footer. */
     return `
         .ht-map-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
-        .ht-map-panel{width:min(720px,100%);height:clamp(516px,70vh,560px);max-height:100%;background:var(--card-background-color,#fff);border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.35);color:var(--primary-text-color,#222)}
+        .ht-map-panel{width:min(720px,100%);height:clamp(516px,70vh,560px);max-height:100%;background:${this._windowBg()};border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.35);color:var(--primary-text-color,#222)}
         .ht-map-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--divider-color,rgba(0,0,0,.08));font:600 14px/1.3 system-ui,sans-serif}
         .ht-map-head .meta{flex:1;min-width:0}
         .ht-map-head .sub{font-weight:400;font-size:12px;opacity:.75;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1336,7 +1343,7 @@ ${this._stopPinCss()}
     overlay.innerHTML = `
       <style>
         .ht-map-overlay{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
-        .ht-map-notice{background:var(--card-background-color,#fff);padding:16px 18px;border-radius:10px;max-width:360px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.3);color:var(--primary-text-color,#222)}
+        .ht-map-notice{background:${this._windowBg()};padding:16px 18px;border-radius:10px;max-width:360px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.3);color:var(--primary-text-color,#222)}
         .ht-map-notice button{margin-top:12px;border:0;background:var(--primary-color,#03a9f4);color:#fff;padding:8px 12px;border-radius:6px;cursor:pointer}
       </style>
       <div class="ht-map-notice" role="dialog" aria-modal="true">${BkkLib.esc(message)}<br><button type="button">${BkkLib.esc(t(this._lang(), 'mapOk'))}</button></div>

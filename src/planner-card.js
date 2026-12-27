@@ -1258,7 +1258,7 @@ export class BKKPlannerCard extends BKKHopCard {
       }
       .seg button.on {
         background: var(--primary-text-color); border-color: var(--primary-text-color);
-        color: var(--card-background-color, #fff);
+        color: var(--primary-background-color, #fff);
       }
       .plan .horizon { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
       .plan .horizon .label {

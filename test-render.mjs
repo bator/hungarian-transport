@@ -212,6 +212,20 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
       && !prop(ruleFor(mapRules, '.ht-map-canvas .leaflet-container'), 'min-height'),
     `${panel ? panel.style.cssText : ''} | ${mapBox ? mapBox.style.cssText : ''}`);
 
+  /* A theme's card colour may be translucent: never the only background of a
+     window over the page, nor a text colour. */
+  card._showMapNotice('x');
+  const noticeCss = document.querySelector('.ht-map-overlay style').textContent;
+  card._closeVehicleMap();
+  const backgrounds = [card._mapChromeCss(), noticeCss].map((css) =>
+    /\.ht-map-(?:panel|notice)\{[^}]*?background:(.*?);/.exec(css)[1]);
+  check('the map windows stay opaque with a translucent card colour',
+    backgrounds.every((bg) => /^linear-gradient\(.*--card-background-color.*\),var\(--primary-background-color,#fff\)$/.test(bg)),
+    backgrounds.join(' | '));
+  check('the card colour is not used as a text colour',
+    !/[^-]color:\s*var\(--card-background-color/.test(src) && /--primary-background-color/.test(prop(bubble, 'color')),
+    prop(bubble, 'color'));
+
   /* The planner shares the board; its own picker rules must not reach the
      departure cells (a bare .route / .when once turned td.route into a grid). */
   const pc = document.createElement('hungarian-transit-stop-card-plan');
