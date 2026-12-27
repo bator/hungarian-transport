@@ -721,11 +721,14 @@ register({
          outage, the integration erroring) is not "no departures": the
          first error goes up so the card shows it. */
       let boardErr = null;
-      const answered = new Set();
+      /* Until when each board that answered tells: one cut at the row cap
+         says nothing of what leaves with its last departure or later. */
+      const toldUntil = new Map();
       const loadBoards = (ids) => Promise.all(ids.map(async (pid) => {
         try {
           const data = await BkkLib.departureBoard(apiKey, pid, horizon);
-          answered.add(pid);
+          const { count, spanMin } = BkkLib.boardSpanMin(data, now);
+          toldUntil.set(pid, count >= BOARD_CAP_ROWS && spanMin + 2 < horizon ? now + spanMin * 60 : Infinity);
           return data;
         } catch (err) {
           if (!boardErr) boardErr = err;
@@ -805,9 +808,11 @@ register({
         }
       }
       /* A row of the last poll is unknown when neither the board it was on
-         nor its pole's own answered (a far pole's is not asked at all when
-         the stop's own failed: no discovery). */
-      if (boardErr) futarFailed(boardErr, (row) => !answered.has(row.board) && !answered.has(row.pole));
+         nor its pole's own told of its time (a far pole's is not asked at
+         all when the stop's own failed: no discovery). */
+      if (boardErr) {
+        futarFailed(boardErr, (row) => ![row.board, row.pole].some((id) => (row.dep || 0) < (toldUntil.get(id) || 0)));
+      }
       const seenCall = new Set();
       payloads.forEach((data, boardIx) => {
         if (!data) return;

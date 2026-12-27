@@ -820,6 +820,24 @@ test('one pole’s board failing does not bring back what another pole’s withd
   });
 });
 
+test('a board cut at its row cap says nothing of later departures while another pole fails', async () => {
+  await futarBoard(FUTAR_PAIR, {}, async (fut, poll) => {
+    fut.boards = { BKK_BQ1: [['BKK_BC_A', 5], ['BKK_BC_W', 20], ['BKK_BC_L', 40]], FAR: [] };
+    assert.deepEqual(await poll(), ['BKK_BC_A,BKK_BC_W,BKK_BC_L', '']);
+    /* 55 rows, the last at 30 minutes: W is withdrawn, L is past the cut. */
+    const others = Array.from({ length: 54 }, (_, i) => [`BKK_BC_o${i}`, 6 + Math.floor(i * 24 / 53), 'Végállomás']);
+    others.forEach(([id, min]) => {
+      fut.trips[id] = [{ stopId: 'BKK_BQ1', departureTime: T0 + min * 60 }, { stopId: 'END', arrivalTime: T0 + min * 60 + 600 }];
+    });
+    fut.boards.BKK_BQ1 = [['BKK_BC_A', 5], ...others];
+    fut.failBoard.FAR = timeout();
+    assert.deepEqual(await poll(), ['BKK_BC_A,BKK_BC_L', 'BKK timeout']);
+    /* A whole board (to the end of the window) does say so. */
+    fut.boards.BKK_BQ1 = [['BKK_BC_A', 5]];
+    assert.deepEqual(await poll(), ['BKK_BC_A', 'BKK timeout']);
+  });
+});
+
 test('mavplusz.hu’s two trips of one line in the same minute are two rows on the card', async () => {
   const at = (Math.floor(T0 / 60) + 10) * 60;
   const one = (id, pole) => bus(`mavplusz:mvkzrt:${id}`, 0, { source: 'mavplusz', label: '1', sched: at, dep: at, pole });
