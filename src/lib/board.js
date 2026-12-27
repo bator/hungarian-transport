@@ -303,6 +303,9 @@ async function runBoard(poll, src, knownElvira) {
       .map((row) => Object.assign({}, row));
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));
   };
+  /* A live delay moves its row: the first line is the next departure.
+     Sorted in place, as the list on screen stays the same array. */
+  const byDeparture = (list) => list.sort((a, b) => (a.dep || 0) - (b.dep || 0));
   /* Sources that did not answer this poll, or not for all their rows
      (departures() onSourceError), by row source, and the first error to
      show: the banner beside the rows. */
@@ -310,17 +313,36 @@ async function runBoard(poll, src, knownElvira) {
   let lostErr = null;
   const before = shown().filled ? [] : (shown().rows || []);
   /* What such a source listed on the last board and still due stays beside
-     this poll's rows, as a failed poll keeps its rows. A FUTÁR row's
-     position came with the poll: it is not live any more. */
+     this poll's rows, as a failed poll keeps its rows. Its position is
+     the last poll's: a FUTÁR row has none now, a coach's is carried over
+     (carryOver).
+     A departure this poll lists too is this poll's row: its trip, and its
+     live time when it has one. Only without one does the last board's delay
+     stay on it (delayFrom: whose delay it is), until a feed knows better. */
+  const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
   const keepLost = (list) => {
     if (!lost.size) return list;
     const have = new Set(list.map((row) => String(row.tripId || '')));
     const now = nowSec();
     const kept = before
-      .filter((row) => row && lost.has(BkkLib.rowSource(row)) && !have.has(String(row.tripId || ''))
-        && departureStillDue(row.dep, now))
-      .map((row) => Object.assign({}, row, BkkLib.rowSource(row) === 'futar' ? { lat: null, lon: null } : null));
-    return kept.length ? BkkLib.mergeRows(kept, list, cap) : list;
+      .filter((row) => row && (lost.has(row.delayFrom) || lost.has(BkkLib.rowSource(row)))
+        && departureStillDue(row.dep, now)
+        && (row.delayFrom || !have.has(String(row.tripId || ''))))
+      .map((row) => Object.assign({}, row, {
+        lat: null, lon: null, vehicleStatus: '', stopDistancePercent: null,
+      }));
+    if (!kept.length) return list;
+    const keptTrip = new Map(kept.map((row) => [String(row.tripId || ''), row]));
+    const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
+    const rows = BkkLib.mergeRows(list, kept, cap);
+    own.forEach(({ row, tripId, source }) => {
+      const old = keptTrip.get(String(row.tripId || ''));
+      if (!old) return;
+      Object.assign(row, { tripId, source });
+      if (row.plannerLive || Number(row.delay || 0) !== 0 || !Number(old.delay || 0)) return;
+      Object.assign(row, { dep: old.dep, delay: old.delay, rtDelay: true, delayFrom: delaySource(old) });
+    });
+    return byDeparture(rows);
   };
   /* The trains only ELVIRA listed on the last board (addElvira below) and
      still due, beside those of its answer: ELVIRA has not answered yet, or
@@ -453,9 +475,11 @@ async function runBoard(poll, src, knownElvira) {
           if (!cur.filled && !list.some(planner)
             && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
           const kept = (cur.filled ? [] : (cur.rows || []))
-            .filter((row) => BkkLib.rowSource(row) === 'futar')
+            .filter((row) => delaySource(row) === 'futar' && !lost.has('futar'))
             .map((row) => Object.assign({}, row));
-          listed('partial', kept.length ? BkkLib.mergeRows(kept, list, cap) : list);
+          /* Copies: departures() goes on with its own rows. */
+          const fresh = list.map((row) => Object.assign({}, row));
+          listed('partial', keepLost(kept.length ? BkkLib.mergeRows(kept, fresh, cap) : fresh));
         },
         /* departures() hands its through-check over instead of starting
            it: it runs once the first rows are painted (below). */
@@ -534,9 +558,6 @@ async function runBoard(poll, src, knownElvira) {
       row.travel = await src.rideTime(apiKey(), row.tripId, cfg.destKey, row.dep,
         Object.assign({}, origin, { pole: row.pole, sched: row.sched }), ctx.tripCache());
     }));
-    /* A live delay moves its row: the first line is the next departure.
-       Sorted in place, as the list on screen stays the same array. */
-    const byDeparture = (list) => list.sort((a, b) => (a.dep || 0) - (b.dep || 0));
     /* Live delays and positions from the GTFS-Realtime feeds, after the
        coach GPS so a bkk_stop position keeps its place (realtime.js). */
     const rtCtx = { mode, stopId: cfg.stopId, destStopId: cfg.destStopId || '' };

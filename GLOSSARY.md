@@ -33,7 +33,8 @@ phase (partial, board, filled: the Transitous fill of an empty board,
 done, and others). Polling produces a new board from the previous one. A
 source that could not answer a poll, or not for all of it (one pole, a
 trip's stops), is not an empty answer: its rows still due stay beside the
-other sources', and the banner says why, unless the board does without that
+other sources' (a departure another source lists too is that source's row,
+with the last known delay until a live one comes), and the banner says why, unless the board does without that
 source (FUTÁR on a Volán card, ELVIRA beside FUTÁR's or the timetables'
 rows).
 

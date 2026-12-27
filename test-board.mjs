@@ -539,6 +539,71 @@ test('a source that failed beside the others keeps its rows still due, under the
   assert.deepEqual([back.rows, back.banner], ['gtfs:9', '']);
 });
 
+test('a departure the failed source listed too takes the delay of the source that answers', async () => {
+  const at = (sec) => ({ dep: T0 + 300 + sec, sched: T0 + 300, delay: sec });
+  const futar = (sec) => bus('VOLAN_1', 5, Object.assign({ label: '710', source: 'futar', vehicleStatus: 'STOPPED_AT' }, at(sec)));
+  const coach = (source, sec, extra) => bus('gtfs:1', 5, Object.assign({ label: '710', source }, at(sec), extra));
+  let fresh = [];
+  let feed = null;
+  let err = new Error('BKK timeout');
+  let lost = 'futar';
+  const s = sources({
+    timetables: async (_k, _s, _r, _d, o) => {
+      const list = () => fresh.map((row) => Object.assign({}, row));
+      /* FUTÁR fails after the timetables' rows, an index before the others'. */
+      if (lost === 'gtfs') o.onSourceError(err, lost);
+      if (fresh.length) o.onPartial(list());
+      if (lost === 'futar') o.onSourceError(err, lost);
+      return list();
+    },
+    realtime: async (_h, rows) => {
+      rows.forEach((row) => { if (feed != null && row.tripId === 'gtfs:1') Object.assign(row, at(feed), { rtDelay: true }); });
+      return feed != null;
+    },
+  });
+  const show = (card) => card.board.rows.map((r) => [r.tripId, r.source, r.delay, r.dep - T0 - 300]);
+  const poll = async (card) => { card.shown.length = 0; await card.poll(s.src); return show(card); };
+
+  /* mavplusz.hu's new time on a Volán card, on time included. */
+  err = null;
+  for (const sec of [720, 0]) {
+    fresh = [coach('mavplusz', sec, { plannerLive: true })];
+    const card = screen(Object.assign({ volan: true }, KELENFOLD), { apiKey: 'k', board: { rows: [futar(120)] } });
+    assert.deepEqual(await poll(card), [['gtfs:1', 'mavplusz', sec, sec]]);
+    assert.equal(card.board.rows[0].vehicleStatus || '', '');
+  }
+  /* The timetable's row gets its own feed's delay. */
+  err = new Error('BKK timeout');
+  fresh = [coach('gtfs', 0)];
+  feed = 720;
+  for (const known of [0, 120]) {
+    const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k', board: { rows: [futar(known)] } });
+    assert.deepEqual(await poll(card), [['gtfs:1', 'gtfs', 720, 720]]);
+    assert.equal(card.board.banner.message, 'BKK timeout');
+  }
+  /* No live word but the failed source's last one: it stays on the row, on
+     every snapshot of the next poll too, and after the timetable's time. */
+  feed = null;
+  const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k', board: { rows: [futar(540)] } });
+  assert.deepEqual(await poll(card), [['gtfs:1', 'gtfs', 540, 540]]);
+  assert.deepEqual(await poll(card), [['gtfs:1', 'gtfs', 540, 540]]);
+  assert.ok(card.shown.every((b) => b.rows.length === 1 && b.rows[0].delay === 540), JSON.stringify(card.phases()));
+  fresh = [bus('gtfs:2', 20, { label: '8', source: 'gtfs' })];
+  assert.deepEqual((await poll(card)).map((r) => r[0]), ['gtfs:1', 'gtfs:2']);
+  /* The source answers again: its word, or none, is this poll's. */
+  lost = '';
+  fresh = [coach('gtfs', 0)];
+  assert.deepEqual(await poll(card), [['gtfs:1', 'gtfs', 0, 0]]);
+  /* A coach kept from a failed timetable is on every snapshot; its position
+     is carried, not live. */
+  lost = 'gtfs';
+  fresh = [bus('gtfs:pecs:2', 20, { label: '8', source: 'gtfs' })];
+  const kept = screen(KELENFOLD, { mode: 'all', apiKey: 'k', board: { rows: [coach('gtfs', 0, { lat: 47.5, lon: 19.05, gpsAt: T0 - 90 })] } });
+  await poll(kept);
+  assert.ok(kept.shown.every((b) => ids(b.rows) === 'gtfs:1,gtfs:pecs:2'), JSON.stringify(kept.shown.map((b) => ids(b.rows))));
+  assert.deepEqual([kept.board.rows[0].lat, kept.board.rows[0].gpsCarried, kept.board.rows[0].gpsAt], [47.5, true, T0 - 90]);
+});
+
 /* A FUTÁR board through the production sources: departures() on a fake
    FUTÁR (BkkLib.fetch) with two poles, a stop's own and a far one. */
 async function futarBoard(cfg, opts, fn) {
