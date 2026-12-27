@@ -33,9 +33,10 @@ const ELVIRA_PAINT_GRACE_MS = 4000;
 
 /* ELVIRA through the integration's elvira_between, as {rows, error,
    detail}. error is '' for a full answer, else what went wrong: the
-   integration's code (elvira_unavailable, elvira_rate_limited), a
-   destination board that did not arrive (dest_error: the rows are there,
-   their destHit is not sure), a call that failed or timed out, not_loaded,
+   integration's code (elvira_unavailable, elvira_rate_limited), one of
+   the pair's boards that did not arrive (dest_error: the rows are there,
+   but without the destination's their destHit is not sure, and without
+   the origin's of tomorrow the trains past midnight are missing), a call that failed or timed out, not_loaded,
    no_code for a stop with no station code, or code_search_failed for one
    whose FUTÁR station search failed this time (detail is its name).
    The failure streak is the source's own and shared by everyone who asks
@@ -135,7 +136,7 @@ export function elviraSource(deps) {
       const rows = BkkLib.elviraRowsFromResult(res);
       const list = Array.isArray(rows) ? rows : [];
       if (payload && payload.dest_error) {
-        return { rows: list, error: String(payload.dest_error), detail: `${destName || dest}: ${payload.dest_error}` };
+        return { rows: list, error: String(payload.dest_error), detail: String(payload.dest_error) };
       }
       return { rows: list, error: '', detail: '' };
     },
@@ -288,8 +289,8 @@ async function runBoard(poll, src, knownElvira) {
     return { rows, known };
   };
   /* A MÁV board ELVIRA did not refresh (an outage, the integration's rate
-     limit, a failed or timed-out call, a destination board that did not
-     arrive) keeps the trains still due from the last one, beside those
+     limit, a failed or timed-out call, one of the pair's boards that did
+     not arrive) keeps the trains still due from the last one, beside those
      this answer did list, like a failed FUTÁR poll keeps its rows. */
   const keepMavRows = (fresh) => {
     const cur = shown();
