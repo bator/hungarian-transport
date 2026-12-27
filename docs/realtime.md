@@ -470,9 +470,14 @@ asked for, and the card stays on its timetable.
 look-ahead, its row cap a pattern, and the destination's calls over the
 look-ahead and five hours more (arrivals too): a departure is listed only
 when its trip calls at the destination after it, with the timetable's ride
-time (one arriving within the very minute, when another trip of its line
-rides there in a minute or two). Cancelled departures are left out, a train listed twice (a through
-coach's own trip) once. Over the row cap, the departures of a station's
+time. A trip at both stops in one timetable minute (the city feeds' times
+are whole minutes) rides to the destination when another trip of its line,
+headsign and pole does so in a minute or two; else the calls of one such
+trip are asked for, and their order is kept 12 hours for the line, headsign
+and pole. Until the planner has answered that (asked again with the next
+board, or ten minutes after a failure), those trips are left out. Cancelled
+departures are left out, a train listed twice (a through coach's own trip)
+once. Over the row cap, the departures of a station's
 poles that are not the card's stop (the card leaves them out) give way
 first. The answer is kept 30 seconds for every card asking the same.
 

@@ -51,13 +51,15 @@ def _endpoints(case: dict) -> tuple[pb.Endpoint, pb.Endpoint | None]:
 
 class Planner:
     """A fake mavplusz.hu answering one fixture case: its stop lookup to a
-    lookup (a request with e0… aliases), its board to a board. Records every
-    request body. down: every request fails with HTTP 502."""
+    lookup (a request with e0… aliases), its board to a board, its order to
+    a question of trips' calling order. Records every request body. down:
+    every request fails with HTTP 502; order_down: a calling order's does."""
 
     def __init__(self, case: dict) -> None:
         self.case = case
         self.asked: list[dict] = []
         self.down = False
+        self.order_down = False
 
     async def __call__(self, method, url, data):
         body = json.loads(data)
@@ -66,6 +68,10 @@ class Planner:
             return AiohttpClientMockResponse(method, url, status=502)
         if re.search(r"\be0[rsn]", body["query"]):
             return AiohttpClientMockResponse(method, url, json=copy.deepcopy(self.case["resolve"]))
+        if "stoptimesForDate" in body["query"]:
+            if self.order_down:
+                return AiohttpClientMockResponse(method, url, status=502)
+            return AiohttpClientMockResponse(method, url, json=copy.deepcopy(self.case["order"]))
         return AiohttpClientMockResponse(method, url, json=copy.deepcopy(self.case["board"]))
 
 
@@ -259,7 +265,8 @@ def test_a_trip_not_reaching_the_destination_is_left_out() -> None:
 def test_a_ride_to_the_next_stop_within_one_minute() -> None:
     """Whole-minute times: 12:00 -> 12:00 is a ride when the line's other
     trips from that pole arrive a minute later; with none that does, the
-    trip may have called at the destination first and is left out."""
+    trip may have called at the destination first (its calling order is
+    asked, below)."""
 
     def trip(tid: str, stop: str, headsign: str, dep: int, arr: int) -> tuple[dict, dict]:
         ref = {"gtfsId": f"pecs:{tid}", "route": {"shortName": "2"}}
@@ -280,6 +287,30 @@ def test_a_ride_to_the_next_stop_within_one_minute() -> None:
     round_trip = trip("round", "pecs:2", "Főpályaudvar", 44400, 46800)
     assert rows(there, later, back, round_trip) == [("pecs:there", 0), ("pecs:later", 1), ("pecs:round", 40)]
     assert rows(there, back) == []
+
+
+def test_the_calling_order_of_two_calls_in_one_minute() -> None:
+    def call(stop: str, at: int, station: str | None = None) -> dict:
+        parent = {"gtfsId": station} if station else None
+        return {"scheduledArrival": at, "scheduledDeparture": at, "stop": {"gtfsId": stop, "parentStation": parent}}
+
+    def order(*calls: dict) -> bool | None:
+        doc = {"data": {"t0": {"stoptimesForDate": list(calls)}}}
+        return pb.parse_order(doc, ["pecs:1"], ("pecs:9", "pecs:CS7"))[0]
+
+    assert order(call("pecs:1", 600), call("pecs:9", 600)) is True
+    assert order(call("pecs:9", 600), call("pecs:1", 600)) is False
+    # The destination asked as its station: a pole of it.
+    assert order(call("pecs:1", 600), call("pecs:7", 600, "pecs:CS7")) is True
+    # A loop line ending where it began: its last call is the one in the
+    # destination's minute, whatever its first.
+    assert order(call("pecs:1", 0), call("pecs:9", 600), call("pecs:1", 600)) is False
+    # Not two calls in one minute, no trip, a trip the planner failed on.
+    assert order(call("pecs:1", 600), call("pecs:9", 660)) is None
+    failed = {"errors": [{"message": "no", "path": ["t1"]}], "data": {"t0": None, "t1": {}}}
+    assert pb.parse_order(failed, ["pecs:1", "pecs:1"], ("pecs:9",)) == [None, None]
+    with pytest.raises(ValueError):
+        pb.parse_order({"errors": [{"message": "boom"}], "data": {}}, ["pecs:1"], ("pecs:9",))
 
 
 def test_a_cancelled_departure_and_a_duplicate_train_are_left_out() -> None:
@@ -396,6 +427,99 @@ async def test_the_row_cap_keeps_the_cards_own_poles_of_a_station(make_departure
     rows = (await _query(deps, "miskolc", limit=20))["departures"]
     assert len(rows) == 20 and all(r.get("at_origin") for r in rows)
     assert rows == own[:20]
+    deps.close()
+
+
+def _next_stop(case: dict) -> None:
+    """case (Pécs's) with six trips of line 2 to the destination and six of
+    line 2 from it, each arriving in the minute it leaves, and one of line 7
+    riding there in a minute; "order" the calls of the first trip each way."""
+    origin, dest = case["ids"]
+    one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
+    day, first = one["serviceDay"], (case["wall"] - one["serviceDay"]) // 60 * 60 + 60
+    leaves, arrives = [], []
+
+    def add(trip: str, route: str, pole: str, headsign: str, dep: int, ride: int) -> None:
+        st = copy.deepcopy(one)
+        st["trip"].update(gtfsId=trip, route={"shortName": route})
+        st.update(scheduledDeparture=dep, realtimeDeparture=dep, headsign=headsign, stop={"gtfsId": pole})
+        leaves.append(st)
+        arrives.append({"scheduledArrival": dep + ride, "serviceDay": day, "trip": {"gtfsId": trip}})
+
+    for n in range(6):
+        add(f"pecs:there{n}", "2", origin[0], "Kertváros", first + 300 * n, 0)
+        add(f"pecs:back{n}", "2", origin[1], "Főpályaudvar", first + 300 * n + 60, 0)
+    add("pecs:seven", "7", origin[0], "Uránváros", first + 120, 60)
+    data = {k: {"gtfsId": "x", "stoptimesWithoutPatterns": []} for k in case["board"]["data"]}
+    data["o0"]["stoptimesWithoutPatterns"], data["d0"]["stoptimesWithoutPatterns"] = leaves, arrives
+    case["board"] = {"data": data}
+
+    def calls(dep: int, *stops: str) -> dict:
+        return {"stoptimesForDate": [
+            {"scheduledArrival": dep, "scheduledDeparture": dep, "stop": {"gtfsId": s, "parentStation": None}}
+            for s in stops
+        ]}
+
+    case["order"] = {"data": {"t0": calls(first, origin[0], dest[0]), "t1": calls(first + 60, dest[0], origin[1])}}
+
+
+THERE = [f"pecs:there{n}" for n in range(6)]
+
+
+def _trips(answer: dict) -> list[str]:
+    assert "error" not in answer
+    return [r["trip_id"] for r in answer["departures"]]
+
+
+async def test_a_line_whose_every_trip_rides_to_the_next_stop_within_a_minute(make_departures) -> None:
+    """No trip of the line tells which of two calls in one minute is first:
+    one trip each way is asked for its calls, once for hours."""
+    deps, fake, clock = make_departures("pecs")
+    _next_stop(fake.case)
+    assert sorted(_trips(await _query(deps, "pecs"))) == ["pecs:seven", *THERE]
+    asked = len(fake.asked)
+    order = fake.asked[-1]
+    assert order["variables"]["t0"] == "pecs:there0" and order["variables"]["t1"] == "pecs:back0"
+    assert "t2" not in order["variables"] and "there0" not in order["query"]
+    # The next boards ask no order again.
+    for _ in range(3):
+        clock.now += pb.BOARD_TTL + 1
+        rows = (await _query(deps, "pecs"))["departures"]
+        assert [r["travel"] for r in rows if r["trip_id"] in THERE] == [0] * 6
+        assert [r["dep"] for r in rows] == sorted(r["dep"] for r in rows)
+    assert len(fake.asked) == asked + 3
+    clock.now += pb.RESOLVE_TTL
+    # An answer known before holds while the planner does not tell again.
+    fake.order_down = True
+    assert sorted(_trips(await _query(deps, "pecs"))) == ["pecs:seven", *THERE]
+    deps.close()
+
+
+async def test_a_calling_order_without_an_answer_leaves_the_rest_of_the_board(make_departures) -> None:
+    deps, fake, clock = make_departures("pecs")
+    _next_stop(fake.case)
+    fake.order_down = True
+    assert _trips(await _query(deps, "pecs")) == ["pecs:seven"]
+    asked = len(fake.asked)
+    # No backoff for the boards, and no order asked again before its time.
+    fake.order_down = False
+    clock.now += pb.BOARD_TTL + 1
+    assert _trips(await _query(deps, "pecs")) == ["pecs:seven"]
+    assert len(fake.asked) == asked + 1
+    clock.now += pb.REQUEST_FAIL_TTL
+    assert sorted(_trips(await _query(deps, "pecs"))) == ["pecs:seven", *THERE]
+    deps.close()
+
+
+async def test_a_calling_order_over_the_boards_share_is_asked_with_the_next_board(make_departures) -> None:
+    clock = FakeClock(stopped=True)
+    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.1, board_burst=2)
+    deps, fake, _clock = make_departures("pecs", clock=clock, limiter=limiter)
+    _next_stop(fake.case)
+    assert _trips(await _query(deps, "pecs")) == ["pecs:seven"]
+    assert len(fake.asked) == 2
+    clock.now += pb.BOARD_TTL + 1
+    assert sorted(_trips(await _query(deps, "pecs"))) == ["pecs:seven", *THERE]
     deps.close()
 
 

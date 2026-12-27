@@ -48,7 +48,8 @@ const trainLinesStored = () => {
 const trainKey = (n) => String(n || '').trim().replace(/^0+/, '');
 
 /* The integration waits PLANNER_TIMEOUT for each of its requests (a stop
-   lookup, then the board): the card a little longer. */
+   lookup, then the board) and ORDER_TIMEOUT for the calling order it may
+   ask after them: the card a little longer. */
 const PLANNER_CALL_TIMEOUT_MS = 20000;
 /* One answer per request for every card asking the same within this long
    (the integration keeps its own for 30 s). */
