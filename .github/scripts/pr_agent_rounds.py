@@ -16,6 +16,11 @@ With `--status` it instead writes a short status comment on the pull request
 after the review, updated in place (Bator, 2026-12-21: "no feedback, I can't
 tell what was fixed"): which commit was reviewed, which round, which findings
 are open and which were fixed, and whether another automatic round follows.
+
+With `--head`, run right before the review, it writes the pull request's head
+commit as `sha=` to $GITHUB_OUTPUT. The workflow hands it to `--status` as
+HEAD_BEFORE: a clean first review leaves no hidden state, so nothing else says
+which commit was reviewed once another push has landed.
 """
 
 import json
@@ -92,7 +97,9 @@ def title(finding: dict) -> str:
     return m.group(1).strip() if m else "Finding"
 
 
-def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
+def status_text(bodies: list[str], repo: str, sha: str, head: str) -> str | None:
+    """The status comment, None without a review: sha is the reviewed commit,
+    head the pull request's head now."""
     review, rounds, findings = review_state(bodies)
     if review is None:
         return None
@@ -128,6 +135,8 @@ def status_text(bodies: list[str], repo: str, sha: str) -> str | None:
         lines.append(f"- {label}: {title(f)}" + (f" ({where})" if where else ""))
     if findings:
         lines.append("")
+    if head != sha:
+        lines += [f"`{head[:7]}` was pushed since then: this review does not cover it.", ""]
     if not blocking and not unknown:
         lines.append("Automatic reviews stop here. Comment `/review` to run one again.")
     elif rounds >= MAX_ROUNDS:
@@ -143,6 +152,20 @@ def reviewed_sha(bodies: list[str]) -> str | None:
     return m.group(1) if m else None
 
 
+def head_sha(repo: str, pr: int, token: str) -> str:
+    return api(token, f"repos/{repo}/pulls/{pr}")["head"]["sha"]
+
+
+def head() -> None:
+    try:
+        sha = head_sha(os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["GITHUB_TOKEN"])
+    except Exception as err:  # noqa: BLE001 - only the status comment needs it, the review runs
+        print(f"::warning::PR-Agent: the head commit could not be read ({err.__class__.__name__})")
+        return
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        out.write(f"sha={sha}\n")
+
+
 def status() -> None:
     try:
         repo = os.environ["GITHUB_REPOSITORY"]
@@ -150,10 +173,14 @@ def status() -> None:
         token = os.environ["GITHUB_TOKEN"]
         own = [c for c in comments(repo, pr, token) if c["user"]["login"] == BOT]
         bodies = [c.get("body") or "" for c in own]
-        # The reviewed commit comes from PR-Agent's hidden state: if a push
-        # landed during the review, the PR head is a commit nobody reviewed.
-        sha = reviewed_sha(bodies) or api(token, f"repos/{repo}/pulls/{pr}")["head"]["sha"]
-        text = status_text(bodies, repo, sha)
+        # The reviewed commit comes from PR-Agent's hidden state, or is the
+        # head read before the review: if a push landed during the review,
+        # the PR head is a commit nobody reviewed.
+        sha = reviewed_sha(bodies) or os.environ.get("HEAD_BEFORE")
+        if not sha:
+            print("::warning::PR-Agent status: the reviewed commit is unknown, no status comment")
+            return
+        text = status_text(bodies, repo, sha, head_sha(repo, pr, token))
         if text is None:
             print("::notice::PR-Agent status: no review yet")
             return
@@ -182,5 +209,7 @@ def main() -> None:
 if __name__ == "__main__":
     if "--status" in sys.argv[1:]:
         status()
+    elif "--head" in sys.argv[1:]:
+        head()
     else:
         main()

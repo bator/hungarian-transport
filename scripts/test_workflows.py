@@ -2,13 +2,18 @@
 """What the workflows must cover, read from their text: every scripts test
 runs in CI and in the release, the MÁV index check runs for a change to any
 file its build imports, assembles the daily Pages site offline and keeps its
-artifacts when it fails, and the shell
+artifacts when it fails, PR-Agent is installed from a hashed package list and
+its status comment names the commit that was reviewed, and the shell
 and workflow linters run pinned and checksummed. No network."""
 from __future__ import annotations
 
 import ast
+import importlib.util
+import os
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -97,6 +102,114 @@ check("a code release builds every city feed afresh against the previous release
       and "python3 scripts/build_city_index.py" in build_step
       and "unzip -o -j baseline/hungarian-transport-frontend.zip volan-index.json.gz city-index.json.gz -d ."
       in baseline_step, build_step)
+
+# PR-Agent's status comment (.github/scripts/pr_agent_rounds.py, as the
+# workflow runs it) against a stub GitHub API: commit A was reviewed, B is
+# pushed while the review runs.
+pr_agent = (WF / "pr-agent.yml").read_text(encoding="utf-8")
+_spec = importlib.util.spec_from_file_location("pr_agent_rounds", ROOT / ".github" / "scripts" / "pr_agent_rounds.py")
+rounds = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rounds)
+A, B = "a" * 40, "b" * 40
+# A clean first review: PR-Agent 0.51 adds no hidden state to it.
+CLEAN = "<!-- pr-agent:review:full -->\n<strong>No major issues detected</strong>"
+FOUND = ('<!-- pr-agent:review:full -->\n<!-- pr-agent-review-state:v1\n{"findings":[{"body":"**Bug**\\n\\ntext",'
+         '"state":"ACTIVE"}],"last_run":{"complete":true,"head_sha":"' + A + '"}}\n-->')
+
+
+def pr_agent_status(review: str | None, head_at_start: str | None, head_now: str) -> str | None:
+    """The status comment --status posts after `--head` ran at
+    head_at_start (None: that call failed); None when it posts none."""
+    posted: list[str] = []
+    heads = [head_at_start, head_now]
+
+    def api(token: str, url: str, data: dict | None = None, method: str = "GET"):
+        if data is not None:
+            posted.append(data["body"])
+            return {}
+        if "/comments?" in url:
+            return [{"user": {"login": rounds.BOT}, "body": review, "url": "x"}] if review and url.endswith("&page=1") else []
+        head = heads.pop(0)
+        if head is None:
+            raise OSError("HTTP 502")
+        return {"head": {"sha": head}}
+
+    saved, rounds.api = dict(os.environ), api
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "output"
+            out.touch()
+            os.environ.update(GITHUB_REPOSITORY="o/r", PR_NUMBER="1", GITHUB_TOKEN="x", GITHUB_OUTPUT=str(out))
+            rounds.head()
+            os.environ["HEAD_BEFORE"] = out.read_text().strip().removeprefix("sha=")
+            rounds.status()
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    return posted[0] if posted else None
+
+
+status = pr_agent_status(CLEAN, A, B) or ""
+check("PR-Agent status after a clean first review: the commit reviewed, not the one pushed meanwhile",
+      "reviewed `aaaaaaa` (round 1 of 3). No issues found" in status
+      and "`bbbbbbb` was pushed since then: this review does not cover it." in status, status)
+status = pr_agent_status(FOUND, B, B) or ""
+check("PR-Agent status: the commit in PR-Agent's own state goes first",
+      "reviewed `aaaaaaa`" in status and "`bbbbbbb` was pushed since then" in status, status)
+status = pr_agent_status(CLEAN, A, A) or ""
+check("PR-Agent status without a push meanwhile says nothing of another commit",
+      "reviewed `aaaaaaa`" in status and "pushed since" not in status, status)
+check("PR-Agent status: none when the reviewed commit is unknown, none before a review",
+      pr_agent_status(CLEAN, None, B) is None and pr_agent_status(None, A, A) is None)
+head_step = step(pr_agent, "- name: Head before the review")
+check("pr-agent.yml reads the head right before the review and hands it to the status comment",
+      "id: head" in head_step and "pr_agent_rounds.py --head" in head_step
+      and pr_agent.index("- name: Head before the review") < pr_agent.index("- name: Run PR-Agent")
+      and "HEAD_BEFORE: ${{ steps.head.outputs.sha || github.event.pull_request.head.sha }}"
+      in step(pr_agent, "- name: Status comment"), head_step)
+
+# What runs with the Anthropic key and a PR-write token: nothing resolved
+# afresh on the day of the run.
+agent_req = ROOT / ".github" / "scripts" / "pr_agent_requirements.txt"
+agent_pins = [ln.strip() for ln in (agent_req.read_text(encoding="utf-8") if agent_req.is_file() else "")
+              .replace("\\\n", " ").splitlines() if ln.strip() and not ln.startswith("#")]
+loose = [p[:80] for p in agent_pins
+         if not re.fullmatch(r"[a-z0-9._-]+==[^\s;]+(\s+;[^#]*?)?(\s+--hash=sha256:[0-9a-f]{64})+", p)]
+check("PR-Agent's package list pins every package by version and sha256",
+      any(p.startswith("pr-agent==") for p in agent_pins) and len(agent_pins) > 1 and not loose, repr(loose))
+install = step(pr_agent, "- name: Install PR-Agent")
+check("pr-agent.yml installs PR-Agent only from that list (hashes required, wheels only), checked out before it,"
+      " with a pinned uv",
+      re.search(r"uv pip install .*\\\n\s+--require-hashes --only-binary :all: -r \.github/scripts/pr_agent_requirements\.txt$",
+                install, re.M) is not None
+      and pr_agent.count("pip install") == 1
+      and "sparse-checkout: .github/scripts" in pr_agent[:pr_agent.index("- name: Install PR-Agent")]
+      and re.search(r'^\s+version: "\d+\.\d+\.\d+"\n\s+checksum: [0-9a-f]{64}$',
+                    step(pr_agent, "astral-sh/setup-uv@"), re.M) is not None, install)
+
+key_step = step(pr_agent, "- name: Anthropic key present")
+
+
+def key_notice(key: str, fork_line_comment: str) -> tuple[str, str]:
+    """What the key step prints, and its present output."""
+    script = "\n".join(ln[10:] for ln in key_step.split("run: |\n", 1)[1].splitlines())
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "output"
+        out.touch()
+        proc = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, timeout=60, check=True, env={
+            "PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), "ANTHROPIC_KEY": key, "FORK_LINE_COMMENT": fork_line_comment})
+        return proc.stdout, out.read_text().strip()
+
+
+fork_said, fork_present = key_notice("", "true")
+none_said, none_present = key_notice("", "false")
+check("PR-Agent asked in a line comment of a fork's pull request (no secrets there) points to a normal comment,"
+      " and blames a missing secret only when that is the reason",
+      "normal comment" in fork_said and "No ANTHROPIC_KEY" not in fork_said and fork_present == "present=false"
+      and "No ANTHROPIC_KEY repository secret" in none_said and none_present == "present=false"
+      and key_notice("k", "false") == ("", "present=true")
+      and "FORK_LINE_COMMENT: ${{ github.event_name == 'pull_request_review_comment' &&"
+      " github.event.pull_request.head.repo.full_name != github.repository }}" in key_step, fork_said + none_said)
 
 integration = validate.split("\n  integration:\n", 1)[1].split("\n  integration-oldest:\n", 1)[0] \
     if "\n  integration:\n" in validate else ""
