@@ -28,7 +28,9 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     return !x || x === '4477aa';
   };
   const timeOf = (row) => `${String(row.label || '').toUpperCase()}|${Math.round(Number(row.sched || row.dep || 0) / 60)}`;
-  const overlay = (prev, row) => {
+  /* byMinute: the pair shares a minute, not a train number. A number the
+     host takes then may be another train's (cancelledOther). */
+  const overlay = (prev, row, byMinute) => {
     if (!prev || !row) return;
     const prevNum = String(prev.trainNumber || '').trim();
     const prevNumFromId = !!prevNum && BkkLib.rowSource(prev) === 'futar'
@@ -77,6 +79,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
        may carry a digit too many (BKK_8624_67 is IC 862). */
     if (row.trainNumber && (!prevNum || (rowElvira && prevNumFromId))) {
       prev.trainNumber = String(row.trainNumber);
+      if (byMinute && !prevNum) prev.numberByMinute = true;
     }
     if (prev.travel == null && row.travel != null) prev.travel = row.travel;
     if (row.wheelchair) prev.wheelchair = true;
@@ -98,8 +101,9 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     if (rows.indexOf(index) < 0) rows.push(index);
     map.set(key, rows);
   };
-  const findNumberMatch = (number, minute, map = byNum) => {
-    const rows = map.get(numberKey(number)) || [];
+  const findNumberMatch = (number, row, map = byNum) => {
+    const minute = minuteOf(row);
+    const rows = (map.get(numberKey(number)) || []).filter((index) => !cancelledOther(out[index], row));
     if (!minute || !rows.length) return -1;
     let best = -1;
     let distance = trainNumberMatchWindowMin + 1;
@@ -167,6 +171,12 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     && !!railKindOf(p) && railKindOf(p) === railKindOf(row)
     && !!terminusOf(p) && BkkLib.nameEq(terminusOf(p), terminusOf(row))
     && !otherTrain(p, row);
+  /* A train that does not run is no reason to strike out one that may be
+     another: a host without a number of its own (an ad-hoc FUTÁR trip) is
+     that train only when it goes to the same terminus. */
+  const cancelledOther = (p, row) => !!row.canceled
+    && !(numbersOf(p).length && numbersOf(row).length && !p.numberByMinute)
+    && !(terminusOf(p) && BkkLib.nameEq(terminusOf(p), terminusOf(row)));
   /* Two trips of one line can leave in the same minute: byTime keeps
      every row under its label and minute, and a row pairs with the one
      of its own trip id, else one not paired yet, else any it may be. A
@@ -191,24 +201,25 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     if (!row || !departureStillDue(row.dep || row.sched)) return;
     const n = BkkLib.rowTrainNumber(row);
     const min = minuteOf(row);
-    let numberMatch = n ? findNumberMatch(n, min) : -1;
-    if (numberMatch < 0 && n && ownNumber(row)) numberMatch = findNumberMatch(n, min, byLoose);
+    let numberMatch = n ? findNumberMatch(n, row) : -1;
+    if (numberMatch < 0 && n && ownNumber(row)) numberMatch = findNumberMatch(n, row, byLoose);
     if (numberMatch >= 0) {
       overlay(out[numberMatch], row);
       return;
     }
     if (BkkLib.numberedRailBadge(row) && min) {
-      const host = out.findIndex((p) => brandedHost(p) && minuteOf(p) === min && !otherTrain(p, row));
+      const host = out.findIndex((p) => brandedHost(p) && minuteOf(p) === min
+        && !otherTrain(p, row) && !cancelledOther(p, row));
       if (host >= 0) {
-        overlay(out[host], row);
+        overlay(out[host], row, true);
         registerNumber(n, host);
         return;
       }
     } else if (brandedHost(row) && min) {
       const numbered = out.findIndex((p) => BkkLib.numberedRailBadge(p) && minuteOf(p) === min
-        && !otherTrain(p, row));
+        && !otherTrain(p, row) && !cancelledOther(p, row));
       if (numbered >= 0) {
-        overlay(out[numbered], row);
+        overlay(out[numbered], row, true);
         registerNumber(n, numbered);
         return;
       }
