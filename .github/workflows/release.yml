@@ -189,10 +189,28 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           }
 
-          latest=$(head -n 1 <<< "$releases" | cut -f1)
+          # The release whose indexes the ones of tag $1 replace. For an -rc
+          # the last published one, for a stable or -rev release the last
+          # that is no -rc: a feed an rc lost (a loss allowed for that one
+          # run) would otherwise be carried into the stable unseen, the
+          # baseline being all the build compares with. A -rev counts too:
+          # the next stable takes it as its own baseline.
+          baseline_for() {
+            local latest baseline
+            latest=$(head -n 1 <<< "$releases" | cut -f1)
+            baseline="$latest"
+            if [[ "$1" != *-rc.* ]]; then
+              baseline=$(awk -F'\t' '$1 !~ /-rc\./ { print $1; exit }' <<< "$releases")
+            fi
+            if [ "$baseline" != "$latest" ]; then
+              echo "${1}: baseline ${baseline:-none}, not the pre-release ${latest}" >&2
+            fi
+            echo "$baseline"
+          }
 
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            emit "${GITHUB_REF_NAME}" true "" "$latest"
+            baseline=$(baseline_for "${GITHUB_REF_NAME}")
+            emit "${GITHUB_REF_NAME}" true "" "$baseline"
             exit 0
           fi
 
@@ -258,16 +276,7 @@ jobs:
             echo "::error title=Release notes of another version::The first line of docs/releases/${tag#v}.md does not name ${tag#v}. This run resolved ${tag}; fix the notes and dispatch again."
             exit 1
           fi
-          # A stable release's indexes replace a stable or -rev one, never
-          # an -rc's: a feed an rc lost (a loss allowed for that one run)
-          # would otherwise be carried into the stable unseen, the rc being
-          # all the build compares with.
-          baseline="$latest"
-          if [ "$bump" != "rev" ] && [ "$bump" != "rc" ] && [[ "$latest" == *-rc.* ]]; then
-            baseline=$(awk -F'\t' '$1 !~ /-rc\./ { print $1; exit }' <<< "$releases")
-            baseline="${baseline:-$stable}"
-            echo "Stable ${tag}: baseline ${baseline}, not the pre-release ${latest}"
-          fi
+          baseline=$(baseline_for "$tag")
           emit "$tag" true "" "$baseline"
 
   test:

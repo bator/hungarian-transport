@@ -227,6 +227,23 @@ check("rc dispatch: its baseline is the last release, the rc before it", code ==
 code, o, log = run(last_rc, bump="minor")
 check("minor dispatch after an rc: the baseline is the last release that is no rc", code == 0
       and o.get("tag") == "v1.10.0" and o.get("baseline") == "v1.9.15", f"{code} {o} {log}")
+# The same rule on the other ways to a stable: its tag pushed, and an -rev
+# published between the rc and the stable (which takes that -rev's indexes).
+code, o, log = run(last_rc, event="push", ref_type="tag", ref_name="v1.10.0")
+check("stable tag pushed after an rc: the baseline is the last release that is no rc", code == 0
+      and o.get("tag") == "v1.10.0" and o.get("baseline") == "v1.9.15", f"{code} {o} {log}")
+code, o, log = run(last_rc, event="push", ref_type="tag", ref_name="v1.10.0-rc.3")
+check("rc tag pushed after an rc: its baseline is the rc before it", code == 0
+      and o.get("baseline") == "v1.10.0-rc.2", f"{code} {o} {log}")
+code, o, log = run(last_rc, bump="rev")
+check("rev dispatch after an rc: the baseline is the last release that is no rc", code == 0
+      and o.get("tag") == "v1.9.17-rev.1" and o.get("baseline") == "v1.9.15", f"{code} {o} {log}")
+code, o, log = run([rel("v1.9.17-rev.1", "2026-10-28T10:00:00Z")] + last_rc, bump="minor")
+check("minor dispatch after an rc and an -rev: the baseline is the -rev", code == 0
+      and o.get("tag") == "v1.10.0" and o.get("baseline") == "v1.9.17-rev.1", f"{code} {o} {log}")
+code, o, log = run([rel("v1.10.0-rc.1", T)], event="push", ref_type="tag", ref_name="v1.10.0")
+check("stable tag pushed with only an rc published: no baseline", code == 0 and o.get("tag") == "v1.10.0"
+      and o.get("baseline") == "", f"{code} {o} {log}")
 code, o, log = run(tie, bump="rc")
 check("rc dispatch without notes for its version fails early", code != 0 and "No release notes" in log
       and not o.get("tag"), f"{code} {o} {log}")
