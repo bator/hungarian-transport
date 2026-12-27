@@ -1556,11 +1556,14 @@ class RealtimeHub:
             return []
         # A slow or hanging alerts feed does not hold up the trips' answer
         # (the planner's, often ready at once): it is waited for ALERTS_WAIT
-        # at most, the fetch left running so the next answer has it.
+        # at most, the fetch left running so the next answer has it. A source
+        # with this feed alone (Mór) has no such answer: it waits for the
+        # fetch, which has its own timeout.
         fetch = asyncio.ensure_future(self._feed(src.alerts, src.prefix, ALERTS_INTERVAL, src.alert_agency))
         fetch.add_done_callback(_consume)
+        wait = ALERTS_WAIT if src.trip_updates or src.vehicle_positions else None
         try:
-            feed = await asyncio.wait_for(asyncio.shield(fetch), ALERTS_WAIT)
+            feed = await asyncio.wait_for(asyncio.shield(fetch), wait)
         except TimeoutError:
             return None
         if not src.alerts_on_change:

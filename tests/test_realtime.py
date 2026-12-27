@@ -1654,6 +1654,17 @@ async def test_mor_without_an_alert_is_no_outage(hass, aioclient_mock, freezer) 
 
 
 @pytest.mark.alerts_feeds
+async def test_a_slow_alerts_feed_is_waited_for_when_it_is_all_there_is(hass, aioclient_mock, freezer, monkeypatch) -> None:
+    """The short wait spares the trips' answer; Mór has none to spare."""
+    freezer.move_to(FROZEN)
+    await _setup(hass)
+    monkeypatch.setattr(realtime, "ALERTS_WAIT", 0)
+    aioclient_mock.get(MOR_ALERTS, content=_mor_pb(("network", _ld(1, "mhj")), stamp=1))
+    resp = await _call(hass, MOR_REQ)
+    assert [a["id"] for a in resp["trips"]["a"]["alerts"]] == ["network"] and "error" not in resp
+
+
+@pytest.mark.alerts_feeds
 async def test_mors_failed_alerts_feed_is_an_outage(hass, aioclient_mock, freezer) -> None:
     freezer.move_to(FROZEN)
     await _setup(hass)
