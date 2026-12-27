@@ -305,14 +305,18 @@ register({
     if (text) out.name = text;
     return out;
   },
-  _plannerDestCache: new Map(),
+  /* index -> (operator and destination -> stops): by the index itself, as
+     one loaded again from the same URL may number its stops otherwise. */
+  _plannerDestCache: new WeakMap(),
   /* The index stops that are the card's destination, null when more than
      the service takes (a town) or none. */
   _plannerDestStops(idx, dest, opIx) {
-    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest, opIx);
     if (!destKey && !destFold) return null;
-    const key = [idx.url || '', opIx == null ? '' : opIx, destKey || '', destFold, dest.lat || '', dest.lon || ''].join('|');
-    if (BkkLib._plannerDestCache.has(key)) return BkkLib._plannerDestCache.get(key);
+    const key = [opIx == null ? '' : opIx, destKey || '', destFold, destOpts.whole || '', destOpts.lat || '', destOpts.lon || ''].join('|');
+    let cache = BkkLib._plannerDestCache.get(idx);
+    if (!cache) BkkLib._plannerDestCache.set(idx, cache = new Map());
+    if (cache.has(key)) return cache.get(key);
     const out = [];
     let over = false;
     for (let i = 0; i < idx.stops.length && !over; i++) {
@@ -323,10 +327,8 @@ register({
       over = out.length > PLANNER_MAX_STOPS;
     }
     const hit = over || !out.length ? null : out;
-    BkkLib._plannerDestCache.set(key, hit);
-    while (BkkLib._plannerDestCache.size > 64) {
-      BkkLib._plannerDestCache.delete(BkkLib._plannerDestCache.keys().next().value);
-    }
+    cache.set(key, hit);
+    while (cache.size > 64) cache.delete(cache.keys().next().value);
     return hit;
   },
   /* The planner_board request of a Volán (opIx null) or city card, or null
@@ -431,8 +433,11 @@ register({
     return out;
   },
   /* An index's stops of the destination's very name (its key or folded
-     name), an operator's only for a city card (opIx). */
+     name), an operator's only for a city card (opIx); a destination picked
+     as one of them is that stop and its poles. */
   _stopsNamed(idx, dest, opIx) {
+    const picked = BkkLib._pickedDestStop(idx, dest, opIx) && BkkLib._plannerDestStops(idx, dest, opIx);
+    if (picked) return picked;
     const key = dest && dest.key ? String(dest.key) : '';
     const fold = BkkLib.fold((dest && (dest.name || dest.key)) || '');
     if (!idx || (!key && !fold)) return [];

@@ -1,3 +1,4 @@
+import { SAME_SPOT_M } from '../config.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
 
@@ -112,6 +113,11 @@ register({
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
+  },
+  /* A stop name folded whole: fold() drops a closing "vasútállomás", which
+     leaves the town ("Csorna, vasútállomás" → "csorna"). */
+  wholeFold(name) {
+    return BkkLib.foldNormed(String(name || '').normalize('NFC').toLowerCase());
   },
   foldTokens(s) {
     const stop = /^(a|az|es|palyaudvar|vasutallomas|allomas|pu|megallo|ter|utca|ut|varos|budapest)$/;
@@ -269,6 +275,13 @@ register({
     if (/^hu-/i.test(s)) return 'hu';
     return 'other';
   },
+  /* The timetable index a stop id is from: the Volán one, a city feed's
+     operator, '' for any other. */
+  indexFeed(id) {
+    const s = String(id || '');
+    if (/^(?:volan_|hkir_)/i.test(s)) return 'volan';
+    return BkkLib.stopIdFamily({ id: s }) === 'city' ? s.slice(0, s.indexOf(':')) : '';
+  },
   stopsTooFar(a, b, maxM) {
     const pa = BkkLib.finiteLatLon(a && a.lat, a && a.lon);
     const pb = BkkLib.finiteLatLon(b && b.lat, b && b.lon);
@@ -413,7 +426,8 @@ register({
      merged, but the town stays part of the place (116 towns have an
      "autóbusz-állomás"): rows of two known towns, two cross streets, or
      more than a kilometre apart stay apart, and a row never takes another
-     row's town. `key` is the reachable-list key when there is one, so it
+     row's town. So do two stops a timetable names apart, unless they stand
+     at one spot: the board takes the picked one only (volanDestHit). `key` is the reachable-list key when there is one, so it
      finds that destination's routes; `routeKeys` holds every merged
      source's key. */
   destHitsForQuery(dests, q, extras) {
@@ -428,8 +442,11 @@ register({
       if (id && /^geo:/i.test(id) && String(d.kind || '') === 'address') place = place + '|' + id;
       const town = BkkLib.stopTownKey(d);
       const qual = BkkLib.stopQualifier(d);
+      const feed = BkkLib.indexFeed(id);
       const fits = (r) => !(r.town && town && r.town !== town)
         && !(r.qual && qual && r.qual !== qual)
+        && !(feed && feed === BkkLib.indexFeed(r.id) && BkkLib.wholeFold(r.name) !== BkkLib.wholeFold(d.name)
+          && BkkLib.stopsTooFar(r, d, SAME_SPOT_M))
         && !BkkLib.stopsTooFar(r, d, 1000);
       const rows = seen.get(place) || [];
       const gap = (r) => {

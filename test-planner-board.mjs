@@ -75,7 +75,6 @@ async function withIndex(idx, fn) {
   globalThis.fetch = async () => new Response(body, { status: 200 });
   BkkLib._idx.clear();
   BkkLib._plannerReset();
-  BkkLib._plannerDestCache.clear();
   try {
     return await fn(BkkLib.indexResolver({ cityIndex: 'https://own.invalid/szfv-city.json.gz' }));
   } finally {
@@ -218,6 +217,116 @@ test('a destination of a whole town is not asked for: the card stays on its time
     assert.deepEqual(Object.keys(ok).sort(), ['feed', 'limit', 'minutes_after', 'origin', 'routes']);
     assert.deepEqual(ok.routes, ['44']);
   });
+});
+
+/* An index of named stops ([id, name, lat, lon]) and trips ([line, stop
+   numbers, first departure in minutes from now, trip id], five minutes a
+   hop), of a city operator, or the Volán one without. */
+function smallIndex(stops, trips, op) {
+  const day = BkkLib.volanDay(0);
+  const at = Math.min(day.mins, 1300);
+  const deg = (v) => Math.round(v * 1e5);
+  return {
+    day,
+    ts: (min) => day.base + (at + min) * 60,
+    idx: {
+      v: 29, feed: 'test', sh: {}, o: op ? [[op, op]] : [],
+      s: stops.map(([id, name]) => [id, name, BkkLib.stopNum(id)].concat(op ? [0] : [])),
+      g: stops.flatMap(([, , lat, lon]) => [deg(lat), deg(lon)]),
+      c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+      t: trips.map(([line, ps, min, trip]) => [0, line, ps, ps.map((_p, k) => at + min + 5 * k), 3, -1, trip]),
+    },
+  };
+}
+const readIndex = (idx) => withIndex(idx, (ix) => ix.city());
+const picked = (st) => ({ key: st.key, name: st.name, id: st.id, lat: st.lat, lon: st.lon });
+
+const CSORNA = [
+  ['hkir_100001', 'Győr, autóbusz-állomás', 47.6833, 17.6351],
+  ['hkir_100002', 'Csorna, kórház', 47.6105, 17.2502],
+  ['hkir_100003', 'Csorna, vasútállomás', 47.6186, 17.2468],
+  ['hkir_100004', 'Budapest, Csorna utca', 47.5301, 19.0702],
+];
+
+test('a Volán card’s station picked as a stop is that stop, on the timetable and in the planner request; a town by name stays a town', async () => {
+  const idx = await readIndex(smallIndex(CSORNA, [
+    ['5905', [0, 1], 20, 'hkir_a'],
+    ['5906', [0, 1, 2], 30, 'hkir_b'],
+    ['1050', [0, 3], 40, 'hkir_c'],
+  ]).idx);
+  const board = (dest) => BkkLib.gtfsDepartures(idx, 'hkir_100001', dest, 'Győr, autóbusz-állomás', null,
+    '#F9AB13', '#000000', 'coach', 'COACH', 120).map((r) => [r.label, r.travel]);
+  const asked = (dest) => BkkLib.plannerGtfsRequest(idx, 'hkir_100001', '', null, dest, 60).dest.stops;
+  const station = picked(idx.stops[2]);
+  assert.deepEqual(board(station), [['5906', 10]]);
+  assert.deepEqual(asked(station), ['hkir_100003']);
+  /* The same stop's id as Transitous, a town network's feed and an older
+     card write it; a card without coordinates too. */
+  ['hu-volan-helykozi_hkir:hkir_100003_1', 'volan-csorna:hkir_100003_2', 'volan_100003'].forEach((id) => {
+    assert.deepEqual(board({ key: station.key, name: station.name, id }), [['5906', 10]], id);
+  });
+  /* The town by its name, with no id, with one that is no stop of the
+     index, or with the station's (one row of the search). */
+  [undefined, 'BKK_005501234', 'hkir_100003'].forEach((id) => {
+    const dest = { key: 'csorna', name: 'Csorna', id };
+    assert.deepEqual(board(dest), [['5905', 5], ['5906', 5], ['1050', 5]]);
+    assert.deepEqual(asked(dest), ['hkir_100002', 'hkir_100003', 'hkir_100004']);
+  });
+});
+
+test('a city card asks the planner for the picked stop, not for every stop of its village', async () => {
+  const { idx: raw, day, ts } = smallIndex([
+    ['kaposvar:1', 'Kaposfüredi utca 244.', 46.3950, 17.7800],
+    ['kaposvar:2', 'Kaposfüred, központ', 46.4110, 17.7800],
+    ['kaposvar:3', 'Kaposfüred, vasútállomás', 46.4110, 17.7990],
+  ], [['23', [0, 1], 10, 'k1'], ['70', [0, 1, 2], 20, 'k2']], 'kaposvar');
+  await withIndex(raw, async (ix) => {
+    const { hass, calls } = plannerHass(() => ({
+      feed: 'kaposvar',
+      departures: [
+        { trip_id: 'kaposvar:k2', date: day.ymd, route: '70', route_type: 3, headsign: 'Kaposfüred', sched: ts(20), dep: ts(20), travel: 10 },
+        /* A trip the index lacks, of a line that never gets to the station. */
+        { trip_id: 'kaposvar:k9', date: day.ymd, route: '23', route_type: 3, headsign: 'Kaposfüred', sched: ts(40), dep: ts(40), travel: 5 },
+      ],
+    }));
+    const dest = picked((await ix.city()).stops[2]);
+    const rows = await BkkLib.departures(ix, '', 'kaposvar:1', [], dest, {
+      mode: 'helyi', city: 'kaposvar', originName: 'Kaposfüredi utca 244.', minutesAfter: 90, hass, deferGps: true,
+    });
+    assert.deepEqual(calls[0].service_data.dest.stops, ['kaposvar:3']);
+    assert.deepEqual(rows.map((r) => [r.label, r.source]), [['70', 'mavplusz']]);
+  });
+});
+
+test('a picked stop is not its namesake at another cross street, but is its pole at the same spot', async () => {
+  const op = 'volan-bekescsaba';
+  const idx = await readIndex(smallIndex([
+    [op + ':hkir_200001', 'Békéscsaba, autóbusz-állomás', 46.6720, 21.0880],
+    [op + ':hkir_200002', 'Békéscsaba, Rózsa utca (Veres Péter utca)', 46.6800, 21.1000],
+    [op + ':hkir_200003', 'Békéscsaba, Rózsa utca (Kolozsvári utca)', 46.6876, 21.1000],
+    [op + ':hkir_200004', 'Békéscsaba, Rózsa utca', 46.6804, 21.1000],
+  ], [['74A', [0, 2], 10, 'b1'], ['7', [0, 1], 20, 'b2'], ['8', [0, 3], 30, 'b3']], op).idx);
+  const board = (dest) => BkkLib.gtfsDepartures(idx, op + ':hkir_200001', dest, '', 0, '', '', 'bus', 'BUS', 120).map((r) => r.label);
+  const asked = (dest) => BkkLib._plannerDestStops(idx, dest, 0);
+  const veres = picked(idx.stops[1]);
+  assert.deepEqual(board(veres), ['7', '8']);
+  assert.deepEqual(asked(veres), [1, 3]);
+  assert.deepEqual(board(picked(idx.stops[2])), ['74A']);
+  /* Saved by its name only, the bracket does not tell. */
+  const named = { key: veres.key, name: veres.name };
+  assert.deepEqual(board(named), ['74A', '7', '8']);
+  assert.deepEqual(asked(named), [1, 2, 3]);
+});
+
+test('the destination’s stops are found again in an index loaded again from the same URL', async () => {
+  const stops = [['pecs:10001', 'Alfa sor', 46.07, 18.21], ['pecs:10002', 'Béta sor', 46.08, 18.22]];
+  const before = await readIndex(smallIndex(stops, [], 'pecs').idx);
+  const after = await readIndex(smallIndex([['pecs:10003', 'Alma köz', 46.06, 18.2]].concat(stops), [], 'pecs').idx);
+  assert.equal(before.url, after.url);
+  const asked = (idx) => BkkLib.plannerGtfsRequest(idx, 'pecs:10001', '', 0, { key: 'béta sor', name: 'Béta sor' }, 60).dest.stops;
+  assert.deepEqual(asked(before), ['pecs:10002']);
+  assert.deepEqual(asked(after), ['pecs:10002']);
+  assert.deepEqual(asked(before), ['pecs:10002']);
 });
 
 test('the planner’s train text: kind, name and number', () => {

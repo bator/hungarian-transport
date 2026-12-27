@@ -183,6 +183,12 @@ export function refreshSeconds(value) {
   return Math.min(3600, Math.max(MIN_REFRESH_S, Math.round(n)));
 }
 
+/* Two stops of one place that a feed names by their own cross streets
+   ("Honvéd tér" and "Honvéd tér (Tisza Lajos körút)", 44 m apart) are poles
+   of one stop within this many metres. Farther off the bracket is what
+   tells two stops apart (Békéscsaba's two "Rózsa utca", 843 m). */
+export const SAME_SPOT_M = 150;
+
 export function maxDepartureRows(horizon) {
   const h = clampMinutesAfter(horizon);
   const cap = h >= 480 ? 80 : 40;

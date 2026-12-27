@@ -5512,6 +5512,14 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
   check('Szeged’s cross streets keep two "Londoni körút" stops apart, the bare name joins the pole beside it',
     szeged.length === 2 && szeged[0].routeKeys.join() === 'a' && szeged[1].routeKeys.join() === 'b,c',
     JSON.stringify(szeged.map((h) => h.routeKeys)));
+  const lujza = Lib.destHitsForQuery([
+    { key: 'a', name: 'Lujza utca', id: 'volan-nyiregyhaza:hkir_1', lat: 47.95, lon: 21.7 },
+    { key: 'b', name: 'Lujza utca (Tünde utca)', id: 'volan-nyiregyhaza:hkir_2', lat: 47.9565, lon: 21.7 },
+    { key: 'c', name: 'Lujza utca (Fő utca)', id: 'volan-nyiregyhaza:hkir_3', lat: 47.9508, lon: 21.7 },
+  ], '', []);
+  check('a stop of the same feed 700 m off is offered on its own, as the board takes the picked one only',
+    lujza.map((h) => h.routeKeys.join()).join('|') === 'a,c|b',
+    JSON.stringify(lujza.map((h) => h.routeKeys)));
   check('two cross streets of one town are two stops, a bare name may be either',
     !Lib.nameEq('Szeged, Londoni k\u00f6r\u00fat (Bakay N\u00e1ndor utca)', 'Szeged, Londoni k\u00f6r\u00fat (K\u00e1lv\u00e1ria sug\u00e1r\u00fat)')
     && !Lib.nameEq('Londoni k\u00f6r\u00fat (Bakay N\u00e1ndor utca)', 'Londoni k\u00f6r\u00fat (K\u00e1lv\u00e1ria sug\u00e1r\u00fat)')
