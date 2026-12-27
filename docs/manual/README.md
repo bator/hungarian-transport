@@ -790,6 +790,11 @@ entities:
     name: Daily MÁV check result
 ```
 
+The ids follow the language Home Assistant had when the sensors were
+created, and do not change by themselves later. On a Hungarian Home Assistant they
+are `sensor.hungarian_transport_mav_utvonal_index`, `…_volan_menetrend`,
+`…_varosi_menetrendek` and `…_napi_mav_ellenorzes`.
+
 Every attribute is listed in
 [Timetable sensors](../timetables.md#timetable-sensors).
 

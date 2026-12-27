@@ -818,17 +818,23 @@ Egy entitáskártya hozzájuk:
 type: entities
 title: Menetrendek
 entities:
-  - sensor.hungarian_transport_mav_route_index
-  - sensor.hungarian_transport_volan_timetable
-  - entity: sensor.hungarian_transport_city_timetables
+  - sensor.hungarian_transport_mav_utvonal_index
+  - sensor.hungarian_transport_volan_menetrend
+  - entity: sensor.hungarian_transport_varosi_menetrendek
     format: relative
-  - entity: sensor.hungarian_transport_daily_mav_check
+  - entity: sensor.hungarian_transport_napi_mav_ellenorzes
     format: relative
   - type: attribute
-    entity: sensor.hungarian_transport_daily_mav_check
+    entity: sensor.hungarian_transport_napi_mav_ellenorzes
     attribute: result
     name: Napi MÁV ellenőrzés eredménye
 ```
+
+Ezek a magyar nyelvű Home Assistant azonosítói. Az azonosítók a szenzorok
+létrejöttekor beállított nyelvet követik, és később maguktól nem változnak:
+ha a Home Assistant akkor nem magyar volt, angolok
+(`sensor.hungarian_transport_mav_route_index`, `…_volan_timetable`,
+`…_city_timetables`, `…_daily_mav_check`).
 
 Az összes attribútum leírása:
 [Timetable sensors](../timetables.md#timetable-sensors).

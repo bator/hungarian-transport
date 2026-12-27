@@ -1081,6 +1081,13 @@ cards use and when they changed:
 | `sensor.hungarian_transport_city_timetables` (City timetables) | when the city index was built (timestamp) | `operators`, `trips`, and `feeds` (operator → feed version) when there are at most 10; `source`: `pages`, `local_updater` or `release`, as for Volán; `pages_checked_at`, `pages_result`, `pages_reason`, `pages_settling` (below) |
 | `sensor.hungarian_transport_daily_mav_check` (Daily MÁV check) | when the daily MÁV index last ran (timestamp; unknown before its first round) | `result`: `installed`, `up_to_date`, `superseded` (www/ serves a newer feed than the manifest's), `local_wins`, `busy`, `failed`, `unsupported`, or `disabled` with the option off; `reason` when it failed or was unsupported (as `pages_reason` below); `manifest_feed`, `manifest_built_at`; `pages_settling` while a check looks again (as below; the other attributes stay the last check's); `next_run` (UTC), `failure_streak` (days in a row) |
 
+These are the ids of a Home Assistant that was not set to Hungarian when the
+sensors were created; they do not change by themselves later. Created in
+Hungarian, they are, in the table's order, `sensor.hungarian_transport_mav_utvonal_index`,
+`sensor.hungarian_transport_volan_menetrend`,
+`sensor.hungarian_transport_varosi_menetrendek` and
+`sensor.hungarian_transport_napi_mav_ellenorzes`.
+
 `pages_checked_at` is when the integration last read `timetables.json`
 (UTC), and `pages_result` what that check did for this index: `installed`,
 `up_to_date` (the site serves the feed in use), `superseded` (the index in

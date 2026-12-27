@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import re
 import threading
 from datetime import timedelta
 from pathlib import Path
@@ -440,6 +441,40 @@ def test_scan_of_a_broken_file(tmp_path: Path) -> None:
     assert timetables.scan_index(path) is None
     path.write_bytes(b"not gzip")
     assert timetables.scan_index(path) is None
+
+
+def _entities_cards(*doc: str) -> list[set[str]]:
+    """The entity ids of each entities card (YAML block) of a doc."""
+    text = Path(__file__).parents[1].joinpath(*doc).read_text(encoding="utf-8")
+    blocks = re.findall(r"```yaml\n(type: entities\n.*?)```", text, re.S)
+    return [set(re.findall(r"sensor\.hungarian_transport_\w+", block)) for block in blocks]
+
+
+@pytest.mark.parametrize(
+    ("lang", "cards"),
+    [
+        ("en", [("docs", "manual", "README.md"), ("docs", "timetables.md")]),
+        # A language without translations of ours takes the English names.
+        ("de", [("docs", "manual", "README.md"), ("docs", "timetables.md")]),
+        ("hu", [("docs", "manual", "README.hu.md")]),
+    ],
+)
+async def test_the_documented_entity_ids_exist(hass: HomeAssistant, card_assets, lang, cards) -> None:
+    """Home Assistant builds the ids from the Hungarian names on a Hungarian
+    system: the Hungarian manual's card showed only missing entities, and no
+    doc named the Hungarian ids."""
+    hass.config.language = lang
+    _ship(card_assets)
+    entry = await _setup(hass)
+    ids = {e.entity_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
+    for doc in cards:
+        assert _entities_cards(*doc) == [ids], doc
+    # The other docs name this language's ids in a note, in full or as "…_name".
+    for doc in (("docs", "manual", "README.md"), ("docs", "manual", "README.hu.md"), ("docs", "timetables.md")):
+        text = Path(__file__).parents[1].joinpath(*doc).read_text(encoding="utf-8")
+        for entity_id in ids:
+            short = entity_id.replace("sensor.hungarian_transport", "…")
+            assert entity_id in text or f"`{short}`" in text, (doc, entity_id)
 
 
 @pytest.mark.parametrize("lang", ["en", "hu"])
