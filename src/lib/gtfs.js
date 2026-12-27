@@ -714,7 +714,9 @@ register({
     const named = key ? idx.byKey.get(op + ':' + key) : null;
     /* The key drops a closing "vasútállomás": the stop of that very name
        before the one it is the key of. */
-    if (named && (!coach || coach(named))) return named.whole === whole ? named : pool.find((s) => s.whole === whole) || named;
+    if (named && (!coach || coach(named))) {
+      return named.whole === whole ? named : pool.find((s) => s.whole === whole && (!coach || coach(s))) || named;
+    }
     const f = BkkLib.fold(stop.name || '');
     if (!f || f.length < 4) return null;
     const exact = pool.find((s) => s.fold === f && (!coach || coach(s)));

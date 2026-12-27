@@ -1929,6 +1929,20 @@ test('a BKK stop on a card of every operator takes no other town’s coaches', a
   });
 });
 
+test('the stop of the very name far away does not replace the one at the card’s place', async () => {
+  const raw = {
+    v: 29,
+    s: [['hkir_1', 'Újtelep', '1'], ['hkir_2', 'Újtelep, vasútállomás', '2']],
+    g: [4752110, 1900350, 4610000, 1820000],
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]], t: [],
+  };
+  await kaposvarBoard(raw, async (volan) => {
+    const at = (lat, lon) => BkkLib.volanMatchStop(volan, { id: 'BKK_F1', name: 'Újtelep, vasútállomás', lat, lon }, null).name;
+    assert.equal(at(47.5212, 19.0036), 'Újtelep');
+    assert.equal(at(46.1, 18.2), 'Újtelep, vasútállomás');
+  });
+});
+
 /* Loading a GTFS index (gtfs.js _loadGtfsIndex): its stops and lookup
    maps are built in slices, the page getting the event loop back in
    between. */
