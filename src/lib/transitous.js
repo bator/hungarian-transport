@@ -1132,8 +1132,11 @@ register({
       let minutes = fromSec <= 0 ? 0 : Math.max(1, Math.round(fromSec / 60));
       let meters = Math.max(0, Math.round(Number(leg.distance || 0)));
       if (!meters && walk) meters = minutes * 80;
+      /* A one-stop ride of a minute-precision timetable can leave and
+         arrive in the same minute: still a ride. Only a walk of a few
+         steps is left out. */
       if (minutes <= 0) {
-        if (!walk || meters < 25) return;
+        if (walk && meters < 25) return;
         minutes = 1;
       }
       let waitMin = 0;

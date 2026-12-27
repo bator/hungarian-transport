@@ -11048,6 +11048,27 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     JSON.stringify(j && j.legs.map((l) => l.color)));
 }
 
+/* A one-stop ride whose stops share a timetable minute has no duration: it
+   stays in the itinerary (a dropped ride read as a bare walk), a walk of a
+   few steps does not. Both planners. */
+{
+  const at = Date.parse('2026-10-19T06:00:00Z');
+  const iso = (min) => new Date(at + min * 60000).toISOString();
+  const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((name) => ({ name }));
+  const motis = Lib.motisJourney({ startTime: iso(0), endTime: iso(10), duration: 600, legs: [
+    { mode: 'WALK', from: A, to: B, startTime: iso(0), endTime: iso(0), duration: 0, distance: 10 },
+    { mode: 'BUS', routeShortName: '7', from: B, to: C, startTime: iso(2), endTime: iso(9), duration: 420 },
+    { mode: 'BUS', routeShortName: '8', from: C, to: D, startTime: iso(10), endTime: iso(10), duration: 0 },
+  ] });
+  const futar = Lib.futarJourney({ startTime: at, endTime: at + 600000, duration: 600, legs: [
+    { mode: 'WALK', from: A, to: B, startTime: at, endTime: at, duration: 0, distance: 10 },
+    { mode: 'BUS', routeShortName: '8', from: C, to: D, startTime: at + 600000, endTime: at + 600000, duration: 0, distance: 300 },
+  ] });
+  const said = [motis, futar].map((j) => j && j.legs.map((l) => `${l.walk ? 'walk' : l.label} ${l.minutes} w${l.waitMin}`));
+  check('a ride within one timetable minute stays in the itinerary, a walk of a few steps does not',
+    JSON.stringify(said) === JSON.stringify([['7 7 w2', '8 1 w1'], ['8 1 w10']]), JSON.stringify(said));
+}
+
 /* The timetable position: between the last stop left and the next, along
    the shape; standing at a stop while dwelling; none before the first
    departure or from the last arrival on. */

@@ -97,7 +97,7 @@ register({
       let meters = Math.max(0, Math.round(Number(leg.distance || 0)));
       if (!meters && walk) meters = minutes * 80;
       if (minutes <= 0) {
-        if (!walk || meters < 25) return;
+        if (walk && meters < 25) return;
         minutes = 1;
       }
       const from = leg.from || {};
