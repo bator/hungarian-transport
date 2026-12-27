@@ -10929,10 +10929,22 @@ async function runBoard(poll, src, knownElvira) {
   const before = shown().filled ? [] : shown().rows || [];
   const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
   const standApart = (rows, list) => {
-    const have = new Set(list.map((row) => String(row.tripId || "")));
+    const now = nowSec();
     const slot = (row) => `${String(row.label || "").toUpperCase()}|${Math.round(Number(row.sched || row.dep || 0) / 60)}`;
-    const taken = new Set(before.filter((row) => row && have.has(String(row.tripId || ""))).map(slot));
-    return rows.filter((row) => !have.has(String(row.tripId || "")) && taken.has(slot(row)));
+    const have = new Set(list.map((row) => String(row.tripId || "")));
+    const were = before.filter((row) => row && departureStillDue(row.dep, now));
+    const beside = new Set(were.filter((row) => have.has(String(row.tripId || ""))).map(slot));
+    const count2 = (all, at) => all.filter((row) => slot(row) === at).length;
+    const alone = /* @__PURE__ */ new Set();
+    return rows.filter((row) => {
+      if (have.has(String(row.tripId || ""))) return false;
+      const at = slot(row);
+      const listed2 = count2(list, at);
+      if (listed2) return beside.has(at) && listed2 < count2(were, at);
+      if (alone.has(at)) return true;
+      alone.add(at);
+      return false;
+    });
   };
   const keepLost = (list) => {
     if (!lost.size) return list;
