@@ -743,7 +743,12 @@ one in use:
 
 So an index the [local rebuild](#keeping-the-gtfs-indexes-current) made
 from newer feeds stays, and so does a release's index whose feeds are newer
-than the site's. After a HACS update the release's indexes are served until that
+than the site's. While the local rebuild still runs, its copy in
+`/config/hungarian-transport` also has to be beaten by its own strict rule
+(above), or its next run would put the copy back (`local_wins`). It counts
+as running when that copy, `state.json` or `update.log` there was written in
+the last 14 days (`UPDATER_IDLE`); the copy of one you have given up holds
+back nothing, and the rules above decide. After a HACS update the release's indexes are served until that
 check runs, which installs the site's again when they are newer.
 
 Nothing in `www/` changes until the download checks out: the index's size
@@ -1051,9 +1056,10 @@ cards use and when they changed:
 (UTC), and `pages_result` what that check did for this index: `installed`,
 `up_to_date` (the site serves the feed in use), `superseded` (the index in
 use has a newer feed than the site's, or is a release's newer than the one
-the site's build started from), `local_wins` (the local updater's
-copy in `/config/hungarian-transport` has feeds the site's do not beat; the
-integration leaves it, so the two never take turns), `not_published` (the
+the site's build started from), `local_wins` (the local updater
+ran in the last 14 days and its copy in `/config/hungarian-transport` has
+feeds the site's do not beat; the integration leaves it, so the two never
+take turns), `not_published` (the
 manifest has no entry for this index), `failed` (the manifest, its signature or the download did not check out;
 the index stays as it was), `unsupported` (a manifest format or index
 schema this version does not read, or a signature by a key it does not
