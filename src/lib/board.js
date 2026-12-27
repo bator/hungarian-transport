@@ -2,7 +2,7 @@ import { DEFAULT_MINUTES_AFTER, clampMinutesAfter, departureStillDue, maxDepartu
 import { codedError } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
-import '../lib/planner-board.js';
+import { PLANNER_ELVIRA_JOIN_SEC } from '../lib/planner-board.js';
 
 /* The departure board (GLOSSARY.md): which sources a stop pair's board
    reads, how their rows merge, what a failed source leaves on screen, and
@@ -292,14 +292,22 @@ async function runBoard(poll, src, knownElvira) {
   /* A MÁV board ELVIRA did not refresh (an outage, the integration's rate
      limit, a failed or timed-out call, one of the pair's boards that did
      not arrive) keeps the trains still due from the last one, beside those
-     this answer did list, like a failed FUTÁR poll keeps its rows. */
+     this answer did list, like a failed FUTÁR poll keeps its rows. The last
+     one may be the planner's, whose trips have other ids: a train is listed
+     when its number is, at its time. */
   const keepMavRows = (fresh) => {
     const cur = shown();
     if (cur.filled) return fresh;
     const have = new Set(fresh.map((row) => String(row.tripId || '')));
+    const schedOf = (row) => Number(row.sched || row.dep || 0);
+    const listedToo = (row) => {
+      const num = BkkLib.rowTrainNumber(row);
+      return have.has(String(row.tripId)) || (!!num && fresh.some((other) => BkkLib.rowTrainNumber(other) === num
+        && Math.abs(schedOf(other) - schedOf(row)) <= PLANNER_ELVIRA_JOIN_SEC));
+    };
     const now = nowSec();
     const kept = (cur.rows || [])
-      .filter((row) => BkkLib.rowRole(row) === 'elvira' && !have.has(String(row.tripId))
+      .filter((row) => BkkLib.rowRole(row) === 'elvira' && !listedToo(row)
         && departureStillDue(row.dep, now))
       .map((row) => Object.assign({}, row));
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));

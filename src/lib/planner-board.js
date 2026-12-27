@@ -103,7 +103,7 @@ const PLANNER_TRIP_FEEDS = {
   bahart: 'bahart',
 };
 /* A planner train and an ELVIRA train of one number within this long. */
-const PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
+export const PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 /* MÁV's train kinds as the planner writes them after the number
    ("746 BÉKÉS InterCity", "3316 személyvonat"), to ELVIRA's railKind. */
 const RAIL_KINDS = [

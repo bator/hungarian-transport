@@ -174,6 +174,30 @@ test('a key-less MÁV card whose elvira_between is briefly gone keeps its trains
   assert.equal(errKey(card.board.banner), 'errElviraDown');
 });
 
+test('the planner’s trains kept beside a partial ELVIRA answer are not listed twice', async () => {
+  /* The last board was mavplusz.hu's; now it does not answer, and ELVIRA
+     lacks tomorrow's board only (a window past midnight). */
+  const own = (n, label, depMin, extra) => ic(n, n, label, depMin, Object.assign({
+    tripId: `mavplusz:1:${n}:20261227`, source: 'mavplusz',
+  }, extra));
+  const before = [
+    own('849', 'TÓPART', 20), own('871', 'BALATON', 45, { sched: T0 + 40 * 60, delay: 300 }),
+    /* Only the planner had it; and one ELVIRA's number of another run. */
+    own('777', 'IC', 50), own('9128', 'S30', 90), own('', 'Sz', 95),
+  ];
+  const { src } = sources({ elvira: async () => ({
+    rows: [ic('T849', '0849', 'TÓPART', 20), ic('T871', '871', 'BALATON', 40), ic('T9128', '9128', 'S30', 30)],
+    error: 'elvira_unavailable', detail: 'Székesfehérvár: elvira_unavailable',
+  }) });
+  const card = screen(Object.assign({ mav: true }, KELENFOLD), { hass: ELVIRA_HASS, board: { rows: before } });
+  const want = 'elvira:T849,elvira:T9128,elvira:T871,mavplusz:1:777:20261227,mavplusz:1:9128:20261227,mavplusz:1::20261227';
+  await card.poll(src);
+  assert.equal(ids(card.board.rows), want);
+  assert.equal(errKey(card.board.banner), 'errElviraDown');
+  await card.poll(src);
+  assert.equal(ids(card.board.rows), want);
+});
+
 test('a MÁV board ELVIRA did not refresh keeps the trains still due under the banner', async () => {
   const before = [ic('849', '849', 'TÓPART', 20, { source: 'elvira' }), ic('871', '871', 'BALATON', 45, { source: 'elvira' })];
   const answers = {
