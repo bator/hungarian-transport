@@ -12,11 +12,16 @@ nothing).
 
 check_depth raises RecursionError, the error json.loads raises where it
 can, so a caller's handling of a too deep answer stays the one it has.
+
+loads_by_row is for the integration's own indexes in www/, megabytes long:
+json.loads holds the GIL until it is done, which stops Home Assistant's
+event loop from an executor thread too.
 """
 from __future__ import annotations
 
 from itertools import accumulate
 import json
+import re
 from typing import Any
 
 # The deepest nesting decoded. The real answers nest about ten deep (an
@@ -30,6 +35,8 @@ _CHUNK = 1 << 16
 _NOT_STRUCTURE = bytes(b for b in range(256) if b not in b'"[]{}')
 # A bracket's step in depth, by its byte.
 _STEP = tuple(1 if b in b"[{" else -1 if b in b"]}" else 0 for b in range(256))
+# JSON's white space, from a position on.
+_SPACE = re.compile(r"[ \t\n\r]*").match
 
 
 def _chunks(data: str | bytes | bytearray):
@@ -100,3 +107,43 @@ def loads(data: str | bytes | bytearray, **kwargs: Any) -> Any:
     """json.loads, after check_depth."""
     check_depth(data)
     return json.loads(data, **kwargs)
+
+
+def loads_by_row(text: str) -> Any:
+    """json.loads, decoding each list in the top object row by row, so other
+    threads get their turn between two rows (the city index at once stops
+    the event loop for half a second or more). Text of any other shape, or
+    no JSON, goes to json.loads."""
+    decode = json.JSONDecoder().raw_decode
+
+    def past(pos: int, signs: str) -> tuple[str, int]:
+        """The sign (one of signs) at pos, and where what follows it starts."""
+        pos = _SPACE(text, pos).end()
+        if text[pos] not in signs:
+            raise ValueError
+        return text[pos], _SPACE(text, pos + 1).end()
+
+    out: dict[str, Any] = {}
+    try:
+        sign, pos = past(0, "{")
+        while sign != "}":
+            if text[pos] != '"':
+                raise ValueError
+            key, pos = decode(text, pos)
+            _, pos = past(pos, ":")
+            if text[pos] == "[" and text[past(pos, "[")[1]] != "]":
+                value: Any = []
+                sign, pos = past(pos, "[")
+                while sign != "]":
+                    row, pos = decode(text, pos)
+                    value.append(row)
+                    sign, pos = past(pos, ",]")
+            else:
+                value, pos = decode(text, pos)
+            out[key] = value
+            sign, pos = past(pos, ",}")
+        if pos == len(text):
+            return out
+    except (ValueError, IndexError):
+        pass
+    return json.loads(text)

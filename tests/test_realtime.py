@@ -1353,6 +1353,22 @@ def test_static_zip_member_cap(monkeypatch) -> None:
         realtime.train_numbers_from_static(buf.getvalue(), "1:")
 
 
+@pytest.mark.parametrize(
+    ("header", "rows"),
+    [("trip_id,trip_short_name" + "," * 200, 1), ("trip_id,trip_short_name", 21)],
+    ids=["columns", "rows"],
+)
+def test_static_zip_cells_are_capped(monkeypatch, header: str, rows: int) -> None:
+    """Both caps on trips.txt: a tiny zip can hold more cells than a thread
+    reads in days."""
+    monkeypatch.setattr(realtime, "MAX_TRIP_ROWS", 20)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("trips.txt", header + "\n" + "1:1,SZ 1\n" * rows)
+    with pytest.raises(ValueError, match="columns|rows"):
+        realtime.train_numbers_from_static(buf.getvalue(), "1:")
+
+
 def _zip_with_method(method: int) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:

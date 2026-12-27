@@ -221,7 +221,7 @@ register({
     if (!idx) return null;
     /* BKK suburban trip ids (G43 19707) collide with unrelated MÁV train
        numbers. Branded G/S/Z lines always use the line polyline. */
-    const line = (label.match(/^[SGZ]\d{2}/) || [])[0];
+    const line = (label.match(/^[SGZ]\d{2,3}(?!\d)/) || [])[0];
     if (BkkLib.suburbanLineLabel(label) && line && idx.l && idx.l[line] != null) {
       return { kind: 'l', key: line, ix: idx.l[line] };
     }
