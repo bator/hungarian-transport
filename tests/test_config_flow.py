@@ -34,7 +34,7 @@ from custom_components.hungarian_transport.const import (
     CONF_PAGES_TIMETABLES,
     DOMAIN,
 )
-from custom_components.hungarian_transport import mav_daily, weekly_timetables
+from custom_components.hungarian_transport import departure, mav_daily, weekly_timetables
 from custom_components.hungarian_transport.futar import BKK_API
 
 SEARCH = f"{BKK_API}/search.json"
@@ -583,6 +583,25 @@ def test_manual_reference_sets_the_planners_stops_in_yaml(lang, start, link) -> 
     planner = manual[manual.index(start) :]
     for part in ("`stopId`", "`destKey`", "`destName`", link):
         assert part in planner
+
+
+def test_docs_say_the_departure_sensors_ask_without_a_card() -> None:
+    """realtime.md said nothing is fetched in the background, but every
+    next departure sensor asks mavplusz.hu each SCAN_INTERVAL."""
+    assert departure.SCAN_INTERVAL.total_seconds() == 60
+    doc = _doc("docs", "realtime.md")
+    assert "Nothing is fetched in the background" not in doc
+    assert "nothing in the background" not in doc
+    terms = doc[doc.index("- **mavplusz.hu.** MÁV's legal notice") : doc.index("- **Not redistributed.**")]
+    polling = doc[doc.index("- **On demand.**") : doc.index("- **Outages.**")]
+    for part in (terms, polling[polling.index("- **Departure boards.**") :]):
+        assert "next departure sensor" in part and "once a minute" in part
+    for lang, start, end, said in (
+        ("README.md", "- **Ask mavplusz.hu", "- **Daily MÁV route index", "once a minute, with or without a card open"),
+        ("README.hu.md", "- **mavplusz.hu (a MÁV", "- **Napi MÁV", "percenként a saját megállóit"),
+    ):
+        manual = _doc("docs", "manual", lang)
+        assert said in manual[manual.index(start) : manual.index(end)]
 
 
 def test_timetables_privacy_names_every_request() -> None:

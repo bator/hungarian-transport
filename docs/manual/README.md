@@ -134,7 +134,10 @@ key** checkbox.
   first (only the card's stops, its look-ahead and its row count; the
   timetables and ELVIRA when it cannot answer), and for the live delays
   and vehicle positions of the trips it shows: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses,
-  Paks, Debrecen, Veszprém and Miskolc. The boards of the other city
+  Paks, Debrecen, Veszprém and Miskolc. Each
+  [next departure sensor](#35-next-departure-sensors-automations) also asks
+  for its own stops once a minute, with or without a card open.
+  The boards of the other city
   networks carry the planner's live times where it has them (Szeged and
   Szombathely when this was written; Pécs, Kaposvár, Tatabánya and
   Kecskemét had none). It sends stop ids with their

@@ -802,8 +802,11 @@ before, and the card fills the board from Transitous.
   Volán, city and MÁV cards shown, for their stops (looked up once per
   12 hours) and departure boards (once per 30 s per stop set); for the
   route of a Volán or city trip whose map is opened (once per trip per six
-  hours); and, only while BKK FUTÁR fails, for the departure boards of the Budapest stops
-  the cards show (once per stop per 35 s) and their trips' details (once
+  hours); for each next departure sensor of an operator it carries, with or
+  without a card shown, for its stops (looked up by name, once per 12 hours)
+  and their departure board (once a minute); and, only while BKK FUTÁR
+  fails, for the departure boards of the Budapest stops the cards and the
+  BKK sensors show (once per stop per 35 s) and their trips' details (once
   a minute per trip). All of it counts against one limit of one request
   every two seconds with a burst of 30 per Home Assistant, of which the
   BKK boards may use 15 and one every four seconds, the Volán, city and
@@ -833,7 +836,9 @@ Should either side object, removing the operator from `realtime_feeds.json`
 
 ## Polling
 
-- **On demand only.** Nothing is fetched in the background. A card calls the
+- **On demand.** Without a card open, only the next departure sensors ask for
+  anything (their boards, see **Departure boards** below); the feeds and the
+  planner's live delays are fetched only for a card. A card calls the
   `hungarian_transport.realtime` action as part of its normal refresh (every
   45 seconds by default), only while it is shown (a hidden browser tab
   stops polling), and only for the operator of its own rows.
@@ -871,9 +876,11 @@ Should either side object, removing the operator from `realtime_feeds.json`
   the delays) and the vehicle requests of realtime-pattern trips 6 and one
   every ten seconds. A request one of these refuses spends no token of the
   others (every one is checked before any is taken from).
-- **Departure boards.** Only what a card shows is asked, and only while a
-  card polls (no prefetch, nothing in the background, no request when no
-  card asks): its own stops and destination, never a feed, a route list or
+- **Departure boards.** Only what a card or a next departure sensor shows is
+  asked, and only when it polls (no prefetch): a card while it is shown, a
+  sensor of an operator the planner carries once a minute for as long as it
+  exists, with or without a card open (and a `get_departures` call once).
+  Each asks for its own stops and destination, never a feed, a route list or
   a stop list; a stop lookup only for those stops (`stopsByRadius` around
   each, or one name), kept 12 hours; a board for the card's look-ahead
   (`timeRange`) and its row cap (`numberOfDepartures`), with only the
@@ -1013,7 +1020,9 @@ failed for its own sake within 10 minutes, Home Assistant starting).
 
 The requests carry no personal data: the User-Agent names the project, not
 the installation. A feed is asked for as a whole, not for the trips a card
-shows. The planner is asked for what the cards show, and nothing else:
+shows. The planner is asked for what the cards and the next departure
+sensors show, and nothing else:
+the stops of their departure boards (ids, coordinates, names),
 trip ids with their service dates (a row's own trip, the resolved trips of
 a route + start row, and every trip of a train's number for the row's
 service date, or for today and yesterday, so last night's runs too, or for
@@ -1022,7 +1031,7 @@ lists of route + start rows, agency ids and route ids with a date for
 the rows of an index without trip ids (route name), and route ids for the vehicles of live
 realtime-pattern trips (and while BKK FUTÁR fails, the BKK ids below).
 So mavplusz.hu can tell
-which timetable rows some Home Assistant displays, as it can for anyone
+which stops and timetable rows some Home Assistant displays, as it can for anyone
 using its own site. The vehicles' plate numbers in the feeds are not
 passed on to the cards, and are not asked of the planner.
 
