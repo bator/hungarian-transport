@@ -58,6 +58,9 @@ INDEX_NAME = "city-index.json.gz"
 MAX_INDEX_BYTES = 48 * 1024 * 1024
 # Boards kept (one per sensor's stops), the least recently used dropped.
 MAX_BOARDS = 64
+# A loop trip calling at the stop again this many seconds after its last row
+# is another departure; sooner, it is the same one (both sides of a street).
+LOOP_GAP = 600
 
 
 @dataclass(slots=True)
@@ -184,21 +187,22 @@ def board_rows(
     keep = {fold(r) for r in routes if fold(r)}
     today = datetime.fromtimestamp(now, TZ).date()
     rows: list[dict[str, Any]] = []
-    # One row per (route, minute, terminus): two stops of a name served by
-    # one trip are one departure, two trips to different ends are two.
+    # One row per (route, minute, terminus): two trips to different ends are
+    # two departures.
     seen: set[tuple[str, int, str]] = set()
     for off in (-1, 0, 1):
         day = today + timedelta(days=off)
         ymd, dow = day.strftime("%Y%m%d"), day.weekday()
         base = day_base(day)
         # From now on: a visit just gone would hide the trip's next one
-        # (a loop calling at the stop twice).
+        # within LOOP_GAP (a loop calling at the stop twice).
         earliest, latest = now, now + minutes * 60
         for trip in board.trips:
             if keep and fold(trip.route) not in keep:
                 continue
             if not _service_ok(board, trip.service, ymd, dow):
                 continue
+            last_dep: int | None = None
             for o in trip.board:
                 # The last stop is the trip's arrival, no departure.
                 if o >= len(trip.mins) or o >= len(trip.stops) - 1:
@@ -209,10 +213,13 @@ def board_rows(
                 to = next((j for j in trip.dest if j > o), None) if trip.dest else None
                 if trip.dest and to is None:
                     continue
+                if last_dep is not None and dep - last_dep < LOOP_GAP:
+                    continue
+                last_dep = dep
                 last = to if to is not None else len(trip.stops) - 1
                 headsign = trip.stops[last] if 0 <= last < len(trip.stops) else ""
                 if (trip.route, dep, headsign) in seen:
-                    break
+                    continue
                 seen.add((trip.route, dep, headsign))
                 arrival = base + trip.arrs[to] * 60 if to is not None and to < len(trip.arrs) else None
                 rows.append(
@@ -231,7 +238,6 @@ def board_rows(
                         ),
                     }
                 )
-                break
     rows.sort(key=lambda r: r["dep"])
     return rows[:limit]
 

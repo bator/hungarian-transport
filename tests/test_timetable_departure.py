@@ -156,3 +156,24 @@ def test_a_minute_keeps_two_ends_and_a_loop_its_next_visit() -> None:
     assert [(r["route"], r["dep"]) for r in rows] == [("37", BASE + 665 * 60)]
     rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
     assert sorted(r["headsign"] for r in rows if r["route"] == "288") == ["Budaörs, Kálvária", "Budaörsi lakótelep"]
+
+
+def test_a_loop_trip_is_listed_at_each_of_its_departures() -> None:
+    """Asked before its first call, a loop's later one is on the board too;
+    one within LOOP_GAP (the other side of the street) is the same departure."""
+    index = _index()
+    loop = [0, "37", [0, 1, 0, 2, 0, 2, 1], [600, 604, 608, 630, 665, 670, 680]]
+    index["t"] = [loop, [1, *loop[1:]]]  # the same ride filed under two services
+    board, _ = td.extract(index, "budaors", "Városi uszoda", None)
+    rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
+    assert [r["dep"] for r in rows] == [BASE + 600 * 60, BASE + 665 * 60]
+    assert len({r["trip_id"] for r in rows}) == 2
+    # The first call gone, the one after it is the next departure.
+    rows = td.board_rows(board, BASE + 601 * 60, 180, 10)
+    assert [r["dep"] for r in rows] == [BASE + 608 * 60, BASE + 665 * 60]
+    # Each with its own ride to the destination, none that no longer gets there.
+    board, _ = td.extract(index, "budaors", "Városi uszoda", "Kálvária")
+    rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
+    assert [(r["dep"], r["travel"]) for r in rows] == [(BASE + 600 * 60, 4), (BASE + 665 * 60, 15)]
+    board, _ = td.extract(index, "budaors", "Kálvária", "Budaörsi lakótelep")
+    assert [r["travel"] for r in td.board_rows(board, BASE + 590 * 60, 180, 10)] == [26]
