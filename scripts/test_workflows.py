@@ -2,8 +2,8 @@
 """What the workflows must cover, read from their text: every scripts test
 runs in CI and in the release, the MÁV index check runs for a change to any
 file its build imports, assembles the daily Pages site offline and keeps its
-artifacts when it fails, PR-Agent's status comment names the commit that was
-reviewed, and the shell
+artifacts when it fails, PR-Agent is installed from a hashed package list and
+its status comment names the commit that was reviewed, and the shell
 and workflow linters run pinned and checksummed. No network."""
 from __future__ import annotations
 
@@ -167,6 +167,25 @@ check("pr-agent.yml reads the head right before the review and hands it to the s
       and pr_agent.index("- name: Head before the review") < pr_agent.index("- name: Run PR-Agent")
       and "HEAD_BEFORE: ${{ steps.head.outputs.sha || github.event.pull_request.head.sha }}"
       in step(pr_agent, "- name: Status comment"), head_step)
+
+# What runs with the Anthropic key and a PR-write token: nothing resolved
+# afresh on the day of the run.
+agent_req = ROOT / ".github" / "scripts" / "pr_agent_requirements.txt"
+agent_pins = [ln.strip() for ln in (agent_req.read_text(encoding="utf-8") if agent_req.is_file() else "")
+              .replace("\\\n", " ").splitlines() if ln.strip() and not ln.startswith("#")]
+loose = [p[:80] for p in agent_pins
+         if not re.fullmatch(r"[a-z0-9._-]+==[^\s;]+(\s+;[^#]*?)?(\s+--hash=sha256:[0-9a-f]{64})+", p)]
+check("PR-Agent's package list pins every package by version and sha256",
+      any(p.startswith("pr-agent==") for p in agent_pins) and len(agent_pins) > 1 and not loose, repr(loose))
+install = step(pr_agent, "- name: Install PR-Agent")
+check("pr-agent.yml installs PR-Agent only from that list (hashes required, wheels only), checked out before it,"
+      " with a pinned uv",
+      re.search(r"uv pip install .*\\\n\s+--require-hashes --only-binary :all: -r \.github/scripts/pr_agent_requirements\.txt$",
+                install, re.M) is not None
+      and pr_agent.count("pip install") == 1
+      and "sparse-checkout: .github/scripts" in pr_agent[:pr_agent.index("- name: Install PR-Agent")]
+      and re.search(r'^\s+version: "\d+\.\d+\.\d+"\n\s+checksum: [0-9a-f]{64}$',
+                    step(pr_agent, "astral-sh/setup-uv@"), re.M) is not None, install)
 
 key_step = step(pr_agent, "- name: Anthropic key present")
 

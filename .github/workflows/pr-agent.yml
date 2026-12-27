@@ -76,24 +76,33 @@ jobs:
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
           fi
-      # The pip package instead of the Docker-based action, with Python from
-      # uv: works the same on GitHub-hosted and self-hosted runners.
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-        if: steps.key.outputs.present == 'true'
-        with:
-          enable-cache: false
-      - name: Install PR-Agent
-        if: steps.key.outputs.present == 'true'
-        run: |
-          uv venv --python 3.12 "$RUNNER_TEMP/pr-agent"
-          uv pip install --quiet --python "$RUNNER_TEMP/pr-agent/bin/python" "pr-agent[github]==0.51.0"
-      # Started from a comment, the default branch's script runs, never the PR's.
+      # Started from a comment, the default branch's script and package
+      # list are used, never the PR's.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.key.outputs.present == 'true'
         with:
           ref: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch || '' }}
           persist-credentials: false
           sparse-checkout: .github/scripts
+      # The pip package instead of the Docker-based action, with Python from
+      # uv: works the same on GitHub-hosted and self-hosted runners. uv itself
+      # is pinned by version and by the sha256 GitHub lists for its x86_64
+      # Linux archive: bump the two together.
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        if: steps.key.outputs.present == 'true'
+        with:
+          enable-cache: false
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+      # Every package by version and sha256, wheels only (a source package
+      # would fetch its build tools unpinned): the next steps give this code
+      # the Anthropic key and a token that can write to pull requests.
+      - name: Install PR-Agent
+        if: steps.key.outputs.present == 'true'
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/pr-agent"
+          uv pip install --quiet --python "$RUNNER_TEMP/pr-agent/bin/python" \
+            --require-hashes --only-binary :all: -r .github/scripts/pr_agent_requirements.txt
       - name: Another automatic review?
         id: rounds
         if: steps.key.outputs.present == 'true' && github.event_name == 'pull_request'
