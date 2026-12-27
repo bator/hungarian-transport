@@ -1535,6 +1535,21 @@ test('a city board Transitous fills is looked up in its own town only, also one 
   });
 });
 
+test('on a card of every operator a city stop is a coach stop of its own town only', async () => {
+  const volan = (names) => Object.assign({}, GONE_CITY, {
+    s: names.map((name, i) => [`hkir_10000${i}`, name, `10000${i}`]), g: names.flatMap(() => [4600000, 1800000]), o: undefined, t: [],
+  });
+  const pecs = { id: 'pecs:38401', name: 'Autóbusz-állomás' };
+  await kaposvarBoard(volan(['Fót, autóbusz-állomás', 'Pécs, autóbusz-állomás']), async (idx) => {
+    assert.equal((BkkLib.volanMatchStop(idx, pecs, null) || {}).name, 'Pécs, autóbusz-állomás');
+    /* A stop saved by name alone has no town to go by. */
+    assert.equal((BkkLib.volanMatchStop(idx, { name: pecs.name }, null) || {}).name, 'Fót, autóbusz-állomás');
+  });
+  await kaposvarBoard(volan(['Fót, autóbusz-állomás']), async (idx) => {
+    assert.equal(BkkLib.volanMatchStop(idx, pecs, null), null);
+  });
+});
+
 /* Loading a GTFS index (gtfs.js _loadGtfsIndex): its stops and lookup
    maps are built in slices, the page getting the event loop back in
    between. */
@@ -1651,7 +1666,7 @@ test('a saved city stop the index dropped matches its own name only, not a stop 
     assert.equal(BkkLib.volanMatchStop(idx, { id: '', name: 'Töltés utca' }, 0), idx.stops[0]);
     assert.equal(BkkLib.volanMatchStop(idx, { id: 'pecs:9', name: 'Töltés utca' }, 0), idx.stops[0]);
     /* The Volán index (no operator) keeps matching a name in part. */
-    assert.equal(BkkLib.volanMatchStop(idx, { id: gone.id, name: 'Körtöltés' }, null), idx.stops[0]);
+    assert.equal(BkkLib.volanMatchStop(idx, { id: 'hkir_334999', name: 'Körtöltés' }, null), idx.stops[0]);
   } finally {
     BkkLib._fetchIndexBytes = keep;
   }

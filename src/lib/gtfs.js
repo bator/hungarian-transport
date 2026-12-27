@@ -704,7 +704,13 @@ register({
        so the card finds none and the stop is picked again. A stop saved by
        name alone still matches part of a name. */
     if (BkkLib._goneOwnStop(idx, stop.id, opIx)) return null;
-    const hits = pool.filter((s) => s.fold.indexOf(f) >= 0);
+    /* A city's own stop in the Volán index (a card of every operator): the
+       coaches name their stops with the town, and the city's id names it. A
+       part of a name is that stop in its own town only: Pécs's
+       "Autóbusz-állomás" is no "Fót, autóbusz-állomás". */
+    const feed = opIx == null ? BkkLib.indexFeed(stop.id) : '';
+    const town = feed && feed !== 'volan' ? BkkLib.fold(feed.replace(/^volan-/i, '')) + ' ' : '';
+    const hits = pool.filter((s) => s.fold.indexOf(f) >= 0 && s.fold.startsWith(town));
     if (!hits.length) return null;
     hits.sort((a, b) => {
       const ah = BkkLib.isCoachStationFold(a.fold) ? 0 : 1;
