@@ -13175,13 +13175,16 @@ const review5Planner = async (now) => {
 
   /* A station the coach reaches at one stand and leaves from another six
      minutes later: the integration answers for the boarding stand, the row
-     keeps the later departure and the ride its length. */
+     keeps the later departure and the ride its length. The trip starts 20
+     minutes ago, but never before the service day: right after midnight a
+     start of -18 is no trip's. */
   {
+    const t0 = Math.max(0, nowMin - 20);
     const two = {
       ...volanIdx,
       stops: [mk(0, 'hkir_1', 'Zirc, Rákóczi tér', 47.26, 17.87), mk(1, 'hkir_2', 'Veszprém, autóbusz-állomás', 47.1, 17.91),
         mk(2, 'hkir_3', 'Várpalota, Szabadság tér', 47.2, 18.14)],
-      t: [[0, '1010', [0, 1, 2], [nowMin - 20, nowMin + 11, nowMin + 36], 3, -1, 'T2', [[1, 6]]]],
+      t: [[0, '1010', [0, 1, 2], [t0, t0 + 31, t0 + 56], 3, -1, 'T2', [[1, 6]]]],
     };
     const [row] = Lib.gtfsDepartures(two, 'hkir_2',
       { key: Lib.norm('Várpalota, Szabadság tér'), name: 'Várpalota, Szabadság tér' }, 'Veszprém, autóbusz-állomás', null,
@@ -13190,8 +13193,8 @@ const review5Planner = async (now) => {
     const { req: ask } = Lib.rtRequest(row, {}) || {};
     Lib.applyRealtimeRow(row, { delay: 0, time: at, dest_delay: 60, approx: false }, nowSec);
     check('a row leaving from a station’s second stand keeps that departure with live data',
-      ask && at === day.base + (nowMin + 11) * 60 && row.dep === at && row.delay === 0 && row.travel === 26
-        && ask.start === nowMin - 20 && ask.stops[ask.from] === 'hkir_2',
+      ask && at === day.base + (t0 + 31) * 60 && row.dep === at && row.delay === 0 && row.travel === 26
+        && ask.start === t0 && ask.stops[ask.from] === 'hkir_2',
       JSON.stringify({ row, ask }));
   }
 
