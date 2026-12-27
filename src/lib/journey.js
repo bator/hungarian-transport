@@ -267,8 +267,9 @@ register({
     return viaCity || futar;
   },
   /* One operator's ride and walk edges for a service day: the fastest
-     ride between any two stops of a trip (up to 28 stops in), with every
-     route that serves the pair, and walks between same-named stops. Built
+     ride between any two stops of a trip (up to 150 minutes), with every
+     route that serves the pair, and walks between same-named stops no
+     further apart than one stop's poles (stopsTooFar). Built
      once per day, not per question. Yesterday's rides after midnight are
      night edges of their own (`nightAt`, up to `nightUntil` in yesterday's
      minutes): tonight's 24:xx trips, timed by nextCityRide like any. */
@@ -293,14 +294,14 @@ register({
     const addPairs = (edges, t, fromMin) => {
       const ps = t[2] || [];
       const ms = t[3] || [];
-      const span = Math.min(ps.length, 28);
       const route = String(t[1]);
-      for (let i = 0; i < span; i++) {
+      for (let i = 0; i < ps.length; i++) {
         if (ms[i] < fromMin) continue;
-        for (let j = i + 1; j < span; j++) {
+        for (let j = i + 1; j < ps.length; j++) {
           const mins = ms[j] - ms[i];
-          if (mins < 1 || mins > 150) continue;
-          const key = ps[i] + '|' + ps[j];
+          if (mins > 150) break;
+          if (mins < 1) continue;
+          const key = ps[i] * stops.length + ps[j];
           const prev = edges.get(key);
           if (!prev) {
             edges.set(key, { from: ps[i], to: ps[j], route, routes: [route], ride: mins });
@@ -324,23 +325,22 @@ register({
       const first = stops[ps[0]];
       if (!first || first.op !== op) continue;
       if (BkkLib.volanServiceOk(idx, t[0], ymd, dow)) addPairs(ride, t, -Infinity);
-      const last = ms[Math.min(ps.length, 28) - 1];
+      const last = ms[ps.length - 1];
       if (last > 24 * 60 && BkkLib.volanServiceOk(idx, t[0], yday, ydow)) {
         addPairs(night, t, 24 * 60);
         if (last > nightUntil) nightUntil = last;
       }
     }
-    const adjacency = (edges, flag) => {
+    const adjacency = (edges) => {
       const at = new Map();
       edges.forEach((edge) => {
-        if (flag) edge.night = true;
         if (!at.has(edge.from)) at.set(edge.from, []);
         at.get(edge.from).push(edge);
       });
       return at;
     };
-    const rideAt = adjacency(ride, false);
-    const nightAt = adjacency(night, true);
+    const rideAt = adjacency(ride);
+    const nightAt = adjacency(night);
     const walkAt = new Map();
     const byFold = new Map();
     stops.forEach((st) => {
@@ -352,7 +352,7 @@ register({
       if (group.length < 2 || group.length > 8) return;
       group.forEach((from) => {
         group.forEach((to) => {
-          if (from === to) return;
+          if (from === to || BkkLib.stopsTooFar(stops[from], stops[to])) return;
           if (!walkAt.has(from)) walkAt.set(from, []);
           walkAt.get(from).push(to);
         });
@@ -365,28 +365,50 @@ register({
     return graph;
   },
   /* Local GTFS has no planner API. Ride the city feed to a station, walk
-     across, then take the next train. Same-name stops are a 3 minute walk;
-     the station bay to the platform is 6 minutes at 80 m/min. The paths
-     come cheapest first by ride time alone, at most `perHub` to each
-     station (and as many again over tonight's night rides), so the
-     nearest one's variants do not crowd out the others; the timetable
-     picks among them. */
+     across, then take a train. Same-name stops are a 3 minute walk; the
+     station bay to the platform is 6 minutes at 80 m/min. To each station
+     the `perHub` paths the timetable gets there first with (fewer rides,
+     then less ride time on a tie), and every direct ride: by ride time
+     alone a fast line that is not running now took every place from the
+     slower one that is. The answer comes cheapest first by ride time. */
   cityHubPaths(idx, originStop, perHub = 6, atMs) {
     if (!idx || !originStop) return [];
     const stops = idx.stops || [];
     const op = originStop.op;
-    const { rideAt, nightAt, nightUntil, walkAt } = BkkLib._cityHubGraph(idx, op, BkkLib.volanDay(0, atMs).ymd);
-    /* Until yesterday's last night trip ends its rides are offered too,
-       and paths on night rides alone have a budget of their own: today's
-       day lines are faster by ride time but may not run for hours. */
+    const graph = BkkLib._cityHubGraph(idx, op, BkkLib.volanDay(0, atMs).ymd);
+    const { rideAt, nightAt, nightUntil, walkAt } = graph;
+    /* Until yesterday's last night trip ends its rides are offered too:
+       the day's line of a stop pair and the night's are one edge. */
     const night = nightUntil > BkkLib.volanDay(-1, atMs).mins;
-    const ridesFrom = (at) => (night
-      ? (rideAt.get(at) || []).concat(nightAt.get(at) || [])
-      : (rideAt.get(at) || []));
+    const ridesFrom = (at) => {
+      const day = rideAt.get(at) || [];
+      const late = (night && nightAt.get(at)) || [];
+      if (!late.length || !day.length) return day.length ? day : late;
+      const byTo = new Map(day.map((edge) => [edge.to, edge]));
+      late.forEach((edge) => {
+        const own = byTo.get(edge.to);
+        byTo.set(edge.to, own ? Object.assign({}, own.ride <= edge.ride ? own : edge, {
+          routes: Array.from(new Set(own.routes.concat(edge.routes))),
+        }) : edge);
+      });
+      return Array.from(byTo.values());
+    };
     const hub = (st) => BkkLib.isRailHubName(st && st.name);
+    const hubSeen = new Map();
+    const isHub = (at) => {
+      if (!hubSeen.has(at)) hubSeen.set(at, hub(stops[at]));
+      return hubSeen.get(at);
+    };
+    /* Only a ride to a station ends a path. */
+    const toHubs = new Map();
+    const hubRidesFrom = (at) => {
+      if (!toHubs.has(at)) toHubs.set(at, ridesFrom(at).filter((edge) => isHub(edge.to)));
+      return toHubs.get(at);
+    };
+    const arrivals = (from, ready, edges) => BkkLib._cityArrivals(idx, graph, from, ready, edges, atMs);
     const starts = [];
     stops.forEach((st) => {
-      if (st && st.op === op && st.fold === originStop.fold) starts.push(st.i);
+      if (st && st.op === op && st.fold === originStop.fold && !BkkLib.stopsTooFar(originStop, st)) starts.push(st.i);
     });
     if (!starts.length) starts.push(originStop.i);
     const board = (at) => {
@@ -395,10 +417,7 @@ register({
       return ids;
     };
     const hubs = [];
-    const consider = (state) => {
-      const here = stops[state.at];
-      if (hub(here) && state.cost > 0) hubs.push(state);
-    };
+    const leave = Math.floor((atMs || Date.now()) / 1000);
     starts.forEach((startAt) => {
       /* Another pole of the origin is a start of its own: walking there
          first is the same ride 3 minutes later, and took a station's
@@ -413,18 +432,24 @@ register({
             to: stops[bay] && stops[bay].name,
           } : null,
         };
-        ridesFrom(bay).forEach((edge) => {
+        const firstRides = ridesFrom(bay);
+        const firstArr = arrivals(bay, leave + walked * 60, firstRides);
+        firstRides.forEach((edge) => {
           const first = {
             at: edge.to, rides: 1, cost: base.cost + edge.ride, prev: base.prev || base,
-            night: !!edge.night, walk: false, route: edge.route, routes: edge.routes, minutes: edge.ride,
+            arr: firstArr.has(edge.to) ? firstArr.get(edge.to) : Infinity,
+            walk: false, route: edge.route, routes: edge.routes, minutes: edge.ride,
             fromI: edge.from, toI: edge.to,
             from: stops[bay] && stops[bay].name,
             to: stops[edge.to] && stops[edge.to].name,
           };
-          consider(first);
+          if (isHub(first.at)) hubs.push(first);
           board(edge.to).forEach((mid) => {
             const midWalk = mid === edge.to ? 0 : 3;
-            ridesFrom(mid).forEach((edge2) => {
+            const lastRides = hubRidesFrom(mid);
+            if (!lastRides.length) return;
+            const lastArr = arrivals(mid, first.arr + midWalk * 60, lastRides);
+            lastRides.forEach((edge2) => {
               if (edge2.to === edge.to) return;
               const secondPrev = {
                 at: mid, rides: 1, cost: first.cost + midWalk, prev: first,
@@ -435,32 +460,28 @@ register({
               const second = {
                 at: edge2.to, rides: 2, cost: first.cost + midWalk + edge2.ride,
                 prev: midWalk ? secondPrev : first,
-                night: first.night && !!edge2.night, walk: false, route: edge2.route, routes: edge2.routes, minutes: edge2.ride,
+                arr: lastArr.has(edge2.to) ? lastArr.get(edge2.to) : Infinity,
+                walk: false, route: edge2.route, routes: edge2.routes, minutes: edge2.ride,
                 fromI: edge2.from, toI: edge2.to,
                 from: stops[mid] && stops[mid].name,
                 to: stops[edge2.to] && stops[edge2.to].name,
               };
-              consider(second);
+              hubs.push(second);
             });
           });
         });
       });
     });
-    /* Stable: of equal ride times the one found first (fewer rides) leads.
-       Night rides are few: their budget goes to fewer rides first, so a
-       direct night line is not crowded out by changes along it. */
+    /* A path the timetable cannot ride (Infinity) comes last. */
+    const sooner = (a, b) => (a.arr === b.arr ? 0 : a.arr - b.arr) || a.rides - b.rides || a.cost - b.cost;
     const perStation = new Map();
-    const budget = (state) => {
+    const kept = hubs.sort(sooner).filter((state) => {
       const st = stops[state.at];
-      const key = ((st && (st.fold || st.name)) || String(state.at)) + (state.night ? '|night' : '');
+      const key = (st && (st.fold || st.name)) || String(state.at);
       const n = perStation.get(key) || 0;
       perStation.set(key, n + 1);
-      return n < perHub;
-    };
-    hubs.sort((a, b) => a.cost - b.cost);
-    const kept = hubs.filter((state) => !state.night && budget(state))
-      .concat(hubs.filter((state) => state.night).sort((a, b) => a.rides - b.rides).filter(budget))
-      .sort((a, b) => a.cost - b.cost);
+      return n < perHub || state.rides === 1;
+    }).sort((a, b) => a.cost - b.cost);
     return kept.map((state) => {
       const edges = [];
       for (let step = state; step && step.prev; step = step.prev) {
@@ -1093,26 +1114,85 @@ register({
     }
     return { path: timed.path, key: timed.key, legs, ready };
   },
-  /* The ride that gets there first on any of `routes` (one route or a
-     list): a slow line leaving now beats a fast one leaving at dawn. */
-  /* An index's trips by route, so a ride is looked up among its own
-     line's trips, not the whole feed's, for every path and day. */
-  _cityTripsByRoute: new WeakMap(),
-  cityTripsOf(idx, routes) {
-    let byRoute = BkkLib._cityTripsByRoute.get(idx);
-    if (!byRoute) {
-      byRoute = new Map();
-      (idx.t || []).forEach((t) => {
-        const key = String(t[1]);
-        if (!byRoute.has(key)) byRoute.set(key, []);
-        byRoute.get(key).push(t);
-      });
-      BkkLib._cityTripsByRoute.set(idx, byRoute);
+  /* The trips of an index by the stops they call at, one operator at a
+     time, so a ride is looked up among its boarding stop's trips, not the
+     whole feed's, for every path and day. */
+  _cityTripsByStop: new WeakMap(),
+  cityTripsAt(idx, stopI) {
+    let byOp = BkkLib._cityTripsByStop.get(idx);
+    if (!byOp) {
+      byOp = new Map();
+      BkkLib._cityTripsByStop.set(idx, byOp);
     }
-    const out = [];
-    new Set([].concat(routes).map(String)).forEach((route) => {
-      (byRoute.get(route) || []).forEach((t) => out.push(t));
-    });
+    const opOf = (i) => { const st = (idx.stops || [])[i]; return st ? st.op : undefined; };
+    const op = opOf(stopI);
+    let byStop = byOp.get(op);
+    if (!byStop) {
+      byStop = new Map();
+      (idx.t || []).forEach((t) => {
+        const ps = t[2] || [];
+        if (opOf(ps[0]) !== op) return;
+        ps.forEach((p) => {
+          const at = byStop.get(p);
+          if (!at) byStop.set(p, [t]);
+          /* A loop line calls here twice: one trip. */
+          else if (at[at.length - 1] !== t) at.push(t);
+        });
+      });
+      byOp.set(op, byStop);
+    }
+    return byStop.get(stopI) || [];
+  },
+  /* When the timetable is at the end of each of `edges` (rides from the
+     stop `from`, _cityHubGraph's), boarding from `ready` on: Map stop ->
+     epoch s, without the stops no ride reaches by tomorrow. The stop's
+     departures over the three service days are kept with the day's graph. */
+  _cityArrivals(idx, graph, from, ready, edges, atMs) {
+    const out = new Map();
+    if (!Number.isFinite(ready) || !edges.length) return out;
+    if (!graph.calls) {
+      graph.calls = new Map();
+      graph.days = [-1, 0, 1].map((off) => Object.assign(BkkLib.volanDay(off, atMs), { runs: new Map() }));
+    }
+    let calls = graph.calls.get(from);
+    if (!calls) {
+      calls = [];
+      const trips = BkkLib.cityTripsAt(idx, from);
+      graph.days.forEach((day) => {
+        trips.forEach((t) => {
+          if (!day.runs.has(t[0])) day.runs.set(t[0], BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow));
+          if (!day.runs.get(t[0])) return;
+          for (let o = t[2].indexOf(from); o >= 0; o = t[2].indexOf(from, o + 1)) {
+            calls.push({ dep: day.base + t[3][o] * 60, t, o, base: day.base });
+          }
+        });
+      });
+      calls.sort((a, b) => a.dep - b.dep);
+      graph.calls.set(from, calls);
+    }
+    const routesTo = new Map(edges.map((edge) => [edge.to, edge.routes]));
+    let last = Infinity;
+    let lo = 0;
+    for (let hi = calls.length; lo < hi;) {
+      const mid = (lo + hi) >> 1;
+      if (calls[mid].dep < ready - 30) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let n = lo; n < calls.length && calls[n].dep < last; n++) {
+      const { t, o, base } = calls[n];
+      const route = String(t[1]);
+      let better = false;
+      for (let d = o + 1; d < t[2].length; d++) {
+        const routes = routesTo.get(t[2][d]);
+        if (!routes || routes.indexOf(route) < 0) continue;
+        const arr = base + t[3][d] * 60;
+        if (out.has(t[2][d]) && out.get(t[2][d]) <= arr) continue;
+        out.set(t[2][d], arr);
+        better = true;
+      }
+      /* Every end reached: a later departure cannot beat the last of them. */
+      if (better && out.size === routesTo.size) last = Math.max(...out.values());
+    }
     return out;
   },
   /* `atMs` is the moment whose service days are searched (a planned time;
@@ -1121,13 +1201,14 @@ register({
   /* Every ride from `fromI` to `toI` on `routes` leaving between loSec
      and hiSec (the service days around `atMs`), as nextCityRide's. */
   cityRidesBetween(idx, fromI, toI, routes, loSec, hiSec, atMs) {
-    const trips = BkkLib.cityTripsOf(idx, routes);
+    const trips = BkkLib.cityTripsAt(idx, fromI);
+    const lines = new Set([].concat(routes).map(String));
     const out = [];
     for (let off = -1; off < 2; off++) {
       const day = BkkLib.volanDay(off, atMs);
       for (let n = 0; n < trips.length; n++) {
         const t = trips[n];
-        if (!BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
+        if (!lines.has(String(t[1])) || !BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
         const ps = t[2] || [];
         const ms = t[3] || [];
         let d = -1;
@@ -1142,15 +1223,18 @@ register({
     }
     return out;
   },
+  /* The ride that gets there first on any of `routes` (one route or a
+     list): a slow line leaving now beats a fast one leaving at dawn. */
   nextCityRide(idx, fromI, toI, routes, readySec, atMs) {
-    const trips = BkkLib.cityTripsOf(idx, routes);
+    const trips = BkkLib.cityTripsAt(idx, fromI);
+    const lines = new Set([].concat(routes).map(String));
     let best = null;
     /* -1: after midnight, yesterday's 24:xx trips are tonight's rides. */
     for (let off = -1; off < 2; off++) {
       const day = BkkLib.volanDay(off, atMs);
       for (let n = 0; n < trips.length; n++) {
         const t = trips[n];
-        if (!BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
+        if (!lines.has(String(t[1])) || !BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
         const ps = t[2] || [];
         const ms = t[3] || [];
         let d = -1;

@@ -7133,6 +7133,61 @@ const settle = async (el) => {
     && fromOf(noTrain) === 'Tiszai pályaudvar' && noTrain.endMs === at(11, 0)
     && asked.length === 2,
     JSON.stringify({ later: fromOf(laterTrain), none: fromOf(noTrain), asked }));
+
+  /* The rides planned at 08:17 from stop 0 to the station, stop 1. */
+  const ridesTo = async (names, trips, coords) => {
+    const idx = cityOf(names, trips);
+    (coords || []).forEach((lat, i) => { idx.stops[i].lat = lat; });
+    IX.city = async () => idx;
+    Date.now = () => at(8, 17);
+    try {
+      const j = await Lib.cityRailJourney(IX, '', null, idx.stops[0], { id: '', name: 'Tiszai pályaudvar' });
+      return j && j.legs.filter((l) => !l.walk).map((l) => `${l.label} ${Lib.hm(l.startMs / 1000)}-${Lib.hm(l.endMs / 1000)}`).join(', ');
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const mids = [0, 1, 2, 3, 4, 5, 6].map((n) => 'Megálló ' + n);
+  const hubNames = ['Búza tér', 'Tiszai pályaudvar'].concat(mids);
+  const all = (route, stops, mins) => {
+    const out = [];
+    for (let m = 0; m < 24 * 60; m += 10) out.push([0, route, stops, mins.map((x) => m + x), 3]);
+    return out;
+  };
+  /* Seven faster ways with a change, all of them at dawn only. */
+  const dawn = [];
+  mids.forEach((_n, i) => {
+    dawn.push([0, 'F' + i, [0, 2 + i], [300, 302], 3]);
+    dawn.push([0, 'G' + i, [2 + i, 1], [303, 305], 3]);
+  });
+  const direct = await ridesTo(hubNames, dawn.concat(all('2', [0, 1], [0, 25])));
+  /* The same with six direct ones at dawn, and now only with a change. */
+  const dawnDirect = mids.map((_n, i) => [0, 'D' + i, [0, 1], [300, 302 + i], 3]);
+  const change = await ridesTo(hubNames.concat('Szinva'),
+    dawn.concat(dawnDirect, all('3', [0, 9], [0, 10]), all('4', [9, 1], [0, 10])));
+  check('faster ways to the station that do not run now leave room for the one that does',
+    direct === '2 08:20-08:45' && change === '3 08:20-08:30, 4 08:30-08:40', JSON.stringify({ direct, change }));
+
+  /* A line of 40 stops; the origin and the station are its last two. */
+  const long = ['Búza tér', 'Tiszai pályaudvar'];
+  for (let i = 0; i < 38; i++) long.push('Megálló ' + i);
+  const order = long.map((_n, i) => i).slice(2).concat([0, 1]);
+  const farEnd = await ridesTo(long, all('B', order, order.map((_s, i) => 2 * i)));
+  check('a ride at the end of a long line is found', farEnd === 'B 08:26-08:28', JSON.stringify(farEnd));
+
+  /* The other "Búza tér" is 1.1 km away, then 220 m, then without a place. */
+  const poles = [];
+  for (const d of [0.01, 0.002, null]) {
+    poles.push(await ridesTo(['Búza tér', 'Tiszai pályaudvar', 'Búza tér'],
+      all('1', [2, 1], [5, 15]).concat([[0, '9', [0, 1], [600, 610], 3]]), [48.1, 48.2, d == null ? undefined : 48.1 + d]));
+  }
+  check('a same-named stop is the origin’s other pole within 400 m only',
+    poles[0] === '9 10:00-10:10' && poles[1] === '1 08:25-08:35' && poles[2] === '1 08:25-08:35',
+    JSON.stringify(poles));
+  /* A change between two stops of one name 1.1 km apart is no 3 minute walk. */
+  const farChange = await ridesTo(['Búza tér', 'Tiszai pályaudvar', 'Vámos', 'Vámos'],
+    all('5', [0, 2], [0, 5]).concat(all('6', [3, 1], [0, 5]), [[0, '9', [0, 1], [600, 610], 3]]), [48.1, 48.2, 48.13, 48.14]);
+  check('nor is a change between far same-named stops', farChange === '9 10:00-10:10', JSON.stringify(farChange));
   Object.assign(Lib, keep);
 }
 
