@@ -366,12 +366,16 @@ export class BKKHopCard extends HTMLElement {
     const cfg = this._config || {};
     const every = refreshSeconds(cfg.refresh) * 1000;
     this._poll = setInterval(() => {
-      if (pollRun.busy) return;
-      pollRun.busy = true;
-      pollRun.run()
-        .catch((err) => { if (!this._runs.stale(pollRun.gen)) this._showErr(err); })
-        .finally(() => { pollRun.busy = false; });
+      this._runPoll(pollRun);
     }, every);
+  }
+
+  _runPoll(pollRun) {
+    if (pollRun.busy) return;
+    pollRun.busy = true;
+    pollRun.run()
+      .catch((err) => { if (!this._runs.stale(pollRun.gen)) this._showErr(err); })
+      .finally(() => { pollRun.busy = false; });
   }
 
   /* The poll of the current reload again, if there is one to pick up. */
@@ -1785,24 +1789,27 @@ ${this._stopPinCss()}
          fix: the open map must not go on showing it as live. */
       if (board.phase === 'failed') this._syncOpenMap(true);
     };
-    const run = () => BkkLib.nextBoard({
-      ctx: this._ctx,
-      mode,
-      state,
-      board: () => ({
-        rows: this._rawRows, banner: this._err, loading: this._loading, filled: this._rowsFilled,
-      }),
-      show,
-      current,
-    });
+    const run = () => {
+      this._boardAt = Date.now();
+      return BkkLib.nextBoard({
+        ctx: this._ctx,
+        mode,
+        state,
+        board: () => ({
+          rows: this._rawRows, banner: this._err, loading: this._loading, filled: this._rowsFilled,
+        }),
+        show,
+        current,
+      });
+    };
     this._loading = !(this._rows || []).length;
     this._paint();
     try {
       await run();
-      if (!this.isConnected || !current() || !this._shouldPoll()) return;
+      if (!this.isConnected || !current()) return;
       this._pollRun = { gen, run, busy: false };
       /* Hidden tab: the visibilitychange handler picks the poll up again. */
-      if (this._pageHidden()) return;
+      if (!this._shouldPoll() || this._pageHidden()) return;
       this._armPoll(this._pollRun);
     } finally {
       if (current()) this._reloadActive = false;

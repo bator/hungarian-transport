@@ -473,7 +473,10 @@ mutatja. Itt a Móricz Zsigmond körtér és a Fővám tér közötti összes j�
 
 ![BKK kártya: M4-es metró és villamosok a Móricz Zsigmond körtérről a Fővám térre](images/hu/card-bkk.webp)
 
-A piros idő késést jelez, mellette áthúzva a menetrend szerinti idő.
+A piros idő késést jelez, mellette áthúzva a menetrend szerinti idő. Ha a
+BKK egy frissítésre nem, vagy a megállónak csak néhány kocsiállására
+válaszol, a kártya megtartja a még el nem ment járatokat, és föléjük írja az
+okot.
 
 ### 4.6 Volán kártya
 

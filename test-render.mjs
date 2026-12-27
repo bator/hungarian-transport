@@ -3649,6 +3649,39 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     JSON.stringify({ armed: !!armed, early: early.length, full: full && full.length, b1: !!(full && full.some((r) => r.tripId === 'B1')) }));
 }
 {
+  /* Direct rows that reach far into the horizon do not fill the list: the
+     check goes on until no trip left to ask leaves before the list's last
+     row, and no further. */
+  const now = Math.floor(Date.now() / 1000);
+  const all = [];
+  for (let i = 0; i < 12; i++) all.push({ tripId: `D${i}`, departureTime: now + 90 + i * 300 });
+  for (let i = 0; i < 60; i++) all.push({ tripId: `T${i}`, departureTime: now + 120 + i * 58 });
+  all.sort((a, b) => a.departureTime - b.departureTime);
+  const trips = {};
+  all.forEach((st) => { trips[st.tripId] = { routeId: 'R_A', tripHeadsign: st.tripId[0] === 'D' ? 'Zugló' : 'Rákospalota' }; });
+  const board = { data: { entry: { stopTimes: all }, references: { trips, routes: { R_A: { shortName: '7', type: 'BUS' } }, stops: {} } } };
+  const keep = { departureBoard: Lib.departureBoard, tripGoesTo: Lib.tripGoesTo, originPoles: Lib.originPoles, loadRoutePattern: Lib.loadRoutePattern };
+  Lib.departureBoard = async () => board;
+  Lib.originPoles = async () => [];
+  Lib.loadRoutePattern = async () => null;
+  let asked = 0;
+  Lib.tripGoesTo = async () => { asked += 1; return true; };
+  let armed = null;
+  let full = null;
+  await Lib.departures(IX, 'test-key', 'BKK_F1', [], { key: 'zugló', name: 'Zugló' }, {
+    mode: 'bkk', minutesAfter: 60, cache: {},
+    armThroughCheck: (fn) => { armed = fn; },
+    onFutarUpdate: (rows) => { full = rows; },
+  });
+  if (armed) armed();
+  await new Promise((r) => setTimeout(r, 20));
+  Object.assign(Lib, keep);
+  const got = (full || []).map((r) => r.tripId).join();
+  check('the through-check leaves out no trip that leaves before the last row it lists',
+    !!full && full.length > 12 && got === all.slice(0, full.length).map((st) => st.tripId).join() && asked === 32,
+    JSON.stringify({ rows: full && full.length, asked, got }));
+}
+{
   /* A hub's eight lines, six departures each; only line 1 passes the
      destination (mid-route, headed elsewhere), and line 2 only on one of
      its two variants. The other routes' patterns rule their trips out:
@@ -6996,6 +7029,41 @@ const settle = async (el) => {
     JSON.stringify({ loadingShown, names, box: box && box.textContent }));
   Lib.reachableDests = keepReach;
   ed.remove();
+}
+
+/* The itineraries are drawn again on each fold: a keyboard user stays on
+   the row, or on the map button, and a repaint takes no focus from
+   elsewhere. */
+{
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  pc._reloadSafe = () => {};
+  document.body.appendChild(pc);
+  pc.setConfig({ language: 'hu', stopId: 'geo:47.19,18.41', stopName: 'A', destKey: 'b', destName: 'B' });
+  const journey = (min) => ({ durationMin: min, transfers: 0, walkMin: 0, waitMin: 0, legs: [{ walk: false, label: '7', color: '009EE3', minutes: min, from: 'A', to: 'B' }] });
+  pc._rows = [];
+  await showItineraries(pc, { mode: 'depart', at: Date.now() + 3600 * 1000 }, [journey(20), journey(25)]);
+  pc._paint();
+  const head = (i) => pc.shadowRoot.querySelectorAll('.itin-head')[i];
+  const focused = () => {
+    const el = pc.shadowRoot.activeElement;
+    return el ? `${el.id || el.className}:${el.getAttribute('data-i') || ''}` : 'none';
+  };
+  const repaint = () => { pc._journeySig = ''; pc._paintJourney(); return focused(); };
+  const seen = [];
+  head(1).focus();
+  for (let i = 0; i < 2; i++) {
+    head(1).click();
+    seen.push(focused(), head(1).getAttribute('aria-expanded'));
+  }
+  head(0).click();
+  const map = pc.shadowRoot.querySelector('#pmap');
+  if (map) map.focus();
+  seen.push(repaint());
+  if (pc.shadowRoot.activeElement) pc.shadowRoot.activeElement.blur();
+  seen.push(repaint());
+  check('folding an itinerary keeps the focus on its row, and a repaint on the map button',
+    seen.join() === 'itin-head:1,true,itin-head:1,false,pmap:,none', seen.join());
+  pc.remove();
 }
 
 /* Folding an itinerary, or opening another, right after its map was drawn
@@ -10684,6 +10752,68 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     Lib.nextBoard = keepBoard;
     c._closeVehicleMap();
     c.remove();
+    window.L = prevL;
+    globalThis.requestAnimationFrame = prevRaf;
+  }
+}
+
+/* The planner's board does not poll, but the vehicle on its open map moves
+   with the row, once a poll interval, and the plan under it stays. */
+{
+  const layer = () => ({ addTo() { return this; }, setLatLng(p) { this.pt = p; }, setIcon(i) { this.html = i.html; }, redraw() {} });
+  const fakeMap = { setView() { return this; }, invalidateSize() {}, fitBounds() {}, removeLayer() {}, remove() {}, on() {} };
+  const keep = { nextBoard: Lib.nextBoard, apiKeyFromDashboard: Lib.apiKeyFromDashboard, reachableDests: Lib.reachableDests };
+  const prevL = window.L;
+  window.L = {
+    map: () => fakeMap, tileLayer: () => layer(), divIcon: (o) => o,
+    marker: (pt, o) => Object.assign(layer(), { pt, html: o.icon.html }),
+    polyline: () => layer(), latLngBounds: () => ({ extend() {} }),
+  };
+  const prevRaf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  try {
+    let boards = 0;
+    let plans = 0;
+    const dep = Math.floor(now / 1000) + 900;
+    Lib.nextBoard = async (poll) => {
+      boards += 1;
+      const rows = [{ tripId: 'BKK_FM_1', label: '7', head: 'B', rawType: 'BUS', dep, sched: dep, lat: 47.5 + boards / 100, lon: 19.05 }];
+      const all = { rows, banner: '', loading: false, filled: false, quiet: false };
+      poll.show(Object.assign({ phase: 'settled' }, all, { quiet: true }));
+      poll.show(Object.assign({ phase: 'done' }, all));
+    };
+    Lib.apiKeyFromDashboard = async () => '';
+    Lib.reachableDests = async () => ({ dests: [], destRoutes: {} });
+    pc.setConfig({ language: 'hu', stopId: 'BKK_F00001', stopName: 'A', destKey: 'b', destName: 'B', destStopId: 'BKK_F00002' });
+    pc._planner.now = async () => { plans += 1; return null; };
+    pc._loadRowMapShape = async () => ({ shape: [[47.4, 19.05], [47.7, 19.05]], board: [47.6, 19.05], alight: [47.7, 19.05] });
+    pc.hass = { states: {}, language: 'hu', services: { hungarian_transport: { futar: {} } }, connection: {} };
+    document.body.appendChild(pc);
+    await settleTicks();
+    const at = () => pc._mapMarker && pc._mapMarker.pt[0].toFixed(2);
+    const tick = async (sec) => { now += sec * 1000; pc._tickPaint(); await settleTicks(); return boards; };
+    const first = { boards, plans };
+    const closed = await tick(50);
+    await pc._openVehicleMap(pc._rows[0]);
+    await settleTicks();
+    const opened = { boards, at: at() };
+    const soon = await tick(15);
+    const later = { boards: await tick(35), at: at(), plans };
+    pc._closeVehicleMap();
+    const after = await tick(60);
+    check('the vehicle on the planner’s open map follows its row once a poll interval, with no new plan',
+      first.boards === 1 && closed === 1 && opened.boards === 2 && opened.at === '47.52' && soon === 2
+      && later.boards === 3 && later.at === '47.53' && later.plans === first.plans && after === 3,
+      JSON.stringify({ first, closed, opened, soon, later, after }));
+  } finally {
+    Date.now = realNow;
+    pc.remove();
+    Object.assign(Lib, keep);
+    Lib._hass = null;
     window.L = prevL;
     globalThis.requestAnimationFrame = prevRaf;
   }

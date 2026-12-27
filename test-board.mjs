@@ -311,6 +311,118 @@ test('a board ELVIRA is not asked for lists its rows once: one GPS and realtime 
   assert.equal(ids(card.board.rows), 'BKK_C1,BKK_C2');
 });
 
+test('a live delay moves its row: the board is in the order of departure after the realtime pass too', async () => {
+  const delayed = async (_hass, rows) => {
+    const row = rows.find((r) => r.tripId === 'elvira:700');
+    if (!row || row.delay) return false;
+    row.delay = 2400;
+    row.dep += 2400;
+    return true;
+  };
+  const { src } = sources({
+    elvira: async () => ({ error: '', detail: '', rows: [ic('700', '700', 'A', 10), ic('701', '701', 'B', 15), ic('702', '702', 'C', 20)] }),
+    realtime: delayed,
+  });
+  const card = screen(Object.assign({ mav: true }, KELENFOLD), { hass: ELVIRA_HASS });
+  for (let i = 0; i < 2; i++) {
+    card.shown.length = 0;
+    await card.poll(src);
+    const after = card.shown.filter((b) => ['realtime', 'done'].includes(b.phase));
+    assert.deepEqual(after.map((b) => b.phase), ['realtime', 'done']);
+    after.forEach((b) => assert.equal(ids(b.rows), 'elvira:701,elvira:702,elvira:700', b.phase));
+  }
+  /* Coach positions come in a new list: the last pass sorts its own. */
+  const copy = sources({
+    timetables: async () => [bus('BKK_C1', 1), bus('elvira:700', 2), bus('BKK_C2', 5)],
+    coachGps: async (_hass, rows) => rows.slice(),
+    realtime: delayed,
+  });
+  const other = screen(Object.assign({ apiKey: 'k' }, KELENFOLD), { apiKey: 'k' });
+  await other.poll(copy.src);
+  assert.equal(ids(other.board.rows), 'BKK_C1,BKK_C2,elvira:700');
+});
+
+test('a train only ELVIRA added stays beside the other rows until ELVIRA answers without it', async () => {
+  const added = () => ic('t', '849', 'TÓPART', 20, { end: 'Tapolca' });
+  const other = ic('u', '871', 'BALATON', 45, { end: 'Keszthely' });
+  let answer = { rows: [added()], error: '', detail: '' };
+  let own = [bus('BKK_1', 30, { source: 'futar' })];
+  let release = null;
+  const { src } = sources({
+    timetables: async () => own.map((row) => Object.assign({}, row)),
+    elvira: () => new Promise((r) => { release = () => r(answer); }),
+    transitous: async () => [],
+  });
+  const run = async (card) => {
+    /* A MÁV card reads FUTÁR while the integration was not loaded. */
+    card.state.viaFutarUntil = (T0 + 600) * 1000;
+    card.shown.length = 0;
+    release = null;
+    const done = card.poll(src);
+    for (let i = 0; i < 50 && !card.phases().includes('gps'); i++) await Promise.resolve();
+    const waiting = ids(card.board.rows);
+    release();
+    await done;
+    return [waiting, ids(card.board.rows), card.board.banner];
+  };
+  const down = { rows: [], error: 'elvira_unavailable', detail: 'HTTP 503' };
+  for (const [mode, cfg] of [['all', KELENFOLD], ['mav', Object.assign({ mav: true }, KELENFOLD)]]) {
+    const card = screen(cfg, { hass: ELVIRA_HASS, mode, apiKey: 'k' });
+    answer = { rows: [added()], error: '', detail: '' };
+    assert.deepEqual(await run(card), ['BKK_1', 'elvira:t,BKK_1', ''], mode);
+    answer = down;
+    assert.deepEqual(await run(card), ['elvira:t,BKK_1', 'elvira:t,BKK_1', ''], mode);
+    /* The destination's board did not arrive: which trains get there is not
+       sure, except for the one known before. */
+    answer = { rows: [Object.assign(added(), { destHit: false }), Object.assign({}, other, { destHit: false })], error: 'elvira_unavailable', detail: '' };
+    assert.deepEqual(await run(card), ['elvira:t,BKK_1', 'elvira:t,BKK_1', ''], mode);
+    /* No row of the board's own this time: the train is still there. */
+    own = [];
+    answer = down;
+    assert.equal((await run(card))[1], 'elvira:t', mode);
+    own = [bus('BKK_1', 30, { source: 'futar' })];
+    /* ELVIRA answers again, without the train. */
+    answer = { rows: [other], error: '', detail: '' };
+    assert.deepEqual(await run(card), ['elvira:t,BKK_1', 'BKK_1,elvira:u', ''], mode);
+  }
+  const gone = screen(KELENFOLD, { mode: 'all', hass: ELVIRA_HASS, board: { rows: [ic('t', '849', 'TÓPART', -30, { source: 'elvira' })] } });
+  answer = down;
+  assert.equal((await run(gone))[1], 'BKK_1');
+  /* The poll that finds the integration not loaded goes on with FUTÁR: a
+     train FUTÁR lists too is one row. */
+  const both = sources({
+    timetables: async () => [rail({ tripId: 'BKK_849_1', label: 'IC', trainNumber: '849', dep: T0 + 1200, sched: T0 + 1200, source: 'futar' })],
+    elvira: async () => ({ rows: [], error: 'not_loaded', detail: '' }),
+  });
+  const mav = screen(Object.assign({ mav: true }, KELENFOLD), { hass: ELVIRA_HASS, apiKey: 'k', board: {
+    rows: [ic('t', '849', 'TÓPART', 20, { source: 'elvira' }), ic('u', '871', 'BALATON', 45, { source: 'elvira' })],
+  } });
+  await mav.poll(both.src);
+  assert.deepEqual([ids(mav.board.rows), mav.board.banner], ['BKK_849_1,elvira:u', '']);
+});
+
+test('a train kept from ELVIRA’s last answer pairs with FUTÁR’s line as ELVIRA’s own row does', async () => {
+  const g43 = () => rail({
+    tripId: 'BKK_1792439004037', source: 'futar', label: 'G43', head: 'Budapest-Déli', dep: T0 + 600, sched: T0 + 600,
+  });
+  const train = (id, n, min) => ic(id, n, n, min, { railKind: 'Sz', end: 'Székesfehérvár' });
+  const rows = () => [train('1', '4711', 10), train('2', '4713', 40)];
+  for (const mode of ['mav', 'all']) {
+    let futar = [];
+    let answer = { rows: rows(), error: '', detail: '' };
+    const { src } = sources({ timetables: async () => futar.map((row) => Object.assign({}, row)), elvira: async () => answer });
+    const card = screen(KELENFOLD, { hass: ELVIRA_HASS, mode, apiKey: 'k' });
+    await card.poll(src);
+    assert.deepEqual(card.board.rows.map((r) => r.label), ['Sz', 'Sz'], mode);
+    futar = [g43()];
+    answer = { rows: [], error: 'not_loaded', detail: '' };
+    for (let i = 0; i < 2; i++) {
+      await card.poll(src);
+      assert.deepEqual(card.board.rows.map((r) => [r.tripId, r.label]), [['BKK_1792439004037', 'G43'], ['elvira:2', 'Sz']], mode);
+    }
+  }
+});
+
 test('a coach GPS lookup that fails after the poll went stale is no unhandled rejection', async () => {
   const unhandled = [];
   const onUnhandled = (err) => { unhandled.push(err); };
@@ -413,6 +525,292 @@ test('a failed poll keeps the FUTÁR rows still due; an empty, departed or fille
   }
 });
 
+test('a source that failed beside the others keeps its rows still due, under the banner', async () => {
+  const before = () => [
+    bus('BKK_T1', 5, { lat: 47.5, lon: 19.05, vehicleId: 'v1' }), bus('BKK_T2', -60),
+    bus('gtfs:9', 7, { label: '9', source: 'gtfs' }), bus('gtfs:8', 8, { label: '8', source: 'gtfs' }),
+  ];
+  const run = async (failed, board) => {
+    const s = sources({
+      timetables: async (_k, _s, _r, _d, o) => {
+        if (failed) o.onSourceError(failed.err, failed.source);
+        return failed && failed.rows ? failed.rows : [bus('gtfs:9', 7, { label: '9', source: 'gtfs' })];
+      },
+      transitous: async () => [bus('motis:BAA', 15)],
+    });
+    const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k', board });
+    await card.poll(s.src);
+    return { rows: ids(card.board.rows), banner: card.board.banner && card.board.banner.message, card, fills: s.count('transitous') };
+  };
+  const err = new Error('BKK timeout');
+  const futar = await run({ err, source: 'futar' }, { rows: before() });
+  assert.deepEqual([futar.rows, futar.banner, futar.fills], ['BKK_T1,gtfs:9', 'BKK timeout', 0]);
+  /* Its position is the last poll's: not a live one. */
+  assert.deepEqual([futar.card.board.rows[0].lat, futar.card.board.rows[0].vehicleId], [null, 'v1']);
+  const gtfs = await run({ err: new Error('HTTP 404'), source: 'gtfs', rows: [bus('BKK_T1', 5)] }, { rows: before() });
+  assert.deepEqual([gtfs.rows, gtfs.banner], ['BKK_T1,gtfs:9,gtfs:8', 'HTTP 404']);
+  /* A source the board does without: its rows stay, nobody is alarmed. */
+  const optional = await run({ err: null, source: 'futar' }, { rows: before() });
+  assert.deepEqual([optional.rows, optional.banner], ['BKK_T1,gtfs:9', '']);
+  /* Nothing to keep: the Transitous fill, still under the banner; rows
+     Transitous had filled are no source's to keep. */
+  const empty = await run({ err, source: 'futar', rows: [] }, { rows: [bus('BKK_T1', 5)], filled: true });
+  assert.deepEqual([empty.rows, empty.banner, empty.card.board.filled], ['motis:BAA', 'BKK timeout', true]);
+  /* The source answers again: its rows are this poll's, the banner goes. */
+  const back = await run(null, { rows: before(), banner: err });
+  assert.deepEqual([back.rows, back.banner], ['gtfs:9', '']);
+});
+
+test('a departure the failed source listed too takes the delay of the source that answers', async () => {
+  const at = (sec) => ({ dep: T0 + 300 + sec, sched: T0 + 300, delay: sec });
+  const futar = (sec) => bus('VOLAN_1', 5, Object.assign({ label: '710', source: 'futar', vehicleStatus: 'STOPPED_AT' }, at(sec)));
+  const coach = (source, sec, extra) => bus('gtfs:1', 5, Object.assign({ label: '710', source }, at(sec), extra));
+  let fresh = [];
+  let feed = null;
+  let err = new Error('BKK timeout');
+  let lost = 'futar';
+  const s = sources({
+    timetables: async (_k, _s, _r, _d, o) => {
+      const list = () => fresh.map((row) => Object.assign({}, row));
+      /* FUTÁR fails after the timetables' rows, an index before the others'. */
+      if (lost === 'gtfs') o.onSourceError(err, lost);
+      if (fresh.length) o.onPartial(list());
+      if (lost === 'futar') o.onSourceError(err, lost);
+      return list();
+    },
+    realtime: async (_h, rows) => {
+      rows.forEach((row) => { if (feed != null && row.tripId === 'gtfs:1') Object.assign(row, at(feed), { rtDelay: true }); });
+      return feed != null;
+    },
+  });
+  const show = (card) => card.board.rows.map((r) => [r.tripId, r.source, r.delay, r.dep - T0 - 300]);
+  const poll = async (card) => { card.shown.length = 0; await card.poll(s.src); return show(card); };
+
+  /* mavplusz.hu's new time on a Volán card, on time included. */
+  err = null;
+  for (const sec of [720, 0]) {
+    fresh = [coach('mavplusz', sec, { plannerLive: true })];
+    const card = screen(Object.assign({ volan: true }, KELENFOLD), { apiKey: 'k', board: { rows: [futar(120)] } });
+    assert.deepEqual(await poll(card), [['gtfs:1', 'mavplusz', sec, sec]]);
+    assert.equal(card.board.rows[0].vehicleStatus || '', '');
+  }
+  /* The timetable's row gets its own feed's delay. */
+  err = new Error('BKK timeout');
+  fresh = [coach('gtfs', 0)];
+  feed = 720;
+  for (const known of [0, 120]) {
+    const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k', board: { rows: [futar(known)] } });
+    assert.deepEqual(await poll(card), [['gtfs:1', 'gtfs', 720, 720]]);
+    assert.equal(card.board.banner.message, 'BKK timeout');
+  }
+  /* No live word but the failed source's last one: it stays on the row, on
+     every snapshot of the next poll too, and after the timetable's time. */
+  feed = null;
+  const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k', board: { rows: [futar(540)] } });
+  assert.deepEqual(await poll(card), [['gtfs:1', 'gtfs', 540, 540]]);
+  assert.deepEqual(await poll(card), [['gtfs:1', 'gtfs', 540, 540]]);
+  assert.ok(card.shown.every((b) => b.rows.length === 1 && b.rows[0].delay === 540), JSON.stringify(card.phases()));
+  fresh = [bus('gtfs:2', 20, { label: '8', source: 'gtfs' })];
+  assert.deepEqual((await poll(card)).map((r) => r[0]), ['gtfs:1', 'gtfs:2']);
+  /* The source answers again: its word, or none, is this poll's. */
+  lost = '';
+  fresh = [coach('gtfs', 0)];
+  assert.deepEqual(await poll(card), [['gtfs:1', 'gtfs', 0, 0]]);
+  /* A coach kept from a failed timetable is on every snapshot; its position
+     is carried, not live. */
+  lost = 'gtfs';
+  fresh = [bus('gtfs:pecs:2', 20, { label: '8', source: 'gtfs' })];
+  const kept = screen(KELENFOLD, { mode: 'all', apiKey: 'k', board: { rows: [coach('gtfs', 0, { lat: 47.5, lon: 19.05, gpsAt: T0 - 90 })] } });
+  await poll(kept);
+  assert.ok(kept.shown.every((b) => ids(b.rows) === 'gtfs:1,gtfs:pecs:2'), JSON.stringify(kept.shown.map((b) => ids(b.rows))));
+  assert.deepEqual([kept.board.rows[0].lat, kept.board.rows[0].gpsCarried, kept.board.rows[0].gpsAt], [47.5, true, T0 - 90]);
+});
+
+/* A FUTÁR board through the production sources: departures() on a fake
+   FUTÁR (BkkLib.fetch) with two poles, a stop's own and a far one. */
+async function futarBoard(cfg, opts, fn) {
+  const keep = { fetch: BkkLib.fetch, originPoles: BkkLib.originPoles, volanDepartures: BkkLib.volanDepartures };
+  const fut = { boards: {}, trips: {}, failBoard: {}, failTrip: {}, asked: [], volan: opts.volan };
+  const S = {
+    [cfg.stopId]: { id: cfg.stopId, name: cfg.stopName }, FAR: { id: 'FAR', name: opts.farName || 'Far' },
+    DEST: { id: 'DEST', name: cfg.destName }, END: { id: 'END', name: 'Végállomás' },
+  };
+  BkkLib.originPoles = async () => ['FAR'];
+  BkkLib.volanDepartures = async (ix) => (fut.volan ? fut.volan() : (await ix.volan(), []));
+  BkkLib.fetch = async (_k, path, params) => {
+    if (path === 'trip-details.json') {
+      fut.asked.push(params.tripId);
+      if (fut.failTrip[params.tripId]) throw fut.failTrip[params.tripId];
+      return { data: { entry: { stopTimes: fut.trips[params.tripId] }, references: { stops: S } } };
+    }
+    if (path !== 'arrivals-and-departures-for-stop.json') throw new Error('BKK HTTP 404');
+    if (fut.failBoard[params.stopId]) throw fut.failBoard[params.stopId];
+    const trips = {};
+    const stopTimes = (fut.boards[params.stopId] || []).map(([tripId, min, head]) => {
+      trips[tripId] = { routeId: 'BKK_R', tripHeadsign: head || cfg.destName };
+      return { tripId, stopId: params.stopId, departureTime: T0 + min * 60 };
+    });
+    return { data: { entry: { stopTimes }, references: { trips, routes: { BKK_R: { id: 'BKK_R', shortName: '7', type: 'BUS' } }, stops: S } } };
+  };
+  const card = screen(cfg, { mode: opts.mode, apiKey: 'k' });
+  const src = Object.assign(BkkLib.boardSources(BkkLib.cardContext({ cfg: () => cfg, indexes: () => (
+    opts.volanIndex ? Object.assign({}, NO_INDEXES, { volan: opts.volanIndex }) : NO_INDEXES) })), {
+    coachGps: async (_hass, rows) => rows,
+    realtime: async () => null,
+    sensors: () => {},
+    transitous: async () => null,
+  });
+  const poll = async () => {
+    BkkLib._boards.clear();
+    await card.poll(src);
+    return [ids(card.board.rows), card.board.banner ? card.board.banner.message : ''];
+  };
+  try {
+    await fn(fut, poll, card);
+  } finally {
+    Object.assign(BkkLib, keep);
+    BkkLib._boards.clear();
+  }
+}
+const FUTAR_PAIR = {
+  stopId: 'BKK_BQ1', stopName: 'Bqhely', destKey: 'bqcel', destName: 'Bqcel', destStopId: 'DEST', routeIds: ['BKK_R'],
+};
+const timeout = () => new Error('BKK timeout');
+
+test('one pole’s board failing keeps that pole’s rows still due and says so', async () => {
+  await futarBoard(FUTAR_PAIR, {}, async (fut, poll) => {
+    fut.boards = { BKK_BQ1: [['BKK_BQ_A', 5]], FAR: [['BKK_BQ_Z', 3], ['BKK_BQ_Y', 9]] };
+    assert.deepEqual(await poll(), ['BKK_BQ_Z,BKK_BQ_A,BKK_BQ_Y', '']);
+    fut.failBoard.FAR = timeout();
+    assert.deepEqual(await poll(), ['BKK_BQ_Z,BKK_BQ_A,BKK_BQ_Y', 'BKK timeout']);
+    /* The pole left has nothing now: that is not "no departures". */
+    delete fut.failBoard.FAR;
+    fut.boards.BKK_BQ1 = [];
+    assert.deepEqual(await poll(), ['BKK_BQ_Z,BKK_BQ_Y', '']);
+    fut.failBoard.FAR = timeout();
+    assert.deepEqual(await poll(), ['BKK_BQ_Z,BKK_BQ_Y', 'BKK timeout']);
+  });
+});
+
+test('a trip that could not be asked is not taken for one that does not go there', async () => {
+  const through = (min) => [
+    { stopId: 'BKK_BQ1', departureTime: T0 + min * 60 }, { stopId: 'DEST', arrivalTime: T0 + min * 60 + 600 }, { stopId: 'END', arrivalTime: T0 + min * 60 + 900 },
+  ];
+  const run = async (tag, failing, fn) => futarBoard(FUTAR_PAIR, {}, async (fut, poll) => {
+    const list = [[`BKK_${tag}1`, 5, 'Végállomás'], [`BKK_${tag}2`, 15, 'Végállomás'], [`BKK_${tag}3`, 25, 'Végállomás']];
+    fut.boards = { BKK_BQ1: list };
+    list.forEach(([id, min]) => { fut.trips[id] = through(min); });
+    failing.forEach((n) => { fut.failTrip[`BKK_${tag}${n}`] = timeout(); });
+    await fn(fut, poll);
+  });
+  /* None could be asked: the banner, not a clean "no departures". */
+  await run('BRA', [1, 2, 3], async (fut, poll) => {
+    assert.deepEqual(await poll(), ['', 'BKK timeout']);
+    fut.failTrip = {};
+    assert.deepEqual(await poll(), ['BKK_BRA1,BKK_BRA2,BKK_BRA3', '']);
+  });
+  /* The next departure may be the one missing. */
+  await run('BRB', [1], async (fut, poll) => {
+    assert.deepEqual(await poll(), ['BKK_BRB2,BKK_BRB3', 'BKK timeout']);
+  });
+  /* The next departure is known: a later gap is no alarm. */
+  await run('BRC', [2], async (fut, poll) => {
+    assert.deepEqual(await poll(), ['BKK_BRC1,BKK_BRC3', '']);
+  });
+});
+
+test('a trip that calls at the stop twice is asked from the call its row leaves from', async () => {
+  const at = (stopId, min) => ({ stopId, departureTime: T0 + min * 60, arrivalTime: T0 + min * 60 });
+  /* FAR is the same stop's other pole. */
+  const run = async (tag, trip, rows) => {
+    let out = null;
+    await futarBoard(FUTAR_PAIR, { farName: FUTAR_PAIR.stopName }, async (fut, poll, card) => {
+      fut.boards = rows;
+      fut.trips[`BKK_${tag}`] = trip;
+      await poll();
+      /* Twice: from the trip's details, then from the cached ones. */
+      const [got] = await poll();
+      out = got ? [got, card.board.rows[0].travel] : [got];
+    });
+    return out;
+  };
+  /* The destination is behind it by the call on the board. */
+  assert.deepEqual(await run('BUA', [at('FAR', -15), at('DEST', -5), at('BKK_BQ1', 5), at('END', 15)],
+    { BKK_BQ1: [['BKK_BUA', 5, 'Végállomás']] }), ['']);
+  /* Still ahead: the ride starts at that call, not at the earlier one. */
+  assert.deepEqual(await run('BUB', [at('FAR', -15), at('BKK_BQ1', 5), at('DEST', 15), at('END', 20)],
+    { BKK_BQ1: [['BKK_BUB', 5, 'Végállomás']] }), ['BKK_BUB', 10]);
+  /* Twice at one pole: the call at the row's own time. */
+  assert.deepEqual(await run('BUC', [at('BKK_BQ1', -30), at('DEST', -20), at('BKK_BQ1', 5), at('END', 15)],
+    { BKK_BQ1: [['BKK_BUC', 5, 'Végállomás']] }), ['']);
+  /* A pole the trip's details do not name: the stop by its area or name. */
+  assert.deepEqual(await run('BUD', [at('FAR', 5), at('DEST', 17)],
+    { BKK_BQ1: [['BKK_BUD', 5, 'Végállomás']] }), ['BKK_BUD', 12]);
+});
+
+test('a trip on two poles’ boards is listed once, from the call that gets to the destination', async () => {
+  const at = (stopId, min) => ({ stopId, departureTime: T0 + min * 60, arrivalTime: T0 + min * 60 });
+  const run = async (trip, own, far, head) => {
+    let out = null;
+    await futarBoard(FUTAR_PAIR, { farName: FUTAR_PAIR.stopName }, async (fut, poll, card) => {
+      fut.boards = { BKK_BQ1: [[trip.id, own, head]], FAR: [[trip.id, far, head]] };
+      fut.trips[trip.id] = trip.calls;
+      const seen = [];
+      /* From the trip's details, then from the cached ones. */
+      for (let i = 0; i < 2; i++) {
+        await poll();
+        seen.push(card.board.rows.map((r) => [r.tripId, r.pole, (r.dep - T0) / 60]));
+      }
+      assert.deepEqual(seen[0], seen[1]);
+      assert.ok(fut.asked.length <= 1, fut.asked.join());
+      out = seen[0];
+    });
+    return out;
+  };
+  /* The stop's own board lists the call after the destination. */
+  const loop = { id: 'BKK_BVA', calls: [at('FAR', 5), at('DEST', 15), at('BKK_BQ1', 20), at('END', 30)] };
+  assert.deepEqual(await run(loop, 20, 5, 'Végállomás'), [['BKK_BVA', 'FAR', 5]]);
+  /* Both calls get there: the stop's own. */
+  const both = { id: 'BKK_BVB', calls: [at('FAR', 5), at('BKK_BQ1', 7), at('DEST', 15), at('END', 30)] };
+  assert.deepEqual(await run(both, 7, 5, 'Végállomás'), [['BKK_BVB', 'BKK_BQ1', 7]]);
+  assert.deepEqual(await run(Object.assign({}, both, { id: 'BKK_BVC' }), 7, 5), [['BKK_BVC', 'BKK_BQ1', 7]]);
+});
+
+test('the planner’s board says which source failed beside the others, except one it does without', async () => {
+  const coach = () => [bus('gtfs:bs', 12, { label: '800', vehicle: 'coach', source: 'gtfs' })];
+  const pair = Object.assign({}, FUTAR_PAIR, { routeIds: [] });
+  const coded = (i18nKey) => Object.assign(new Error(i18nKey), { i18nKey });
+  await futarBoard(pair, { mode: 'all', volan: coach }, async (fut, poll) => {
+    fut.boards = { BKK_BQ1: [['BKK_BS_A', 5]] };
+    assert.deepEqual(await poll(), ['BKK_BS_A,gtfs:bs', '']);
+    fut.failBoard = { BKK_BQ1: coded('errApiKeyBad'), FAR: coded('errApiKeyBad') };
+    assert.deepEqual(await poll(), ['BKK_BS_A,gtfs:bs', 'errApiKeyBad']);
+    /* The planner works with no BKK key. */
+    fut.failBoard = { BKK_BQ1: coded('errNoApiKey'), FAR: coded('errNoApiKey') };
+    assert.deepEqual(await poll(), ['BKK_BS_A,gtfs:bs', '']);
+  });
+  /* The indexes beside a BKK stop's own board: extra departures. */
+  await futarBoard(pair, { mode: 'all' }, async (fut, poll) => {
+    fut.boards = { BKK_BQ1: [['BKK_BT_A', 5]] };
+    assert.deepEqual(await poll(), ['BKK_BT_A', '']);
+    fut.volan = coach;
+    await poll();
+    fut.volan = null;
+    assert.deepEqual(await poll(), ['BKK_BT_A,gtfs:bs', '']);
+  });
+  /* A Volán or city stop's own index is no extra. */
+  for (const stopId of ['volan_1', 'hkir_1', 'szeged:1']) {
+    await futarBoard(Object.assign({}, pair, { stopId }), { mode: 'all' }, async (_fut, poll) => {
+      assert.deepEqual(await poll(), ['', 'no index here'], stopId);
+    });
+  }
+  /* A Volán card reads the timetables; FUTÁR only adds to them. */
+  await futarBoard(pair, { mode: 'volan', volan: coach }, async (fut, poll) => {
+    fut.failBoard = { BKK_BQ1: timeout(), FAR: timeout() };
+    assert.deepEqual(await poll(), ['gtfs:bs', '']);
+  });
+});
+
 test('the through-check starts after the first rows are painted; its trips get ride time and GPS', async () => {
   const order = [];
   const through = { fire: null };
@@ -487,6 +885,67 @@ test('GTFS rows painted before FUTÁR answers keep the last poll’s FUTÁR rows
   release();
   await done;
   assert.equal(ids(card.board.rows), 'BKK_800,gtfs:820');
+});
+
+test('the timetable is painted while mavplusz.hu answers on a first load only, not over its rows still due', async () => {
+  const late = (extra) => bus('gtfs:2', 0, Object.assign({
+    label: '2', source: 'mavplusz', sched: T0 - 270, dep: T0 + 30, delay: 300, plannerLive: true,
+  }, extra));
+  const timetable = () => [bus('gtfs:27', 3, { label: '27', source: 'gtfs' })];
+  const run = async (board, planned) => {
+    const { src } = sources({
+      timetables: async (_k, _s, _r, _d, o) => {
+        o.onPartial(timetable());
+        return planned || timetable();
+      },
+    });
+    const card = screen(Object.assign({ helyi: true, city: 'pecs' }, KELENFOLD), { board });
+    await card.poll(src);
+    return card;
+  };
+  /* The late 2 leaves the timetable (its time is past), not the card. */
+  const next = await run({ rows: [late()] }, [late(), ...timetable()]);
+  assert.ok(!next.phases().includes('partial'), JSON.stringify(next.phases()));
+  assert.ok(next.shown.every((b) => ids(b.rows).startsWith('gtfs:2')), JSON.stringify(next.shown.map((b) => ids(b.rows))));
+  assert.equal(next.board.rows[0].delay, 300);
+  /* A planner that cannot answer this time leaves the timetable. */
+  assert.equal(ids((await run({ rows: [late()] })).board.rows), 'gtfs:27');
+  for (const board of [{ rows: [], loading: true }, { rows: [late({ dep: T0 - 3600 })] }, { rows: [late()], filled: true }]) {
+    assert.equal((await run(board)).phases()[0], 'partial', JSON.stringify(board));
+  }
+});
+
+test('mavplusz.hu’s new delays are painted on a Volán card at a BKK stop while FUTÁR still answers', async () => {
+  const names = ['hasPlannerBoard', 'plannerGtfsRows', 'plannerRowsGeo'];
+  const keep = Object.fromEntries(names.map((k) => [k, BkkLib[k]]));
+  const coach = (dep, source) => bus('gtfs:bv', dep, { label: '800', vehicle: 'coach', source, sched: T0 + 300 });
+  const pair = Object.assign({}, FUTAR_PAIR, { routeIds: [] });
+  let late = 5;
+  let release = null;
+  let hold = null;
+  try {
+    await futarBoard(pair, { mode: 'volan', volan: () => [coach(5, 'gtfs')], volanIndex: async () => ({}) }, async (fut, poll, card) => {
+      BkkLib.hasPlannerBoard = () => true;
+      BkkLib.plannerRowsGeo = (_idx, rows) => rows;
+      BkkLib.plannerGtfsRows = async () => [coach(late, 'mavplusz')];
+      const fetch = BkkLib.fetch;
+      BkkLib.fetch = async (...args) => { await hold; return fetch(...args); };
+      await poll();
+      card.shown.length = 0;
+      late = 12;
+      hold = new Promise((r) => { release = r; });
+      const done = poll();
+      await new Promise((r) => setTimeout(r, 10));
+      const painted = card.shown.map((b) => [b.phase, (b.rows[0].dep - T0) / 60]);
+      release();
+      await done;
+      /* The timetable's own +5 is not painted before it. */
+      assert.deepEqual(painted, [['partial', 12]]);
+      assert.equal((card.board.rows[0].dep - T0) / 60, 12);
+    });
+  } finally {
+    Object.assign(BkkLib, keep);
+  }
 });
 
 test('each poll carries the last list’s ride time and coach position over to the new rows', async () => {

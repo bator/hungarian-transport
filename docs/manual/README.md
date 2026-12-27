@@ -446,7 +446,9 @@ line from Móricz Zsigmond körtér to Fővám tér (M4 metro, trams 47 and 49):
 ![BKK card: M4 metro and trams from Móricz Zsigmond körtér to Fővám tér](images/en/card-bkk.webp)
 
 A red time means the vehicle runs late; the scheduled time is struck
-through next to it.
+through next to it. When BKK does not answer a refresh, or only for some of
+the stop's platforms, the card keeps the departures that are still due and
+says why above them.
 
 ### 4.6 A Volán card
 

@@ -193,6 +193,7 @@ async function runBoard(poll, src, knownElvira) {
   const shown = () => poll.board();
   const hasFutar = () => BkkLib.hasFutar(apiKey(), hass());
   const nowSec = () => Math.floor(src.now() / 1000);
+  const cap = maxDepartureRows(cfg.minutesAfter);
   const show = (phase, changes) => {
     const cur = shown();
     poll.show(Object.assign({
@@ -303,6 +304,64 @@ async function runBoard(poll, src, knownElvira) {
       .map((row) => Object.assign({}, row));
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));
   };
+  /* A live delay moves its row: the first line is the next departure.
+     Sorted in place, as the list on screen stays the same array. */
+  const byDeparture = (list) => list.sort((a, b) => (a.dep || 0) - (b.dep || 0));
+  /* Sources that did not answer this poll, or not for all their rows
+     (departures() onSourceError), by row source, and the first error to
+     show: the banner beside the rows. */
+  const lost = new Set();
+  let lostErr = null;
+  const before = shown().filled ? [] : (shown().rows || []);
+  /* What such a source listed on the last board and still due stays beside
+     this poll's rows, as a failed poll keeps its rows. Its position is
+     the last poll's: a FUTÁR row has none now, a coach's is carried over
+     (carryOver).
+     A departure this poll lists too is this poll's row: its trip, and its
+     live time when it has one. Only without one does the last board's delay
+     stay on it (delayFrom: whose delay it is), until a feed knows better. */
+  const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
+  const keepLost = (list) => {
+    if (!lost.size) return list;
+    const have = new Set(list.map((row) => String(row.tripId || '')));
+    const now = nowSec();
+    const kept = before
+      .filter((row) => row && (lost.has(row.delayFrom) || lost.has(BkkLib.rowSource(row)))
+        && departureStillDue(row.dep, now)
+        && (row.delayFrom || !have.has(String(row.tripId || ''))))
+      .map((row) => Object.assign({}, row, {
+        lat: null, lon: null, vehicleStatus: '', stopDistancePercent: null,
+      }));
+    if (!kept.length) return list;
+    const keptTrip = new Map(kept.map((row) => [String(row.tripId || ''), row]));
+    const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
+    const rows = BkkLib.mergeRows(list, kept, cap);
+    own.forEach(({ row, tripId, source }) => {
+      const old = keptTrip.get(String(row.tripId || ''));
+      if (!old) return;
+      Object.assign(row, { tripId, source });
+      if (row.plannerLive || Number(row.delay || 0) !== 0 || !Number(old.delay || 0)) return;
+      Object.assign(row, { dep: old.dep, delay: old.delay, rtDelay: true, delayFrom: delaySource(old) });
+    });
+    return byDeparture(rows);
+  };
+  /* The trains only ELVIRA listed on the last board (addElvira below) and
+     still due, beside those of its answer: ELVIRA has not answered yet, or
+     not for all of them. One shown by its kind (elviraBoardRows) is under
+     its number again, as ELVIRA lists it: that pairs with a line of FUTÁR's
+     (G43), a kind (Sz) does not. */
+  const added = (shown().rows || []).filter((row) => row && BkkLib.rowSource(row) === 'elvira');
+  const byNumber = (row) => {
+    const kind = row.railKind === 'S' ? 'SV' : row.railKind;
+    return kind && row.label === kind && row.trainNumber ? { label: String(row.trainNumber) } : null;
+  };
+  const keepAdded = (answered) => {
+    const now = nowSec();
+    const have = new Set(BkkLib.elviraBoardRows(answered, now).map((row) => String(row.tripId || '')));
+    return answered.concat(added
+      .filter((row) => !have.has(String(row.tripId || '')) && departureStillDue(row.dep, now))
+      .map((row) => Object.assign({}, row, byNumber(row))));
+  };
   /* A key-less MÁV card got here with elvira_between listed (_reload).
      It drops out of hass.services for a moment while HA restarts: that
      poll stays on the MÁV board, as one ELVIRA did not answer, not on
@@ -318,6 +377,8 @@ async function runBoard(poll, src, knownElvira) {
     const wantElvira = (mode === 'mav' || mode === 'all') && BkkLib.hasElvira(hass());
     /* Whether this poll has an ELVIRA answer to wait for at all. */
     const asksElvira = !!knownElvira || elviraGone || wantElvira;
+    /* A board ELVIRA only adds to still waits for its answer. */
+    let elviraPending = !mavBoard && asksElvira;
     /* knownElvira: the ELVIRA answer this poll already has (the not_loaded
        switch to FUTÁR below), not asked for a second time. */
     const elviraP = knownElvira ? Promise.resolve(knownElvira) : elviraGone
@@ -345,7 +406,6 @@ async function runBoard(poll, src, knownElvira) {
         { apiKey: apiKey(), originName: cfg.stopName || '', destName: cfg.destName || '' },
       )).catch(() => null)
       : Promise.resolve(null);
-    const cap = maxDepartureRows(cfg.minutesAfter);
     let earlyRows = [];
     let futarFull = null;
     let elviraRows = [];
@@ -355,6 +415,8 @@ async function runBoard(poll, src, knownElvira) {
        destination's board confirms that FUTÁR lacks (IC TÓPART at :37
        from Székesfehérvár): that one is listed as on a MÁV card. */
     const addElvira = (row) => BkkLib.elviraBoardRows([row], nowSec())[0] || null;
+    /* The board's own rows, without the trains ELVIRA adds. */
+    const ownRows = () => keepLost(futarFull ? BkkLib.mergeRows(earlyRows, futarFull, cap) : earlyRows.slice());
     /* A board with no rows of its own (a city one too) is filled from
        Transitous once the through-check answered. */
     const publish = () => {
@@ -365,10 +427,9 @@ async function runBoard(poll, src, knownElvira) {
         if (elviraRows.length) listed('board', elviraRows, { banner: mavErr || '' });
         return;
       }
-      let list = futarFull
-        ? BkkLib.mergeRows(earlyRows, futarFull, cap)
-        : earlyRows.slice();
-      list = BkkLib.overlayRows(list, elviraRows, cap, addElvira);
+      let list = ownRows();
+      const trains = elviraPending && list.length ? keepAdded([]) : elviraRows;
+      list = BkkLib.overlayRows(list, trains, cap, addElvira);
       /* Through trips (the destination mid-route) come only from the
          through-check: an empty list before it answers is not "no
          departures". The first load keeps its spinner, a poll its rows. */
@@ -390,7 +451,7 @@ async function runBoard(poll, src, knownElvira) {
       /* Nor is one the Transitous fill follows (below): its answer is
          listed then, with no "no departures" before it on every poll. */
       if (!list.length) return;
-      listed('board', list);
+      listed('board', list, { banner: lostErr || '' });
     };
     let startThrough = null;
     let throughResolve = () => {};
@@ -412,14 +473,28 @@ async function runBoard(poll, src, knownElvira) {
         onPartial: (list) => {
           if (!live()) return;
           const cur = shown();
+          /* The bare timetable is a first paint only: over mavplusz.hu's rows
+             still due it would drop the late ones and every delay, on each
+             poll, until the planner answers. Its new answer is painted at
+             once, whatever FUTÁR takes. */
+          const now = nowSec();
+          const planner = (row) => BkkLib.rowSource(row) === 'mavplusz';
+          if (!cur.filled && !list.some(planner)
+            && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
           const kept = (cur.filled ? [] : (cur.rows || []))
-            .filter((row) => BkkLib.rowSource(row) === 'futar')
+            .filter((row) => delaySource(row) === 'futar' && !lost.has('futar'))
             .map((row) => Object.assign({}, row));
-          listed('partial', kept.length ? BkkLib.mergeRows(kept, list, cap) : list);
+          /* Copies: departures() goes on with its own rows. */
+          const fresh = list.map((row) => Object.assign({}, row));
+          listed('partial', keepLost(kept.length ? BkkLib.mergeRows(kept, fresh, cap) : fresh));
         },
         /* departures() hands its through-check over instead of starting
            it: it runs once the first rows are painted (below). */
         armThroughCheck: (fn) => { startThrough = fn; },
+        onSourceError: (err, source) => {
+          lost.add(source);
+          if (err && !lostErr) lostErr = err;
+        },
         onFutarUpdate: (full) => {
           throughResolve();
           if (!live()) return;
@@ -487,7 +562,8 @@ async function runBoard(poll, src, knownElvira) {
     const needsTravel = (row) => row.travel == null && BkkLib.rowSource(row) === 'futar';
     const fillTravel = (list) => Promise.all((list || []).map(async (row) => {
       if (!needsTravel(row)) return;
-      row.travel = await src.rideTime(apiKey(), row.tripId, cfg.destKey, row.dep, origin, ctx.tripCache());
+      row.travel = await src.rideTime(apiKey(), row.tripId, cfg.destKey, row.dep,
+        Object.assign({}, origin, { pole: row.pole, sched: row.sched }), ctx.tripCache());
     }));
     /* Live delays and positions from the GTFS-Realtime feeds, after the
        coach GPS so a bkk_stop position keeps its place (realtime.js). */
@@ -500,7 +576,7 @@ async function runBoard(poll, src, knownElvira) {
         show('gps', { rows: withGps });
         const rt = await src.realtime(hass(), withGps, rtCtx);
         if (!rt || !live() || shown().rows !== withGps) return;
-        show('realtime', { rows: withGps });
+        show('realtime', { rows: byDeparture(withGps) });
       }),
       fillTravel(firstRows),
     ]);
@@ -516,7 +592,9 @@ async function runBoard(poll, src, knownElvira) {
     if (!mavBoard && asksElvira) {
       const answer = await elviraP;
       if (!live()) return;
-      elviraRows = answer.rows;
+      elviraPending = false;
+      /* It only adds to this board: its failure is no banner. */
+      elviraRows = answer.error ? keepAdded(answer.rows) : answer.rows;
       /* ELVIRA answers again: the MÁV card goes back to its board. */
       if (!answer.error && mode === 'mav') poll.state.viaFutarUntil = 0;
       publish();
@@ -526,8 +604,7 @@ async function runBoard(poll, src, knownElvira) {
     /* The board's own rows, without the trains ELVIRA added: one train
        the destination confirms is no reason to skip the fill, which
        brings the buses and trams beside it (the planner's mode all). */
-    const hosts = mavBoard ? elviraRows
-      : (futarFull ? BkkLib.mergeRows(earlyRows, futarFull, cap) : earlyRows.slice());
+    const hosts = mavBoard ? elviraRows : ownRows();
     /* With the stop's coordinates (origin): by name alone a city stop's
        "Kossuth tér" is any town's. */
     if (!hosts.length) {
@@ -549,7 +626,7 @@ async function runBoard(poll, src, knownElvira) {
       earlyRows = merged;
       /* Transitous rows, not this board's own: a failed poll replaces
          them instead of keeping them as if FUTÁR had sent them. */
-      listed('filled', merged, { banner: mavErr || '', filled: filled.length > 0 });
+      listed('filled', merged, { banner: mavErr || lostErr || '', filled: filled.length > 0 });
     }
     show('settled', { quiet: true });
     await gpsTravel;
@@ -567,7 +644,7 @@ async function runBoard(poll, src, knownElvira) {
       if (!live() || shown().rows !== latest) return;
       await src.realtime(hass(), withGps, rtCtx);
       if (!live() || shown().rows !== latest) return;
-      last = withGps;
+      last = byDeparture(withGps);
     }
     show('done', { rows: last });
   } catch (err) {
