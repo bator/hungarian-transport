@@ -1,5 +1,10 @@
 """MOL Bubi's GBFS feed, read for the station sensors."""
 
+import json
+import threading
+
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+import orjson
 import pytest
 
 from custom_components.hungarian_transport import bubi
@@ -123,11 +128,11 @@ async def test_a_failed_vehicle_types_read_keeps_the_types_known(monkeypatch) ->
     now = [1000.0]
     client = bubi.GbfsClient(None, clock=lambda: now[0])  # type: ignore[arg-type]
 
-    async def get(url, *_args):
+    async def get(url, _cap=0, read=None):
         asked.append(url)
         if down and url.endswith("vehicle_types.json"):
             raise bubi.GbfsError("HTTP 503")
-        return answers[url]
+        return read(answers[url]) if read else answers[url]
 
     monkeypatch.setattr(client, "_get", get)
 
@@ -165,10 +170,10 @@ async def test_the_kinds_are_unknown_until_the_types_are_read(monkeypatch) -> No
     now = [1000.0]
     client = bubi.GbfsClient(None, clock=lambda: now[0])  # type: ignore[arg-type]
 
-    async def get(url, *_args):
+    async def get(url, _cap=0, read=None):
         if url not in answers:
             raise bubi.GbfsError("HTTP 503")
-        return answers[url]
+        return read(answers[url]) if read else answers[url]
 
     monkeypatch.setattr(client, "_get", get)
     found = bubi.near(await client.free_vehicles(), 47.5, 19.05, 100)
@@ -206,6 +211,59 @@ def test_the_map_opens_at_home_near_budapest_else_the_centre() -> None:
     assert bubi.map_center(47.52, 19.08) == (47.52, 19.08)
     assert bubi.map_center(46.25, 20.15) == bubi.CENTER  # Szeged
     assert bubi.map_center(None, None) == bubi.CENTER
+
+
+FREE_DISCOVERY = "https://bikes.test/gbfs.json"
+FREE = "https://bikes.test/free.json"
+
+
+def _free_client(hass, aioclient_mock, body: bytes) -> bubi.GbfsClient:
+    aioclient_mock.get(FREE_DISCOVERY, json={"data": {"en": {"feeds": [{"name": "free_bike_status", "url": FREE}]}}})
+    aioclient_mock.get(FREE, content=body)
+    return bubi.GbfsClient(async_get_clientsession(hass), FREE_DISCOVERY)
+
+
+@pytest.mark.parametrize(("rows", "large"), [(20, False), (12_000, True)])
+async def test_a_large_vehicle_feed_is_read_off_the_event_loop(hass, aioclient_mock, monkeypatch, rows, large) -> None:
+    """A country's free vehicles are megabytes, read again every minute:
+    decoded, and the list made of them, in the executor."""
+    body = json.dumps({"data": {"bikes": [
+        {"bike_id": f"{i:036d}", "lat": 47.5, "lon": 19.05, "current_range_meters": i} for i in range(rows)
+    ]}}).encode()
+    assert (len(body) >= bubi.EXECUTOR_BYTES) is large
+    threads: list[int] = []
+    real = bubi.vehicles
+
+    def spy(*args, **kwargs):
+        threads.append(threading.get_ident())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(bubi, "vehicles", spy)
+    got = await _free_client(hass, aioclient_mock, body).free_vehicles()
+    assert [row["range"] for row in got] == list(range(rows))
+    assert len(threads) == 1 and (threads[0] != threading.get_ident()) is large
+
+
+@pytest.mark.parametrize("size", [100_000, 600_000])
+async def test_a_too_deep_answer_is_a_failed_read_and_held(hass, aioclient_mock, size) -> None:
+    """Nested JSON raised RecursionError past the back-off: every refresh
+    asked again."""
+    assert (size >= bubi.EXECUTOR_BYTES) == (size == 600_000)
+    client = _free_client(hass, aioclient_mock, b"[" * size)
+    for _ in range(2):
+        with pytest.raises(bubi.GbfsError, match="not JSON"):
+            await client.free_vehicles()
+    assert aioclient_mock.call_count == 2  # The discovery and the feed, once.
+
+
+def test_a_number_no_count_can_be_is_none() -> None:
+    row = {"station_id": "1", "num_bikes_available": 10**30, "num_docks_available": 1e300, "last_reported": float("inf"),
+           "vehicle_types_available": [{"vehicle_type_id": "ebike", "count": 2**53}] * 2}
+    status = bubi.statuses({"data": {"stations": [row]}}, frozenset({"ebike"}))
+    assert [status["1"][key] for key in ("bikes", "docks", "reported", "ebikes")] == [None] * 4
+    # What the bubi_stations action answers can be written as JSON.
+    orjson.dumps(bubi.describe(status["1"]))
+    assert bubi._num(12.7) == 12 and bubi._num(True) == 1 and bubi._num(float("nan")) is None
 
 
 def test_a_station_as_the_map_card_gets_it(monkeypatch) -> None:

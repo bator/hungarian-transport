@@ -345,7 +345,9 @@ its URL. It counts the free e-scooters and e-bikes
 within a circle: drag the pin and size the circle (at most 5 km in radius), and
 optionally name it (Home, Office). The state is the vehicles inside; the
 attributes are `scooters`, `bikes`, `radius`, and the nearest one's
-distance (`nearest_m`), kind, range and place. A sensor added by URL reads
+distance (`nearest_m`), kind, range and place. Until the feed's vehicle
+types have been read once, `scooters`, `bikes` and the kind are left out
+rather than given as 0. A sensor added by URL reads
 that system's feed; one of the Dott sensors added before reads Dott's
 public GBFS feed for Hungary (`gbfs.api.ridedott.com`, no key). Each feed
 is read once a minute for all its sensors together; reserved and disabled
