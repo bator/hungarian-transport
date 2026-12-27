@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from custom_components.hungarian_transport import bkk_departure as bkk, departure
-from custom_components.hungarian_transport.futar import FutarError, FutarRateLimited
+from custom_components.hungarian_transport.futar import FutarError, FutarRateLimited, FutarStatusError
 from custom_components.hungarian_transport.responses import (
     FUTAR_RATE_LIMITED,
     FUTAR_UNAVAILABLE,
@@ -376,6 +376,48 @@ async def test_trips_whose_time_ran_out_together_stay_until_each_is_asked_again(
     asked = len(proxy.calls)
     assert await rows() == ["b33", "b39", "b45"]
     assert [call for call in proxy.calls[asked:] if call[0] == bkk.TRIP] == [(bkk.TRIP, {"tripId": "b33"})]
+
+
+@pytest.mark.parametrize(
+    ("failure", "asked_again"),
+    [(FutarError("TimeoutError"), ["b33"]), (FutarStatusError("status NOT_FOUND"), ["b33", "b39", "b45"])],
+)
+async def test_no_more_trips_are_asked_once_futar_does_not_answer(failure, asked_again) -> None:
+    """Each would wait for its timeout, one after the other, while the
+    sensor's rows stay as they were. A status is about its own trip only."""
+    now = [float(NOW)]
+    proxy, boards = _every_six_minutes(lambda: now[0], 33, 39, 45)
+
+    async def query() -> tuple[list[str], list[str]]:
+        asked = len(proxy.calls)
+        answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+        assert "error" not in answer
+        return (
+            [r["trip_id"] for r in answer["departures"]],
+            [params["tripId"] for path, params in proxy.calls[asked:] if path == bkk.TRIP],
+        )
+
+    await query()
+    now[0] += bkk.TRIP_TTL + 60
+    for tid in ("b33", "b39", "b45"):
+        proxy.answers[(bkk.TRIP, tid)] = failure
+    assert await query() == (["b33", "b39", "b45"], asked_again)
+
+
+async def test_a_failure_before_any_match_is_an_error_past_a_trip_known_not_to_go_there() -> None:
+    """The first trip is known (it goes elsewhere) and cannot be asked again;
+    the one after it is new and not asked: the sensor keeps its rows."""
+    now = [float(NOW)]
+    elsewhere = _trip("Móricz Zsigmond körtér M", "Kelenvölgy", start_min=33)
+    proxy = _proxy(_board(_st("a33", 33)), a33=elsewhere)
+    boards = bkk.BkkDepartures(proxy, clock=lambda: now[0])
+    answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+    assert "error" not in answer and answer["departures"] == []
+    now[0] += bkk.TRIP_TTL + 60
+    proxy.answers[(bkk.BOARD, AREA)] = _board(_st("a33", 33), _st("b39", 39))
+    proxy.answers[(bkk.TRIP, "a33")] = FutarRateLimited("busy")
+    answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+    assert answer["error"] == FUTAR_RATE_LIMITED and answer["departures"] == []
 
 
 async def test_a_query_waits_for_the_proxy() -> None:

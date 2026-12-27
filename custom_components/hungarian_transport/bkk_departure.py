@@ -18,7 +18,7 @@ is configured.
 - With a destination, a trip counts when it stops there after the row's
   own call at the origin (reach: a loop line calls there twice;
   trip-details.json, kept per trip for TRIP_TTL, at most NEW_TRIPS new
-  trips a refresh); its ride time is from the same answer. The rows end
+  trips a refresh, none after one FUTÁR did not answer); its ride time is from the same answer. The rows end
   before a trip not known to go there or not (its details failed, or are
   left for the next refresh): the one after it is not the next departure.
 
@@ -45,6 +45,7 @@ from .futar import (
     FutarBadRequest,
     FutarError,
     FutarRateLimited,
+    FutarStatusError,
 )
 from .responses import (
     FUTAR_AUTH,
@@ -444,6 +445,7 @@ class BkkDepartures:
         origin_ids = frozenset(ids)
         out: list[dict[str, Any]] = []
         asked = 0
+        failure = None
         for row in rows:
             if len(out) >= limit:
                 break
@@ -453,16 +455,22 @@ class BkkDepartures:
                 try:
                     found = await self._ask_trip(row, origin_ids, dest, frozenset(dest_ids))
                 except FutarError as err:
-                    if not out and self._known(row, dest, expired=True) is None:
-                        # Whether this trip, the first not yet known, goes
-                        # there is unknown: the next departure is too. The
-                        # error lets the sensor keep its last rows.
-                        return {"feed": FEED, "departures": [], **_error(err)}
+                    failure = err
+                    if not isinstance(err, FutarStatusError):
+                        # FUTÁR does not answer (a status is its answer about
+                        # this trip): the others would each wait for their
+                        # timeout, one after the other. The next refresh asks.
+                        asked = NEW_TRIPS
             if found is None:
                 # Not asked now, or in vain: what an earlier answer said
                 # stands in.
                 found = self._known(row, dest, expired=True)
                 if found is None:
+                    if failure is not None and not out:
+                        # Whether this trip, the first not yet known, goes
+                        # there is unknown: the next departure is too. The
+                        # error lets the sensor keep its last rows.
+                        return {"feed": FEED, "departures": [], **_error(failure)}
                     break
             reaches, travel = found
             if not reaches:
