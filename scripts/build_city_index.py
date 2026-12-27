@@ -16,18 +16,20 @@ from gtfs_compact import (
     PLATFORM_SPLIT_M,
     IndexGuardError,
     calendar_end,
-    calendar_start,
     download_feed,
+    early_start,
     feed_error,
     feed_urls,
     guard_basis,
     index_parts,
     load_env_files,
     load_parts,
+    operator_calendars,
     operator_running_trips_of,
     operator_stats_of,
     read_index,
     running_trips,
+    service_days,
     stale_parts,
     write_index,
     _YMD,
@@ -60,9 +62,10 @@ CARRY_ENV = "HUNGARIAN_TRANSPORT_CARRY_INDEX"
 # A publisher may put up its next timetable before it starts: V-Busz
 # published Veszprém's December zip on 26 November, valid from 1 December,
 # and the 27 November release shipped it alone, so Veszprém's cards had no
-# departures for the rest of November. A part whose first service day is
-# after today keeps the previous index's trips of the same operator for the
-# days before it begins (bridge_parts). That index is the one given here
+# departures for the rest of November. A part whose timetable begins after
+# today (early_start: also when a few of its services run already) keeps
+# the previous index's trips of the same operator for the days before it
+# begins (bridge_parts). That index is the one given here
 # (its shapes folder next to it), else CARRY_ENV's, else the one in place.
 BRIDGE_ENV = "HUNGARIAN_TRANSPORT_BRIDGE_INDEX"
 # More feeds failing at once is the network or the runner, not a publisher:
@@ -966,14 +969,15 @@ def _annotate(title: str, text: str) -> None:
         print(f"warn {text}", file=sys.stderr)
 
 
-def _late_groups(parts: list[dict], today: str) -> dict[str, str]:
-    """Feed -> its first service day (calendar_start), of the feeds whose
-    parts all start after today (a new zip put up before it begins)."""
+def _late_groups(parts: list[dict], calendars: dict[str, dict], today: str) -> dict[str, str]:
+    """Feed -> the first day its new timetable begins (early_start, against
+    calendars: operator_calendars of the previous index), of the feeds whose
+    parts all begin after today (a new zip put up before it begins)."""
     starts: dict[str, list[str]] = defaultdict(list)
     for part in parts:
         group = _feed_group(part["op_id"])
         if group:
-            starts[group].append(calendar_start(part, today))
+            starts[group].append(early_start([part], calendars.get(part["op_id"]) or {}, today)[0])
     return {g: min(days) for g, days in starts.items() if all(d > today for d in days)}
 
 
@@ -1001,19 +1005,49 @@ def _previous_at(out: Path, previous: Previous | None, late: dict[str, str]) -> 
     return previous._replace(running=running, total=total, route_types=types)
 
 
+def _on_days(part: dict, days: list[str], today: str, *, only: bool) -> dict:
+    """A part without its departures on days (YYYYMMDD, all from today on),
+    or, with only, without those on the other days from today to the last of
+    them, and without the trips that then run on none of them."""
+    base = datetime.strptime(today, "%Y%m%d").date()
+    at = {(datetime.strptime(d, "%Y%m%d").date() - base).days for d in days}
+    span = max(at) + 1
+    added, removed = list(part.get("a") or []), list(part.get("r") or [])
+    n = len(part["c"])
+    added += [[]] * (n - len(added))
+    removed += [[]] * (n - len(removed))
+    gone = set()
+    for sv in range(n):
+        runs = service_days(part, sv, base, span)
+        if only and not runs & at:
+            gone.add(sv)
+        off = {(base + timedelta(days=k)).strftime("%Y%m%d") for k in (runs - at if only else runs & at)}
+        if off:
+            added[sv] = [d for d in added[sv] or [] if str(d) not in off]
+            removed[sv] = sorted({*(removed[sv] or []), *off})
+    got = {**part, "a": added, "r": removed}
+    return _with_only(got, [t for t in part["t"] if t[0] not in gone]) if gone else got
+
+
 def bridge_parts(parts: list[dict], source: Path | None, today: str) -> dict[str, dict[str, str | int]]:
-    """Give each part whose first service day (calendar_start) is after
-    today the previous index's (source's) trips of the same operator for
-    the days before it, in place (BRIDGE_ENV). Operator id -> {"from": the
-    new part's first day, "until": the last day bridged, "trips": the
-    previous index's trips added}, with a ::warning:: for each. An operator
-    the previous index lacks, or runs on none of those days (a seasonal
-    feed between seasons), is left as it is."""
-    starts = {p["op_id"]: calendar_start(p, today) for p in parts}
-    late = {op: day for op, day in starts.items() if day and day > today}
-    if not late or source is None or not source.exists():
+    """Give each part whose timetable begins after today (early_start) the
+    previous index's (source's) trips of the same operator for the days
+    before it, in place (BRIDGE_ENV). A service of the new part that runs on
+    one of those days already does not run on it: the previous index's
+    timetable of the day has it. Operator id -> {"from": the day the new
+    timetable begins, "until": the last day bridged, "trips": the previous
+    index's trips added}, with a ::warning:: for each. An operator the
+    previous index lacks, or runs on none of those days (a seasonal feed
+    between seasons), is left as it is."""
+    if source is None or not source.exists():
         return {}
-    old = index_parts(source, set(late))
+    idx = read_index(source)
+    calendars = operator_calendars(idx)
+    late = {p["op_id"] for p in parts if early_start([p], calendars.get(p["op_id"]) or {}, today)[0]}
+    del idx, calendars
+    if not late:
+        return {}
+    old = index_parts(source, late)
     if old is None:
         _annotate("City timetable not bridged", f"{', '.join(sorted(late))}: the new timetable"
                   f" starts after {ymd(today)}, and {source.name} (or its shapes folder) does not read;"
@@ -1025,14 +1059,15 @@ def bridge_parts(parts: list[dict], source: Path | None, today: str) -> dict[str
         op = part["op_id"]
         if op not in late or op not in by_op:
             continue
-        cut = _until(_without_replaced(by_op[op]), late[op], today)
-        if not cut["t"]:
+        before = _without_replaced(by_op[op])
+        first, days = early_start([part], before, today)
+        if not days:
             continue
-        parts[i] = _merged(part, cut)
-        until = calendar_end(cut) or _day_before(late[op])
-        out[op] = {"from": late[op], "until": until, "trips": len(cut["t"])}
-        _annotate("City timetable bridged", f"{op}: its new timetable starts {ymd(late[op])};"
-                  f" {len(cut['t'])} trips of the previous index run until {ymd(until)}.")
+        cut = _on_days(_until(before, first, today), days, today, only=True)
+        parts[i] = _merged(_on_days(part, days, today, only=False), cut)
+        out[op] = {"from": first, "until": days[-1], "trips": len(cut["t"])}
+        _annotate("City timetable bridged", f"{op}: its new timetable starts {ymd(first)};"
+                  f" {len(cut['t'])} trips of the previous index run until {ymd(days[-1])}.")
     return out
 
 
@@ -1576,7 +1611,7 @@ def build_city_index(
     info["refused"] those of them rejected for their content (id -> why,
     until) and info["carried"] the feeds taken from carry (the previous
     release's index, see collect_parts) because their own zip failed (id ->
-    why); info["bridged"] the operators whose new timetable starts after
+    why); info["bridged"] the operators whose new timetable begins after
     today and that keep the previous index's trips until then (bridge_parts:
     from bridge, else carry, else the index in place at out); kept_ids,
     listed_ids, table_ids and dropped_aliases are stop_id_counts'."""
@@ -1594,16 +1629,19 @@ def _build_city_index(base: Path, out: Path, volan_zip: Path | None, *, today: s
     today = today or date.today().strftime("%Y%m%d")
     # Read once for the guards: about a second on the release index. Only
     # what they need is kept while the feeds load.
-    previous = _previous(out, today, read_index(out))
+    idx = read_index(out)
+    previous = _previous(out, today, idx)
+    calendars = operator_calendars(idx)
+    del idx
     allow = allowed_missing()
     parts, failed, expired, rejected, refused, carried = collect_parts(
         base, volan_zip, today=today, zips=zips, out=out, previous=previous, allow=allow, carry=carry
     )
-    # The guard sees a new zip that starts after today on its own, against
+    # The guard sees a new zip that begins after today on its own, against
     # the previous index's trips from the day it begins (_previous_at), and
     # only then does bridge_parts add the old trips for the days before it.
     # out is still the previous index here.
-    guard_previous = _previous_at(out, previous, _late_groups(parts, today))
+    guard_previous = _previous_at(out, previous, _late_groups(parts, calendars, today))
     guard_feeds(out, parts, allow, expired=expired, today=today, previous=guard_previous)
     bridged = bridge_parts(parts, bridge or carry or out, today)
     # guard_feeds is the city index's guard: write_index's overall count

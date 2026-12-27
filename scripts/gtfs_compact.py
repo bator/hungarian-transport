@@ -22,8 +22,8 @@ import unicodedata
 import urllib.parse
 import urllib.request
 import zipfile
-from collections import defaultdict
-from datetime import date
+from collections import Counter, defaultdict
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
@@ -1733,6 +1733,24 @@ def operator_running_trips_of(idx: dict, today: str | None = None) -> dict[str, 
         return None
 
 
+def operator_calendars(idx: dict | None) -> dict[str, dict]:
+    """Operator id -> its services in an index already read, as early_start
+    takes them: the index's calendar columns, and of each of the operator's
+    trips only the service. {} without an index that reads."""
+    try:
+        idx = idx or {}
+        ops, stops = idx.get("o") or [], idx.get("s") or []
+        out: dict[str, dict] = {}
+        for t in idx.get("t") or []:
+            op = ops[stops[t[2][0]][3]][0]
+            if op not in out:
+                out[op] = {**{key: idx.get(key) or [] for key in "car"}, "t": []}
+            out[op]["t"].append(t[:1])
+        return out
+    except (IndexError, KeyError, TypeError):
+        return {}
+
+
 def operator_trips(out: Path) -> dict[str, int] | None:
     """Trips per operator id of an existing index with operators; None when
     there is no readable index. A trip belongs to the operator of its first stop."""
@@ -1858,6 +1876,99 @@ def calendar_start(part: dict, today: str | None = None) -> str:
             days.append(str(row[1]))
         days += [str(d) for d in plus if _YMD.fullmatch(str(d)) and str(d) >= today]
     return min(days) if days else ""
+
+
+# A zip put up before it begins is told from a cut by its trips per day
+# (early_start): on a day before it begins it runs less than EARLY_THIN of
+# the previous index's trips, and within EARLY_DAYS days, once it has begun,
+# at least EARLY_FULL of them. A holiday or Sunday timetable is well above
+# EARLY_THIN, so a publisher's own reduced days are not taken for it, nor
+# are they when the new zip ran in full in the EARLY_PAST days before. A zip
+# none of which runs yet is early however far off it begins.
+EARLY_THIN = 0.25
+EARLY_FULL = 0.5
+EARLY_DAYS = 35
+EARLY_PAST = 28
+
+
+def _date(day: object) -> date | None:
+    text = str(day)
+    try:
+        return date(int(text[:4]), int(text[4:6]), int(text[6:])) if _YMD.fullmatch(text) else None
+    except ValueError:
+        return None
+
+
+def service_days(part: dict, sv: int, first: date, days: int) -> set[int]:
+    """The days service sv of a part (or index) runs on, as offsets from
+    first, within days days of it."""
+    def column(key: str) -> set[int]:
+        rows = part.get(key) or []
+        dates = (_date(d) for d in (rows[sv] if sv < len(rows) else None) or [])
+        return {n for d in dates if d is not None and 0 <= (n := (d - first).days) < days}
+
+    cal = part.get("c") or []
+    mask, start, end = (list(cal[sv]) + ["", "", ""])[:3] if 0 <= sv < len(cal) else ("", "", "")
+    since, last = _date(start), _date(end)
+    runs: set[int] = set()
+    if since is not None and last is not None and len(str(mask)) == 7:
+        weekday = first.weekday()
+        runs = {n for n in range(max(0, (since - first).days), min(days, (last - first).days + 1))
+                if str(mask)[(weekday + n) % 7] == "1"}
+    return (runs - column("r")) | column("a")
+
+
+def _day_trips(parts: list[dict], first: date, days: int) -> list[int]:
+    """How many trips of parts run on each of the days days from first."""
+    out = [0] * days
+    for part in parts:
+        for sv, n in Counter(t[0] for t in part.get("t") or []).items():
+            for day in service_days(part, sv, first, days):
+                out[day] += n
+    return out
+
+
+def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]:
+    """(the day (YYYYMMDD) the timetable in new begins, the days from today
+    before it that old, the previous index or its part, runs and new does
+    not yet), for a zip put up before it begins; ("", []) for one that runs.
+
+    Not calendar_start alone: one small service already valid (a night
+    line, an all-year or weekend calendar, one special day) or a start_date
+    whose first days calendar_dates.txt removes would make the whole zip
+    look current. Each day is compared with the same kind of day (workday,
+    Saturday, Sunday): a day new hardly runs (EARLY_THIN) is before its
+    begin when it did not run in full on such a day until then and does on
+    a later one. Without a later one it is a cut, for the guards to judge."""
+    base = _date(today)
+    if base is None:
+        return "", []
+    start = min((day for day in (calendar_start(p, today) for p in new) if day), default="")
+    begins = _date(start)
+    wait = (begins - base).days if begins is not None else 0
+    span = max(EARLY_DAYS + 1, wait)
+    had = _day_trips([old], base, span)
+    has = _day_trips(new, base - timedelta(days=EARLY_PAST), EARLY_PAST + span)
+
+    def kind(n: int) -> int:
+        return max(4, (base + timedelta(days=n)).weekday())
+
+    early = []
+    for n in range(span):
+        if not had[n]:
+            continue
+        full = had[n] * EARLY_FULL
+        if n >= wait:
+            if has[EARLY_PAST + n] >= had[n] * EARLY_THIN:
+                continue
+            alike = [m for m in range(-EARLY_PAST, EARLY_DAYS + 1) if kind(m) == kind(n)]
+            if any(has[EARLY_PAST + m] >= full for m in alike if m < n) \
+                    or not any(has[EARLY_PAST + m] >= full for m in alike if m > n):
+                continue
+        early.append(n)
+    first = max(wait, early[-1] + 1 if early else 0)
+    return ((base + timedelta(days=first)).strftime("%Y%m%d") if first else "",
+            [(base + timedelta(days=n)).strftime("%Y%m%d") for n in early])
 
 
 def stale_parts(parts: list[dict], today: str | None = None) -> list[tuple[str, str]]:

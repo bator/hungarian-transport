@@ -959,7 +959,12 @@ A city feed whose new zip starts after today (V-Busz put Veszprém's
 December timetable up on 26 November, valid from 1 December) keeps the
 previous index's trips of that operator for the days before it, with a
 warning naming the days bridged; every city build does this, from the
-previous index. The `bridge_from` input of a manual release run (a release
+previous index. So does one of which only a small part runs already (a night
+line, the weekend service, a single special day): a day with under a quarter
+of the previous index's trips is bridged when the new zip runs at least half
+of them on a later day of the same kind (workday, Saturday or Sunday) within
+five weeks, and did not on such a day in the four weeks before. A timetable
+that only got smaller has no such later day and is taken as it is. The `bridge_from` input of a manual release run (a release
 tag such as `v1.10.24`) takes those trips from that release's city index
 instead of the previous release's.
 The local rebuild below keeps an install current every day, ahead of the
