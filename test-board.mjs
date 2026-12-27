@@ -602,6 +602,34 @@ test('a trip that calls at the stop twice is asked from the call its row leaves 
     { BKK_BQ1: [['BKK_BUD', 5, 'Végállomás']] }), ['BKK_BUD', 12]);
 });
 
+test('a trip on two poles’ boards is listed once, from the call that gets to the destination', async () => {
+  const at = (stopId, min) => ({ stopId, departureTime: T0 + min * 60, arrivalTime: T0 + min * 60 });
+  const run = async (trip, own, far, head) => {
+    let out = null;
+    await futarBoard(FUTAR_PAIR, { farName: FUTAR_PAIR.stopName }, async (fut, poll, card) => {
+      fut.boards = { BKK_BQ1: [[trip.id, own, head]], FAR: [[trip.id, far, head]] };
+      fut.trips[trip.id] = trip.calls;
+      const seen = [];
+      /* From the trip's details, then from the cached ones. */
+      for (let i = 0; i < 2; i++) {
+        await poll();
+        seen.push(card.board.rows.map((r) => [r.tripId, r.pole, (r.dep - T0) / 60]));
+      }
+      assert.deepEqual(seen[0], seen[1]);
+      assert.ok(fut.asked.length <= 1, fut.asked.join());
+      out = seen[0];
+    });
+    return out;
+  };
+  /* The stop's own board lists the call after the destination. */
+  const loop = { id: 'BKK_BVA', calls: [at('FAR', 5), at('DEST', 15), at('BKK_BQ1', 20), at('END', 30)] };
+  assert.deepEqual(await run(loop, 20, 5, 'Végállomás'), [['BKK_BVA', 'FAR', 5]]);
+  /* Both calls get there: the stop's own. */
+  const both = { id: 'BKK_BVB', calls: [at('FAR', 5), at('BKK_BQ1', 7), at('DEST', 15), at('END', 30)] };
+  assert.deepEqual(await run(both, 7, 5, 'Végállomás'), [['BKK_BVB', 'BKK_BQ1', 7]]);
+  assert.deepEqual(await run(Object.assign({}, both, { id: 'BKK_BVC' }), 7, 5), [['BKK_BVC', 'BKK_BQ1', 7]]);
+});
+
 test('the planner’s board says which source failed beside the others, except one it does without', async () => {
   const coach = () => [bus('gtfs:bs', 12, { label: '800', vehicle: 'coach', source: 'gtfs' })];
   const pair = Object.assign({}, FUTAR_PAIR, { routeIds: [] });

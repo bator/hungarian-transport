@@ -675,6 +675,19 @@ register({
     /* Each candidate's route and the pole it leaves from, for its pattern
        in the through-check. */
     const routeOfTrip = new Map();
+    /* A trip that calls at the stop twice (a loop) is a candidate from each
+       call, as only one may be before the destination. It is listed once:
+       from the first call the boards gave (the stop's own board first) that
+       gets there. */
+    const callOrder = new Map();
+    const oncePerTrip = (list) => {
+      const first = new Map();
+      list.forEach((row) => {
+        const had = first.get(row.tripId);
+        if (!had || callOrder.get(row) < callOrder.get(had)) first.set(row.tripId, row);
+      });
+      return list.filter((row) => first.get(row.tripId) === row);
+    };
     try {
       let poles = [];
       const poleRoutes = Array.from(selected);
@@ -785,7 +798,7 @@ register({
         }
       }
       if (boardErr) futarFailed(boardErr);
-      const seenTrip = new Set();
+      const seenCall = new Set();
       payloads.forEach((data) => {
         if (!data) return;
         const refs = (data.data || {}).references || {};
@@ -795,7 +808,9 @@ register({
         const times = entry.stopTimes || [];
         const stops = refs.stops || {};
         times.forEach((st) => {
-          if (!st.tripId || seenTrip.has(st.tripId)) return;
+          const pole = st.stopId || entry.stopId || '';
+          const call = `${st.tripId}|${pole}|${st.departureTime}`;
+          if (!st.tripId || seenCall.has(call)) return;
           const trip = trips[st.tripId] || {};
           const rid = trip.routeId;
           const rt = routes[rid] || {};
@@ -804,7 +819,7 @@ register({
           const dep = st.predictedDepartureTime || st.departureTime;
           if (dep && dep > latest + 60) return;
           if (dep && !departureStillDue(dep, now)) return;
-          seenTrip.add(st.tripId);
+          seenCall.add(call);
           if (rid) routeOfTrip.set(st.tripId, rid);
           const fallbackColor = mode === 'volan' ? 'F9AB13' : '4477aa';
           const fallbackText = mode === 'volan' ? '000000' : 'ffffff';
@@ -814,7 +829,7 @@ register({
           candidates.push({
             tripId: st.tripId,
             source: 'futar',
-            pole: st.stopId || entry.stopId || '',
+            pole,
             label: rt.iconDisplayText || rt.shortName || '?',
             color: '#' + String(rt.color || fallbackColor).replace('#', ''),
             text: '#' + String(rt.textColor || fallbackText).replace('#', ''),
@@ -853,6 +868,7 @@ register({
           });
         });
       });
+      candidates.forEach((row, i) => callOrder.set(row, i));
       candidates.sort((a, b) => (a.dep || 0) - (b.dep || 0));
     } catch (err) {
       if (mode !== 'volan' && mode !== 'all') throw err;
@@ -884,9 +900,9 @@ register({
         if (known === true) sure.push(row);
         else if (known === undefined && !ruledOut(row)) maybe.push(row);
       });
-      sure = sure.slice(0, maxRows);
+      sure = oncePerTrip(sure).slice(0, maxRows);
     } else {
-      sure = candidates.slice(0, maxRows);
+      sure = oncePerTrip(candidates).slice(0, maxRows);
     }
     const asFutar = (list) => list.map((row) => Object.assign({ travel: null }, row));
     const early = asFutar(sure);
@@ -911,7 +927,7 @@ register({
             BkkLib.loadRoutePattern(apiKey, cache, rid, true, true).catch(() => null)
           )));
           const open = pool.filter((row) => !ruledOut(row));
-          const picked = sure.slice();
+          let picked = sure.slice();
           /* The earliest trip that could not be asked. */
           let missed = null;
           for (let i = 0; i < open.length; i += 16) {
@@ -925,7 +941,7 @@ register({
               })
             )));
             flags.forEach((ok, j) => { if (ok) picked.push(chunk[j]); });
-            picked.sort((a, b) => (a.dep || 0) - (b.dep || 0));
+            picked = oncePerTrip(picked).sort((a, b) => (a.dep || 0) - (b.dep || 0));
           }
           /* It may be the next departure (or the only one): the board does
              not pass for complete. Behind a confirmed one it only leaves a
