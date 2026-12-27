@@ -12507,24 +12507,28 @@ const review5Planner = async (now) => {
     check('a trip without repeated stops sends no repeat', plain.repeat === undefined, JSON.stringify(plain));
   }
 
-  /* Miskolc's feed names stops by ids of its own: a trip whose line starts
+  /* Miskolc's and Debrecen's feeds name stops by ids of their own: a trip whose line starts
      at the same minute from its other end that day is not asked by its start,
      which would take the other way's bus for it. */
   {
     const idx = {
-      stops: ['miskolc:1', 'miskolc:2', 'miskolc:3', 'miskolc:4', 'pecs:1', 'pecs:2'].map((id) => ({ id })),
+      stops: ['miskolc:1', 'miskolc:2', 'miskolc:3', 'miskolc:4', 'pecs:1', 'pecs:2',
+        'debrecen:SP1', 'debrecen:SP2', 'debrecen:SP3', 'debrecen:SP4'].map((id) => ({ id })),
       c: [['1111100', '20261101', '20261231'], ['0000011', '20261101', '20261231']], a: [[], []], r: [[], []],
       t: [
         [0, '14', [0, 1], [430, 450], 3, -1, 'M1'], [0, '14', [2, 3], [430, 450], 3, -1, 'M2'],
         [0, '14', [0, 1], [460, 480], 3, -1, 'M3'], [1, '14', [2, 3], [460, 480], 3, -1, 'M4'],
         [0, '7', [0, 1], [430, 450], 3, -1, 'M5'], [0, '7', [4, 5], [430, 450], 3, -1, 'P1'],
         [0, '8', [0, 1], [430, 450], 3, -1, 'M6'], [0, '8', [0, 1, 2], [430, 450, 455], 3, -1, 'M7'],
+        [0, '36A', [6, 7], [493, 520], 3, -1, 'D1'], [0, '36A', [8, 9], [493, 520], 3, -1, 'D2'],
+        [0, '36A', [6, 7], [523, 550], 3, -1, 'D3'],
       ],
     };
-    const start = (feed, n, ymd) => {
+    const ask = (feed, n, ymd) => {
       const d = Lib.rtGtfsDescriptor(feed, idx, idx.t[n], 0, 1, ymd);
-      return Lib.rtRequest({ tripId: 'gtfs:x', rt: d }, {}).req.start;
+      return Lib.rtRequest({ tripId: 'gtfs:x', rt: d }, {}).req;
     };
+    const start = (...args) => ask(...args).start;
     const got = {
       bothEnds: [start('miskolc', 0, '20261102'), start('miskolc', 1, '20261102')],
       otherDaysTrip: start('miskolc', 2, '20261102'),
@@ -12536,6 +12540,10 @@ const review5Planner = async (now) => {
       JSON.stringify(got) === JSON.stringify({ bothEnds: [undefined, undefined], otherDaysTrip: 460, otherTown: 430,
         sameWay: 430, ownStopIds: 430 }),
       JSON.stringify(got));
+    const deb = [8, 9, 10].map((n) => ask('debrecen', n, '20261102'));
+    check('nor is a Debrecen one, which is still asked by its trip id',
+      JSON.stringify(deb.map((r) => [r.trip_id, r.start === undefined ? null : r.start])) === '[["D1",null],["D2",null],["D3",523]]',
+      JSON.stringify(deb));
   }
 
   /* A stop the build renamed to an older id (keep_stop_ids) is sent to the

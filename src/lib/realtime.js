@@ -32,10 +32,12 @@ const RT_BY_POSITION = new Set(['debrecen']);
 /* Stops before the boarding stop sent along: a stop without an update of
    its own takes the nearest earlier one's delay. */
 const RT_STOPS_BEFORE = 20;
-/* City feeds whose stop ids are not the index's (SP375 for 638590): the
-   integration finds a trip there by its line and first minute alone, and
-   cannot tell the trips of both ends at one minute apart by the stops. */
-const RT_FOREIGN_STOPS = new Set(['miskolc']);
+/* City feeds whose stop ids are not the index's (SP375 for 638590 in
+   Miskolc, ST573 for SP643 in Debrecen): the integration finds a trip there
+   by its line and first minute alone (a Debrecen one its trip id does not
+   find), and cannot tell the trips of both ends at one minute apart by the
+   stops. */
+const RT_FOREIGN_STOPS = new Set(['miskolc', 'debrecen']);
 /* Cards on one dashboard asking about the same feed and trips within this
    long share one call; a card polls every 15–45 s. */
 const RT_CACHE_MS = 25000;
