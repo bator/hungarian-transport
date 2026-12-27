@@ -571,7 +571,7 @@ def test_a_feed_with_the_cards_trip_ids_and_other_stop_ids_goes_by_position() ->
     assert (hit["skipped"], hit["delay"]) == (True, None)
     # Another number of calls, or a card that does not say: no position to go
     # by, so the current delay as before.
-    for data, ask in ((ups[1:], at), (ups, req), (ups, {**at, "first": 2})):
+    for data, ask in ((ups[1:], at), ([up(10, 0), *ups], at), (ups, req), (ups, {**at, "first": 2})):
         hit = _answer(cfg, loaded(*data), **ask)
         assert (hit["delay"], hit["dest_delay"], hit["approx"]) == (0, None, True)
     # A trip found by its line and start is not the card's own: no position.

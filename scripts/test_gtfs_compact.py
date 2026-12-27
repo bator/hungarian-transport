@@ -1317,6 +1317,11 @@ def call_checks() -> bool:
                       "T1,16:05:00,16:05:00,2_2,3,0,1\nT1,16:30:00,16:30:00,3,4,1,0\n")
     failed |= not check("a station's two stands are one call: it leaves from the boarding one, arrives at the other",
                         trip[2] == [0, 1, 2] and trip[3] == [930, 965, 990] and trip[7:] == [[[1, 6]]], str(trip))
+    # The same past a stand that only takes on: the arrival is the next one's.
+    (trip,), _ = rows("T1,15:30:00,15:30:00,1,1,,1\nT1,15:55:00,15:55:00,2_1,2,0,1\n"
+                      "T1,15:59:00,16:05:00,2_2,3,0,0\nT1,16:30:00,16:30:00,3,4,1,0\n")
+    failed |= not check("a pick-up-only stand before the one that sets down is not the arrival",
+                        trip[3] == [930, 965, 990] and trip[7:] == [[[1, 6]]], str(trip))
     # The boarding stand comes first: the wait at the second one is no departure.
     (trip,), _ = rows("T1,08:00:00,08:00:00,1,1,,\nT1,08:10:00,08:10:00,2_1,2,0,0\n"
                       "T1,08:15:00,08:15:00,2_2,3,1,0\nT1,08:30:00,08:30:00,3,4,,\n")
