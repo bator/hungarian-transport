@@ -103,6 +103,84 @@ async def test_the_client_asks_the_status_once_for_every_sensor(monkeypatch) -> 
     assert asked.count("https://gbfs.urbansharing.com/molbubi.hu/station_information.json") == 1
 
 
+async def test_a_failed_vehicle_types_read_keeps_the_types_known(monkeypatch) -> None:
+    """The hourly re-read failing once emptied the types for the next hour:
+    no e-bike count at a station, 0 scooters among the free vehicles."""
+    base = "https://gbfs.urbansharing.com/molbubi.hu/"
+    feeds = DISCOVERY["data"]["hu"]["feeds"]
+    answers = {
+        bubi.DISCOVERY_URL: {"data": {"hu": {"feeds": [*feeds, {"name": "free_bike_status", "url": base + "free.json"}]}}},
+        base + "station_information.json": INFO,
+        base + "station_status.json": STATUS,
+        base + "vehicle_types.json": {"data": {"vehicle_types": [
+            *TYPES["data"]["vehicle_types"],
+            {"vehicle_type_id": "sc", "form_factor": "scooter_standing", "propulsion_type": "electric"},
+        ]}},
+        base + "free.json": {"data": {"bikes": [{"lat": 47.5, "lon": 19.05, "vehicle_type_id": "sc"}]}},
+    }
+    down = False
+    asked: list[str] = []
+    now = [1000.0]
+    client = bubi.GbfsClient(None, clock=lambda: now[0])  # type: ignore[arg-type]
+
+    async def get(url, *_args):
+        asked.append(url)
+        if down and url.endswith("vehicle_types.json"):
+            raise bubi.GbfsError("HTTP 503")
+        return answers[url]
+
+    monkeypatch.setattr(client, "_get", get)
+
+    async def counts():
+        found = bubi.near(await client.free_vehicles(), 47.5, 19.05, 100)
+        return found["count"], found["scooters"], (await client.station("101"))["ebikes"]
+
+    assert await counts() == (1, 1, 2)
+    now[0] += bubi.INFO_TTL
+    down = True
+    assert await counts() == (1, 1, 2)
+    # Only that feed is asked again, and after FAIL_HOLD.
+    asked.clear()
+    now[0] += bubi.FAIL_HOLD - 1
+    await client.known()
+    assert asked == []
+    now[0] += 1
+    down = False
+    await client.known()
+    assert asked == [base + "vehicle_types.json"]
+    now[0] += bubi.STATUS_TTL
+    assert await counts() == (1, 1, 2)
+    assert asked.count(base + "vehicle_types.json") == 1
+
+
+async def test_the_kinds_are_unknown_until_the_types_are_read(monkeypatch) -> None:
+    base = "https://gbfs.urbansharing.com/molbubi.hu/"
+    answers = {
+        bubi.DISCOVERY_URL: {"data": {"hu": {"feeds": [
+            {"name": "vehicle_types", "url": base + "vehicle_types.json"},
+            {"name": "free_bike_status", "url": base + "free.json"},
+        ]}}},
+        base + "free.json": {"data": {"bikes": [{"lat": 47.5, "lon": 19.05, "vehicle_type_id": "sc"}]}},
+    }
+    now = [1000.0]
+    client = bubi.GbfsClient(None, clock=lambda: now[0])  # type: ignore[arg-type]
+
+    async def get(url, *_args):
+        if url not in answers:
+            raise bubi.GbfsError("HTTP 503")
+        return answers[url]
+
+    monkeypatch.setattr(client, "_get", get)
+    found = bubi.near(await client.free_vehicles(), 47.5, 19.05, 100)
+    assert found["count"] == 1 and found["scooters"] is None and found["bikes"] is None
+    # Nothing near: none of either kind.
+    assert bubi.near(await client.free_vehicles(), 46.0, 19.05, 100) == {"count": 0, "scooters": 0, "bikes": 0}
+    answers[base + "vehicle_types.json"] = {"data": {"vehicle_types": [{"vehicle_type_id": "sc", "form_factor": "scooter"}]}}
+    now[0] += 60
+    found = bubi.near(await client.free_vehicles(), 47.5, 19.05, 100)
+    assert (found["scooters"], found["bikes"], found["nearest_kind"]) == (1, 0, "scooter")
+
+
 def test_feeds_on_another_host_are_not_asked() -> None:
     other = {"data": {"hu": {"feeds": [
         {"name": "station_information", "url": "https://evil.test/i.json"},
