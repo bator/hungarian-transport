@@ -1000,6 +1000,27 @@ with tempfile.TemporaryDirectory() as tmp:
           code == 0 and fake.state()["volan"]["etag"] == "volan-4" and "rejected" not in fake.state()["volan"]
           and "volan" not in fake.state()["failing"] and any("updated volan v-good" in m for m in sent),
           repr((code, sent, fake.state())))
+
+    # A zip refused only because its timetable starts later is built again on
+    # its first day, not up to REJECT_RECHECK_DAYS after it.
+    early_built = []
+
+    def early_volan(_z: Path, out: Path) -> dict:
+        early_built.append(uvi._today())
+        if uvi._today() < start + timedelta(days=15):
+            raise gtfs_compact.IndexGuardError("starts on 2027-01-19",
+                                               until=(start + timedelta(days=14)).strftime("%Y%m%d"))
+        return good_volan(_z, out)
+
+    uvi.build_index = early_volan
+    fake.etag[KTI] = "volan-5"
+    for day in range(12, 17):
+        uvi._today = lambda d=day: start + timedelta(days=d)
+        fake.run()
+    check("a Volán zip put up early is taken on its first day",
+          early_built == [start + timedelta(days=12), start + timedelta(days=15)]
+          and fake.state()["volan"]["etag"] == "volan-5" and "rejected" not in fake.state()["volan"],
+          repr((early_built, fake.state()["volan"])))
     uvi._today = date.today
 
 # The same for MÁV: a feed whose index fails its audit (or is too small) is

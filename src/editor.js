@@ -729,7 +729,9 @@ export class BKKHopCardEditor extends HTMLElement {
       /* The placeholder option is worded too: a language switch redraws. */
       const signature = lang + ':' + ops.map((o) => o.id).join('|');
       if (sel.dataset.ops === signature && sel.options.length > 1) {
-        if (cur && sel.value !== cur) sel.value = cur;
+        /* No city picks the placeholder: Local switched off and on again
+           has none, and the old one left showing could not be picked. */
+        if (sel.value !== cur) sel.value = cur;
         return;
       }
       const ph = t(lang, 'cityPlaceholder');

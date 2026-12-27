@@ -296,6 +296,8 @@ tábláját olvassa, a kártyákkal közös kulccsal, gyorsítótárral és korl
 célmegállóval csak azokat a járatokat tartja meg, amelyek később ott
 megállnak (egy járat megállóit egyszer kérdezi le, és fél óráig megtartja).
 Amíg a FUTÁR hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak is.
+Ha egy név több megállóhelyet jelöl, és csak némelyikük táblája hibázik, az
+onnan már ismert indulások legfeljebb 15 percig megmaradnak.
 Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
 előretekintésnél az utolsó sorok hiányozhatnak.
 
@@ -368,7 +370,8 @@ e-rollereket és e-bringákat számolja: húzd a jelölőt, állítsd be a kör
 méretét (legfeljebb 5 km sugárral), és ha akarod, adj neki nevet (Otthon, Iroda). Az
 állapot a körön belüli járművek száma; az attribútumok `scooters`, `bikes`,
 `radius`, valamint a legközelebbi jármű távolsága (`nearest_m`), fajtája,
-hatótávja és helye. Az URL-lel felvett szenzor annak a rendszernek az
+hatótávja és helye. Amíg az adatfolyam járműtípusait egyszer sem sikerült
+beolvasni, a `scooters`, a `bikes` és a fajta kimarad, nem 0. Az URL-lel felvett szenzor annak a rendszernek az
 adatfolyamát olvassa; a korábban felvett Dott szenzor a Dott magyarországi
 nyilvános GBFS adatfolyamát (`gbfs.api.ridedott.com`, kulcs nélkül). Minden
 adatfolyamot percenként egyszer olvas, az összes szenzorának együtt; a
@@ -470,7 +473,10 @@ mutatja. Itt a Móricz Zsigmond körtér és a Fővám tér közötti összes j�
 
 ![BKK kártya: M4-es metró és villamosok a Móricz Zsigmond körtérről a Fővám térre](images/hu/card-bkk.webp)
 
-A piros idő késést jelez, mellette áthúzva a menetrend szerinti idő.
+A piros idő késést jelez, mellette áthúzva a menetrend szerinti idő. Ha a
+BKK egy frissítésre nem, vagy a megállónak csak néhány kocsiállására
+válaszol, a kártya megtartja a még el nem ment járatokat, és föléjük írja az
+okot.
 
 ### 4.6 Volán kártya
 
@@ -568,8 +574,10 @@ lásd [3.4](#34-vonatútvonalak-a-térképen-opcionális)):
 
 ![Egy MÁV vonat térképe Kelenföldről](images/hu/map-mav.webp)
 
-A Volán buszok és a helyi járatok az üzemeltető saját menetrendi adataiból
-rajzolják az útvonalat, külső szolgáltatás nélkül:
+A Volán buszok és a helyi járatok a járat útvonalát a `mavplusz.hu`-ról
+rajzolják, amíg a **mavplusz.hu használata** beállítás be van kapcsolva.
+Nélküle, vagy ha a `mavplusz.hu` nem ad választ, az útvonal az üzemeltető
+saját menetrendi adataiból jön, külső szolgáltatás nélkül:
 
 ![Egy Volán busz térképe a Népligetről Kecskemétre](images/hu/map-volan.webp)
 
@@ -708,6 +716,12 @@ vasútállomásra, onnan a 803-as InterCityvel Budapestre és az M4-es
 metróval tovább:
 
 ![A pécsi Kossuth térről Budapest-Keletibe: távolsági busz, busz és metró](images/hu/planner-cityrail.webp)
+
+Az állomásig vezető helyi járat, amelyet a tervező a menetrendből vesz, az
+indulási kártyához hasonlóan mutatja az élő késést. Ha a járat elmarad, nem
+áll meg a megállóban, vagy elindulna, mielőtt az előző odaér, az idővonal
+**Törölve**, **Nem áll meg** vagy **Nem éred el** jelzést ír mellé; a
+**Most** nézetben ilyenkor a kártya másik útvonalat keres.
 
 ---
 

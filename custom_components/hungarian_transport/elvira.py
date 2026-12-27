@@ -890,8 +890,8 @@ class ElviraBoards:
     async def between(self, origin_code, dest_code, minutes_after=180, dest_name="", at=None):
         """Origin departures towards dest: a MÁV card's rows, an overlay for others.
 
-        Returns (rows, dest_failure) (settle); ElviraError when today's origin
-        board did not arrive. `at` (epoch seconds) starts the window later
+        Returns (rows, failure): the settle dest_failure, else late_failure;
+        ElviraError when today's origin board did not arrive. `at` (epoch seconds) starts the window later
         (plan_window): a later start gets the trains leaving from it on
         (ARRIVAL_GRACE before it, as for now), not the ones leaving before it
         that arrive after it.
@@ -926,7 +926,7 @@ class ElviraBoards:
         if answer.origin_failure is not None:
             # A rate limit stays one for the service response.
             raise type(answer.origin_failure)(str(answer.origin_failure))
-        return answer.rows, answer.dest_failure
+        return answer.rows, answer.late_failure if answer.dest_failure is None else answer.dest_failure
 
     async def _round(
         self, wanted: list[BoardKey], budget: float, origin: str, today: date
@@ -1072,8 +1072,11 @@ class Answer:
     # (OutageLog.report). A station whose boards were all refused is not here.
     stations: list[tuple[str, ElviraError | None]]
     # Boards of a station that answered which did not arrive anyway
-    # (yesterday's, tomorrow's): only a few late trains are missing.
+    # (yesterday's, tomorrow's).
     missed: list[tuple[str, date, ElviraError]]
+    # The ElviraError of an origin board of a day after today: the rows lack
+    # the window's trains past midnight.
+    late_failure: ElviraError | None = None
 
 
 def settle(
@@ -1087,7 +1090,10 @@ def settle(
     when today's did not arrive, since without it every train of the day
     would be missing. A failed destination board, or a failed board of
     yesterday or tomorrow, counts as empty. The rows then lack a travel time
-    or a few late trains, instead of every platform and booking flag.
+    or a few late trains, instead of every platform and booking flag. Only
+    yesterday's origin board is a few late trains, though: late in the
+    evening tomorrow's is most of the window, so its failure is said
+    (late_failure).
 
     Yesterday's destination board is needed only while yesterday's origin
     board has a train still to leave (_dest_board_needed). Without a needed
@@ -1110,7 +1116,7 @@ def settle(
             outage = today_board
         elif len(errors) < len(part):
             # A board arrived: the station answers, even when yesterday's or
-            # tomorrow's did not (only a few late trains are missing then).
+            # tomorrow's did not.
             outage = None
             missed += [
                 (code, day, board)
@@ -1134,9 +1140,12 @@ def settle(
         (b for b in dest_failed if not isinstance(b, ElviraRateLimited)),
         dest_failed[0] if dest_failed else None,
     )
+    late_failure = next(
+        (b for b, day in zip(origin_boards, days) if day > now.date() and isinstance(b, ElviraError)), None
+    )
     if isinstance(today, ElviraError):
         return Answer([], dest_failure, today, stations, missed)
     odep = [row for board in origin_boards if not isinstance(board, ElviraError) for row in board[0]]
     darr = [row for board in dest_boards if not isinstance(board, ElviraError) for row in board[1]]
     rows = rows_from_stationinfo(odep, darr, MAV_TZ, now, win.latest, dest_name, win.later)
-    return Answer(rows, dest_failure, None, stations, missed)
+    return Answer(rows, dest_failure, None, stations, missed, late_failure)

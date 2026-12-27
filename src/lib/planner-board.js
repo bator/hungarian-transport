@@ -48,7 +48,8 @@ const trainLinesStored = () => {
 const trainKey = (n) => String(n || '').trim().replace(/^0+/, '');
 
 /* The integration waits PLANNER_TIMEOUT for each of its requests (a stop
-   lookup, then the board): the card a little longer. */
+   lookup, then the board) and ORDER_TIMEOUT for the calling order it may
+   ask after them: the card a little longer. */
 const PLANNER_CALL_TIMEOUT_MS = 20000;
 /* One answer per request for every card asking the same within this long
    (the integration keeps its own for 30 s). */
@@ -305,14 +306,18 @@ register({
     if (text) out.name = text;
     return out;
   },
-  _plannerDestCache: new Map(),
+  /* index -> (operator and destination -> stops): by the index itself, as
+     one loaded again from the same URL may number its stops otherwise. */
+  _plannerDestCache: new WeakMap(),
   /* The index stops that are the card's destination, null when more than
      the service takes (a town) or none. */
   _plannerDestStops(idx, dest, opIx) {
-    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest, opIx);
     if (!destKey && !destFold) return null;
-    const key = [idx.url || '', opIx == null ? '' : opIx, destKey || '', destFold, dest.lat || '', dest.lon || ''].join('|');
-    if (BkkLib._plannerDestCache.has(key)) return BkkLib._plannerDestCache.get(key);
+    const key = [opIx == null ? '' : opIx, destKey || '', destFold, destOpts.whole || '', destOpts.lat || '', destOpts.lon || ''].join('|');
+    let cache = BkkLib._plannerDestCache.get(idx);
+    if (!cache) BkkLib._plannerDestCache.set(idx, cache = new Map());
+    if (cache.has(key)) return cache.get(key);
     const out = [];
     let over = false;
     for (let i = 0; i < idx.stops.length && !over; i++) {
@@ -323,10 +328,8 @@ register({
       over = out.length > PLANNER_MAX_STOPS;
     }
     const hit = over || !out.length ? null : out;
-    BkkLib._plannerDestCache.set(key, hit);
-    while (BkkLib._plannerDestCache.size > 64) {
-      BkkLib._plannerDestCache.delete(BkkLib._plannerDestCache.keys().next().value);
-    }
+    cache.set(key, hit);
+    while (cache.size > 64) cache.delete(cache.keys().next().value);
     return hit;
   },
   /* The planner_board request of a Volán (opIx null) or city card, or null
@@ -395,8 +398,8 @@ register({
   },
   /* Whether a line's trips in an index ever ride from the card's origin
      (at: index stops) to its destination (hit(stop index)): null when the
-     line never calls at the origin there (the index cannot tell), else
-     true or false. The planner answers both ends by their whole station,
+     line can never be boarded at the origin there (the index cannot tell),
+     else true or false. The planner answers both ends by their whole station,
      so it lists a line that passes a sibling pole only (Debrecen's 23 at
      Bem tér for an Árpád tér card, which no 23 reaches); the timetable,
      which has every trip of the line, rules such a row out. */
@@ -405,10 +408,10 @@ register({
     let calls = false;
     for (let n = 0; n < trips.length; n++) {
       const ps = trips[n][2] || [];
-      const o = ps.findIndex((p) => at.has(p));
+      const o = ps.findIndex((p, i) => at.has(p) && BkkLib.gtfsBoards(trips[n], i));
       if (o < 0) continue;
       calls = true;
-      for (let j = o + 1; j < ps.length; j++) if (hit(ps[j])) return true;
+      for (let j = o + 1; j < ps.length; j++) if (hit(ps[j]) && BkkLib.gtfsAlights(trips[n], j)) return true;
     }
     return calls ? false : null;
   },
@@ -431,8 +434,11 @@ register({
     return out;
   },
   /* An index's stops of the destination's very name (its key or folded
-     name), an operator's only for a city card (opIx). */
+     name), an operator's only for a city card (opIx); a destination picked
+     as one of them is that stop and its poles. */
   _stopsNamed(idx, dest, opIx) {
+    const picked = BkkLib._pickedDestStop(idx, dest, opIx) && BkkLib._plannerDestStops(idx, dest, opIx);
+    if (picked) return picked;
     const key = dest && dest.key ? String(dest.key) : '';
     const fold = BkkLib.fold((dest && (dest.name || dest.key)) || '');
     if (!idx || (!key && !fold)) return [];
@@ -460,9 +466,12 @@ register({
      else a city's stop by its points ([{lat, lon}]) and the town's other
      stops' (rivals): the Volán stops at that place (_stopsNear); dest
      {key, name, points, rivals}: the card's destination, a Volán stop of
-     its name or at its place. */
+     its name or at its place.
+     Only the planner's hkir trips are Volán's: Kecskemét's own 480 is no
+     coach, though a Volán line has that number too. */
   plannerRowsGeo(vidx, rows, origin, dest) {
-    const want = (rows || []).filter((r) => r && !r.gtfs && r.source === 'mavplusz' && r.label);
+    const want = (rows || []).filter((r) => r && !r.gtfs && r.source === 'mavplusz' && r.label
+      && (!r.plannerTrip || /^hkir:/i.test(r.plannerTrip.id)));
     if (!vidx || !want.length || !origin) return rows;
     const raw = String(origin.id || '');
     const id = raw.indexOf(':') >= 0 ? raw.slice(raw.indexOf(':') + 1) : raw;
@@ -491,9 +500,10 @@ register({
     const around = BkkLib._stopsNear(vidx, origin.points, origin.rivals);
     const area = city ? BkkLib._stopsNear(vidx, origin.points, null) : new Set();
     if (!own.size && !around.size) return city ? dropCoaches() : rows;
-    const originAt = (ps) => {
-      const o = ps.findIndex((p) => own.has(p));
-      return o >= 0 ? o : ps.findIndex((p) => around.has(p));
+    const originAt = (t) => {
+      const ps = t[2] || [];
+      const o = ps.findIndex((p, i) => own.has(p) && BkkLib.gtfsBoards(t, i));
+      return o >= 0 ? o : ps.findIndex((p, i) => around.has(p) && BkkLib.gtfsBoards(t, i));
     };
     /* The destination: Volán stops of its very name or near its points;
        else the timetable's own looser match (a town, a station's name). */
@@ -513,12 +523,13 @@ register({
     const loose = !exact.size && !near.size;
     /* The trip's stop after the origin (o) that is the destination: one of
        its name first, else one near it, else the looser match; -1 none. */
-    const destAt = (ps, o) => {
+    const destAt = (t, o) => {
+      const ps = t[2] || [];
       const tiers = loose
         ? [(p) => BkkLib.volanDestHit(vidx.stops[p], destKey, destFold, destOpts)]
         : [(p) => exact.has(p), (p) => near.has(p)];
       for (let k = 0; k < tiers.length; k++) {
-        for (let j = o + 1; j < ps.length; j++) if (tiers[k](ps[j])) return j;
+        for (let j = o + 1; j < ps.length; j++) if (tiers[k](ps[j]) && BkkLib.gtfsAlights(t, j)) return j;
       }
       return -1;
     };
@@ -541,7 +552,7 @@ register({
         const t = trips[n];
         const ps = t[2] || [];
         const mins = t[3] || [];
-        const o = originAt(ps);
+        const o = originAt(t);
         /* The day the trip runs at the row's time at stop k, if it does. */
         const dayAt = (k) => {
           const m = Number(mins[k]);
@@ -570,7 +581,7 @@ register({
           const k = ps.findIndex((p, j) => area.has(p) && dayAt(j) !== undefined);
           if (k >= 0) byArea = dayAt(k);
         }
-        const to = destAt(ps, o);
+        const to = destAt(t, o);
         if (day !== undefined || byArea !== undefined) timed = true;
         if (to < 0) continue;
         if (day !== undefined) {

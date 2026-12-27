@@ -191,8 +191,17 @@ register({
     });
     return names;
   },
+  /* Where the rider boards: the call at the row's own pole (origin.pole),
+     of several the one nearest its time (origin.sched), as a loop trip
+     passes the stop twice. Without a pole, or one the trip does not name,
+     the first call at the stop, its area or its name. */
   originIndex(sts, stops, origin) {
     if (!origin) return 0;
+    if (origin.pole) {
+      const off = (i) => Math.abs((sts[i].departureTime || sts[i].arrivalTime || 0) - (origin.sched || 0));
+      const calls = (sts || []).map((s, i) => i).filter((i) => sts[i].stopId === origin.pole);
+      if (calls.length) return calls.reduce((best, i) => (off(i) < off(best) ? i : best));
+    }
     const oid = origin.id || origin;
     const on = origin.name || '';
     const originObj = { id: oid, name: on };
@@ -396,13 +405,11 @@ register({
     const isDest = BkkLib.nameMatcher(destKey);
     return sts.slice(oidx + 1).some((s) => isDest((stops[s.stopId] || {}).name));
   },
+  /* Rejects when the trip could not be asked: that is no "does not go
+     there". */
   async tripGoesTo(apiKey, cache, tripId, origin, destKey) {
     if (!tripId || !destKey) return false;
-    try {
-      return BkkLib.tripReaches(await BkkLib.tripDetails(apiKey, cache, tripId), origin, destKey);
-    } catch (_e) {
-      return false;
-    }
+    return BkkLib.tripReaches(await BkkLib.tripDetails(apiKey, cache, tripId), origin, destKey);
   },
   /* What tripGoesTo would answer from the cached trip details alone:
      true / false, or undefined when the trip was never loaded. */
@@ -627,14 +634,16 @@ register({
         }).catch(() => null);
         if (planned) {
           /* Coaches the city's own timetable lacks: their Volán trip's map,
-             found by the card's stops' points where they are no Volán stops. */
+             found by the card's stops' points where they are no Volán stops.
+             With none of the planner's rows left, the timetable's stay. */
           const vidx = planned.some((r) => !r.gtfs && r.source === 'mavplusz')
             ? await ix.volan().catch(() => null) : null;
           const cidx = vidx ? await ix.city() : null;
           const ends = cidx ? BkkLib.plannerCardStops(cidx, stopId, opts.originName, BkkLib.opIx(cidx, opts.city), dest) : null;
-          cityRows = BkkLib.plannerRowsGeo(vidx, planned,
+          const kept = BkkLib.plannerRowsGeo(vidx, planned,
             { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [], rivals: ends ? ends.originRivals : [] },
             Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] }));
+          if (kept.length) cityRows = kept;
         }
       }
       if (opts.deferGps) return cityRows;
@@ -650,14 +659,39 @@ register({
     let rows = [];
     /* ELVIRA's trains and an empty board's Transitous fill are the
        departure board's own steps (board.js), not this one's; so is the
-       order of the callbacks (onPartial, armThroughCheck, onFutarUpdate). */
+       order of the callbacks (onPartial, armThroughCheck, onFutarUpdate).
+       onSourceError(err, source) comes before the rows it is about: this
+       source ("futar", "gtfs") could not answer, or not for all of them,
+       so what it lacks is unknown, not gone. err is null for a source the
+       board does without (optional): nothing to tell the user. With
+       unknown(row) only the last board's rows it is true for are: the
+       source did answer for the others. */
+    const sourceFailed = (err, source, optional, unknown) => {
+      if (typeof opts.onSourceError === 'function') opts.onSourceError(optional ? null : err, source, unknown);
+    };
+    /* A Volán board is the timetables' and mavplusz.hu's, and the planner
+       (all) works with no BKK key; a key that is refused is an error. */
+    const futarFailed = (err, unknown) => sourceFailed(err, 'futar',
+      mode === 'volan' || (mode === 'all' && !!err && err.i18nKey === 'errNoApiKey'), unknown);
     const queryFutar = !opts.skipFutar && (mode === 'bkk' || mode === 'mav' || /^BKK_/i.test(String(stopId || '')));
     const futarTask = queryFutar ? (async () => {
     let candidates = [];
     /* Each candidate's route and the pole it leaves from, for its pattern
        in the through-check. */
     const routeOfTrip = new Map();
-    const poleOfTrip = new Map();
+    /* A trip that calls at the stop twice (a loop) is a candidate from each
+       call, as only one may be before the destination. It is listed once:
+       from the first call the boards gave (the stop's own board first) that
+       gets there. */
+    const callOrder = new Map();
+    const oncePerTrip = (list) => {
+      const first = new Map();
+      list.forEach((row) => {
+        const had = first.get(row.tripId);
+        if (!had || callOrder.get(row) < callOrder.get(had)) first.set(row.tripId, row);
+      });
+      return list.filter((row) => first.get(row.tripId) === row);
+    };
     try {
       let poles = [];
       const poleRoutes = Array.from(selected);
@@ -682,13 +716,20 @@ register({
         near = saved.filter((p) => kids.has(p));
         poles = [stopId].concat(saved.filter((p) => !kids.has(p)));
       }
-      /* One pole failing still leaves the others' rows. Every board failing
-         (a revoked key, an outage, the integration erroring) is not "no
-         departures": the first error goes up so the card shows it. */
+      /* One pole failing still leaves the others' rows, and is reported
+         beside them (futarFailed). Every board failing (a revoked key, an
+         outage, the integration erroring) is not "no departures": the
+         first error goes up so the card shows it. */
       let boardErr = null;
+      /* Until when each board that answered tells: one cut at the row cap
+         says nothing of what leaves with its last departure or later. */
+      const toldUntil = new Map();
       const loadBoards = (ids) => Promise.all(ids.map(async (pid) => {
         try {
-          return await BkkLib.departureBoard(apiKey, pid, horizon);
+          const data = await BkkLib.departureBoard(apiKey, pid, horizon);
+          const { count, spanMin } = BkkLib.boardSpanMin(data, now);
+          toldUntil.set(pid, count >= BOARD_CAP_ROWS && spanMin + 2 < horizon ? now + spanMin * 60 : Infinity);
+          return data;
         } catch (err) {
           if (!boardErr) boardErr = err;
           return null;
@@ -766,8 +807,14 @@ register({
           payloads = payloads.concat(await loadBoards(fresh));
         }
       }
-      const seenTrip = new Set();
-      payloads.forEach((data) => {
+      /* A row of the last poll is unknown when neither the board it was on
+         nor its pole's own told of its time (a far pole's is not asked at
+         all when the stop's own failed: no discovery). */
+      if (boardErr) {
+        futarFailed(boardErr, (row) => ![row.board, row.pole].some((id) => (row.dep || 0) < (toldUntil.get(id) || 0)));
+      }
+      const seenCall = new Set();
+      payloads.forEach((data, boardIx) => {
         if (!data) return;
         const refs = (data.data || {}).references || {};
         const routes = refs.routes || {};
@@ -776,7 +823,9 @@ register({
         const times = entry.stopTimes || [];
         const stops = refs.stops || {};
         times.forEach((st) => {
-          if (!st.tripId || seenTrip.has(st.tripId)) return;
+          const pole = st.stopId || entry.stopId || '';
+          const call = `${st.tripId}|${pole}|${st.departureTime}`;
+          if (!st.tripId || seenCall.has(call)) return;
           const trip = trips[st.tripId] || {};
           const rid = trip.routeId;
           const rt = routes[rid] || {};
@@ -785,9 +834,8 @@ register({
           const dep = st.predictedDepartureTime || st.departureTime;
           if (dep && dep > latest + 60) return;
           if (dep && !departureStillDue(dep, now)) return;
-          seenTrip.add(st.tripId);
+          seenCall.add(call);
           if (rid) routeOfTrip.set(st.tripId, rid);
-          if (st.stopId || entry.stopId) poleOfTrip.set(st.tripId, st.stopId || entry.stopId);
           const fallbackColor = mode === 'volan' ? 'F9AB13' : '4477aa';
           const fallbackText = mode === 'volan' ? '000000' : 'ffffff';
           const veh = st.vehicle || {};
@@ -796,6 +844,8 @@ register({
           candidates.push({
             tripId: st.tripId,
             source: 'futar',
+            pole,
+            board: poles[boardIx],
             label: rt.iconDisplayText || rt.shortName || '?',
             color: '#' + String(rt.color || fallbackColor).replace('#', ''),
             text: '#' + String(rt.textColor || fallbackText).replace('#', ''),
@@ -834,9 +884,11 @@ register({
           });
         });
       });
+      candidates.forEach((row, i) => callOrder.set(row, i));
       candidates.sort((a, b) => (a.dep || 0) - (b.dep || 0));
     } catch (err) {
       if (mode !== 'volan' && mode !== 'all') throw err;
+      futarFailed(err);
     }
     let sure = [];
     let maybe = [];
@@ -846,25 +898,27 @@ register({
     const headHitsDest = (row) => !!(dest && (
       BkkLib.nameEq(row.head, dest.name) || BkkLib.nameEq(row.head, dest.key)
     ));
+    /* The call the row leaves from (originIndex). */
+    const originOf = (row) => Object.assign({}, origin, { pole: row.pole, sched: row.sched });
     /* A fresh route pattern that never reaches the destination from here
        rules the trip out without its own request. */
     const ruledOut = (row) => {
       const rid = routeOfTrip.get(row.tripId);
       return !!rid && BkkLib.patternMissesDest(BkkLib._cached(cache, rid), origin, destKey,
-        row.head, row.tripId, poleOfTrip.get(row.tripId));
+        row.head, row.tripId, row.pole);
     };
     if (destKey && candidates.length) {
       /* Trips already checked on an earlier poll are answered from the
          cache, so a through trip stays in the first paint instead of
          dropping out until the slowest new trip's details arrive. */
       candidates.forEach((row) => {
-        const known = headHitsDest(row) || BkkLib.knownTripGoesTo(cache, row.tripId, origin, destKey);
+        const known = headHitsDest(row) || BkkLib.knownTripGoesTo(cache, row.tripId, originOf(row), destKey);
         if (known === true) sure.push(row);
         else if (known === undefined && !ruledOut(row)) maybe.push(row);
       });
-      sure = sure.slice(0, maxRows);
+      sure = oncePerTrip(sure).slice(0, maxRows);
     } else {
-      sure = candidates.slice(0, maxRows);
+      sure = oncePerTrip(candidates).slice(0, maxRows);
     }
     const asFutar = (list) => list.map((row) => Object.assign({ travel: null }, row));
     const early = asFutar(sure);
@@ -889,20 +943,30 @@ register({
             BkkLib.loadRoutePattern(apiKey, cache, rid, true, true).catch(() => null)
           )));
           const open = pool.filter((row) => !ruledOut(row));
-          const picked = sure.slice();
-          let found = 0;
-          for (let i = 0; i < open.length && (sureFull ? found < maxRows : picked.length < maxRows); i += 16) {
+          let picked = sure.slice();
+          /* The trips that could not be asked, and the earliest of them. */
+          const unasked = new Set();
+          let missed = null;
+          for (let i = 0; i < open.length; i += 16) {
+            /* A full list is done once the next trip leaves too late for it. */
+            if (picked.length >= maxRows && (open[i].dep || 0) >= (picked[maxRows - 1].dep || 0)) break;
             const chunk = open.slice(i, i + 16);
             const flags = await Promise.all(chunk.map((row) => (
-              BkkLib.tripGoesTo(apiKey, cache, row.tripId, origin, destKey)
+              BkkLib.tripGoesTo(apiKey, cache, row.tripId, originOf(row), destKey).catch((err) => {
+                unasked.add(row.tripId);
+                if (!missed || (row.dep || 0) < missed.dep) missed = { dep: row.dep || 0, err };
+                return false;
+              })
             )));
-            flags.forEach((ok, j) => {
-              if (!ok) return;
-              picked.push(chunk[j]);
-              found += 1;
-            });
+            flags.forEach((ok, j) => { if (ok) picked.push(chunk[j]); });
+            picked = oncePerTrip(picked).sort((a, b) => (a.dep || 0) - (b.dep || 0));
           }
-          picked.sort((a, b) => (a.dep || 0) - (b.dep || 0));
+          /* It may be the next departure (or the only one): the board does
+             not pass for complete. Behind a confirmed one it only leaves a
+             gap, which the next poll asks about again. */
+          if (missed && (!picked.length || missed.dep < (picked[0].dep || 0))) {
+            futarFailed(missed.err, (row) => unasked.has(row.tripId));
+          }
           const full = asFutar(picked.slice(0, maxRows));
           if (typeof opts.onFutarUpdate === 'function') opts.onFutarUpdate(full);
         })();
@@ -933,11 +997,15 @@ register({
               stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon,
             }).catch(() => null);
             if (planned) {
-              extraVolan = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
+              const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
+              if (kept.length) extraVolan = kept;
             }
           }
         } catch (err) {
           if (mode !== 'all') throw err;
+          /* An index is a must only for its own stops; to any other it adds
+             the departures of a stop of the same name. */
+          sourceFailed(err, 'gtfs', !/^(volan_|hkir_)/i.test(String(stopId || '')));
         }
       }
       if (mode === 'all') {
@@ -947,7 +1015,10 @@ register({
           if (cityId) {
             extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon);
           }
-        } catch (_e) { /* city index optional */ }
+        } catch (err) {
+          /* City stop ids are "<operator>:<id>". */
+          sourceFailed(err, 'gtfs', String(stopId || '').indexOf(':') < 0);
+        }
       }
       if ((extraVolan.length || extraCity.length) && typeof opts.onPartial === 'function') {
         let partial = BkkLib.mergeRows(rows, extraVolan, maxRows);

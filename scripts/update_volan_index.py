@@ -54,7 +54,8 @@ BROKEN_ERROR = "new zip does not load, see update.log"
 # A zip rejected for its content is not downloaded again while the
 # publisher serves it, for at most this many days after the build that
 # rejected it ("checked"), and not past the last service day of the zip
-# kept instead ("until"): then it is built again, and the guard may take it.
+# kept instead, or the day before a Volán zip put up early begins ("until"):
+# then it is built again, and the guard may take it.
 REJECT_RECHECK_DAYS = 7
 
 
@@ -1062,6 +1063,8 @@ def _main() -> int:
                             "fetched": today.isoformat(),
                             "sha256": digest,
                             "why": redact(str(err))[:200],
+                            # A timetable put up early is taken on its first day.
+                            "until": ymd(err.until) if err.until else "",
                             "checked": today.isoformat(),
                         }}
                         volan_failed = REJECTED_ERROR

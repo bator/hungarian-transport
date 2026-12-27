@@ -28,6 +28,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unicodedata
 import zipfile
 import zlib
@@ -325,10 +326,12 @@ def write(index: dict[str, Any], out: Path, temp_suffix: str | None = None) -> i
 
     The temp file is out's name, a dot and eight random characters, or
     temp_suffix (eight of [a-z0-9_]) when given: Home Assistant names it, so
-    after a killed build it removes its own temp file and no one else's."""
+    after a killed build it removes its own temp file and no one else's. The
+    gzip header is stamped with the build time (served_index.built_at reads
+    it); Python 3.14's gzip.compress stamps none unless told."""
     data = {k: v for k, v in index.items() if not k.startswith("_")}
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    return write_bytes(gzip.compress(raw, compresslevel=9), out, temp_suffix)
+    return write_bytes(gzip.compress(raw, compresslevel=9, mtime=int(time.time())), out, temp_suffix)
 
 
 def write_bytes(data: bytes, out: Path, temp_suffix: str | None = None) -> int:

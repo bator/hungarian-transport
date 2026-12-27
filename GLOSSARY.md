@@ -20,7 +20,10 @@ mavplusz.hu (`planner_board`), asked before the GTFS indexes and ELVIRA and
 authoritative for the list, its times and delays; joined to the timetable
 row of its trip, else of its line within a minute (keeping that row's
 `gtfs:` trip id; an unjoined row has a `mavplusz:` one), or to ELVIRA's
-train of its number, which add data but no rows.
+train of its number, which add data but no rows. An unjoined row is left
+out when the timetable shows its line calling at the card's stop but never
+going on to its destination. Its route on the map is the planner's own trip's
+(`planner_trip`), else the joined timetable row's.
 
 **ELVIRA row**: a departure row built from MÁV's ELVIRA station boards by the
 integration. `destHit` says the destination's arrival board confirmed the
@@ -30,7 +33,13 @@ trains.
 **Departure board**: the ordered departure rows a hop card shows for its stop
 pair at one moment, with its banner (why rows are missing or old) and its
 phase (partial, board, filled: the Transitous fill of an empty board,
-done, and others). Polling produces a new board from the previous one.
+done, and others). Polling produces a new board from the previous one. A
+source that could not answer a poll, or not for all of it (one pole, a
+trip's stops), is not an empty answer: its rows still due stay beside the
+other sources' (a departure another source lists too is that source's row,
+with the last known delay until a live one comes), and the banner says why, unless the board does without that
+source (FUTÁR on a Volán card, ELVIRA beside FUTÁR's or the timetables'
+rows).
 
 **MÁV board**: the departure board of a card in MÁV mode, built from
 planner rows (mavplusz.hu) rather than FUTÁR, with ELVIRA rows as the board

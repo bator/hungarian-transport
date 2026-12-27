@@ -43,6 +43,7 @@ from custom_components.hungarian_transport.elvira import (
     plan_window,
     rows_from_stationinfo,
     service_days,
+    settle,
 )
 
 TZ = zoneinfo.ZoneInfo("Europe/Budapest")
@@ -627,6 +628,39 @@ async def test_error_when_todays_origin_board_fails() -> None:
     source = _source(Upstream([tonight, after_midnight], failing={(ORIGIN, "2026-10-19")}), clock)
     with pytest.raises(ElviraError, match="HTTP 503"):
         await _between(source, 180)
+
+
+@pytest.mark.parametrize("error", [ElviraError("TimeoutError"), ElviraRateLimited("rate limited")])
+def test_tomorrows_origin_board_failing_is_said(error) -> None:
+    """23:50 with three hours ahead: tomorrow's origin board is most of the
+    window. Its failure comes with tonight's rows; yesterday's, a few late
+    trains, stays silent."""
+    now = datetime(2026, 10, 19, 23, 50, tzinfo=TZ)
+    tonight, tonight_arr = _board(now + timedelta(minutes=5), now + timedelta(minutes=70))
+    after, after_arr = _board(now + timedelta(minutes=60), now + timedelta(minutes=120), code="900")
+    after["trainId"] = after_arr["trainId"] = "t900"
+    today, tomorrow = date(2026, 10, 19), date(2026, 10, 20)
+    boards = {
+        (ORIGIN, today): ([tonight], []),
+        (ORIGIN, tomorrow): ([after], []),
+        (DEST, today): ([], []),
+        (DEST, tomorrow): ([], [tonight_arr, after_arr]),
+    }
+    win = plan_window(now, 180)
+    whole = settle(win, ORIGIN, DEST, boards)
+    assert [r["trainNumber"] for r in whole.rows] == ["966", "900"] and whole.late_failure is None
+    part = settle(win, ORIGIN, DEST, {**boards, (ORIGIN, tomorrow): error})
+    assert [r["trainNumber"] for r in part.rows] == ["966"]
+    assert part.late_failure is error and part.dest_failure is None and part.origin_failure is None
+
+
+async def test_a_call_says_when_tomorrows_origin_board_failed() -> None:
+    clock = Clock("2026-10-19T23:50:00+02:00")
+    dep, arr = _board(clock.wall + timedelta(minutes=5), clock.wall + timedelta(minutes=70))
+    source = _source(Upstream([dep], [arr], failing={(ORIGIN, "2026-10-20")}), clock)
+    rows, failure = await _between(source, 180)
+    assert [r["trainNumber"] for r in rows] == ["966"]
+    assert type(failure) is ElviraError and "HTTP 503" in str(failure)
 
 
 async def test_requests_are_rate_limited(caplog) -> None:

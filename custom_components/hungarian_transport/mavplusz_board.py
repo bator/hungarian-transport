@@ -1432,12 +1432,30 @@ class PlannerBoards:
                 raise failed
             return None
         if len(answers) == 1:
-            return answers[0][1]
+            return self._in_stations(answers[0][1])
         # Both days run the trip: the run under way (or nearest) is the one.
         now = self._wall()
         date, best = min(answers, key=lambda a: _span_distance(a[1], now))
         self._remember_date(tid, date)
-        return best
+        return self._in_stations(best)
+
+    def _in_stations(self, details: dict[str, Any]) -> dict[str, Any]:
+        """A trip's details with each pole of a FUTÁR combined station, learnt
+        or seeded, naming it as its parent, as FUTÁR's own do (and
+        parse_board): the planner names its GTFS parent or none, and a trip
+        would seem not to call at a stop known by FUTÁR's station id. A
+        copy: details is the cache's."""
+        refs = details["data"]["references"]
+        stops = refs["stops"]
+        parents = {
+            pole: station
+            for station, known in {**SEED_STATIONS, **self._stations}.items() if is_combined(station)
+            for pole in known["poles"] if pole in stops
+        }
+        if not parents:
+            return details
+        named = {sid: dict(ref, parentStationId=parents[sid]) if sid in parents else ref for sid, ref in stops.items()}
+        return dict(details, data=dict(details["data"], references=dict(refs, stops=named)))
 
     async def _batched(self, key: TripKey, ticket: _Ticket | None) -> dict[str, Any] | None:
         """key's details, in the batch still taking keys or a new one: never

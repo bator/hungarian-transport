@@ -1,825 +1,5 @@
 /* Hungarian transport cards. Generated from src/ by 'npm run build'; do not edit. */
 
-// src/lib/core.js
-var BkkLib = {};
-function register(members) {
-  Object.keys(members).forEach((key) => {
-    if (Object.prototype.hasOwnProperty.call(BkkLib, key)) {
-      throw new Error(`BkkLib.${key} is registered twice`);
-    }
-  });
-  Object.assign(BkkLib, members);
-  return BkkLib;
-}
-
-// src/lib/context.js
-function cardContext(card) {
-  const c = card || {};
-  const ctx = {
-    cfg: () => c.cfg && c.cfg() || {},
-    apiKey: () => c.apiKey ? c.apiKey() : "",
-    hass: () => c.hass ? c.hass() : null,
-    tripCache: () => c.tripCache && c.tripCache() || {},
-    now: () => c.now ? c.now() : Date.now(),
-    indexes: () => c.indexes ? c.indexes() : BkkLib.indexResolver(ctx.cfg())
-  };
-  return ctx;
-}
-function needIndexes(ix) {
-  if (ix && typeof ix.volan === "function" && typeof ix.city === "function" && typeof ix.mav === "function") {
-    return ix;
-  }
-  throw new TypeError("an index resolver is required (cardContext(...).indexes() or BkkLib.indexResolver())");
-}
-register({ cardContext });
-
-// src/lib/names.js
-var ELVIRA_CODES_KEY = "hungarian_transport_elvira_codes";
-var ELVIRA_HIT_MS = 30 * 864e5;
-var ELVIRA_MISS_MS = 6 * 36e5;
-var ELVIRA_CODES_KEEP = 200;
-var elviraFresh = (hit, now) => !!hit && typeof hit.ts === "number" && typeof hit.code === "string" && /^(\d{9})?$/.test(hit.code) && now - hit.ts < (hit.code ? ELVIRA_HIT_MS : ELVIRA_MISS_MS);
-var elviraStored = () => {
-  try {
-    const all = JSON.parse(globalThis.localStorage.getItem(ELVIRA_CODES_KEY) || "{}");
-    return all && typeof all === "object" ? all : {};
-  } catch (_e) {
-    return {};
-  }
-};
-var elviraStore = (nameKey, entry) => {
-  try {
-    const now = Date.now();
-    const all = elviraStored();
-    all[nameKey] = entry;
-    const out = {};
-    Object.keys(all).filter((k) => elviraFresh(all[k], now)).sort((a, b) => all[b].ts - all[a].ts).slice(0, ELVIRA_CODES_KEEP).forEach((k) => {
-      out[k] = all[k];
-    });
-    globalThis.localStorage.setItem(ELVIRA_CODES_KEY, JSON.stringify(out));
-  } catch (_e) {
-  }
-};
-register({
-  esc(s) {
-    return String(s === null || s === void 0 ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  },
-  norm(name) {
-    let t2 = String(name || "").normalize("NFC");
-    t2 = t2.replace(/[\u200B-\u200D\uFEFF]/g, "");
-    t2 = t2.replace(/[\u00A0\u202F]/g, " ");
-    t2 = t2.trim().toLowerCase();
-    t2 = t2.replace(/[\u2013\u2014]/g, "-");
-    t2 = t2.replace(/\s+/g, " ");
-    [" vasútállomás", " pályaudvar", " pu."].forEach((sfx) => {
-      if (t2.endsWith(sfx)) t2 = t2.slice(0, -sfx.length).trim();
-    });
-    t2 = t2.replace(/[,.;:\s]+$/g, "").trim();
-    return t2;
-  },
-  /* "Keleti pályaudvar M" (street) and "Keleti pályaudvar" (metro) are one place. */
-  stationKey(name) {
-    let t2 = String(name || "").normalize("NFC");
-    t2 = t2.replace(/[\u200B-\u200D\uFEFF]/g, "");
-    t2 = t2.replace(/[\u00A0\u202F]/g, " ");
-    t2 = t2.trim().toLowerCase();
-    t2 = t2.replace(/[\u2013\u2014]/g, "-");
-    t2 = t2.replace(/\s+/g, " ");
-    t2 = t2.replace(/\s+m\+h$/i, "").trim();
-    t2 = t2.replace(/\s+m\+$/i, "").trim();
-    if (/\sm$/i.test(t2)) t2 = t2.replace(/\sm$/i, "").trim();
-    [" vasútállomás", " pályaudvar", " pu.", " vá.", " va.", " pu"].forEach((sfx) => {
-      if (t2.endsWith(sfx)) t2 = t2.slice(0, -sfx.length).trim();
-    });
-    t2 = t2.replace(/[,.;:\s]+$/g, "").trim();
-    return t2;
-  },
-  nameEq(a, b) {
-    return BkkLib.nameMatcher(b)(a);
-  },
-  /* nameEq against one fixed name `b`: its keys are worked out once (and
-     only when a comparison gets that far), not again for every stop of
-     every trip it is checked against. */
-  nameMatcher(b) {
-    let nb;
-    let sb;
-    let fb;
-    let pb;
-    return (a) => {
-      if (!a || !b) return false;
-      if (a === b) return true;
-      const na = BkkLib.norm(a);
-      if (nb === void 0) nb = BkkLib.norm(b);
-      if (na && nb && na === nb) return true;
-      const sa = BkkLib.stationKey(a);
-      if (sb === void 0) sb = BkkLib.stationKey(b);
-      if (sa && sb && sa === sb) return true;
-      const fa = BkkLib.fold(sa || a);
-      if (fb === void 0) fb = BkkLib.fold(sb || b);
-      if (fa && fb && fa === fb) return true;
-      const pa = BkkLib.placeNameKey({ name: a });
-      if (pb === void 0) pb = BkkLib.placeNameKey({ name: b });
-      if (!pa || !pb || pa !== pb) return false;
-      return !BkkLib.citiesConflict({ name: a }, { name: b });
-    };
-  },
-  fold(s) {
-    return BkkLib.foldNormed(BkkLib.norm(s));
-  },
-  /* fold() of a name already through norm(): an index build has both. */
-  foldNormed(normed) {
-    return String(normed || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-  },
-  foldTokens(s) {
-    const stop = /^(a|az|es|palyaudvar|vasutallomas|allomas|pu|megallo|ter|utca|ut|varos|budapest)$/;
-    return BkkLib.fold(s).split(" ").filter((tok) => tok.length >= 4 && !stop.test(tok));
-  },
-  foldTokenMatch(a, b) {
-    const left = BkkLib.foldTokens(a);
-    const right = BkkLib.foldTokens(b);
-    if (!left.length || !right.length) return false;
-    return left.some((x) => right.some((y) => x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0));
-  },
-  isRailHubName(name) {
-    const raw = String(name || "");
-    if (!raw) return false;
-    if (/busz/i.test(raw) || /vol[a\u00e1]n/i.test(raw)) return false;
-    return /p\u00e1lyaudvar|vas\u00fat\u00e1llom\u00e1s|\bpu\.?\b/i.test(raw);
-  },
-  isStopArea(stop) {
-    if (!stop) return false;
-    if (stop.locationType === 1) return true;
-    return /_CS/i.test(String(stop.id || ""));
-  },
-  groupStops(stops) {
-    const byName = /* @__PURE__ */ new Map();
-    (stops || []).forEach((s) => {
-      if (!s || !s.id || !s.name) return;
-      const key = BkkLib.stationKey(s.name) || BkkLib.norm(s.name);
-      if (!key) return;
-      if (!byName.has(key)) byName.set(key, []);
-      byName.get(key).push(s);
-    });
-    const hits = [];
-    byName.forEach((group) => {
-      const bkkArea = group.find((s) => /^BKK_CS/i.test(String(s.id || "")));
-      const mavParent = group.find((s) => /^BKK_0055[0-9]+$/.test(String(s.id || "")));
-      const volanArea = group.find((s) => /^AREA_CS/i.test(String(s.id || "")) || /^volan_/i.test(String(s.id || "")) && s.locationType === 1);
-      const area = bkkArea || mavParent || volanArea || group.find((s) => BkkLib.isStopArea(s) && !/^STOP_/i.test(String(s.id || "")));
-      const withParent = group.find((s) => s.parentStationId);
-      const named = group.find((s) => !BkkLib.isMetroSuffixName(s.name)) || group[0];
-      const pick = area || withParent || named;
-      const hit = {
-        id: area ? area.id : pick.parentStationId || pick.id,
-        name: named.name
-      };
-      const withCoord = group.find((s) => BkkLib.finiteLatLon(s.lat, s.lon)) || pick;
-      if (BkkLib.finiteLatLon(withCoord.lat, withCoord.lon)) {
-        hit.lat = withCoord.lat;
-        hit.lon = withCoord.lon;
-      }
-      hits.push(hit);
-    });
-    return hits;
-  },
-  placeRestKey(rest) {
-    const t2 = String(rest || "").trim();
-    if (!t2) return "";
-    const sk = BkkLib.stationKey(t2) || BkkLib.norm(t2);
-    const folded = BkkLib.fold(sk);
-    if (!folded) return "";
-    if (/^(vasutallomas|palyaudvar|pu|va)$/.test(folded.replace(/[\s.]/g, ""))) return "";
-    return sk;
-  },
-  splitCityPrefix(name) {
-    let t2 = String(name || "").replace(/[\u2013\u2014]/g, "-").trim();
-    t2 = t2.replace(/\s*\(([^)]+)\)\s*$/, "").trim();
-    let m = t2.match(/^([^,]+),\s*(.+)$/);
-    if (m && BkkLib.placeRestKey(m[2])) {
-      return { city: m[1].trim(), rest: m[2].trim() };
-    }
-    m = t2.match(/^([^\s,]+)-(.+)$/);
-    if (m && BkkLib.placeRestKey(m[2]) && BkkLib.fold(m[1]) === "budapest") {
-      return { city: m[1].trim(), rest: m[2].trim() };
-    }
-    return null;
-  },
-  placeNameKey(stop) {
-    const raw = String(stop && (stop.name || stop.label) || "");
-    let t2 = raw.replace(/[\u2013\u2014]/g, "-").trim();
-    t2 = t2.replace(/\s*\(([^)]+)\)\s*$/, "").trim();
-    t2 = t2.replace(/\s+[ivxlcdm]+\.?\s*ker(?:ület|ulet)\s*$/i, "").trim();
-    let key = BkkLib.stationKey(t2) || BkkLib.norm(t2);
-    const split = BkkLib.splitCityPrefix(t2);
-    if (split) key = BkkLib.placeRestKey(split.rest) || key;
-    let folded = BkkLib.fold(key);
-    const cityLead = folded.match(/^budapest\s+(.+)$/);
-    if (cityLead) folded = cityLead[1];
-    folded = folded.replace(/\s+(?:train|railway)\s+station$/, "").trim();
-    folded = folded.replace(/\s+(?:p\s*r|parkolo)$/, "").trim();
-    if (/^(?:(?:auto)?busz?(?:\s+|-)(?:station|allomas|palyaudvar)|aut\s*all)$/.test(folded)) {
-      folded = "aut all";
-    } else {
-      folded = folded.replace(
-        /\s+(?:(?:auto)?busz?(?:\s+|-)(?:station|allomas|palyaudvar)|aut\s*all)$/,
-        " aut all"
-      );
-    }
-    return folded;
-  },
-  stopCityKey(stop) {
-    const name = String(stop && stop.name || "");
-    const split = BkkLib.splitCityPrefix(name);
-    if (split) return BkkLib.fold(split.city);
-    const label = String(stop && (stop.label || stop.name) || "");
-    const paren = label.match(/\(([^)]+)\)\s*$/);
-    if (paren && !/^(m[\u00e1a]v|vol[\u00e1a]n)$/i.test(paren[1])) {
-      return BkkLib.fold(paren[1]);
-    }
-    return "";
-  },
-  plannerStopKey(stop) {
-    return BkkLib.stopCityKey(stop) + "|" + BkkLib.placeNameKey(stop);
-  },
-  /* The Volán intercity feed on Transitous: hu-volanbusz_… until autumn
-     2026, hu-volan-helykozi_hkir:hkir_N(_platform) since. hu-volan-gyor_,
-     hu-volan-szeged_ and the like are Volán's city lines, not this feed. */
-  isTransitousVolanId(id) {
-    return /^hu-(?:volanbusz|volan-helykozi)_/i.test(String(id || ""));
-  },
-  /* The Volán index id (hkir_N) a Transitous Volán stop id stands for:
-     hu-volan-helykozi_hkir:hkir_665908_1 and hu-volanbusz_hkir_665908 are
-     both hkir_665908. '' for any other id. */
-  transitousVolanIndexId(id) {
-    const m = String(id || "").match(/^hu-volan[a-z-]*_(?:hkir:)?hkir_(\d+)/i);
-    return m ? "hkir_" + m[1] : "";
-  },
-  stopIdRank(id) {
-    const s = String(id || "");
-    if (/^BKK_CS/i.test(s)) return 1;
-    if (/^BKK_0055\d{6,}$/i.test(s)) return 3;
-    if (/^BKK_/i.test(s) && s.split("_").length <= 2) return 2;
-    if (/^BKK_/i.test(s)) return 4;
-    if (/^hu-bkk_/i.test(s)) return 5;
-    if (/^(?:volan_|hkir_|AREA_CS)/i.test(s) || BkkLib.isTransitousVolanId(s)) return 6;
-    if (/^[a-z][a-z0-9-]*:/i.test(s) && s.indexOf("/") < 0) return 7;
-    if (/^hu-/i.test(s)) return 8;
-    if (/^(?:geo:|node\/|way\/)/i.test(s)) return 10;
-    if (/^(?:cz-|sk-|ua-|de-|al-|at-|eu-|pl-)/i.test(s)) return 12;
-    if (/^STOP_/i.test(s)) return 20;
-    return 9;
-  },
-  stopIdFamily(stop) {
-    if (BkkLib.isPlaceStop(stop)) return "osm";
-    const s = String(stop && stop.id || "");
-    if (/^(?:geo:|node\/|way\/)/i.test(s)) return "osm";
-    if (/^BKK_0055/i.test(s) || /(?:^hu-mav_|railway)/i.test(s)) return "mav";
-    if (/^(?:volan_|hkir_|AREA_CS)/i.test(s) || BkkLib.isTransitousVolanId(s)) return "volan";
-    if (/^(?:BKK_|hu-bkk_)/i.test(s)) return "bkk";
-    if (/^[a-z][a-z0-9-]*:/i.test(s) && s.indexOf("/") < 0) return "city";
-    if (/^hu-/i.test(s)) return "hu";
-    return "other";
-  },
-  stopsTooFar(a, b, maxM) {
-    const pa = BkkLib.finiteLatLon(a && a.lat, a && a.lon);
-    const pb = BkkLib.finiteLatLon(b && b.lat, b && b.lon);
-    if (!pa || !pb) return false;
-    return BkkLib.haversineMeters(pa, pb) > (maxM || 400);
-  },
-  /* Two named towns, or two cross streets ("Szeged, Londoni körút (Bakay
-     Nándor utca)" and "… (Kálvária sugárút)"), are two places. */
-  citiesConflict(a, b) {
-    const ca = BkkLib.stopCityKey(a);
-    const cb = BkkLib.stopCityKey(b);
-    if (ca && cb && ca !== cb) return true;
-    const qa = BkkLib.stopQualifier(a);
-    const qb = BkkLib.stopQualifier(b);
-    return !!(qa && qb && qa !== qb);
-  },
-  /* Same-named stops of one feed are one stop within 400 m. A stop and a
-     place, or two feeds' stops, are one place in the same town (a foreign
-     coach feed puts Kelenföld at Népliget), else within a kilometre: the
-     town of Budapest's "Fő tér" is not Tatabánya's. */
-  splitStopClusters(group) {
-    const clusters = [];
-    const townsConflict = (x, s) => {
-      const tx = BkkLib.stopTownKey(x);
-      const ts = BkkLib.stopTownKey(s);
-      return !!(tx && ts && tx !== ts);
-    };
-    const sameTown = (x, s) => {
-      const tx = BkkLib.stopTownKey(x);
-      return !!tx && tx === BkkLib.stopTownKey(s);
-    };
-    (group || []).forEach((s) => {
-      let joined = null;
-      for (let i = 0; i < clusters.length; i++) {
-        const cl = clusters[i];
-        if (cl.some((x) => BkkLib.citiesConflict(x, s) || townsConflict(x, s))) continue;
-        const mixPlace = cl.some((x) => BkkLib.isPlaceStop(x) !== BkkLib.isPlaceStop(s));
-        const mixOp = cl.some((x) => BkkLib.stopIdFamily(x) !== BkkLib.stopIdFamily(s));
-        const far = mixPlace || mixOp ? cl.some((x) => !sameTown(x, s) && BkkLib.stopsTooFar(x, s, 1e3)) : cl.some((x) => BkkLib.stopsTooFar(x, s));
-        if (far) continue;
-        joined = cl;
-        break;
-      }
-      if (joined) joined.push(s);
-      else clusters.push([s]);
-    });
-    return clusters;
-  },
-  pickCollapsedStop(cluster) {
-    const list = (cluster || []).filter(Boolean);
-    if (!list.length) return null;
-    const ranked = list.slice().sort((a, b) => {
-      const pa = BkkLib.isPlaceStop(a) ? 1 : 0;
-      const pb = BkkLib.isPlaceStop(b) ? 1 : 0;
-      if (pa !== pb) return pa - pb;
-      const ra = BkkLib.stopIdRank(a.id);
-      const rb = BkkLib.stopIdRank(b.id);
-      if (ra !== rb) return ra - rb;
-      const ac = BkkLib.finiteLatLon(a.lat, a.lon) ? 0 : 1;
-      const bc = BkkLib.finiteLatLon(b.lat, b.lon) ? 0 : 1;
-      return ac - bc;
-    });
-    const win = Object.assign({}, ranked[0]);
-    list.forEach((s) => {
-      if (!BkkLib.finiteLatLon(win.lat, win.lon) && BkkLib.finiteLatLon(s.lat, s.lon)) {
-        win.lat = s.lat;
-        win.lon = s.lon;
-      }
-      if (!win.kind && s.kind && s.kind !== "place" && s.kind !== "address") win.kind = s.kind;
-    });
-    const named = list.find((s) => s.name && !BkkLib.isPlaceStop(s) && !BkkLib.isMetroSuffixName(s.name)) || list.find((s) => s.name && !BkkLib.isPlaceStop(s)) || win;
-    if (named && named.name) win.name = named.name;
-    if (win.label) {
-      win.label = String(win.label).replace(/\s*\((?:M[\u00c1A]V|Vol[\u00e1a]n)\)\s*$/i, "");
-    }
-    return win;
-  },
-  collapseSameNameStops(stops) {
-    const byKey = /* @__PURE__ */ new Map();
-    (stops || []).forEach((s) => {
-      if (!s || !s.id || !s.name) return;
-      const key = BkkLib.placeNameKey(s);
-      if (!key) return;
-      if (!byKey.has(key)) byKey.set(key, []);
-      byKey.get(key).push(s);
-    });
-    const out = [];
-    byKey.forEach((group) => {
-      BkkLib.splitStopClusters(group).forEach((cluster) => {
-        const hit = BkkLib.pickCollapsedStop(cluster);
-        if (hit) out.push(hit);
-      });
-    });
-    const real = out.filter((s) => !BkkLib.isPlaceStop(s));
-    if (!real.length) return out;
-    return out.filter((s) => {
-      if (!BkkLib.isPlaceStop(s) || String(s.kind || "") === "address") return true;
-      const town = BkkLib.stopTownKey(s);
-      return !!town && real.every((x) => {
-        const other = BkkLib.stopTownKey(x);
-        return !!other && other !== town;
-      });
-    });
-  },
-  /* The town a picker row stands in: its "Town, " prefix, the town of its
-     feed (a city feed's area), the town our own label adds ("Fő tér
-     (Tatabánya)"), Budapest for a BKK stop; '' when nothing tells. A
-     bracket in the stop's own name is a cross street (Szeged's "Londoni
-     körút (Bakay Nándor utca)"), not a town. */
-  stopTownKey(stop) {
-    const name = String(stop && stop.name || "");
-    const split = BkkLib.splitCityPrefix(name);
-    if (split) return BkkLib.fold(split.city);
-    if (stop && stop.area) return BkkLib.fold(stop.area);
-    if (BkkLib.stopIdFamily(stop) === "city" && !BkkLib.isPlaceStop(stop)) {
-      return BkkLib.fold(String(stop.id).split(":")[0].replace(/^volan-/i, "").replace(/-/g, " "));
-    }
-    const label = String(stop && stop.label || "");
-    if (label && label !== name && label.indexOf(name) === 0) {
-      const paren = label.slice(name.length).match(/^\s*\(([^)]+)\)\s*$/);
-      if (paren && !/^(m[\u00e1a]v|vol[\u00e1a]n)$/i.test(paren[1])) return BkkLib.fold(paren[1]);
-    }
-    return BkkLib.stopIdFamily(stop) === "bkk" ? "budapest" : "";
-  },
-  /* The cross street in brackets at the end of a stop's own name. */
-  stopQualifier(stop) {
-    const m = String(stop && stop.name || "").match(/\(([^)]+)\)\s*$/);
-    if (!m || /^(m[\u00e1a]v|vol[\u00e1a]n)$/i.test(m[1])) return "";
-    return BkkLib.fold(m[1]);
-  },
-  /* One row per place: the same stop from FUTÁR, Volán and the search is
-     merged, but the town stays part of the place (116 towns have an
-     "autóbusz-állomás"): rows of two known towns, two cross streets, or
-     more than a kilometre apart stay apart, and a row never takes another
-     row's town. `key` is the reachable-list key when there is one, so it
-     finds that destination's routes; `routeKeys` holds every merged
-     source's key. */
-  destHitsForQuery(dests, q, extras) {
-    const f = BkkLib.fold(q || "");
-    const out = [];
-    const seen = /* @__PURE__ */ new Map();
-    const add = (d) => {
-      if (!d || !d.name) return;
-      const id = d.id || d.stopId || "";
-      let place = BkkLib.placeNameKey(d) || BkkLib.stationKey(d.name) || BkkLib.norm(d.name);
-      if (!place) return;
-      if (id && /^geo:/i.test(id) && String(d.kind || "") === "address") place = place + "|" + id;
-      const town = BkkLib.stopTownKey(d);
-      const qual = BkkLib.stopQualifier(d);
-      const fits = (r) => !(r.town && town && r.town !== town) && !(r.qual && qual && r.qual !== qual) && !BkkLib.stopsTooFar(r, d, 1e3);
-      const rows = seen.get(place) || [];
-      const gap = (r) => {
-        const pa = BkkLib.finiteLatLon(r.lat, r.lon);
-        const pb = BkkLib.finiteLatLon(d.lat, d.lon);
-        return pa && pb ? BkkLib.haversineMeters(pa, pb) : Infinity;
-      };
-      const prev = rows.find((r) => r.town === town && r.qual === qual && fits(r)) || rows.filter(fits).sort((x, y) => gap(x) - gap(y))[0];
-      if (prev) {
-        if (d.key && prev.routeKeys.indexOf(d.key) < 0) {
-          prev.routeKeys.push(d.key);
-          if (!prev.fromList) {
-            prev.key = d.key;
-            prev.fromList = true;
-          }
-        }
-        if (id && (!prev.id || BkkLib.stopIdRank(id) < BkkLib.stopIdRank(prev.id))) prev.id = id;
-        if (BkkLib.elviraStationCode(id) && !BkkLib.elviraStationCode(prev.id)) prev.id = id;
-        if (/^geo:/i.test(String(prev.id || "")) && id && !/^geo:/i.test(id)) prev.id = id;
-        if (BkkLib.finiteLatLon(d.lat, d.lon) && !BkkLib.finiteLatLon(prev.lat, prev.lon)) {
-          prev.lat = Number(d.lat);
-          prev.lon = Number(d.lon);
-        }
-        if (d.kind && !prev.kind) prev.kind = d.kind;
-        return;
-      }
-      const row = {
-        key: d.key || place,
-        name: d.name,
-        id,
-        routeKeys: d.key ? [d.key] : [],
-        fromList: !!d.key
-      };
-      if (BkkLib.finiteLatLon(d.lat, d.lon)) {
-        row.lat = Number(d.lat);
-        row.lon = Number(d.lon);
-      }
-      if (d.kind) row.kind = d.kind;
-      if (d.label) row.label = d.label;
-      if (d.area) row.area = d.area;
-      Object.defineProperty(row, "town", { value: town, enumerable: false });
-      Object.defineProperty(row, "qual", { value: qual, enumerable: false });
-      rows.push(row);
-      seen.set(place, rows);
-      out.push(row);
-    };
-    (extras || []).forEach(add);
-    (dests || []).forEach((d) => {
-      if (f) {
-        const dn = BkkLib.fold(d.name);
-        if (dn.indexOf(f) < 0 && (" " + f + " ").indexOf(" " + dn + " ") < 0) return;
-      }
-      add(d);
-    });
-    return out;
-  },
-  isMavRoute(rt) {
-    const t2 = String(rt && rt.type || "").toUpperCase();
-    if (t2.indexOf("SUBURBAN") >= 0) return false;
-    return t2 === "RAIL" || t2 === "RAILWAY" || t2 === "TRAIN";
-  },
-  isVolanRoute(rt) {
-    if (!rt) return false;
-    if (String(rt.type || "").toUpperCase() === "COACH") return true;
-    if (/^volan_/i.test(String(rt.id || ""))) return true;
-    return /volan/i.test(String(rt.agencyId || ""));
-  },
-  isMavStop(stop) {
-    if (!stop) return false;
-    const t2 = String(stop.type || "").toUpperCase();
-    if (t2.indexOf("SUBURBAN") >= 0) return false;
-    if (t2 === "RAIL" || t2 === "RAILWAY" || t2 === "TRAIN") return true;
-    return /^BKK_0055/.test(String(stop.id || ""));
-  },
-  isVolanStop(stop) {
-    if (!stop) return false;
-    const id = String(stop.id || "");
-    if (/^volan_/i.test(id) || /^AREA_CS/i.test(id) || /^hkir_/i.test(id)) return true;
-    if (BkkLib.isTransitousVolanId(id)) return true;
-    if (String(stop.type || "").toUpperCase() === "COACH") return true;
-    return false;
-  },
-  /* BKK street stops next to a metro are named "… M". The hop card and
-     commute sensors use the non-M stop (the metro / parent name). */
-  isMetroSuffixName(name) {
-    const n = String(name || "").normalize("NFC").replace(/\s+/g, " ").trim();
-    return /\sM$/i.test(n);
-  },
-  isBkkStop(stop) {
-    if (!stop || BkkLib.isMavStop(stop) || BkkLib.isVolanStop(stop)) return false;
-    const id = String(stop.id || "");
-    if (/^AREA_/i.test(id) || /^STOP_/i.test(id)) return false;
-    const t2 = String(stop.type || "").toUpperCase();
-    if (t2 === "COACH") return false;
-    if (t2 === "BUS" || t2 === "TRAM" || t2 === "SUBWAY" || t2 === "TROLLEYBUS" || t2 === "FERRY" || t2.indexOf("SUBURBAN") >= 0) return true;
-    if (!/^BKK_/i.test(id)) return false;
-    if (stop.locationType === 1) return true;
-    return !t2;
-  },
-  mode(cfg) {
-    if (cfg && cfg.volan) return "volan";
-    if (cfg && cfg.helyi) return "helyi";
-    if (cfg && cfg.mav) return "mav";
-    return "bkk";
-  },
-  routeMatchesMode(rt, mode) {
-    if (mode === "mav") return BkkLib.isMavRoute(rt);
-    if (mode === "volan") return BkkLib.isVolanRoute(rt);
-    if (mode === "all") return true;
-    return !BkkLib.isMavRoute(rt) && !BkkLib.isVolanRoute(rt);
-  },
-  stopNum(id) {
-    const s = String(id || "");
-    const m = s.match(/^(?:volan_|AREA_CS|hkir_)(\d+)/i);
-    if (m) return m[1];
-    const n = s.match(/(\d{5,})/);
-    return n ? n[1] : "";
-  },
-  /* Only a MÁV station's id carries one (BKK_005511387, BKK_CS…,
-     hu-mav_…, the bare code): a city stop's longer number (szeged:2430584836)
-     is not a station code. Behind a station prefix the code may carry a
-     pole suffix: FUTÁR names some halts so (Erdőkertes is BKK_005510579_0
-     and BKK_CS005510579_0, issue #121), Transitous its platforms
-     (hu-mav_005501289_4). */
-  elviraStationCode(id) {
-    const s = String(id || "");
-    const m = s.match(/^(?:BKK_(?:CS)?|hu-mav_)(\d{9})(?:_\d{1,3})?$/i) || s.match(/^(\d{9})$/);
-    return m ? m[1] : "";
-  },
-  /* BKK street/metro parents (CSF…) sit next to MÁV stations but have no
-     9-digit ELVIRA code. Map the well-known names; searchStops fills the rest. */
-  elviraCodeFromName(name) {
-    const f = BkkLib.fold(name);
-    if (f === "keleti" || f === "budapest keleti") return "005510017";
-    if (f === "kelenfold" || f === "budapest kelenfold") return "005501024";
-    if (f === "szekesfehervar" || f === "szechenyi ut szekesfehervar") return "005503269";
-    return "";
-  },
-  isRailDest(dest) {
-    if (!dest) return false;
-    if (BkkLib.isMavStop(dest)) return true;
-    if (BkkLib.elviraStationCode(dest.id)) return true;
-    if (BkkLib.elviraCodeFromName(dest.name)) return true;
-    return BkkLib.isRailHubName(dest.name);
-  },
-  /* A stop whose id carries no ELVIRA code is looked up by name, which is a
-     few FUTÁR searches: on every poll, and for every card, without this
-     memo. The search goes by the name alone, so the memo does too: a stop
-     area and its poles, or the cards loading together, share one search,
-     and the browser's copy spares the next page load another. A search in
-     flight is shared only by cards with the same FUTÁR access: a card with
-     its own (revoked) key must not fail the search of one that goes
-     through the integration, nor the other way round. Resolves to '' for a
-     stop with no code, null when the search failed (asked again next time). */
-  _elviraCodes: /* @__PURE__ */ new Map(),
-  _elviraSearches: /* @__PURE__ */ new Map(),
-  async elviraResolveCode(ix, apiKey, id, name) {
-    needIndexes(ix);
-    const direct = BkkLib.elviraStationCode(id);
-    if (direct) return direct;
-    const mapped = BkkLib.elviraCodeFromName(name);
-    if (mapped) return mapped;
-    const n = String(name || "").trim();
-    if (!BkkLib.hasFutar(apiKey) || !n) return "";
-    const memoKey = n.normalize("NFC").toLowerCase().replace(/\s+/g, " ");
-    const now = Date.now();
-    let hit = BkkLib._elviraCodes.get(memoKey);
-    if (!elviraFresh(hit, now)) {
-      hit = elviraStored()[memoKey];
-      if (elviraFresh(hit, now)) BkkLib._elviraCodes.set(memoKey, hit);
-    }
-    if (elviraFresh(hit, now)) return hit.code;
-    const via = String(apiKey || "").trim();
-    const searchKey = (via ? "key:" + via : "integration") + "|" + memoKey;
-    let search = BkkLib._elviraSearches.get(searchKey);
-    if (!search) {
-      search = BkkLib._searchElviraCode(ix, apiKey, n).then((code) => {
-        if (code !== null) {
-          const entry = { code, ts: Date.now() };
-          BkkLib._elviraCodes.set(memoKey, entry);
-          elviraStore(memoKey, entry);
-        }
-        return code;
-      }).finally(() => {
-        BkkLib._elviraSearches.delete(searchKey);
-      });
-      BkkLib._elviraSearches.set(searchKey, search);
-    }
-    return search;
-  },
-  /* The station code by name, '' when FUTÁR has none, null when a search
-     failed and nothing was found: that one is asked again next time. */
-  async _searchElviraCode(ix, apiKey, n) {
-    needIndexes(ix);
-    const how = {};
-    let hits;
-    try {
-      hits = await BkkLib.searchStops(ix, apiKey, n, "mav", null, how) || [];
-    } catch (_e) {
-      return null;
-    }
-    for (let j = 0; j < hits.length; j++) {
-      const c = BkkLib.elviraStationCode(hits[j].id);
-      if (c) return c;
-    }
-    return how.partial ? null : "";
-  },
-  sameStop(id, originId) {
-    if (!id || !originId) return false;
-    if (id === originId) return true;
-    const a = String(id);
-    const b = String(originId);
-    const va = BkkLib.stopNum(a);
-    const vb = BkkLib.stopNum(b);
-    if (va && vb && (/^(?:volan_|AREA_CS|hkir_)/i.test(a) || /^(?:volan_|AREA_CS|hkir_)/i.test(b))) {
-      return va === vb;
-    }
-    const base = (s) => s.replace(/^BKK_/, "").split("_")[0];
-    if (/^volan_/i.test(a) || /^volan_/i.test(b) || /^AREA_/i.test(a) || /^AREA_/i.test(b) || /^hkir_/i.test(a) || /^hkir_/i.test(b)) {
-      return false;
-    }
-    return base(a) === base(b);
-  },
-  aliasQueries(q) {
-    const f = BkkLib.fold(q);
-    const extra = [];
-    if (f.includes("arpad hid")) extra.push("Goncz Arpad varoskozpont");
-    if (f.includes("moszkva")) extra.push("Szell Kalman ter");
-    if (f === "keleti" || f.indexOf("keleti ") === 0) extra.push("Budapest-Keleti");
-    if (f === "kelenfold" || f.indexOf("kelenfold ") === 0) extra.push("Budapest-Kelenfold");
-    const key = BkkLib.stationKey(q);
-    if (key) extra.push(key);
-    const caseless = (x) => String(x || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
-    const seen = /* @__PURE__ */ new Set([caseless(q)]);
-    return extra.filter((x) => {
-      const xc = caseless(x);
-      if (!xc || seen.has(xc)) return false;
-      seen.add(xc);
-      return true;
-    });
-  },
-  labelAliased(q, hit) {
-    const f = BkkLib.fold(q);
-    const n = BkkLib.fold(hit.name);
-    if (f.includes("arpad hid") && n === "goncz arpad varoskozpont") {
-      return "Göncz Árpád városközpont (M3, Árpád híd)";
-    }
-    return hit.name;
-  }
-});
-
-// src/lib/alerts.js
-var MAX_ROW_ALERTS = 4;
-var MAX_TEXT = 600;
-var clip = (s) => {
-  const text = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
-  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
-};
-var translations = (value) => {
-  if (value == null) return {};
-  if (typeof value === "string") return value.trim() ? { "": clip(value) } : {};
-  const src = value && typeof value.translations === "object" && value.translations || value;
-  const out = {};
-  Object.keys(src || {}).forEach((lang2) => {
-    const text = clip(src[lang2]);
-    if (text) out[String(lang2).toLowerCase().slice(0, 2)] = text;
-  });
-  return out;
-};
-var secs = (value) => {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  return n >= 1e11 ? Math.floor(n / 1e3) : Math.floor(n);
-};
-register({
-  /* One alert in the common shape, or null when it says nothing. */
-  normAlert(raw, fallbackId) {
-    if (!raw || typeof raw !== "object") return null;
-    const header = translations(raw.header != null ? raw.header : raw.headerText);
-    const desc = translations(raw.description != null ? raw.description : raw.desc != null ? raw.desc : raw.descriptionText);
-    if (!Object.keys(header).length && !Object.keys(desc).length) return null;
-    const urlText = typeof raw.url === "string" ? raw.url : Object.values(translations(raw.url))[0] || "";
-    const url = /^https:\/\//i.test(urlText) ? urlText : "";
-    const id = String(raw.id || fallbackId || "");
-    return {
-      /* No id: the whole texts are one (two notices alike in their first
-         words stay two). */
-      id: id || `${Object.values(header)[0] || ""}|${Object.values(desc)[0] || ""}`,
-      header,
-      desc,
-      url,
-      start: secs(raw.start),
-      end: secs(raw.end),
-      /* About one trip alone (a train's delay reason): its row shows it,
-         the card's banner does not (realtime.py). */
-      ...raw.trip === true ? { trip: true } : {}
-    };
-  },
-  /* An alert in force at `nowSec` (no period: always). */
-  alertActive(alert, nowSec) {
-    if (!alert) return false;
-    const now = Number(nowSec) || Math.floor(Date.now() / 1e3);
-    if (alert.start && now < alert.start) return false;
-    if (alert.end && now > alert.end) return false;
-    return true;
-  },
-  /* The text of an alert's header (or description) in `lang`, else in the
-     other language, else whatever it has. */
-  alertText(alert, lang2, part) {
-    const map = alert && alert[part || "header"] || {};
-    const want = lang2 === "en" ? ["en", "hu", ""] : ["hu", "", "en"];
-    for (let i = 0; i < want.length; i++) {
-      if (map[want[i]]) return map[want[i]];
-    }
-    const any = Object.values(map)[0];
-    return any || (part ? "" : BkkLib.alertText(alert, lang2, "desc"));
-  },
-  /* Distinct alerts of several lists (by id), the order kept. */
-  mergeAlerts(...lists) {
-    const out = [];
-    const seen = /* @__PURE__ */ new Set();
-    lists.forEach((list) => {
-      (Array.isArray(list) ? list : []).forEach((a) => {
-        if (!a || !a.id || seen.has(a.id)) return;
-        seen.add(a.id);
-        out.push(a);
-      });
-    });
-    return out;
-  },
-  /* FUTÁR's references.alerts named by `ids`, in force now. */
-  futarAlerts(refs, ids, nowSec) {
-    const table = refs && refs.alerts || {};
-    const out = [];
-    const seen = /* @__PURE__ */ new Set();
-    (Array.isArray(ids) ? ids : []).forEach((id) => {
-      if (!id || seen.has(id) || out.length >= MAX_ROW_ALERTS) return;
-      seen.add(id);
-      const alert = BkkLib.normAlert(table[id], id);
-      if (alert && BkkLib.alertActive(alert, nowSec)) out.push(alert);
-    });
-    return out;
-  },
-  /* The realtime service's alerts of one trip (realtime.py _alerts_json). */
-  rtAlerts(list, nowSec) {
-    return (Array.isArray(list) ? list : []).map((a) => {
-      const alert = BkkLib.normAlert(a);
-      if (alert) alert.src = "rt";
-      return alert;
-    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
-  },
-  /* MOTIS alerts (a leg's or a stop's Alert): headerText,
-     descriptionText, url, impactPeriod / communicationPeriod
-     [{ start, end }] as ISO times; no id or language of their own. */
-  motisAlerts(list, nowSec) {
-    const now = nowSec == null ? Date.now() / 1e3 : Number(nowSec);
-    const when = (iso) => {
-      const ms = iso ? Date.parse(iso) : NaN;
-      return Number.isFinite(ms) ? ms / 1e3 : 0;
-    };
-    return (Array.isArray(list) ? list : []).map((a) => {
-      if (!a || typeof a !== "object") return null;
-      const comm = Array.isArray(a.communicationPeriod) && a.communicationPeriod.length ? a.communicationPeriod : null;
-      const periods = (comm || (Array.isArray(a.impactPeriod) ? a.impactPeriod : [])).filter((p) => p && typeof p === "object").map((p) => ({ start: when(p.start), end: when(p.end) }));
-      const found = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end)) || (periods.length ? null : { start: 0, end: 0 });
-      if (!found) return null;
-      const period = { start: found.start, end: found.end };
-      for (let grew = true; grew && period.end; ) {
-        grew = false;
-        const next = periods.find((p) => p.start <= period.end && (!p.end || p.end > period.end));
-        if (next) {
-          period.end = next.end;
-          grew = true;
-        }
-      }
-      return BkkLib.normAlert({
-        id: "",
-        header: a.headerText || "",
-        description: a.descriptionText || "",
-        url: a.url,
-        start: period.start,
-        end: period.end
-      });
-    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
-  },
-  /* The distinct alerts of the rows shown (a card's banner). */
-  rowsAlerts(rows) {
-    return BkkLib.mergeAlerts(...(rows || []).map((r) => r && r.alerts));
-  }
-});
-
 // src/retired-cities.js
 var RETIRED_CITIES = {
   "szekesfehervar": {
@@ -1534,10 +714,11 @@ function destRouteIds(ids, mode) {
   });
   return out;
 }
-function retiredNameKey(name) {
+function retiredNameKey(name, city) {
   const t2 = String(name || "").normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
   const at = t2.indexOf(", ");
-  return (at >= 0 ? t2.slice(at + 2) : t2).replace(/\s*\/\s*/g, "/").replace(/\.$/, "");
+  const town = at >= 0 && t2.slice(0, at).normalize("NFD").replace(/[\u0300-\u036f]/g, "") === city;
+  return (town ? t2.slice(at + 2) : t2).replace(/\s*\/\s*/g, "/").replace(/\.$/, "").replace("lakóngyed", "lakónegyed");
 }
 var RETIRED_NEAR_M = 100;
 function retiredNearest(stops, lat, lon) {
@@ -1582,12 +763,12 @@ function migrateRetiredCity(cfg) {
   }
   let to = stopOf(cfg.destStopId);
   if (!to && !cfg.destStopId && (cfg.destKey || cfg.destName)) {
-    const want = retiredNameKey(cfg.destName || cfg.destKey);
-    const hits = ret.to.filter((s) => retiredNameKey(s[1]) === want);
+    const want = retiredNameKey(cfg.destName || cfg.destKey, city);
+    const hits = ret.to.filter((s) => retiredNameKey(s[1], city) === want);
     to = hits.length ? hits[0] : retiredNearest(ret.to, cfg.destLat, cfg.destLon);
   }
   if (to) {
-    if (cfg.destStopId) cfg.destStopId = newPre + to[0];
+    cfg.destStopId = newPre + to[0];
     cfg.destName = to[1];
     cfg.destKey = String(to[1]).normalize("NFC").toLowerCase();
     if ("destLat" in cfg || "destLon" in cfg) {
@@ -1621,6 +802,7 @@ function refreshSeconds(value) {
   if (!Number.isFinite(n) || n <= 0) return DEFAULT_REFRESH_S;
   return Math.min(3600, Math.max(MIN_REFRESH_S, Math.round(n)));
 }
+var SAME_SPOT_M = 150;
 function maxDepartureRows(horizon) {
   const h = clampMinutesAfter(horizon);
   const cap = h >= 480 ? 80 : 40;
@@ -1772,6 +954,840 @@ function mavIndexUrl(own) {
   return dayBuster(base);
 }
 
+// src/lib/core.js
+var BkkLib = {};
+function register(members) {
+  Object.keys(members).forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(BkkLib, key)) {
+      throw new Error(`BkkLib.${key} is registered twice`);
+    }
+  });
+  Object.assign(BkkLib, members);
+  return BkkLib;
+}
+
+// src/lib/context.js
+function cardContext(card) {
+  const c = card || {};
+  const ctx = {
+    cfg: () => c.cfg && c.cfg() || {},
+    apiKey: () => c.apiKey ? c.apiKey() : "",
+    hass: () => c.hass ? c.hass() : null,
+    tripCache: () => c.tripCache && c.tripCache() || {},
+    now: () => c.now ? c.now() : Date.now(),
+    indexes: () => c.indexes ? c.indexes() : BkkLib.indexResolver(ctx.cfg())
+  };
+  return ctx;
+}
+function needIndexes(ix) {
+  if (ix && typeof ix.volan === "function" && typeof ix.city === "function" && typeof ix.mav === "function") {
+    return ix;
+  }
+  throw new TypeError("an index resolver is required (cardContext(...).indexes() or BkkLib.indexResolver())");
+}
+register({ cardContext });
+
+// src/lib/names.js
+var ELVIRA_CODES_KEY = "hungarian_transport_elvira_codes";
+var ELVIRA_HIT_MS = 30 * 864e5;
+var ELVIRA_MISS_MS = 6 * 36e5;
+var ELVIRA_CODES_KEEP = 200;
+var elviraFresh = (hit, now) => !!hit && typeof hit.ts === "number" && typeof hit.code === "string" && /^(\d{9})?$/.test(hit.code) && now - hit.ts < (hit.code ? ELVIRA_HIT_MS : ELVIRA_MISS_MS);
+var elviraStored = () => {
+  try {
+    const all = JSON.parse(globalThis.localStorage.getItem(ELVIRA_CODES_KEY) || "{}");
+    return all && typeof all === "object" ? all : {};
+  } catch (_e) {
+    return {};
+  }
+};
+var elviraStore = (nameKey, entry) => {
+  try {
+    const now = Date.now();
+    const all = elviraStored();
+    all[nameKey] = entry;
+    const out = {};
+    Object.keys(all).filter((k) => elviraFresh(all[k], now)).sort((a, b) => all[b].ts - all[a].ts).slice(0, ELVIRA_CODES_KEEP).forEach((k) => {
+      out[k] = all[k];
+    });
+    globalThis.localStorage.setItem(ELVIRA_CODES_KEY, JSON.stringify(out));
+  } catch (_e) {
+  }
+};
+register({
+  esc(s) {
+    return String(s === null || s === void 0 ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  },
+  norm(name) {
+    let t2 = String(name || "").normalize("NFC");
+    t2 = t2.replace(/[\u200B-\u200D\uFEFF]/g, "");
+    t2 = t2.replace(/[\u00A0\u202F]/g, " ");
+    t2 = t2.trim().toLowerCase();
+    t2 = t2.replace(/[\u2013\u2014]/g, "-");
+    t2 = t2.replace(/\s+/g, " ");
+    [" vasútállomás", " pályaudvar", " pu."].forEach((sfx) => {
+      if (t2.endsWith(sfx)) t2 = t2.slice(0, -sfx.length).trim();
+    });
+    t2 = t2.replace(/[,.;:\s]+$/g, "").trim();
+    return t2;
+  },
+  /* "Keleti pályaudvar M" (street) and "Keleti pályaudvar" (metro) are one place. */
+  stationKey(name) {
+    let t2 = String(name || "").normalize("NFC");
+    t2 = t2.replace(/[\u200B-\u200D\uFEFF]/g, "");
+    t2 = t2.replace(/[\u00A0\u202F]/g, " ");
+    t2 = t2.trim().toLowerCase();
+    t2 = t2.replace(/[\u2013\u2014]/g, "-");
+    t2 = t2.replace(/\s+/g, " ");
+    t2 = t2.replace(/\s+m\+h$/i, "").trim();
+    t2 = t2.replace(/\s+m\+$/i, "").trim();
+    if (/\sm$/i.test(t2)) t2 = t2.replace(/\sm$/i, "").trim();
+    [" vasútállomás", " pályaudvar", " pu.", " vá.", " va.", " pu"].forEach((sfx) => {
+      if (t2.endsWith(sfx)) t2 = t2.slice(0, -sfx.length).trim();
+    });
+    t2 = t2.replace(/[,.;:\s]+$/g, "").trim();
+    return t2;
+  },
+  nameEq(a, b) {
+    return BkkLib.nameMatcher(b)(a);
+  },
+  /* nameEq against one fixed name `b`: its keys are worked out once (and
+     only when a comparison gets that far), not again for every stop of
+     every trip it is checked against. */
+  nameMatcher(b) {
+    let nb;
+    let sb;
+    let fb;
+    let pb;
+    return (a) => {
+      if (!a || !b) return false;
+      if (a === b) return true;
+      const na = BkkLib.norm(a);
+      if (nb === void 0) nb = BkkLib.norm(b);
+      if (na && nb && na === nb) return true;
+      const sa = BkkLib.stationKey(a);
+      if (sb === void 0) sb = BkkLib.stationKey(b);
+      if (sa && sb && sa === sb) return true;
+      const fa = BkkLib.fold(sa || a);
+      if (fb === void 0) fb = BkkLib.fold(sb || b);
+      if (fa && fb && fa === fb) return true;
+      const pa = BkkLib.placeNameKey({ name: a });
+      if (pb === void 0) pb = BkkLib.placeNameKey({ name: b });
+      if (!pa || !pb || pa !== pb) return false;
+      return !BkkLib.citiesConflict({ name: a }, { name: b });
+    };
+  },
+  fold(s) {
+    return BkkLib.foldNormed(BkkLib.norm(s));
+  },
+  /* fold() of a name already through norm(): an index build has both. */
+  foldNormed(normed) {
+    return String(normed || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  },
+  /* A stop name folded whole: fold() drops a closing "vasútállomás", which
+     leaves the town ("Csorna, vasútállomás" → "csorna"). */
+  wholeFold(name) {
+    return BkkLib.foldNormed(String(name || "").normalize("NFC").toLowerCase());
+  },
+  foldTokens(s) {
+    const stop = /^(a|az|es|palyaudvar|vasutallomas|allomas|pu|megallo|ter|utca|ut|varos|budapest)$/;
+    return BkkLib.fold(s).split(" ").filter((tok) => tok.length >= 4 && !stop.test(tok));
+  },
+  foldTokenMatch(a, b) {
+    const left = BkkLib.foldTokens(a);
+    const right = BkkLib.foldTokens(b);
+    if (!left.length || !right.length) return false;
+    return left.some((x) => right.some((y) => x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0));
+  },
+  isRailHubName(name) {
+    const raw = String(name || "");
+    if (!raw) return false;
+    if (/busz/i.test(raw) || /vol[a\u00e1]n/i.test(raw)) return false;
+    return /p\u00e1lyaudvar|vas\u00fat\u00e1llom\u00e1s|\bpu\.?\b/i.test(raw);
+  },
+  isStopArea(stop) {
+    if (!stop) return false;
+    if (stop.locationType === 1) return true;
+    return /_CS/i.test(String(stop.id || ""));
+  },
+  groupStops(stops) {
+    const byName = /* @__PURE__ */ new Map();
+    (stops || []).forEach((s) => {
+      if (!s || !s.id || !s.name) return;
+      const key = BkkLib.stationKey(s.name) || BkkLib.norm(s.name);
+      if (!key) return;
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(s);
+    });
+    const hits = [];
+    byName.forEach((group) => {
+      const bkkArea = group.find((s) => /^BKK_CS/i.test(String(s.id || "")));
+      const mavParent = group.find((s) => /^BKK_0055[0-9]+$/.test(String(s.id || "")));
+      const volanArea = group.find((s) => /^AREA_CS/i.test(String(s.id || "")) || /^volan_/i.test(String(s.id || "")) && s.locationType === 1);
+      const area = bkkArea || mavParent || volanArea || group.find((s) => BkkLib.isStopArea(s) && !/^STOP_/i.test(String(s.id || "")));
+      const withParent = group.find((s) => s.parentStationId);
+      const named = group.find((s) => !BkkLib.isMetroSuffixName(s.name)) || group[0];
+      const pick = area || withParent || named;
+      const hit = {
+        id: area ? area.id : pick.parentStationId || pick.id,
+        name: named.name
+      };
+      const withCoord = group.find((s) => BkkLib.finiteLatLon(s.lat, s.lon)) || pick;
+      if (BkkLib.finiteLatLon(withCoord.lat, withCoord.lon)) {
+        hit.lat = withCoord.lat;
+        hit.lon = withCoord.lon;
+      }
+      hits.push(hit);
+    });
+    return hits;
+  },
+  placeRestKey(rest) {
+    const t2 = String(rest || "").trim();
+    if (!t2) return "";
+    const sk = BkkLib.stationKey(t2) || BkkLib.norm(t2);
+    const folded = BkkLib.fold(sk);
+    if (!folded) return "";
+    if (/^(vasutallomas|palyaudvar|pu|va)$/.test(folded.replace(/[\s.]/g, ""))) return "";
+    return sk;
+  },
+  splitCityPrefix(name) {
+    let t2 = String(name || "").replace(/[\u2013\u2014]/g, "-").trim();
+    t2 = t2.replace(/\s*\(([^)]+)\)\s*$/, "").trim();
+    let m = t2.match(/^([^,]+),\s*(.+)$/);
+    if (m && BkkLib.placeRestKey(m[2])) {
+      return { city: m[1].trim(), rest: m[2].trim() };
+    }
+    m = t2.match(/^([^\s,]+)-(.+)$/);
+    if (m && BkkLib.placeRestKey(m[2]) && BkkLib.fold(m[1]) === "budapest") {
+      return { city: m[1].trim(), rest: m[2].trim() };
+    }
+    return null;
+  },
+  placeNameKey(stop) {
+    const raw = String(stop && (stop.name || stop.label) || "");
+    let t2 = raw.replace(/[\u2013\u2014]/g, "-").trim();
+    t2 = t2.replace(/\s*\(([^)]+)\)\s*$/, "").trim();
+    t2 = t2.replace(/\s+[ivxlcdm]+\.?\s*ker(?:ület|ulet)\s*$/i, "").trim();
+    let key = BkkLib.stationKey(t2) || BkkLib.norm(t2);
+    const split = BkkLib.splitCityPrefix(t2);
+    if (split) key = BkkLib.placeRestKey(split.rest) || key;
+    let folded = BkkLib.fold(key);
+    const cityLead = folded.match(/^budapest\s+(.+)$/);
+    if (cityLead) folded = cityLead[1];
+    folded = folded.replace(/\s+(?:train|railway)\s+station$/, "").trim();
+    folded = folded.replace(/\s+(?:p\s*r|parkolo)$/, "").trim();
+    if (/^(?:(?:auto)?busz?(?:\s+|-)(?:station|allomas|palyaudvar)|aut\s*all)$/.test(folded)) {
+      folded = "aut all";
+    } else {
+      folded = folded.replace(
+        /\s+(?:(?:auto)?busz?(?:\s+|-)(?:station|allomas|palyaudvar)|aut\s*all)$/,
+        " aut all"
+      );
+    }
+    return folded;
+  },
+  stopCityKey(stop) {
+    const name = String(stop && stop.name || "");
+    const split = BkkLib.splitCityPrefix(name);
+    if (split) return BkkLib.fold(split.city);
+    const label = String(stop && (stop.label || stop.name) || "");
+    const paren = label.match(/\(([^)]+)\)\s*$/);
+    if (paren && !/^(m[\u00e1a]v|vol[\u00e1a]n)$/i.test(paren[1])) {
+      return BkkLib.fold(paren[1]);
+    }
+    return "";
+  },
+  plannerStopKey(stop) {
+    return BkkLib.stopCityKey(stop) + "|" + BkkLib.placeNameKey(stop);
+  },
+  /* The Volán intercity feed on Transitous: hu-volanbusz_… until autumn
+     2026, hu-volan-helykozi_hkir:hkir_N(_platform) since. hu-volan-gyor_,
+     hu-volan-szeged_ and the like are Volán's city lines, not this feed. */
+  isTransitousVolanId(id) {
+    return /^hu-(?:volanbusz|volan-helykozi)_/i.test(String(id || ""));
+  },
+  /* The Volán index id (hkir_N) a Transitous Volán stop id stands for:
+     hu-volan-helykozi_hkir:hkir_665908_1 and hu-volanbusz_hkir_665908 are
+     both hkir_665908. '' for any other id. */
+  transitousVolanIndexId(id) {
+    const m = String(id || "").match(/^hu-volan[a-z-]*_(?:hkir:)?hkir_(\d+)/i);
+    return m ? "hkir_" + m[1] : "";
+  },
+  stopIdRank(id) {
+    const s = String(id || "");
+    if (/^BKK_CS/i.test(s)) return 1;
+    if (/^BKK_0055\d{6,}$/i.test(s)) return 3;
+    if (/^BKK_/i.test(s) && s.split("_").length <= 2) return 2;
+    if (/^BKK_/i.test(s)) return 4;
+    if (/^hu-bkk_/i.test(s)) return 5;
+    if (/^(?:volan_|hkir_|AREA_CS)/i.test(s) || BkkLib.isTransitousVolanId(s)) return 6;
+    if (/^[a-z][a-z0-9-]*:/i.test(s) && s.indexOf("/") < 0) return 7;
+    if (/^hu-/i.test(s)) return 8;
+    if (/^(?:geo:|node\/|way\/)/i.test(s)) return 10;
+    if (/^(?:cz-|sk-|ua-|de-|al-|at-|eu-|pl-)/i.test(s)) return 12;
+    if (/^STOP_/i.test(s)) return 20;
+    return 9;
+  },
+  stopIdFamily(stop) {
+    if (BkkLib.isPlaceStop(stop)) return "osm";
+    const s = String(stop && stop.id || "");
+    if (/^(?:geo:|node\/|way\/)/i.test(s)) return "osm";
+    if (/^BKK_0055/i.test(s) || /(?:^hu-mav_|railway)/i.test(s)) return "mav";
+    if (/^(?:volan_|hkir_|AREA_CS)/i.test(s) || BkkLib.isTransitousVolanId(s)) return "volan";
+    if (/^(?:BKK_|hu-bkk_)/i.test(s)) return "bkk";
+    if (/^[a-z][a-z0-9-]*:/i.test(s) && s.indexOf("/") < 0) return "city";
+    if (/^hu-/i.test(s)) return "hu";
+    return "other";
+  },
+  /* The timetable index a stop id is from: the Volán one, a city feed's
+     operator, '' for any other. */
+  indexFeed(id) {
+    const s = String(id || "");
+    if (/^(?:volan_|hkir_)/i.test(s)) return "volan";
+    return BkkLib.stopIdFamily({ id: s }) === "city" ? s.slice(0, s.indexOf(":")) : "";
+  },
+  stopsTooFar(a, b, maxM) {
+    const pa = BkkLib.finiteLatLon(a && a.lat, a && a.lon);
+    const pb = BkkLib.finiteLatLon(b && b.lat, b && b.lon);
+    if (!pa || !pb) return false;
+    return BkkLib.haversineMeters(pa, pb) > (maxM || 400);
+  },
+  /* Two named towns, or two cross streets ("Szeged, Londoni körút (Bakay
+     Nándor utca)" and "… (Kálvária sugárút)"), are two places. */
+  citiesConflict(a, b) {
+    const ca = BkkLib.stopCityKey(a);
+    const cb = BkkLib.stopCityKey(b);
+    if (ca && cb && ca !== cb) return true;
+    const qa = BkkLib.stopQualifier(a);
+    const qb = BkkLib.stopQualifier(b);
+    return !!(qa && qb && qa !== qb);
+  },
+  /* Same-named stops of one feed are one stop within 400 m. A stop and a
+     place, or two feeds' stops, are one place in the same town (a foreign
+     coach feed puts Kelenföld at Népliget), else within a kilometre: the
+     town of Budapest's "Fő tér" is not Tatabánya's. */
+  splitStopClusters(group) {
+    const clusters = [];
+    const townsConflict = (x, s) => {
+      const tx = BkkLib.stopTownKey(x);
+      const ts = BkkLib.stopTownKey(s);
+      return !!(tx && ts && tx !== ts);
+    };
+    const sameTown = (x, s) => {
+      const tx = BkkLib.stopTownKey(x);
+      return !!tx && tx === BkkLib.stopTownKey(s);
+    };
+    (group || []).forEach((s) => {
+      let joined = null;
+      for (let i = 0; i < clusters.length; i++) {
+        const cl = clusters[i];
+        if (cl.some((x) => BkkLib.citiesConflict(x, s) || townsConflict(x, s))) continue;
+        const mixPlace = cl.some((x) => BkkLib.isPlaceStop(x) !== BkkLib.isPlaceStop(s));
+        const mixOp = cl.some((x) => BkkLib.stopIdFamily(x) !== BkkLib.stopIdFamily(s));
+        const far = mixPlace || mixOp ? cl.some((x) => !sameTown(x, s) && BkkLib.stopsTooFar(x, s, 1e3)) : cl.some((x) => BkkLib.stopsTooFar(x, s));
+        if (far) continue;
+        joined = cl;
+        break;
+      }
+      if (joined) joined.push(s);
+      else clusters.push([s]);
+    });
+    return clusters;
+  },
+  pickCollapsedStop(cluster) {
+    const list = (cluster || []).filter(Boolean);
+    if (!list.length) return null;
+    const ranked = list.slice().sort((a, b) => {
+      const pa = BkkLib.isPlaceStop(a) ? 1 : 0;
+      const pb = BkkLib.isPlaceStop(b) ? 1 : 0;
+      if (pa !== pb) return pa - pb;
+      const ra = BkkLib.stopIdRank(a.id);
+      const rb = BkkLib.stopIdRank(b.id);
+      if (ra !== rb) return ra - rb;
+      const ac = BkkLib.finiteLatLon(a.lat, a.lon) ? 0 : 1;
+      const bc = BkkLib.finiteLatLon(b.lat, b.lon) ? 0 : 1;
+      return ac - bc;
+    });
+    const win = Object.assign({}, ranked[0]);
+    list.forEach((s) => {
+      if (!BkkLib.finiteLatLon(win.lat, win.lon) && BkkLib.finiteLatLon(s.lat, s.lon)) {
+        win.lat = s.lat;
+        win.lon = s.lon;
+      }
+      if (!win.kind && s.kind && s.kind !== "place" && s.kind !== "address") win.kind = s.kind;
+    });
+    const named = list.find((s) => s.name && !BkkLib.isPlaceStop(s) && !BkkLib.isMetroSuffixName(s.name)) || list.find((s) => s.name && !BkkLib.isPlaceStop(s)) || win;
+    if (named && named.name) win.name = named.name;
+    if (win.label) {
+      win.label = String(win.label).replace(/\s*\((?:M[\u00c1A]V|Vol[\u00e1a]n)\)\s*$/i, "");
+    }
+    return win;
+  },
+  collapseSameNameStops(stops) {
+    const byKey = /* @__PURE__ */ new Map();
+    (stops || []).forEach((s) => {
+      if (!s || !s.id || !s.name) return;
+      const key = BkkLib.placeNameKey(s);
+      if (!key) return;
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key).push(s);
+    });
+    const out = [];
+    byKey.forEach((group) => {
+      BkkLib.splitStopClusters(group).forEach((cluster) => {
+        const hit = BkkLib.pickCollapsedStop(cluster);
+        if (hit) out.push(hit);
+      });
+    });
+    const real = out.filter((s) => !BkkLib.isPlaceStop(s));
+    if (!real.length) return out;
+    return out.filter((s) => {
+      if (!BkkLib.isPlaceStop(s) || String(s.kind || "") === "address") return true;
+      const town = BkkLib.stopTownKey(s);
+      return !!town && real.every((x) => {
+        const other = BkkLib.stopTownKey(x);
+        return !!other && other !== town;
+      });
+    });
+  },
+  /* The town a picker row stands in: its "Town, " prefix, the town of its
+     feed (a city feed's area), the town our own label adds ("Fő tér
+     (Tatabánya)"), Budapest for a BKK stop; '' when nothing tells. A
+     bracket in the stop's own name is a cross street (Szeged's "Londoni
+     körút (Bakay Nándor utca)"), not a town. */
+  stopTownKey(stop) {
+    const name = String(stop && stop.name || "");
+    const split = BkkLib.splitCityPrefix(name);
+    if (split) return BkkLib.fold(split.city);
+    if (stop && stop.area) return BkkLib.fold(stop.area);
+    if (BkkLib.stopIdFamily(stop) === "city" && !BkkLib.isPlaceStop(stop)) {
+      return BkkLib.fold(String(stop.id).split(":")[0].replace(/^volan-/i, "").replace(/-/g, " "));
+    }
+    const label = String(stop && stop.label || "");
+    if (label && label !== name && label.indexOf(name) === 0) {
+      const paren = label.slice(name.length).match(/^\s*\(([^)]+)\)\s*$/);
+      if (paren && !/^(m[\u00e1a]v|vol[\u00e1a]n)$/i.test(paren[1])) return BkkLib.fold(paren[1]);
+    }
+    return BkkLib.stopIdFamily(stop) === "bkk" ? "budapest" : "";
+  },
+  /* The cross street in brackets at the end of a stop's own name. */
+  stopQualifier(stop) {
+    const m = String(stop && stop.name || "").match(/\(([^)]+)\)\s*$/);
+    if (!m || /^(m[\u00e1a]v|vol[\u00e1a]n)$/i.test(m[1])) return "";
+    return BkkLib.fold(m[1]);
+  },
+  /* One row per place: the same stop from FUTÁR, Volán and the search is
+     merged, but the town stays part of the place (116 towns have an
+     "autóbusz-állomás"): rows of two known towns, two cross streets, or
+     more than a kilometre apart stay apart, and a row never takes another
+     row's town. So do two stops a timetable names apart, unless they stand
+     at one spot: the board takes the picked one only (volanDestHit). `key`
+     is the reachable-list key when there is one, so it finds that
+     destination's routes; `routeKeys` holds every merged source's key. */
+  destHitsForQuery(dests, q, extras) {
+    const f = BkkLib.fold(q || "");
+    const out = [];
+    const seen = /* @__PURE__ */ new Map();
+    const add = (d) => {
+      if (!d || !d.name) return;
+      const id = d.id || d.stopId || "";
+      let place = BkkLib.placeNameKey(d) || BkkLib.stationKey(d.name) || BkkLib.norm(d.name);
+      if (!place) return;
+      if (id && /^geo:/i.test(id) && String(d.kind || "") === "address") place = place + "|" + id;
+      const town = BkkLib.stopTownKey(d);
+      const qual = BkkLib.stopQualifier(d);
+      const feed = BkkLib.indexFeed(id);
+      const fits = (r) => !(r.town && town && r.town !== town) && !(r.qual && qual && r.qual !== qual) && !(feed && feed === BkkLib.indexFeed(r.id) && BkkLib.wholeFold(r.name) !== BkkLib.wholeFold(d.name) && BkkLib.stopsTooFar(r, d, SAME_SPOT_M)) && !BkkLib.stopsTooFar(r, d, 1e3);
+      const rows = seen.get(place) || [];
+      const gap = (r) => {
+        const pa = BkkLib.finiteLatLon(r.lat, r.lon);
+        const pb = BkkLib.finiteLatLon(d.lat, d.lon);
+        return pa && pb ? BkkLib.haversineMeters(pa, pb) : Infinity;
+      };
+      const prev = rows.find((r) => r.town === town && r.qual === qual && fits(r)) || rows.filter(fits).sort((x, y) => gap(x) - gap(y))[0];
+      if (prev) {
+        if (d.key && prev.routeKeys.indexOf(d.key) < 0) {
+          prev.routeKeys.push(d.key);
+          if (!prev.fromList) {
+            prev.key = d.key;
+            prev.fromList = true;
+          }
+        }
+        if (id && (!prev.id || BkkLib.stopIdRank(id) < BkkLib.stopIdRank(prev.id))) prev.id = id;
+        if (BkkLib.elviraStationCode(id) && !BkkLib.elviraStationCode(prev.id)) prev.id = id;
+        if (/^geo:/i.test(String(prev.id || "")) && id && !/^geo:/i.test(id)) prev.id = id;
+        if (BkkLib.finiteLatLon(d.lat, d.lon) && !BkkLib.finiteLatLon(prev.lat, prev.lon)) {
+          prev.lat = Number(d.lat);
+          prev.lon = Number(d.lon);
+        }
+        if (d.kind && !prev.kind) prev.kind = d.kind;
+        return;
+      }
+      const row = {
+        key: d.key || place,
+        name: d.name,
+        id,
+        routeKeys: d.key ? [d.key] : [],
+        fromList: !!d.key
+      };
+      if (BkkLib.finiteLatLon(d.lat, d.lon)) {
+        row.lat = Number(d.lat);
+        row.lon = Number(d.lon);
+      }
+      if (d.kind) row.kind = d.kind;
+      if (d.label) row.label = d.label;
+      if (d.area) row.area = d.area;
+      Object.defineProperty(row, "town", { value: town, enumerable: false });
+      Object.defineProperty(row, "qual", { value: qual, enumerable: false });
+      rows.push(row);
+      seen.set(place, rows);
+      out.push(row);
+    };
+    (extras || []).forEach(add);
+    (dests || []).forEach((d) => {
+      if (f) {
+        const dn = BkkLib.fold(d.name);
+        if (dn.indexOf(f) < 0 && (" " + f + " ").indexOf(" " + dn + " ") < 0) return;
+      }
+      add(d);
+    });
+    return out;
+  },
+  isMavRoute(rt) {
+    const t2 = String(rt && rt.type || "").toUpperCase();
+    if (t2.indexOf("SUBURBAN") >= 0) return false;
+    return t2 === "RAIL" || t2 === "RAILWAY" || t2 === "TRAIN";
+  },
+  isVolanRoute(rt) {
+    if (!rt) return false;
+    if (String(rt.type || "").toUpperCase() === "COACH") return true;
+    if (/^volan_/i.test(String(rt.id || ""))) return true;
+    return /volan/i.test(String(rt.agencyId || ""));
+  },
+  isMavStop(stop) {
+    if (!stop) return false;
+    const t2 = String(stop.type || "").toUpperCase();
+    if (t2.indexOf("SUBURBAN") >= 0) return false;
+    if (t2 === "RAIL" || t2 === "RAILWAY" || t2 === "TRAIN") return true;
+    return /^BKK_0055/.test(String(stop.id || ""));
+  },
+  isVolanStop(stop) {
+    if (!stop) return false;
+    const id = String(stop.id || "");
+    if (/^volan_/i.test(id) || /^AREA_CS/i.test(id) || /^hkir_/i.test(id)) return true;
+    if (BkkLib.isTransitousVolanId(id)) return true;
+    if (String(stop.type || "").toUpperCase() === "COACH") return true;
+    return false;
+  },
+  /* BKK street stops next to a metro are named "… M". The hop card and
+     commute sensors use the non-M stop (the metro / parent name). */
+  isMetroSuffixName(name) {
+    const n = String(name || "").normalize("NFC").replace(/\s+/g, " ").trim();
+    return /\sM$/i.test(n);
+  },
+  isBkkStop(stop) {
+    if (!stop || BkkLib.isMavStop(stop) || BkkLib.isVolanStop(stop)) return false;
+    const id = String(stop.id || "");
+    if (/^AREA_/i.test(id) || /^STOP_/i.test(id)) return false;
+    const t2 = String(stop.type || "").toUpperCase();
+    if (t2 === "COACH") return false;
+    if (t2 === "BUS" || t2 === "TRAM" || t2 === "SUBWAY" || t2 === "TROLLEYBUS" || t2 === "FERRY" || t2.indexOf("SUBURBAN") >= 0) return true;
+    if (!/^BKK_/i.test(id)) return false;
+    if (stop.locationType === 1) return true;
+    return !t2;
+  },
+  mode(cfg) {
+    if (cfg && cfg.volan) return "volan";
+    if (cfg && cfg.helyi) return "helyi";
+    if (cfg && cfg.mav) return "mav";
+    return "bkk";
+  },
+  routeMatchesMode(rt, mode) {
+    if (mode === "mav") return BkkLib.isMavRoute(rt);
+    if (mode === "volan") return BkkLib.isVolanRoute(rt);
+    if (mode === "all") return true;
+    return !BkkLib.isMavRoute(rt) && !BkkLib.isVolanRoute(rt);
+  },
+  stopNum(id) {
+    const s = String(id || "");
+    const m = s.match(/^(?:volan_|AREA_CS|hkir_)(\d+)/i);
+    if (m) return m[1];
+    const n = s.match(/(\d{5,})/);
+    return n ? n[1] : "";
+  },
+  /* Only a MÁV station's id carries one (BKK_005511387, BKK_CS…,
+     hu-mav_…, the bare code): a city stop's longer number (szeged:2430584836)
+     is not a station code. Behind a station prefix the code may carry a
+     pole suffix: FUTÁR names some halts so (Erdőkertes is BKK_005510579_0
+     and BKK_CS005510579_0, issue #121), Transitous its platforms
+     (hu-mav_005501289_4). */
+  elviraStationCode(id) {
+    const s = String(id || "");
+    const m = s.match(/^(?:BKK_(?:CS)?|hu-mav_)(\d{9})(?:_\d{1,3})?$/i) || s.match(/^(\d{9})$/);
+    return m ? m[1] : "";
+  },
+  /* BKK street/metro parents (CSF…) sit next to MÁV stations but have no
+     9-digit ELVIRA code. Map the well-known names; searchStops fills the rest. */
+  elviraCodeFromName(name) {
+    const f = BkkLib.fold(name);
+    if (f === "keleti" || f === "budapest keleti") return "005510017";
+    if (f === "kelenfold" || f === "budapest kelenfold") return "005501024";
+    if (f === "szekesfehervar" || f === "szechenyi ut szekesfehervar") return "005503269";
+    return "";
+  },
+  isRailDest(dest) {
+    if (!dest) return false;
+    if (BkkLib.isMavStop(dest)) return true;
+    if (BkkLib.elviraStationCode(dest.id)) return true;
+    if (BkkLib.elviraCodeFromName(dest.name)) return true;
+    return BkkLib.isRailHubName(dest.name);
+  },
+  /* A stop whose id carries no ELVIRA code is looked up by name, which is a
+     few FUTÁR searches: on every poll, and for every card, without this
+     memo. The search goes by the name alone, so the memo does too: a stop
+     area and its poles, or the cards loading together, share one search,
+     and the browser's copy spares the next page load another. A search in
+     flight is shared only by cards with the same FUTÁR access: a card with
+     its own (revoked) key must not fail the search of one that goes
+     through the integration, nor the other way round. Resolves to '' for a
+     stop with no code, null when the search failed (asked again next time). */
+  _elviraCodes: /* @__PURE__ */ new Map(),
+  _elviraSearches: /* @__PURE__ */ new Map(),
+  async elviraResolveCode(ix, apiKey, id, name) {
+    needIndexes(ix);
+    const direct = BkkLib.elviraStationCode(id);
+    if (direct) return direct;
+    const mapped = BkkLib.elviraCodeFromName(name);
+    if (mapped) return mapped;
+    const n = String(name || "").trim();
+    if (!BkkLib.hasFutar(apiKey) || !n) return "";
+    const memoKey = n.normalize("NFC").toLowerCase().replace(/\s+/g, " ");
+    const now = Date.now();
+    let hit = BkkLib._elviraCodes.get(memoKey);
+    if (!elviraFresh(hit, now)) {
+      hit = elviraStored()[memoKey];
+      if (elviraFresh(hit, now)) BkkLib._elviraCodes.set(memoKey, hit);
+    }
+    if (elviraFresh(hit, now)) return hit.code;
+    const via = String(apiKey || "").trim();
+    const searchKey = (via ? "key:" + via : "integration") + "|" + memoKey;
+    let search = BkkLib._elviraSearches.get(searchKey);
+    if (!search) {
+      search = BkkLib._searchElviraCode(ix, apiKey, n).then((code) => {
+        if (code !== null) {
+          const entry = { code, ts: Date.now() };
+          BkkLib._elviraCodes.set(memoKey, entry);
+          elviraStore(memoKey, entry);
+        }
+        return code;
+      }).finally(() => {
+        BkkLib._elviraSearches.delete(searchKey);
+      });
+      BkkLib._elviraSearches.set(searchKey, search);
+    }
+    return search;
+  },
+  /* The station code by name, '' when FUTÁR has none, null when a search
+     failed and nothing was found: that one is asked again next time. */
+  async _searchElviraCode(ix, apiKey, n) {
+    needIndexes(ix);
+    const how = {};
+    let hits;
+    try {
+      hits = await BkkLib.searchStops(ix, apiKey, n, "mav", null, how) || [];
+    } catch (_e) {
+      return null;
+    }
+    for (let j = 0; j < hits.length; j++) {
+      const c = BkkLib.elviraStationCode(hits[j].id);
+      if (c) return c;
+    }
+    return how.partial ? null : "";
+  },
+  sameStop(id, originId) {
+    if (!id || !originId) return false;
+    if (id === originId) return true;
+    const a = String(id);
+    const b = String(originId);
+    const va = BkkLib.stopNum(a);
+    const vb = BkkLib.stopNum(b);
+    if (va && vb && (/^(?:volan_|AREA_CS|hkir_)/i.test(a) || /^(?:volan_|AREA_CS|hkir_)/i.test(b))) {
+      return va === vb;
+    }
+    const base = (s) => s.replace(/^BKK_/, "").split("_")[0];
+    if (/^volan_/i.test(a) || /^volan_/i.test(b) || /^AREA_/i.test(a) || /^AREA_/i.test(b) || /^hkir_/i.test(a) || /^hkir_/i.test(b)) {
+      return false;
+    }
+    return base(a) === base(b);
+  },
+  aliasQueries(q) {
+    const f = BkkLib.fold(q);
+    const extra = [];
+    if (f.includes("arpad hid")) extra.push("Goncz Arpad varoskozpont");
+    if (f.includes("moszkva")) extra.push("Szell Kalman ter");
+    if (f === "keleti" || f.indexOf("keleti ") === 0) extra.push("Budapest-Keleti");
+    if (f === "kelenfold" || f.indexOf("kelenfold ") === 0) extra.push("Budapest-Kelenfold");
+    const key = BkkLib.stationKey(q);
+    if (key) extra.push(key);
+    const caseless = (x) => String(x || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+    const seen = /* @__PURE__ */ new Set([caseless(q)]);
+    return extra.filter((x) => {
+      const xc = caseless(x);
+      if (!xc || seen.has(xc)) return false;
+      seen.add(xc);
+      return true;
+    });
+  },
+  labelAliased(q, hit) {
+    const f = BkkLib.fold(q);
+    const n = BkkLib.fold(hit.name);
+    if (f.includes("arpad hid") && n === "goncz arpad varoskozpont") {
+      return "Göncz Árpád városközpont (M3, Árpád híd)";
+    }
+    return hit.name;
+  }
+});
+
+// src/lib/alerts.js
+var MAX_ROW_ALERTS = 4;
+var MAX_TEXT = 600;
+var clip = (s) => {
+  const text = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
+};
+var translations = (value) => {
+  if (value == null) return {};
+  if (typeof value === "string") return value.trim() ? { "": clip(value) } : {};
+  const src = value && typeof value.translations === "object" && value.translations || value;
+  const out = {};
+  Object.keys(src || {}).forEach((lang2) => {
+    const text = clip(src[lang2]);
+    if (text) out[String(lang2).toLowerCase().slice(0, 2)] = text;
+  });
+  return out;
+};
+var secs = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n >= 1e11 ? Math.floor(n / 1e3) : Math.floor(n);
+};
+register({
+  /* One alert in the common shape, or null when it says nothing. */
+  normAlert(raw, fallbackId) {
+    if (!raw || typeof raw !== "object") return null;
+    const header = translations(raw.header != null ? raw.header : raw.headerText);
+    const desc = translations(raw.description != null ? raw.description : raw.desc != null ? raw.desc : raw.descriptionText);
+    if (!Object.keys(header).length && !Object.keys(desc).length) return null;
+    const urlText = typeof raw.url === "string" ? raw.url : Object.values(translations(raw.url))[0] || "";
+    const url = /^https:\/\//i.test(urlText) ? urlText : "";
+    const id = String(raw.id || fallbackId || "");
+    return {
+      /* No id: the whole texts are one (two notices alike in their first
+         words stay two). */
+      id: id || `${Object.values(header)[0] || ""}|${Object.values(desc)[0] || ""}`,
+      header,
+      desc,
+      url,
+      start: secs(raw.start),
+      end: secs(raw.end),
+      /* About one trip alone (a train's delay reason): its row shows it,
+         the card's banner does not (realtime.py). */
+      ...raw.trip === true ? { trip: true } : {}
+    };
+  },
+  /* An alert in force at `nowSec` (no period: always). */
+  alertActive(alert, nowSec) {
+    if (!alert) return false;
+    const now = Number(nowSec) || Math.floor(Date.now() / 1e3);
+    if (alert.start && now < alert.start) return false;
+    if (alert.end && now > alert.end) return false;
+    return true;
+  },
+  /* The text of an alert's header (or description) in `lang`, else in the
+     other language, else whatever it has. */
+  alertText(alert, lang2, part) {
+    const map = alert && alert[part || "header"] || {};
+    const want = lang2 === "en" ? ["en", "hu", ""] : ["hu", "", "en"];
+    for (let i = 0; i < want.length; i++) {
+      if (map[want[i]]) return map[want[i]];
+    }
+    const any = Object.values(map)[0];
+    return any || (part ? "" : BkkLib.alertText(alert, lang2, "desc"));
+  },
+  /* Distinct alerts of several lists (by id), the order kept. */
+  mergeAlerts(...lists) {
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    lists.forEach((list) => {
+      (Array.isArray(list) ? list : []).forEach((a) => {
+        if (!a || !a.id || seen.has(a.id)) return;
+        seen.add(a.id);
+        out.push(a);
+      });
+    });
+    return out;
+  },
+  /* FUTÁR's references.alerts named by `ids`, in force now. */
+  futarAlerts(refs, ids, nowSec) {
+    const table = refs && refs.alerts || {};
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    (Array.isArray(ids) ? ids : []).forEach((id) => {
+      if (!id || seen.has(id) || out.length >= MAX_ROW_ALERTS) return;
+      seen.add(id);
+      const alert = BkkLib.normAlert(table[id], id);
+      if (alert && BkkLib.alertActive(alert, nowSec)) out.push(alert);
+    });
+    return out;
+  },
+  /* The realtime service's alerts of one trip (realtime.py _alerts_json). */
+  rtAlerts(list, nowSec) {
+    return (Array.isArray(list) ? list : []).map((a) => {
+      const alert = BkkLib.normAlert(a);
+      if (alert) alert.src = "rt";
+      return alert;
+    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+  },
+  /* MOTIS alerts (a leg's or a stop's Alert): headerText,
+     descriptionText, url, impactPeriod / communicationPeriod
+     [{ start, end }] as ISO times; no id or language of their own. */
+  motisAlerts(list, nowSec) {
+    const now = nowSec == null ? Date.now() / 1e3 : Number(nowSec);
+    const when = (iso) => {
+      const ms = iso ? Date.parse(iso) : NaN;
+      return Number.isFinite(ms) ? ms / 1e3 : 0;
+    };
+    return (Array.isArray(list) ? list : []).map((a) => {
+      if (!a || typeof a !== "object") return null;
+      const comm = Array.isArray(a.communicationPeriod) && a.communicationPeriod.length ? a.communicationPeriod : null;
+      const periods = (comm || (Array.isArray(a.impactPeriod) ? a.impactPeriod : [])).filter((p) => p && typeof p === "object").map((p) => ({ start: when(p.start), end: when(p.end) }));
+      const found = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end)) || (periods.length ? null : { start: 0, end: 0 });
+      if (!found) return null;
+      const period = { start: found.start, end: found.end };
+      for (let grew = true; grew && period.end; ) {
+        grew = false;
+        const next = periods.find((p) => p.start <= period.end && (!p.end || p.end > period.end));
+        if (next) {
+          period.end = next.end;
+          grew = true;
+        }
+      }
+      return BkkLib.normAlert({
+        id: "",
+        header: a.headerText || "",
+        description: a.descriptionText || "",
+        url: a.url,
+        start: period.start,
+        end: period.end
+      });
+    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+  },
+  /* The distinct alerts of the rows shown (a card's banner). */
+  rowsAlerts(rows) {
+    return BkkLib.mergeAlerts(...(rows || []).map((r) => r && r.alerts));
+  }
+});
+
 // src/i18n.js
 var I18N = {
   hu: {
@@ -1898,6 +1914,8 @@ var I18N = {
     plannerAddress: "cím",
     plannerPlace: "hely",
     plannerReset: "Új",
+    plannerMissed: "Nem éred el",
+    tipMissed: "Ez a járat elindul, mielőtt az előző odaér (élő adat)",
     plannerSearchFailed: "Az útvonalkeresés most nem érhető el. Próbáld újra.",
     plannerPickAll: "Válassz forrás és cél megállót.",
     plannerJourneyTitle: "Átszállással",
@@ -2125,6 +2143,8 @@ var I18N = {
     plannerAddress: "address",
     plannerPlace: "place",
     plannerReset: "Reset",
+    plannerMissed: "Missed",
+    tipMissed: "This ride leaves before the one ahead of it arrives (live data)",
     plannerSearchFailed: "Route search is unavailable right now. Try again.",
     plannerPickAll: "Pick an origin and a destination stop.",
     plannerJourneyTitle: "With a transfer",
@@ -2543,8 +2563,9 @@ register({
       if (!(err && err.status === 404) || String(path || "").indexOf(prefix) !== 0) {
         throw err;
       }
+      const data = await BkkLib.transitousGet(`/api/${MOTIS_API_OLD}/${String(path).slice(prefix.length)}`, params);
       BkkLib._motisApi = MOTIS_API_OLD;
-      return BkkLib.transitousGet(`/api/${MOTIS_API_OLD}/${String(path).slice(prefix.length)}`, params);
+      return data;
     }
   },
   async transitousGet(path, params) {
@@ -2902,7 +2923,7 @@ register({
     const mapped = BkkLib.bkkTransitousStopIds(stop && stop.id);
     for (let i = 0; i < mapped.length; i += 1) {
       try {
-        const data = await BkkLib.transitousFetch(BkkLib.motisPath("stoptimes"), {
+        const data = await BkkLib.transitousGet(BkkLib.motisPath("stoptimes"), {
           stopId: mapped[i],
           n: "1"
         });
@@ -3646,13 +3667,17 @@ register({
     if (opts.arriveBy) planParams.arriveBy = "true";
     return BkkLib.transitousFetch(BkkLib.motisPath("plan"), planParams);
   },
-  async transitousJourney(origin, dest, opts) {
+  /* `asked`, when given, is told whether the search failed or answered,
+     as transitousJourneysResult tells it. */
+  async transitousJourney(origin, dest, opts, asked) {
     try {
       const data = await BkkLib.transitousPlan(origin, dest, opts);
+      if (asked) asked.answered = data != null;
       const journey = BkkLib.journeyFromMotis(data);
       if (journey && journey.legs.some((leg) => !leg.walk)) return journey;
       return null;
     } catch (_e) {
+      if (asked) asked.failed = true;
       return null;
     }
   },
@@ -3686,12 +3711,439 @@ register({
   }
 });
 
+// src/lib/realtime.js
+var RT_MAX_TRIPS = 40;
+var RT_MAX_STOPS = 120;
+var RT_KEY_MAX = 96;
+var RT_TRIP_ID_MAX = 128;
+var RT_ROUTE_MAX = 32;
+var RT_START_MAX = 2880;
+var RT_SCHED_MAX = 4102444800;
+var RT_STOP_ID_MAX = 64;
+var RT_NIGHT_END_MIN = 6 * 60;
+var RT_CALLS_MAX = 1e3;
+var RT_BY_POSITION = /* @__PURE__ */ new Set(["debrecen"]);
+var RT_STOPS_BEFORE = 20;
+var RT_FOREIGN_STOPS = /* @__PURE__ */ new Set(["miskolc", "debrecen"]);
+var RT_CACHE_MS = 25e3;
+var RT_FAIL_LIMIT = 3;
+var RT_FAIL_ROUND_MS = 15e3;
+var RT_RETRY_MS = 5 * 6e4;
+var RT_KNOWN_MS = 3 * 6e4;
+var RT_LATE_MAX_MIN = 60;
+var RT_EARLY_MAX_S = -20 * 60;
+var RT_LATE_MAX_S = 6 * 3600;
+register({
+  hasRealtime(hass) {
+    const domain = hass && hass.services && hass.services.hungarian_transport;
+    return !!(domain && typeof domain === "object" && domain.realtime);
+  },
+  _rtCache: /* @__PURE__ */ new Map(),
+  _rtInflight: /* @__PURE__ */ new Map(),
+  /* Each feed's failure streak, pause and warning, by feed id: one feed
+     answering says nothing about another that keeps rejecting. */
+  _rtFeeds: /* @__PURE__ */ new Map(),
+  _rtFeed(feed) {
+    let st = BkkLib._rtFeeds.get(feed);
+    if (!st) {
+      st = { fails: 0, lastFailAt: 0, downUntil: 0, warned: false };
+      BkkLib._rtFeeds.set(feed, st);
+    }
+    return st;
+  },
+  /* Feeds the integration has no realtime data for: not asked again until
+     the page reloads. */
+  _rtNoFeed: /* @__PURE__ */ new Set(),
+  _rtKnown: /* @__PURE__ */ new Map(),
+  rtKnownDelay(tripId, nowMs) {
+    const hit = BkkLib._rtKnown.get(String(tripId || ""));
+    if (!hit) return 0;
+    if ((nowMs == null ? Date.now() : nowMs) - hit.at > RT_KNOWN_MS) {
+      BkkLib._rtKnown.delete(String(tripId));
+      return 0;
+    }
+    return hit.delay;
+  },
+  /* How many minutes past their timetable time gtfsDepartures still looks
+     at trips: the largest delay a feed reported lately. */
+  rtLateWindowMin(nowMs) {
+    const now = nowMs == null ? Date.now() : nowMs;
+    let most = 0;
+    BkkLib._rtKnown.forEach((hit, key) => {
+      if (now - hit.at > RT_KNOWN_MS) {
+        BkkLib._rtKnown.delete(key);
+        return;
+      }
+      if (hit.delay > most) most = hit.delay;
+    });
+    return Math.min(RT_LATE_MAX_MIN, Math.ceil(most / 60));
+  },
+  _rtRemember(tripId, delay, nowMs) {
+    const key = String(tripId || "");
+    if (!key) return;
+    BkkLib._rtKnown.set(key, { delay, at: nowMs == null ? Date.now() : nowMs });
+    while (BkkLib._rtKnown.size > 500) BkkLib._rtKnown.delete(BkkLib._rtKnown.keys().next().value);
+  },
+  /* The index's trips by line and first minute of the day, per index. */
+  _rtStarts: /* @__PURE__ */ new WeakMap(),
+  /* Another trip of the operator's line starts at t's minute on ymd and
+     does not call at t's boarding stop: the line's other end. */
+  rtSharedStart(feed, idx, t2, oidx, ymd) {
+    const keyOf = (x) => x[1] + "|" + Number((x[3] || [])[0]) % 1440;
+    let starts = BkkLib._rtStarts.get(idx);
+    if (!starts) {
+      starts = /* @__PURE__ */ new Map();
+      (idx.t || []).forEach((x) => {
+        const list = starts.get(keyOf(x));
+        if (list) list.push(x);
+        else starts.set(keyOf(x), [x]);
+      });
+      BkkLib._rtStarts.set(idx, starts);
+    }
+    const mine = (x) => String((idx.stops[(x[2] || [])[0]] || {}).id || "").indexOf(feed + ":") === 0;
+    return (starts.get(keyOf(t2)) || []).some((x) => x !== t2 && mine(x) && !x[2].includes(t2[2][oidx]) && BkkLib.volanServiceOk(idx, x[0], ymd, tzDow(ymd)));
+  },
+  /* The trip a GTFS departure row is, as gtfsDepartures saw it in the index:
+     the index's trip_id (trip element 6, when the index has it), its route
+     and first time, and its stops up to the alighting stop (the boarding
+     one without a destination), without the city index's operator prefix. */
+  rtGtfsDescriptor(feed, idx, t2, oidx, didx, ymd) {
+    if (!feed || !t2) return null;
+    const ps = t2[2] || [];
+    const start = Number(BkkLib.gtfsArrMin(t2, 0));
+    let hi = didx >= 0 && didx - oidx < RT_MAX_STOPS - RT_STOPS_BEFORE ? didx : oidx;
+    const lo = Math.max(0, oidx - RT_STOPS_BEFORE);
+    const pre = feed + ":";
+    const idOf = (i) => {
+      const st = idx.stops[ps[i]];
+      const id = String(st && (st.fid || st.id) || "");
+      return id.indexOf(pre) === 0 ? id.slice(pre.length) : id;
+    };
+    if (hi === oidx && oidx + 1 < ps.length && idOf(oidx + 1).indexOf(idOf(oidx) + "_") === 0) hi += 1;
+    const stops = [];
+    const calls = /* @__PURE__ */ new Map();
+    ps.forEach((p) => calls.set(p, (calls.get(p) || 0) + 1));
+    const repeat = [];
+    for (let i = lo; i <= hi && stops.length < RT_MAX_STOPS; i++) {
+      if (calls.get(ps[i]) > 1) repeat.push(stops.length);
+      stops.push(idOf(i));
+    }
+    const out = {
+      feed,
+      route: String(t2[1] || ""),
+      start: Number.isFinite(start) ? start : null,
+      date: String(ymd || ""),
+      stops,
+      from: oidx - lo
+    };
+    if (RT_FOREIGN_STOPS.has(feed) && BkkLib.rtSharedStart(feed, idx, t2, oidx, out.date)) out.start = null;
+    if (repeat.length) out.repeat = repeat;
+    if (typeof t2[6] === "string" && t2[6]) {
+      out.trip = t2[6];
+      if (RT_BY_POSITION.has(feed)) {
+        out.first = lo;
+        out.calls = ps.length;
+      }
+    }
+    if (hi === didx && didx >= 0) out.to = didx - lo;
+    return out;
+  },
+  /* The service request for one row, or null for a row with nothing to
+     look up. Train rows (mav mode) are looked up by train number. */
+  rtRequest(row, ctx) {
+    if (!row || !row.tripId) return null;
+    const rt = row.rt;
+    if (rt && rt.feed) {
+      const req2 = { key: String(row.tripId).slice(0, RT_KEY_MAX) };
+      if (rt.trip) req2.trip_id = String(rt.trip).slice(0, RT_TRIP_ID_MAX);
+      if (rt.route) req2.route = String(rt.route).slice(0, RT_ROUTE_MAX);
+      if (Number.isInteger(rt.start) && rt.start >= 0 && rt.start <= RT_START_MAX) req2.start = rt.start;
+      if (/^\d{8}$/.test(rt.date || "")) req2.date = rt.date;
+      const stops = (rt.stops || []).filter((s) => s && String(s).length <= RT_STOP_ID_MAX).slice(0, RT_MAX_STOPS);
+      if (stops.length === (rt.stops || []).length && stops.length) {
+        req2.stops = stops.map(String);
+        if (Number.isInteger(rt.from) && rt.from < stops.length) req2.from = rt.from;
+        if (Number.isInteger(rt.to) && rt.to < stops.length) req2.to = rt.to;
+        const repeat = (rt.repeat || []).filter((i) => Number.isInteger(i) && i >= 0 && i < stops.length);
+        if (repeat.length) req2.repeat = repeat;
+        if (req2.trip_id && Number.isInteger(rt.first) && rt.calls <= RT_CALLS_MAX && stops.length === rt.stops.length) {
+          req2.first = rt.first;
+          req2.calls = rt.calls;
+        }
+      }
+      return { feed: rt.feed, req: req2 };
+    }
+    const mode = ctx && ctx.mode;
+    if (mode !== "mav" && mode !== "all" || !BkkLib.isTrainRow(row)) return null;
+    const num = String(BkkLib.rowTrainNumber(row) || "").replace(/^0+/, "");
+    if (!/^\d{1,6}$/.test(num)) return null;
+    const req = { key: ("t:" + num + ":" + String(row.tripId)).slice(0, RT_KEY_MAX), train: num };
+    const day = /^mavplusz:.*:(\d{8})$/.exec(String(row.tripId));
+    const sched = Math.round(Number(row.sched || row.dep || 0));
+    if (day) req.date = day[1];
+    else if (sched > 0 && sched <= RT_SCHED_MAX) {
+      const at = tzParts(new Date(sched * 1e3));
+      if (at.mins < RT_NIGHT_END_MIN || at.ymd !== tzParts(/* @__PURE__ */ new Date()).ymd) req.sched = sched;
+    }
+    const from = BkkLib.elviraStationCode(ctx.stopId);
+    const to = BkkLib.elviraStationCode(ctx.destStopId);
+    if (from) {
+      req.stops = to && to !== from ? [from, to] : [from];
+      req.from = 0;
+      if (req.stops.length > 1) req.to = 1;
+    }
+    return { feed: "mav", req };
+  },
+  rtTripsFromResult(res) {
+    const payload = BkkLib.servicePayload(res);
+    if (!payload || typeof payload !== "object") return null;
+    if (payload.error === "rt_no_feed") return { noFeed: true, trips: {} };
+    const trips = payload.trips;
+    const out = { trips: trips && typeof trips === "object" ? trips : {} };
+    if (payload.error) out.error = String(payload.error);
+    if (payload.partial === true) out.partial = true;
+    return out;
+  },
+  /* The service call. An integration updated on disk and not restarted yet
+     refuses the whole call for a field its schema does not know (sched,
+     first, calls), naming one of them: the trips are then asked without all
+     three, as the card before did. */
+  async _rtCall(hass, feed, trips) {
+    const ask = (list) => BkkLib.callServiceResponse(hass, "hungarian_transport", "realtime", { feed, trips: list });
+    try {
+      return await ask(trips);
+    } catch (err) {
+      if (!/extra keys not allowed.*\b(sched|first|calls)\b/.test(String(err && err.message || err))) throw err;
+      return ask(trips.map(({ sched, first, calls, ...rest }) => rest));
+    }
+  },
+  /* One service call per feed and set of trips, shared by the cards that
+     ask the same within RT_CACHE_MS. Null when the call failed. */
+  async realtimeFetch(hass, feed, trips) {
+    if (!BkkLib.hasRealtime(hass) || BkkLib._rtNoFeed.has(feed)) return null;
+    const st = BkkLib._rtFeed(feed);
+    if (Date.now() < st.downUntil) return null;
+    const sig = feed + "|" + JSON.stringify(trips);
+    const hit = BkkLib._rtCache.get(sig);
+    if (hit && Date.now() - hit.at < RT_CACHE_MS) return hit.out;
+    const running = BkkLib._rtInflight.get(sig);
+    if (running) return running;
+    const run = (async () => {
+      try {
+        const res = await BkkLib._rtCall(hass, feed, trips);
+        st.warned = false;
+        st.fails = 0;
+        st.lastFailAt = 0;
+        const out = BkkLib.rtTripsFromResult(res);
+        if (out && out.noFeed) BkkLib._rtNoFeed.add(feed);
+        BkkLib._rtCache.set(sig, { at: Date.now(), out });
+        while (BkkLib._rtCache.size > 32) BkkLib._rtCache.delete(BkkLib._rtCache.keys().next().value);
+        return out;
+      } catch (err) {
+        const now = Date.now();
+        if (now - st.lastFailAt >= RT_FAIL_ROUND_MS) {
+          st.fails += 1;
+          st.lastFailAt = now;
+        }
+        if (st.fails >= RT_FAIL_LIMIT) st.downUntil = now + RT_RETRY_MS;
+        if (!st.warned) {
+          st.warned = true;
+          console.warn(`Live delays and positions (hungarian_transport.realtime, feed ${feed}) unavailable, retrying in a few minutes:`, err);
+        }
+        return null;
+      } finally {
+        BkkLib._rtInflight.delete(sig);
+      }
+    })();
+    BkkLib._rtInflight.set(sig, run);
+    return run;
+  },
+  /* FUTÁR's own prediction or vehicle, or an ELVIRA delay: the row's live
+     data, which the feed does not replace. A delay the feed gave on an
+     earlier poll (rtDelay) is its own to update. */
+  _rtMayDelay(row) {
+    if (row.plannerLive) return false;
+    if (row.rtDelay) return true;
+    if (Number(row.delay || 0) !== 0) return false;
+    if (row.motisLive) return false;
+    return !(BkkLib.rowSource(row) === "futar" && BkkLib.mapGpsLatLon(row.lat, row.lon));
+  },
+  _rtMayPosition(row) {
+    return !!(row.rtPos || row.gpsCarried || !BkkLib.mapGpsLatLon(row.lat, row.lon));
+  },
+  /* A trip the feed cancelled, or that passes the card's boarding or
+     destination stop by: kept like a known delay, so the next poll's
+     timetable rows are struck through from their first paint, not only
+     once the feed has answered again. A cancellation is the trip's, kept by
+     trip id; a skipped stop is the card's boarding and destination stops',
+     kept by trip id and those stops (another card's destination on the
+     same departure is another answer). A row without stops of its own (a
+     train, asked by number) takes the card's, from ctx (stopId,
+     destStopId), as rtRequest does. */
+  _rtFlags: /* @__PURE__ */ new Map(),
+  _rtFlagKeys(row, ctx) {
+    const trip = String(row && row.tripId || "");
+    if (!trip) return null;
+    const rt = row.rt;
+    const stops = rt && Array.isArray(rt.stops) ? rt.stops : null;
+    const at = (i) => stops && Number.isInteger(i) && i >= 0 && i < stops.length ? String(stops[i]) : "";
+    const from = at(rt && rt.from);
+    let skip = null;
+    if (from) {
+      skip = "s|" + trip + "|" + from + ">" + at(rt.to);
+    } else if (ctx && ctx.stopId) {
+      skip = "s|" + trip + "|card:" + String(ctx.stopId) + ">" + String(ctx.destStopId || "");
+    }
+    return { cancel: "c|" + trip, skip };
+  },
+  _rtFlagGet(key, now) {
+    const hit = key ? BkkLib._rtFlags.get(key) : null;
+    if (!hit) return false;
+    if (now - hit > RT_KNOWN_MS) {
+      BkkLib._rtFlags.delete(key);
+      return false;
+    }
+    return true;
+  },
+  _rtFlagSet(key, on, nowMs) {
+    if (!key) return;
+    if (!on) {
+      BkkLib._rtFlags.delete(key);
+      return;
+    }
+    BkkLib._rtFlags.delete(key);
+    BkkLib._rtFlags.set(key, nowMs);
+    while (BkkLib._rtFlags.size > 500) BkkLib._rtFlags.delete(BkkLib._rtFlags.keys().next().value);
+  },
+  /* What the feed said lately about this row's trip, or null. */
+  rtKnownFlags(row, nowMs, ctx) {
+    const keys = BkkLib._rtFlagKeys(row, ctx);
+    if (!keys) return null;
+    const now = nowMs == null ? Date.now() : nowMs;
+    const canceled = BkkLib._rtFlagGet(keys.cancel, now);
+    const skipped = !canceled && BkkLib._rtFlagGet(keys.skip, now);
+    return canceled || skipped ? { canceled, skipped } : null;
+  },
+  /* Copy one answer onto its row. True when something changed. */
+  /* A row's alerts from the realtime feeds (src 'rt') replaced by this
+     answer's, none too: a withdrawn or reworded one does not stay. The
+     other sources' are kept, and the row's own realtime ones too after a
+     partial answer (row.rtPartial: a failed feed's alerts are missing
+     from it, not withdrawn). True when they changed. */
+  _rtSetAlerts(row, list, now) {
+    const before = Array.isArray(row.alerts) ? row.alerts : [];
+    const kept = before.filter((a) => a && a.src !== "rt");
+    const fresh = BkkLib.rtAlerts(list, now);
+    const next = row.rtPartial ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === "rt" && BkkLib.alertActive(a, now))) : BkkLib.mergeAlerts(kept, fresh);
+    if (!next.length && !before.length) return false;
+    if (JSON.stringify(next) === JSON.stringify(before)) return false;
+    row.alerts = next;
+    return true;
+  },
+  applyRealtimeRow(row, hit, nowSec, ctx) {
+    if (!row || !hit || typeof hit !== "object") return false;
+    let changed = false;
+    const now = nowSec == null ? Math.floor(Date.now() / 1e3) : nowSec;
+    const sched = Number(row.sched || row.dep || 0);
+    const at = Number(hit.time);
+    const otherRun = hit.time != null && at > 0 && !hit.approx && sched > 0 && Math.abs(at - sched) > RT_LATE_MAX_S;
+    if (hit.alerts_only === true || otherRun) {
+      return BkkLib._rtSetAlerts(row, hit.alerts, now);
+    }
+    const canceled = hit.canceled === true;
+    const skipped = !canceled && hit.skipped === true;
+    if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
+    row.rtCanceled = canceled;
+    row.rtSkipped = skipped;
+    if (BkkLib._rtSetAlerts(row, hit.alerts, now)) changed = true;
+    const keys = BkkLib._rtFlagKeys(row, ctx);
+    if (keys) {
+      BkkLib._rtFlagSet(keys.cancel, canceled, now * 1e3);
+      if (!canceled) BkkLib._rtFlagSet(keys.skip, skipped, now * 1e3);
+    }
+    const delay = Number(hit.delay);
+    const hasDelay = hit.delay != null && Number.isFinite(delay);
+    const hasTime = hit.time != null && Number.isFinite(at) && at > 0 && !hit.approx && sched > 0 && at - sched >= RT_EARLY_MAX_S && at - sched <= RT_LATE_MAX_S;
+    if ((hasDelay || hasTime) && BkkLib._rtMayDelay(row)) {
+      if (sched > 0) {
+        row.dep = hasTime ? at : sched + delay;
+        row.delay = row.dep - sched;
+      }
+      row.rtDelay = true;
+      BkkLib._rtRemember(row.tripId, row.delay, now * 1e3);
+      const destDelay = Number(hit.dest_delay);
+      if (row.travel != null && hit.dest_delay != null && Number.isFinite(destDelay) && !hit.approx) {
+        if (row.travelSched == null) row.travelSched = Number(row.travel);
+        const boardDelay = sched > 0 ? row.delay : delay;
+        const travel = Math.round(row.travelSched + (destDelay - boardDelay) / 60);
+        if (travel > 0) row.travel = travel;
+      }
+      changed = true;
+    }
+    const v = hit.vehicle;
+    const gps = v && BkkLib.mapGpsLatLon(v.lat, v.lon);
+    if (gps && BkkLib._rtMayPosition(row)) {
+      row.lat = gps[0];
+      row.lon = gps[1];
+      const ts = Number(v.timestamp);
+      row.gpsAt = Number.isFinite(ts) && ts > 0 ? Math.min(ts, now) : now;
+      delete row.gpsCarried;
+      if (v.bearing != null && Number.isFinite(Number(v.bearing))) row.heading = Number(v.bearing);
+      if (v.speed != null && Number.isFinite(Number(v.speed))) row.speed = Number(v.speed);
+      row.rtPos = true;
+      changed = true;
+    }
+    return changed;
+  },
+  /* Look up the rows' trips and copy delays and positions onto them.
+     Resolves to true when a row changed (the caller repaints). */
+  async attachRealtime(hass, rows, ctx) {
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length || !BkkLib.hasRealtime(hass)) return false;
+    const byFeed = /* @__PURE__ */ new Map();
+    list.forEach((row) => {
+      const ask = BkkLib.rtRequest(row, ctx || {});
+      if (!ask || BkkLib._rtNoFeed.has(ask.feed)) return;
+      let group = byFeed.get(ask.feed);
+      if (!group) byFeed.set(ask.feed, group = { trips: [], rows: /* @__PURE__ */ new Map() });
+      if (group.trips.length >= RT_MAX_TRIPS || group.rows.has(ask.req.key)) return;
+      group.trips.push(ask.req);
+      group.rows.set(ask.req.key, row);
+    });
+    if (!byFeed.size) return false;
+    let changed = false;
+    await Promise.all(Array.from(byFeed.entries()).map(async ([feed, group]) => {
+      const out = await BkkLib.realtimeFetch(hass, feed, group.trips);
+      if (!out) return;
+      const nowSec = Math.floor(Date.now() / 1e3);
+      const answered = !out.error && !out.noFeed;
+      group.rows.forEach((row, key) => {
+        if (answered) row.rtAnswered = true;
+        row.rtPartial = answered && out.partial === true;
+        const hit = out.trips[key];
+        if (answered && !hit) {
+          if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
+          return;
+        }
+        if (BkkLib.applyRealtimeRow(row, hit, nowSec, ctx)) changed = true;
+      });
+    }));
+    return changed;
+  }
+});
+
 // src/lib/journey.js
 var LIVE_BEHIND_S = 10 * 60;
 var LIVE_AHEAD_S = 3 * 3600;
 var LIVE_ALT_BACK_S = 30 * 60;
 var LIVE_ALT_AHEAD_S = 30 * 60;
 var LIVE_ALTS = 3;
+var LIVE_ROUNDS = 4;
+var liveAskable = (leg, nowSec, behindS) => {
+  const lv = leg && !leg.walk && leg.live;
+  if (!lv || !lv.rt || !(lv.sched > 0) || lv.sched > nowSec + LIVE_AHEAD_S) return false;
+  return Math.max(lv.schedArr, (leg.endMs || 0) / 1e3) >= nowSec - behindS;
+};
 var alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
 var liveAlertsAfter = (before, got) => got.partial === true ? BkkLib.mergeAlerts(got.alerts, (Array.isArray(before) ? before : []).filter((a) => a && BkkLib.alertActive(a, Math.floor(Date.now() / 1e3)))) : got.alerts;
 register({
@@ -3916,11 +4368,14 @@ register({
     }
     return null;
   },
+  /* The best journey leaving now, or null. As with planJourneys, nothing
+     found because every source that was asked failed rejects. */
   async planJourney(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
-    const motis = await BkkLib.transitousJourney(origin, dest, opts);
+    const asked = { failed: false, answered: false };
+    const motis = await BkkLib.transitousJourney(origin, dest, opts, asked);
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
     let futar = null;
     try {
@@ -3929,17 +4384,23 @@ register({
         numItineraries: String(Math.min(12, Math.max(5, Math.round(horizon / 40)))),
         searchWindow: String(horizon * 60)
       });
-      if (data) futar = BkkLib.journeyFromPlan(data);
+      if (data) {
+        futar = BkkLib.journeyFromPlan(data);
+        asked.answered = true;
+      }
     } catch (_e) {
       futar = null;
+      asked.failed = true;
     }
     if (futar && futar.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(futar, origin, dest);
     const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest);
+    if (!viaCity && !futar && asked.failed && !asked.answered) throw new Error("route search unavailable");
     return viaCity || futar;
   },
   /* One operator's ride and walk edges for a service day: the fastest
-     ride between any two stops of a trip (up to 28 stops in), with every
-     route that serves the pair, and walks between same-named stops. Built
+     ride between any two stops of a trip (up to 150 minutes), with every
+     route that serves the pair, and walks between same-named stops no
+     further apart than one stop's poles (stopsTooFar). Built
      once per day, not per question. Yesterday's rides after midnight are
      night edges of their own (`nightAt`, up to `nightUntil` in yesterday's
      minutes): tonight's 24:xx trips, timed by nextCityRide like any. */
@@ -3964,14 +4425,15 @@ register({
     const addPairs = (edges, t2, fromMin) => {
       const ps = t2[2] || [];
       const ms = t2[3] || [];
-      const span = Math.min(ps.length, 28);
       const route = String(t2[1]);
-      for (let i = 0; i < span; i++) {
-        if (ms[i] < fromMin) continue;
-        for (let j = i + 1; j < span; j++) {
-          const mins = ms[j] - ms[i];
-          if (mins < 1 || mins > 150) continue;
-          const key = ps[i] + "|" + ps[j];
+      for (let i = 0; i < ps.length; i++) {
+        if (ms[i] < fromMin || !BkkLib.gtfsBoards(t2, i)) continue;
+        for (let j = i + 1; j < ps.length; j++) {
+          if (!BkkLib.gtfsAlights(t2, j)) continue;
+          const mins = BkkLib.gtfsArrMin(t2, j) - ms[i];
+          if (mins > 150) break;
+          if (mins < 1) continue;
+          const key = ps[i] * stops.length + ps[j];
           const prev = edges.get(key);
           if (!prev) {
             edges.set(key, { from: ps[i], to: ps[j], route, routes: [route], ride: mins });
@@ -3993,23 +4455,22 @@ register({
       const first = stops[ps[0]];
       if (!first || first.op !== op) continue;
       if (BkkLib.volanServiceOk(idx, t2[0], ymd, dow)) addPairs(ride, t2, -Infinity);
-      const last = ms[Math.min(ps.length, 28) - 1];
+      const last = ms[ps.length - 1];
       if (last > 24 * 60 && BkkLib.volanServiceOk(idx, t2[0], yday, ydow)) {
         addPairs(night, t2, 24 * 60);
         if (last > nightUntil) nightUntil = last;
       }
     }
-    const adjacency = (edges, flag) => {
+    const adjacency = (edges) => {
       const at = /* @__PURE__ */ new Map();
       edges.forEach((edge) => {
-        if (flag) edge.night = true;
         if (!at.has(edge.from)) at.set(edge.from, []);
         at.get(edge.from).push(edge);
       });
       return at;
     };
-    const rideAt = adjacency(ride, false);
-    const nightAt = adjacency(night, true);
+    const rideAt = adjacency(ride);
+    const nightAt = adjacency(night);
     const walkAt = /* @__PURE__ */ new Map();
     const byFold = /* @__PURE__ */ new Map();
     stops.forEach((st) => {
@@ -4021,7 +4482,7 @@ register({
       if (group.length < 2 || group.length > 8) return;
       group.forEach((from) => {
         group.forEach((to) => {
-          if (from === to) return;
+          if (from === to || BkkLib.stopsTooFar(stops[from], stops[to])) return;
           if (!walkAt.has(from)) walkAt.set(from, []);
           walkAt.get(from).push(to);
         });
@@ -4035,23 +4496,47 @@ register({
     return graph;
   },
   /* Local GTFS has no planner API. Ride the city feed to a station, walk
-     across, then take the next train. Same-name stops are a 3 minute walk;
-     the station bay to the platform is 6 minutes at 80 m/min. The paths
-     come cheapest first by ride time alone, at most `perHub` to each
-     station (and as many again over tonight's night rides), so the
-     nearest one's variants do not crowd out the others; the timetable
-     picks among them. */
+     across, then take a train. Same-name stops are a 3 minute walk; the
+     station bay to the platform is 6 minutes at 80 m/min. To each station
+     the `perHub` paths the timetable gets there first with (fewer rides,
+     then less ride time on a tie), and every direct ride: by ride time
+     alone a fast line that is not running now took every place from the
+     slower one that is. The answer comes cheapest first by ride time. */
   cityHubPaths(idx, originStop, perHub = 6, atMs) {
     if (!idx || !originStop) return [];
     const stops = idx.stops || [];
     const op = originStop.op;
-    const { rideAt, nightAt, nightUntil, walkAt } = BkkLib._cityHubGraph(idx, op, BkkLib.volanDay(0, atMs).ymd);
+    const graph = BkkLib._cityHubGraph(idx, op, BkkLib.volanDay(0, atMs).ymd);
+    const { rideAt, nightAt, nightUntil, walkAt } = graph;
     const night = nightUntil > BkkLib.volanDay(-1, atMs).mins;
-    const ridesFrom = (at) => night ? (rideAt.get(at) || []).concat(nightAt.get(at) || []) : rideAt.get(at) || [];
+    const ridesFrom = (at) => {
+      const day = rideAt.get(at) || [];
+      const late = night && nightAt.get(at) || [];
+      if (!late.length || !day.length) return day.length ? day : late;
+      const byTo = new Map(day.map((edge) => [edge.to, edge]));
+      late.forEach((edge) => {
+        const own = byTo.get(edge.to);
+        byTo.set(edge.to, own ? Object.assign({}, own.ride <= edge.ride ? own : edge, {
+          routes: Array.from(new Set(own.routes.concat(edge.routes)))
+        }) : edge);
+      });
+      return Array.from(byTo.values());
+    };
     const hub = (st) => BkkLib.isRailHubName(st && st.name);
+    const hubSeen = /* @__PURE__ */ new Map();
+    const isHub = (at) => {
+      if (!hubSeen.has(at)) hubSeen.set(at, hub(stops[at]));
+      return hubSeen.get(at);
+    };
+    const toHubs = /* @__PURE__ */ new Map();
+    const hubRidesFrom = (at) => {
+      if (!toHubs.has(at)) toHubs.set(at, ridesFrom(at).filter((edge) => isHub(edge.to)));
+      return toHubs.get(at);
+    };
+    const arrivals = (from, ready, edges) => BkkLib._cityArrivals(idx, graph, from, ready, edges, atMs);
     const starts = [];
     stops.forEach((st) => {
-      if (st && st.op === op && st.fold === originStop.fold) starts.push(st.i);
+      if (st && st.op === op && st.fold === originStop.fold && !BkkLib.stopsTooFar(originStop, st)) starts.push(st.i);
     });
     if (!starts.length) starts.push(originStop.i);
     const board = (at) => {
@@ -4062,10 +4547,7 @@ register({
       return ids;
     };
     const hubs = [];
-    const consider = (state2) => {
-      const here = stops[state2.at];
-      if (hub(here) && state2.cost > 0) hubs.push(state2);
-    };
+    const leave = Math.floor((atMs || Date.now()) / 1e3);
     starts.forEach((startAt) => {
       board(startAt).filter((bay) => bay === startAt || starts.indexOf(bay) < 0).forEach((bay) => {
         const walked = bay === startAt ? 0 : 3;
@@ -4084,13 +4566,15 @@ register({
             to: stops[bay] && stops[bay].name
           } : null
         };
-        ridesFrom(bay).forEach((edge) => {
+        const firstRides = ridesFrom(bay);
+        const firstArr = arrivals(bay, leave + walked * 60, firstRides);
+        firstRides.forEach((edge) => {
           const first = {
             at: edge.to,
             rides: 1,
             cost: base.cost + edge.ride,
             prev: base.prev || base,
-            night: !!edge.night,
+            arr: firstArr.has(edge.to) ? firstArr.get(edge.to) : Infinity,
             walk: false,
             route: edge.route,
             routes: edge.routes,
@@ -4100,10 +4584,13 @@ register({
             from: stops[bay] && stops[bay].name,
             to: stops[edge.to] && stops[edge.to].name
           };
-          consider(first);
+          if (isHub(first.at)) hubs.push(first);
           board(edge.to).forEach((mid) => {
             const midWalk = mid === edge.to ? 0 : 3;
-            ridesFrom(mid).forEach((edge2) => {
+            const lastRides = hubRidesFrom(mid);
+            if (!lastRides.length) return;
+            const lastArr = arrivals(mid, first.arr + midWalk * 60, lastRides);
+            lastRides.forEach((edge2) => {
               if (edge2.to === edge.to) return;
               const secondPrev = {
                 at: mid,
@@ -4122,7 +4609,7 @@ register({
                 rides: 2,
                 cost: first.cost + midWalk + edge2.ride,
                 prev: midWalk ? secondPrev : first,
-                night: first.night && !!edge2.night,
+                arr: lastArr.has(edge2.to) ? lastArr.get(edge2.to) : Infinity,
                 walk: false,
                 route: edge2.route,
                 routes: edge2.routes,
@@ -4132,22 +4619,21 @@ register({
                 from: stops[mid] && stops[mid].name,
                 to: stops[edge2.to] && stops[edge2.to].name
               };
-              consider(second);
+              hubs.push(second);
             });
           });
         });
       });
     });
+    const sooner = (a, b) => (a.arr === b.arr ? 0 : a.arr - b.arr) || a.rides - b.rides || a.cost - b.cost;
     const perStation = /* @__PURE__ */ new Map();
-    const budget = (state2) => {
+    const kept = hubs.sort(sooner).filter((state2) => {
       const st = stops[state2.at];
-      const key = (st && (st.fold || st.name) || String(state2.at)) + (state2.night ? "|night" : "");
+      const key = st && (st.fold || st.name) || String(state2.at);
       const n = perStation.get(key) || 0;
       perStation.set(key, n + 1);
-      return n < perHub;
-    };
-    hubs.sort((a, b) => a.cost - b.cost);
-    const kept = hubs.filter((state2) => !state2.night && budget(state2)).concat(hubs.filter((state2) => state2.night).sort((a, b) => a.rides - b.rides).filter(budget)).sort((a, b) => a.cost - b.cost);
+      return n < perHub || state2.rides === 1;
+    }).sort((a, b) => a.cost - b.cost);
     return kept.map((state2) => {
       const edges = [];
       for (let step = state2; step && step.prev; step = step.prev) {
@@ -4324,45 +4810,17 @@ register({
     }
     if (!first) return null;
     if (liveOn && timedAll.length) {
-      const order = timedAll.slice().sort((a, b) => a.ready - b.ready);
-      const alts = /* @__PURE__ */ new Map();
-      const altLegs = [];
-      order.forEach((timed) => {
-        timed.legs.forEach((leg, i) => {
-          if (leg.walk || !leg.live) return;
-          const edge = timed.path.edges[i];
-          const dep = Math.round(leg.startMs / 1e3);
-          const near = BkkLib.cityRidesBetween(
-            idx,
-            edge.fromI,
-            edge.toI,
-            edge.routes,
-            dep - LIVE_ALT_BACK_S,
-            dep + LIVE_ALT_AHEAD_S,
-            atMs
-          ).filter((r) => !(r.trip === leg.live.trip && r.dep === dep)).sort((a, b) => Math.abs(a.dep - dep) - Math.abs(b.dep - dep)).slice(0, LIVE_ALTS).map((r) => rideLeg(edge, r));
-          alts.set(leg, near);
-          near.forEach((alt) => altLegs.push(alt));
-        });
+      const chosen = await BkkLib.liveCityPaths(hass, idx, timedAll, {
+        startSec,
+        atMs,
+        rideLeg,
+        beats,
+        stations: destIsHub ? 1 : 3
       });
-      const live = await BkkLib.liveCityLegs(
-        hass,
-        [].concat(...order.map((timed) => timed.legs), altLegs)
-      );
-      if (live.size) {
-        const kept = /* @__PURE__ */ new Map();
-        let liveFirst = null;
-        timedAll.forEach((timed) => {
-          const next = BkkLib.withLiveCityLegs(timed, live, startSec, alts);
-          if (!next) return;
-          if (beats(next, kept.get(timed.key))) kept.set(timed.key, next);
-          if (beats(next, liveFirst)) liveFirst = next;
-        });
-        if (liveFirst) {
-          bestAt.clear();
-          kept.forEach((timed, key) => bestAt.set(key, timed));
-          first = liveFirst;
-        }
+      if (chosen) {
+        bestAt.clear();
+        chosen.forEach((timed) => bestAt.set(timed.key, timed));
+        first = chosen[0];
       }
     }
     let best = first;
@@ -4393,7 +4851,9 @@ register({
       best = null;
       let railBest = null;
       rails.forEach((rail, n) => {
-        if (rail && (!railBest || rail.ready < railBest.ready)) {
+        if (!rail) return;
+        const later = railBest && (!!hubs[n].unasked - !!best.unasked || rail.ready - railBest.ready);
+        if (!railBest || later < 0) {
           railBest = rail;
           best = hubs[n];
         }
@@ -4482,21 +4942,193 @@ register({
       schedArr: timed.arr
     };
   },
+  /* cityRailJourney's timed paths (timeCityPath's) again on the live times,
+     each station's best (`beats`), the earliest station first; null when
+     the feeds say nothing about any ride.
+     A ride is taken on whichever trip of its lines gets there first among
+     those leaving once the path is at the stop: by the live times of the
+     trips asked (one cancelled or passing the stop by is none), by the
+     timetable for the rest. Asked are the paths' own trips, the earliest
+     paths' first, then those near them (from LIVE_ALT_BACK_S before the
+     path is at the stop to LIVE_ALT_AHEAD_S after its trip leaves,
+     LIVE_ALTS before and after it): one call of at most
+     RT_MAX_TRIPS trips, the most a feed answers. A best path (of the
+     first `stations`) that now takes a trip not asked yet has it asked
+     and the paths are chosen again, LIVE_ROUNDS times at most. A best
+     path that takes one even then gives way to the station's best of trips
+     the feeds were asked about, if there is one; else it stays, `unasked`,
+     after the other stations'. A ride a feed said lately is gone
+     (rtKnownFlags) counts as gone until it is asked again.
+     When no path can be ridden at all, the timetable's stay, with the
+     delays known and the ride that is gone or missed marked. */
+  async liveCityPaths(hass, idx, timedAll, opts) {
+    const { startSec, atMs, rideLeg, beats, stations } = opts;
+    const nowSec = Math.floor(Date.now() / 1e3);
+    const keyOf = (leg) => leg.live && leg.live.tripId + ">" + leg.live.alight;
+    const live = /* @__PURE__ */ new Map();
+    const asked = /* @__PURE__ */ new Set();
+    const ofTrip = /* @__PURE__ */ new Map();
+    const tripHit = (trip, ymd) => (ofTrip.get(trip) || {})[ymd];
+    const ask = async (legs) => {
+      const batch = [];
+      legs.forEach((leg) => {
+        if (batch.length >= RT_MAX_TRIPS || asked.has(keyOf(leg)) || !liveAskable(leg, nowSec, LIVE_ALT_BACK_S)) return;
+        asked.add(keyOf(leg));
+        batch.push(leg);
+      });
+      if (!batch.length) return false;
+      const got = await BkkLib.liveCityLegs(hass, batch, null, LIVE_ALT_BACK_S);
+      got.forEach((hit, leg) => {
+        live.set(keyOf(leg), hit);
+        if (!hit.canceled && hit.delay == null) return;
+        ofTrip.set(leg.live.trip, Object.assign({}, ofTrip.get(leg.live.trip), { [leg.live.rt.date]: hit }));
+      });
+      return true;
+    };
+    const lines = /* @__PURE__ */ new Map();
+    const lineOf = (edge) => {
+      const key = edge.fromI + "|" + edge.toI + "|" + edge.routes.join(",");
+      if (!lines.has(key)) lines.set(key, { edge, rides: [], rest: /* @__PURE__ */ new Map() });
+      return lines.get(key);
+    };
+    const add = (line, ride, made) => {
+      const known = line.rides.find((r) => r.trip === ride.trip && r.dep === ride.dep);
+      if (known) return known.leg;
+      const leg = made || rideLeg(line.edge, ride);
+      line.rides.push({ trip: ride.trip, dep: ride.dep, leg });
+      line.rest.clear();
+      return leg;
+    };
+    const addNear = (line, ready, dep) => {
+      const { fromI, toI, routes } = line.edge;
+      const near2 = BkkLib.cityRidesBetween(
+        idx,
+        fromI,
+        toI,
+        routes,
+        Math.min(ready, dep) - LIVE_ALT_BACK_S,
+        dep + LIVE_ALT_AHEAD_S,
+        atMs
+      ).sort((a, b) => a.dep - b.dep);
+      return near2.filter((r) => r.dep <= dep).slice(-LIVE_ALTS - 1).concat(near2.filter((r) => r.dep > dep).slice(0, LIVE_ALTS)).map((ride) => add(line, ride));
+    };
+    const saidGone = (leg) => {
+      const flags = leg.live && BkkLib.rtKnownFlags({ tripId: keyOf(leg), rt: leg.live.rt });
+      return flags ? { gone: true, canceled: flags.canceled } : null;
+    };
+    const timesOf = (leg) => {
+      const hit = live.get(keyOf(leg));
+      if (hit) {
+        if (hit.gone) return null;
+        return hit.timeless ? Object.assign({}, hit, { startMs: leg.startMs, endMs: leg.endMs }) : hit;
+      }
+      const known = leg.live && tripHit(leg.live.trip, leg.live.rt && leg.live.rt.date);
+      if (!known) return saidGone(leg) ? null : { startMs: leg.startMs, endMs: leg.endMs };
+      if (known.gone) return null;
+      const { delay } = known;
+      return { startMs: leg.startMs + delay * 1e3, endMs: leg.endMs + delay * 1e3, delay, arrDelay: delay };
+    };
+    const nextUnknown = (line, ready) => {
+      const { fromI, toI, routes } = line.edge;
+      const seen = (trip, dep) => line.rides.some((r) => r.trip === trip && r.dep === dep);
+      for (; ; ) {
+        const ride = BkkLib.nextCityRide(idx, fromI, toI, routes, ready, atMs, seen);
+        if (!ride) return null;
+        const leg = rideLeg(line.edge, ride);
+        if (!tripHit(ride.trip, ride.ymd) && !saidGone(leg)) {
+          return { line, ride, leg, at: { startMs: ride.dep * 1e3, endMs: ride.arr * 1e3 } };
+        }
+        add(line, ride, leg);
+      }
+    };
+    const toAsk = ({ leg }) => !asked.has(keyOf(leg)) && liveAskable(leg, nowSec, LIVE_ALT_BACK_S);
+    const isAsked = (leg) => asked.has(keyOf(leg)) || !!(leg.live && tripHit(leg.live.trip, leg.live.rt && leg.live.rt.date));
+    const pick = (edge, ready, askedOnly) => {
+      const line = lineOf(edge);
+      if (!askedOnly && !line.rest.has(ready)) line.rest.set(ready, nextUnknown(line, ready));
+      let best = null;
+      line.rides.forEach(({ leg }) => {
+        const at = timesOf(leg);
+        if (!at || askedOnly && !isAsked(leg)) return;
+        if (Math.round(at.startMs / 1e3) < ready - 30) return;
+        if (!best || at.endMs < best.at.endMs || at.endMs === best.at.endMs && at.startMs > best.at.startMs) best = { line, leg, at };
+      });
+      const rest = askedOnly ? null : line.rest.get(ready);
+      return rest && (!best || rest.at.endMs < best.at.endMs) ? rest : best;
+    };
+    const own = [];
+    const near = [];
+    timedAll.slice().sort((a, b) => a.ready - b.ready).forEach((timed) => {
+      let ready = startSec;
+      timed.legs.forEach((leg, i) => {
+        const at = ready;
+        ready = Math.round(leg.endMs / 1e3);
+        if (leg.walk || !leg.live) return;
+        const line = lineOf(timed.path.edges[i]);
+        own.push(add(line, { trip: leg.live.trip, dep: leg.live.sched }, leg));
+        near.push(...addNear(line, at, leg.live.sched));
+      });
+    });
+    await ask(own.concat(near));
+    if (!live.size) return null;
+    const order = (a, b) => beats(a, b) ? -1 : beats(b, a) ? 1 : 0;
+    const choose = (pickRide) => {
+      const kept = /* @__PURE__ */ new Map();
+      timedAll.forEach((timed) => {
+        const next = BkkLib.withLiveCityLegs(timed, startSec, pickRide);
+        if (next && beats(next, kept.get(timed.key))) kept.set(timed.key, next);
+      });
+      return kept;
+    };
+    for (let round = 0; ; round++) {
+      lines.forEach((line) => line.rest.clear());
+      const best = Array.from(choose(pick).values()).sort(order);
+      if (!best.length) break;
+      const taken = best.slice(0, stations).flatMap((timed) => timed.picks.filter(toAsk));
+      if (!taken.length) return best;
+      if (round === LIVE_ROUNDS) {
+        const sure = choose((edge, ready) => pick(edge, ready, true));
+        return best.map((timed) => {
+          if (!timed.picks.some((p) => toAsk(p) && !isAsked(p.leg))) return timed;
+          return sure.get(timed.key) || Object.assign(timed, { unasked: true });
+        }).sort((a, b) => !!a.unasked - !!b.unasked || order(a, b));
+      }
+      const theirs = [];
+      const around = [];
+      taken.forEach(({ line, ride, leg, ready }) => {
+        theirs.push(ride ? add(line, ride, leg) : leg);
+        around.push(...addNear(line, ready, leg.live.sched));
+      });
+      await ask(theirs.concat(around));
+    }
+    const marked = /* @__PURE__ */ new Map();
+    timedAll.forEach((timed) => {
+      const hits = new Map(timed.legs.map((leg) => [leg, live.get(keyOf(leg)) || saidGone(leg)]).filter(([, hit]) => hit));
+      const next = BkkLib.retimeLiveJourney(timed, hits);
+      if (next) {
+        timed.legs.forEach((leg, i) => Object.assign(leg, next.legs[i]));
+        timed.ready = Math.round(next.journey.endMs / 1e3);
+      }
+      if (beats(timed, marked.get(timed.key))) marked.set(timed.key, timed);
+    });
+    return Array.from(marked.values()).sort((a, b) => a.ready - b.ready);
+  },
   /* The live times of the city rides among `legs`, by leg: {startMs,
      endMs, delay, arrDelay} (s for the delays), or {gone} for a ride
-     cancelled or passing its stop by, for the rides a feed answered. Only rides from ten minutes ago to three hours ahead are
-     asked: a feed has nothing further out, and a chosen time days ahead
-     costs no request. One call per feed, as a departure board's poll. */
-  async liveCityLegs(hass, legs, nowMs) {
+     cancelled (`canceled`) or passing its stop by, for the rides a feed
+     answered. Only rides that arrived, as far as known, at most `behindS`
+     ago (ten minutes) to three hours ahead are asked: a feed has nothing
+     further out, and a chosen time days ahead costs no request. One call
+     per feed, as a departure board's poll. */
+  async liveCityLegs(hass, legs, nowMs, behindS = LIVE_BEHIND_S) {
     const out = /* @__PURE__ */ new Map();
     if (!hass || !BkkLib.hasRealtime(hass)) return out;
     const now = Math.floor((nowMs == null ? Date.now() : nowMs) / 1e3);
     const rows = [];
     const seen = /* @__PURE__ */ new Map();
     (legs || []).forEach((leg) => {
-      const lv = leg && !leg.walk && leg.live;
-      if (!lv || !lv.rt || !(lv.sched > 0)) return;
-      if (lv.sched > now + LIVE_AHEAD_S || lv.schedArr < now - LIVE_BEHIND_S) return;
+      if (!liveAskable(leg, now, behindS)) return;
+      const lv = leg.live;
       const rowKey = lv.tripId + ">" + lv.alight;
       let row = seen.get(rowKey);
       if (!row) {
@@ -4525,7 +5157,7 @@ register({
     }
     rows.forEach((row) => {
       if (row.rtCanceled || row.rtSkipped) {
-        const gone = { gone: true };
+        const gone = { gone: true, canceled: !!row.rtCanceled };
         row.legs.forEach((leg) => out.set(leg, gone));
         return;
       }
@@ -4562,8 +5194,9 @@ register({
      an answer this time keeps the times it has, and the train keeps
      ELVIRA's. A journey whose ride the feed cancelled or that passes its
      stop by, or whose live times now miss one of its own changes, is
-     left as it was and listed in `broken`: it needs planning again (the
-     ride it should take is another). Answers {changed, broken}. */
+     listed in `broken` too: it needs planning again (the ride it should
+     take is another), and until then that ride is marked. Answers
+     {changed, broken}. */
   async refreshLiveJourneys(hass, journeys, nowMs) {
     const res = { changed: [], broken: [] };
     const list = (journeys || []).filter((j) => j && Array.isArray(j.legs) && j.legs.some((leg) => leg && !leg.walk && leg.live));
@@ -4578,8 +5211,8 @@ register({
     if (!live.size) return res;
     list.forEach((journey) => {
       const next = BkkLib.retimeLiveJourney(journey, live);
-      if (next === "broken") res.broken.push(journey);
-      else if (next) {
+      if (next && next.broken) res.broken.push(journey);
+      if (next && next.moved) {
         Object.assign(journey, next.journey);
         journey.legs.forEach((leg, i) => Object.assign(leg, next.legs[i]));
         res.changed.push(journey);
@@ -4588,18 +5221,25 @@ register({
     return res;
   },
   /* One journey's new times from `live` (liveCityLegs' answer, by leg):
-     null when nothing changes, 'broken' when a ride is gone or a change
-     missed, else {journey, legs}: the fields to set on it and on each
-     leg. The walks before the first ride end as it leaves, as
+     null when nothing changes, else {journey, legs, moved, broken}: the
+     fields to set on it and on each leg. Broken: a ride is gone or a
+     change missed, the leg marked `canceled`, `skipped` (it passes the
+     stop by) or `missed` (it leaves before the path gets there), its times
+     as they were known; a mark goes when a later answer has the ride run
+     after all. The walks before the first ride end as it leaves, as
      cityRailJourney lays them out. */
   retimeLiveJourney(journey, live) {
     const legs = journey.legs;
     const first = legs.findIndex((leg) => !leg.walk);
     if (first < 0) return null;
     const out = legs.map(() => ({}));
-    let gone = false;
+    let broken = false;
     let moved = false;
     let ready = 0;
+    const mark = (at, leg, key, on) => {
+      if (on || leg[key]) at[key] = !!on;
+      if (on) broken = true;
+    };
     for (let i = first; i < legs.length; i++) {
       const leg = legs[i];
       const at = out[i];
@@ -4610,15 +5250,14 @@ register({
         continue;
       }
       const got = leg.live ? live.get(leg) : null;
-      if (got && got.gone) {
-        gone = true;
-        break;
-      }
+      const told = !!got && !(got.timeless && got.partial);
+      mark(at, leg, "canceled", told ? got.gone && got.canceled : leg.canceled);
+      mark(at, leg, "skipped", told ? got.gone && !got.canceled : leg.skipped);
       const liveNext = got && Array.isArray(got.alerts) ? liveAlertsAfter(leg.liveAlerts, got) : null;
       if (liveNext && alertSig(liveNext) !== alertSig(leg.liveAlerts)) {
         at.liveAlerts = liveNext;
       }
-      const hit = got && !got.timeless ? got : null;
+      const hit = got && !got.timeless && !got.gone ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
       at.endMs = hit ? hit.endMs : leg.endMs;
       if (hit) {
@@ -4630,16 +5269,12 @@ register({
       if (i === first) {
         at.waitMin = 0;
       } else {
-        if (dep < ready - 30) {
-          gone = true;
-          break;
-        }
+        mark(at, leg, "missed", dep < ready - 30);
         const waitMin = Math.round((dep - ready) / 60);
         at.waitMin = waitMin >= 1 ? waitMin : 0;
       }
       ready = Math.round(at.endMs / 1e3);
     }
-    if (gone) return "broken";
     let back = out[first].startMs;
     for (let i = first - 1; i >= 0; i--) {
       out[i].endMs = back;
@@ -4651,10 +5286,12 @@ register({
         if (k === "liveAlerts" || leg[k] !== out[i][k]) moved = true;
       });
     });
-    if (!moved) return null;
+    if (!moved && !broken) return null;
     const startMs = out[0].startMs;
     const endMs = ready * 1e3;
     return {
+      moved,
+      broken,
       legs: out,
       journey: {
         startMs,
@@ -4664,22 +5301,14 @@ register({
       }
     };
   },
-  /* A timed city path (cityRailJourney's timeCityPath) again with the live
-     times: new legs, the walks and waits between them timed anew. Each
-     ride is taken on whichever of its trip and its alternatives (`alts`,
-     by leg) arrives first live among those leaving once the path is at
-     the stop; a trip without live data keeps its timetable times, one
-     cancelled or passing the stop by is none. Null when no trip of a ride
-     can be caught. */
-  withLiveCityLegs(timed, live, startSec, alts) {
+  /* A timed city path (cityRailJourney's timeCityPath) again with each ride
+     on the trip `pick(edge, ready)` answers for it ({leg, at: its times}):
+     new legs, the walks and waits between them timed anew. Null when no
+     trip of a ride can be caught. */
+  withLiveCityLegs(timed, startSec, pick) {
     let ready = startSec;
     const legs = [];
-    const timesOf = (leg) => {
-      const hit = live.get(leg);
-      if (hit && hit.gone) return null;
-      if (hit && hit.timeless) return { startMs: leg.startMs, endMs: leg.endMs, alerts: hit.alerts, partial: hit.partial };
-      return hit || { startMs: leg.startMs, endMs: leg.endMs };
-    };
+    const picks = [];
     for (let i = 0; i < timed.legs.length; i++) {
       const own = timed.legs[i];
       if (own.walk) {
@@ -4690,101 +5319,161 @@ register({
         legs.push(leg2);
         continue;
       }
-      let pick = null;
-      let pickAt = null;
-      [own].concat(alts && alts.get(own) || []).forEach((cand) => {
-        const at = timesOf(cand);
-        if (!at || Math.round(at.startMs / 1e3) < ready - 30) return;
-        if (!pickAt || at.endMs < pickAt.endMs || at.endMs === pickAt.endMs && at.startMs > pickAt.startMs) {
-          pick = cand;
-          pickAt = at;
-        }
-      });
-      if (!pick) return null;
-      const leg = Object.assign({}, pick);
-      leg.startMs = pickAt.startMs;
-      leg.endMs = pickAt.endMs;
-      leg.minutes = Math.max(1, Math.round((pickAt.endMs - pickAt.startMs) / 6e4));
-      if (pickAt.delay != null) {
-        leg.delay = pickAt.delay;
-        leg.arrDelay = pickAt.arrDelay;
+      const picked = pick(timed.path.edges[i], ready);
+      if (!picked) return null;
+      picks.push(Object.assign({ ready }, picked));
+      const at = picked.at;
+      const leg = Object.assign({}, picked.leg);
+      leg.startMs = at.startMs;
+      leg.endMs = at.endMs;
+      leg.minutes = Math.max(1, Math.round((at.endMs - at.startMs) / 6e4));
+      if (at.delay != null) {
+        leg.delay = at.delay;
+        leg.arrDelay = at.arrDelay;
       }
-      if (Array.isArray(pickAt.alerts)) leg.liveAlerts = liveAlertsAfter(pick.liveAlerts, pickAt);
+      if (Array.isArray(at.alerts)) leg.liveAlerts = liveAlertsAfter(picked.leg.liveAlerts, at);
       const dep = Math.round(leg.startMs / 1e3);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
       ready = Math.round(leg.endMs / 1e3);
       legs.push(leg);
     }
-    return { path: timed.path, key: timed.key, legs, ready };
+    return { path: timed.path, key: timed.key, legs, ready, picks };
   },
-  /* The ride that gets there first on any of `routes` (one route or a
-     list): a slow line leaving now beats a fast one leaving at dawn. */
-  /* An index's trips by route, so a ride is looked up among its own
-     line's trips, not the whole feed's, for every path and day. */
-  _cityTripsByRoute: /* @__PURE__ */ new WeakMap(),
-  cityTripsOf(idx, routes) {
-    let byRoute = BkkLib._cityTripsByRoute.get(idx);
-    if (!byRoute) {
-      byRoute = /* @__PURE__ */ new Map();
-      (idx.t || []).forEach((t2) => {
-        const key = String(t2[1]);
-        if (!byRoute.has(key)) byRoute.set(key, []);
-        byRoute.get(key).push(t2);
-      });
-      BkkLib._cityTripsByRoute.set(idx, byRoute);
+  /* The trips of an index by the stops they call at, one operator at a
+     time, so a ride is looked up among its boarding stop's trips, not the
+     whole feed's, for every path and day. */
+  _cityTripsByStop: /* @__PURE__ */ new WeakMap(),
+  cityTripsAt(idx, stopI) {
+    let byOp = BkkLib._cityTripsByStop.get(idx);
+    if (!byOp) {
+      byOp = /* @__PURE__ */ new Map();
+      BkkLib._cityTripsByStop.set(idx, byOp);
     }
-    const out = [];
-    new Set([].concat(routes).map(String)).forEach((route) => {
-      (byRoute.get(route) || []).forEach((t2) => out.push(t2));
-    });
+    const opOf = (i) => {
+      const st = (idx.stops || [])[i];
+      return st ? st.op : void 0;
+    };
+    const op = opOf(stopI);
+    let byStop = byOp.get(op);
+    if (!byStop) {
+      byStop = /* @__PURE__ */ new Map();
+      (idx.t || []).forEach((t2) => {
+        const ps = t2[2] || [];
+        if (opOf(ps[0]) !== op) return;
+        ps.forEach((p) => {
+          const at = byStop.get(p);
+          if (!at) byStop.set(p, [t2]);
+          else if (at[at.length - 1] !== t2) at.push(t2);
+        });
+      });
+      byOp.set(op, byStop);
+    }
+    return byStop.get(stopI) || [];
+  },
+  /* When the timetable is at the end of each of `edges` (rides from the
+     stop `from`, _cityHubGraph's), boarding from `ready` on: Map stop ->
+     epoch s, without the stops no ride reaches by tomorrow. The stop's
+     departures over the three service days are kept with the day's graph. */
+  _cityArrivals(idx, graph, from, ready, edges, atMs) {
+    const out = /* @__PURE__ */ new Map();
+    if (!Number.isFinite(ready) || !edges.length) return out;
+    if (!graph.calls) {
+      graph.calls = /* @__PURE__ */ new Map();
+      graph.days = [-1, 0, 1].map((off) => Object.assign(BkkLib.volanDay(off, atMs), { runs: /* @__PURE__ */ new Map() }));
+    }
+    let calls = graph.calls.get(from);
+    if (!calls) {
+      calls = [];
+      const trips = BkkLib.cityTripsAt(idx, from);
+      graph.days.forEach((day) => {
+        trips.forEach((t2) => {
+          if (!day.runs.has(t2[0])) day.runs.set(t2[0], BkkLib.volanServiceOk(idx, t2[0], day.ymd, day.dow));
+          if (!day.runs.get(t2[0])) return;
+          for (let o = t2[2].indexOf(from); o >= 0; o = t2[2].indexOf(from, o + 1)) {
+            if (BkkLib.gtfsBoards(t2, o)) calls.push({ dep: day.base + t2[3][o] * 60, t: t2, o, base: day.base });
+          }
+        });
+      });
+      calls.sort((a, b) => a.dep - b.dep);
+      graph.calls.set(from, calls);
+    }
+    const routesTo = new Map(edges.map((edge) => [edge.to, edge.routes]));
+    let last = Infinity;
+    let lo = 0;
+    for (let hi = calls.length; lo < hi; ) {
+      const mid = lo + hi >> 1;
+      if (calls[mid].dep < ready - 30) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let n = lo; n < calls.length && calls[n].dep < last; n++) {
+      const { t: t2, o, base } = calls[n];
+      const route = String(t2[1]);
+      let better = false;
+      for (let d = o + 1; d < t2[2].length; d++) {
+        const routes = routesTo.get(t2[2][d]);
+        if (!routes || routes.indexOf(route) < 0 || !BkkLib.gtfsAlights(t2, d)) continue;
+        const arr = base + BkkLib.gtfsArrMin(t2, d) * 60;
+        if (out.has(t2[2][d]) && out.get(t2[2][d]) <= arr) continue;
+        out.set(t2[2][d], arr);
+        better = true;
+      }
+      if (better && out.size === routesTo.size) last = Math.max(...out.values());
+    }
     return out;
   },
-  /* `atMs` is the moment whose service days are searched (a planned time;
-     now by default). A loop line passes a stop twice: every visit of
-     `fromI` is a boarding, with the first `toI` after it. */
   /* Every ride from `fromI` to `toI` on `routes` leaving between loSec
      and hiSec (the service days around `atMs`), as nextCityRide's. */
   cityRidesBetween(idx, fromI, toI, routes, loSec, hiSec, atMs) {
-    const trips = BkkLib.cityTripsOf(idx, routes);
+    const trips = BkkLib.cityTripsAt(idx, fromI);
+    const lines = new Set([].concat(routes).map(String));
     const out = [];
     for (let off = -1; off < 2; off++) {
       const day = BkkLib.volanDay(off, atMs);
       for (let n = 0; n < trips.length; n++) {
         const t2 = trips[n];
-        if (!BkkLib.volanServiceOk(idx, t2[0], day.ymd, day.dow)) continue;
+        if (!lines.has(String(t2[1])) || !BkkLib.volanServiceOk(idx, t2[0], day.ymd, day.dow)) continue;
         const ps = t2[2] || [];
         const ms = t2[3] || [];
         let d = -1;
         for (let o = ps.indexOf(fromI); o >= 0; o = ps.indexOf(fromI, o + 1)) {
-          if (d <= o) d = ps.indexOf(toI, o + 1);
+          if (d <= o) d = BkkLib.gtfsAlightAfter(t2, toI, o);
           if (d < 0) break;
           const dep = day.base + ms[o] * 60;
-          if (dep < loSec || dep > hiSec) continue;
-          out.push({ dep, arr: day.base + ms[d] * 60, trip: t2, o, d, ymd: day.ymd });
+          if (dep < loSec || dep > hiSec || !BkkLib.gtfsBoards(t2, o)) continue;
+          out.push({ dep, arr: day.base + BkkLib.gtfsArrMin(t2, d) * 60, trip: t2, o, d, ymd: day.ymd });
         }
       }
     }
     return out;
   },
-  nextCityRide(idx, fromI, toI, routes, readySec, atMs) {
-    const trips = BkkLib.cityTripsOf(idx, routes);
+  /* The ride that gets there first on any of `routes` (one route or a
+     list): a slow line leaving now beats a fast one leaving at dawn.
+     `skip(trip, dep)`, when given, leaves a ride out. `atMs` is the moment
+     whose service days are searched (a planned time; now by default). A loop
+     line passes a stop twice: every visit of `fromI` that takes on is a
+     boarding, with the first `toI` after it that sets down. */
+  nextCityRide(idx, fromI, toI, routes, readySec, atMs, skip) {
+    const trips = BkkLib.cityTripsAt(idx, fromI);
+    const lines = new Set([].concat(routes).map(String));
     let best = null;
     for (let off = -1; off < 2; off++) {
       const day = BkkLib.volanDay(off, atMs);
       for (let n = 0; n < trips.length; n++) {
         const t2 = trips[n];
-        if (!BkkLib.volanServiceOk(idx, t2[0], day.ymd, day.dow)) continue;
+        if (!lines.has(String(t2[1])) || !BkkLib.volanServiceOk(idx, t2[0], day.ymd, day.dow)) continue;
         const ps = t2[2] || [];
         const ms = t2[3] || [];
         let d = -1;
         for (let o = ps.indexOf(fromI); o >= 0; o = ps.indexOf(fromI, o + 1)) {
-          if (d <= o) d = ps.indexOf(toI, o + 1);
+          if (d <= o) d = BkkLib.gtfsAlightAfter(t2, toI, o);
           if (d < 0) break;
           const dep = day.base + ms[o] * 60;
-          if (dep < readySec - 30) continue;
-          const arr = day.base + ms[d] * 60;
-          if (!best || arr < best.arr || arr === best.arr && dep > best.dep) best = { dep, arr, trip: t2, o, d, ymd: day.ymd };
+          if (dep < readySec - 30 || !BkkLib.gtfsBoards(t2, o)) continue;
+          const arr = day.base + BkkLib.gtfsArrMin(t2, d) * 60;
+          if (best && (arr > best.arr || arr === best.arr && dep <= best.dep)) continue;
+          if (skip && skip(t2, dep)) continue;
+          best = { dep, arr, trip: t2, o, d, ymd: day.ymd };
         }
       }
     }
@@ -4869,7 +5558,8 @@ register({
           "",
           { apiKey, originName: station.name || "", at: walkEnd - 30 }
         ) : [];
-        const next = (rows || []).filter((row) => BkkLib.elviraReaches(row) && Number(row.dep) >= walkEnd - 30).sort((a, b) => a.dep - b.dep)[0];
+        const arrives = (row) => Number(row.travel) > 0 ? row.dep + Number(row.travel) * 60 : Number.MAX_SAFE_INTEGER;
+        const next = (rows || []).filter((row) => BkkLib.elviraReaches(row) && Number(row.dep) >= walkEnd - 30).sort((a, b) => arrives(a) - arrives(b) || (Number(a.travel) > 0 ? b.dep - a.dep : a.dep - b.dep))[0];
         if (next && next.dep) {
           const rideMin = Number(next.travel) > 0 ? Number(next.travel) : 0;
           const arr = rideMin ? next.dep + rideMin * 60 : next.dep;
@@ -6584,8 +7274,11 @@ register({
      "Kórház" is not "Kórház tér" nor "Megyei Kórház", and when both name a
      town it is the same one. With the destination's coordinates, a stop of
      that name in another town (11 towns have a "Kossuth tér") is too far.
-     opts: { town, lat, lon }, and the destination's place key and town
-     (`place`, `townOf`) when the caller has them worked out already. */
+     A destination picked as an index stop (`whole`: its whole folded name)
+     is the stops of that very name, or of that place at the same spot
+     (SAME_SPOT_M).
+     opts: { town, lat, lon, whole }, and the destination's place key and
+     town (`place`, `townOf`) when the caller has them worked out already. */
   volanDestHit(st, destKey, destFold, opts) {
     if (!st) return false;
     opts = opts || {};
@@ -6596,7 +7289,12 @@ register({
     }
     const want = BkkLib.mapGpsLatLon(opts.lat, opts.lon);
     const here = BkkLib.mapGpsLatLon(st.lat, st.lon);
-    if (want && here && BkkLib.haversineMeters(want, here) > DEST_NEAR_M) return false;
+    const off = want && here ? BkkLib.haversineMeters(want, here) : null;
+    if (off != null && off > DEST_NEAR_M) return false;
+    if (opts.whole) {
+      const its = BkkLib._stopPlace(st);
+      return its.whole === opts.whole || off != null && off <= SAME_SPOT_M && !!opts.place && its.place === opts.place;
+    }
     if (destKey && (st.key === destKey || st.fold === fk)) return true;
     const name = destKey || fk;
     const place = opts.place != null ? opts.place : BkkLib.placeNameKey({ name });
@@ -6605,13 +7303,14 @@ register({
     const town = opts.townOf != null ? opts.townOf : BkkLib._townOf(name);
     return !(town && mine.town && town !== mine.town);
   },
-  /* An index stop's place key and town, worked out once per stop. */
+  /* An index stop's place key, town and whole folded name, worked out once
+     per stop. */
   _stopPlaces: /* @__PURE__ */ new WeakMap(),
   _stopPlace(st) {
     let hit = BkkLib._stopPlaces.get(st);
     if (!hit) {
       const name = st.name || st.key || "";
-      hit = { place: BkkLib.placeNameKey({ name }), town: BkkLib._townOf(name) };
+      hit = { place: BkkLib.placeNameKey({ name }), town: BkkLib._townOf(name), whole: BkkLib.wholeFold(name) };
       BkkLib._stopPlaces.set(st, hit);
     }
     return hit;
@@ -6679,6 +7378,31 @@ register({
     const idx = await ix.city();
     return BkkLib.gtfsReachableDests(idx, stop, BkkLib.opIx(idx, city));
   },
+  /* What a trip's stops and minutes (elements 2 and 3) do not say of its
+     calls, from its optional element 7 (gtfs_compact.py _trip_calls):
+     [[position, minutes, ...] of the calls it reaches that long before
+     their minute, positions nobody boards at, positions nobody alights at].
+     An index built before it has none: every call takes on and sets down,
+     and arrives at its minute. The last call is never boarded. */
+  gtfsArrMin(t2, i) {
+    const at = (t2[3] || [])[i];
+    const waits = t2[7] && t2[7][0] || [];
+    for (let k = 0; k + 1 < waits.length; k += 2) if (waits[k] === i) return at - waits[k + 1];
+    return at;
+  },
+  gtfsBoards(t2, i) {
+    return i < (t2[2] || []).length - 1 && !(t2[7] && t2[7][1] && t2[7][1].indexOf(i) >= 0);
+  },
+  gtfsAlights(t2, i) {
+    return !(t2[7] && t2[7][2] && t2[7][2].indexOf(i) >= 0);
+  },
+  /* The first call at stop `p` after call `o` that sets down; -1 none. */
+  gtfsAlightAfter(t2, p, o) {
+    const ps = t2[2] || [];
+    let d = ps.indexOf(p, o + 1);
+    while (d >= 0 && !BkkLib.gtfsAlights(t2, d)) d = ps.indexOf(p, d + 1);
+    return d;
+  },
   gtfsReachableDests(idx, stop, opIx) {
     const origin = BkkLib.volanMatchStop(idx, stop, opIx == null ? null : opIx);
     if (!origin) return { dests: [], destRoutes: {} };
@@ -6691,9 +7415,10 @@ register({
       const t2 = trips[i];
       const route = t2[1];
       const ps = t2[2] || [];
-      const oidx = ps.findIndex((p) => wanted.has(p));
+      const oidx = ps.findIndex((p, o) => wanted.has(p) && BkkLib.gtfsBoards(t2, o));
       if (oidx < 0) continue;
       for (let j = oidx + 1; j < ps.length; j++) {
+        if (!BkkLib.gtfsAlights(t2, j)) continue;
         const st = idx.stops[ps[j]];
         if (!st || !st.key) continue;
         if (opIx != null && st.op !== opIx) continue;
@@ -6759,6 +7484,8 @@ register({
       /* The trip's minutes past the service day's base, for the position
          the timetable gives when no vehicle reports one. */
       mins: Array.isArray(t2 && t2[3]) ? t2[3] : null,
+      /* When it reaches them, where it waits at one (gtfsArrMin). */
+      arrs: Array.isArray(t2 && t2[3]) && t2[7] && t2[7][0] && t2[7][0].length ? t2[3].map((_m, i) => BkkLib.gtfsArrMin(t2, i)) : null,
       base: Number.isFinite(base) && base > 0 ? base : null
     };
   },
@@ -6769,7 +7496,8 @@ register({
     geo.stops.forEach((pt, i) => {
       const m = Number(geo.mins[i]);
       if (!pt || !Number.isFinite(m)) return;
-      out.push({ pt, arr: geo.base + m * 60, dep: geo.base + m * 60 });
+      const arr = geo.arrs ? Number(geo.arrs[i]) : m;
+      out.push({ pt, arr: geo.base + (Number.isFinite(arr) ? arr : m) * 60, dep: geo.base + m * 60 });
     });
     return out;
   },
@@ -6873,14 +7601,55 @@ register({
       return "";
     }
   },
+  /* The index stop a destination was picked as, by its id: the index's own,
+     or a Volán stop's as another feed writes it (hkir_665908 is
+     hu-volan-helykozi_hkir:hkir_665908_1 on Transitous). A destination
+     without an id, with another feed's, or whose saved name is not that
+     stop's (renamed since, or the town "Csorna" a search joined with the id
+     of its station) is a stop only by a station's whole name
+     (_namedDestStation); else null, and it is matched by name. */
+  _pickedDestStop(idx, dest, opIx) {
+    if (!idx || !dest) return null;
+    const id = String(dest.id || dest.stopId || "");
+    const named = (st) => dest.name ? BkkLib.wholeFold(st.name) === BkkLib.wholeFold(dest.name) : BkkLib.fold(st.name) === BkkLib.fold(dest.key || "");
+    const mine = (st) => st && (opIx == null || st.op === opIx) && named(st) ? st : null;
+    const own = id ? mine(BkkLib.gtfsStopById(idx, id)) : null;
+    if (own) return own;
+    const num = id.match(/(?:^volan_|(?:^|:|_)hkir_)(\d+)/i);
+    return num && idx.byNum && mine(idx.byNum.get((opIx == null ? 0 : opIx) + ":" + num[1])) || BkkLib._namedDestStation(idx, dest, opIx);
+  },
+  /* The stop of a destination saved as "Csorna, vasútállomás" without its
+     id (older cards kept the name only): fold() leaves the town of such a
+     name. "Csorna" itself is the town. */
+  _namedDestStation(idx, dest, opIx) {
+    const name = dest.name || dest.key || "";
+    const whole = BkkLib.wholeFold(name);
+    const fold = BkkLib.fold(name);
+    if (whole === fold || !BkkLib._isTownName(idx, name)) return null;
+    return (idx.stops || []).find((st) => st.fold === fold && (opIx == null || st.op === opIx) && BkkLib.wholeFold(st.name) === whole) || null;
+  },
+  /* Whether a destination's name reads as a whole town of the index. */
+  _isTownName(idx, name) {
+    const fold = BkkLib.fold(name);
+    return !!fold && !BkkLib.splitCityPrefix(name) && BkkLib.gtfsTowns(idx).has(fold);
+  },
   /* How a timetable's stop is the card's destination (volanDestHit's
-     arguments): its key, its folded name and the options. */
-  gtfsDestMatch(idx, dest) {
+     arguments): its key, its folded name and the options. A destination
+     that is an index stop (_pickedDestStop) is that stop and its poles, not
+     its town: "Ercsi, vasútállomás" read as a town took the 1B to Ercsi,
+     áruház, 2 km off. A town saved by its name is any stop of it. */
+  gtfsDestMatch(idx, dest, opIx) {
     const destKey = dest && dest.key;
     const destFold = BkkLib.fold(dest && dest.name || destKey || "");
     const destName = destKey || destFold;
+    const picked = BkkLib._pickedDestStop(idx, dest, opIx);
+    if (picked) {
+      const at = picked.lat != null ? picked : dest;
+      const { place, town, whole } = BkkLib._stopPlace(picked);
+      return { destKey, destFold, destOpts: { town: false, lat: at.lat, lon: at.lon, place, townOf: town, whole } };
+    }
     const destOpts = {
-      town: !!destFold && !BkkLib.splitCityPrefix(dest && dest.name || destKey || "") && BkkLib.gtfsTowns(idx).has(destFold),
+      town: BkkLib._isTownName(idx, dest && dest.name || destKey || ""),
       lat: dest && dest.lat,
       lon: dest && dest.lon,
       place: BkkLib.placeNameKey({ name: destName }),
@@ -6892,15 +7661,7 @@ register({
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || "" }, opIx == null ? null : opIx);
     if (!origin) return [];
     const indexes = opIx == null ? [origin.i] : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || "" }, opIx);
-    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
-    const destStop = opIx != null && dest && (dest.id || dest.stopId) ? BkkLib.gtfsStopById(idx, String(dest.id || dest.stopId)) : null;
-    if (destStop && destStop.op === opIx && BkkLib.fold(destStop.name) === destFold) {
-      destOpts.town = false;
-      if (!BkkLib.mapGpsLatLon(destOpts.lat, destOpts.lon) && destStop.lat != null) {
-        destOpts.lat = destStop.lat;
-        destOpts.lon = destStop.lon;
-      }
-    }
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest, opIx);
     const horizon = clampMinutesAfter(minutesAfter);
     const rowCap = maxDepartureRows(horizon);
     const rows = [];
@@ -6912,7 +7673,7 @@ register({
       const ps = trips[i][2] || [];
       let first = -1;
       for (let o = 0; o < ps.length; o++) {
-        if (wanted.has(ps[o])) {
+        if (wanted.has(ps[o]) && BkkLib.gtfsBoards(trips[i], o)) {
           first = o;
           break;
         }
@@ -6921,14 +7682,14 @@ register({
       const hits = [];
       if (hasDest) {
         for (let j = first + 1; j < ps.length; j++) {
-          if (BkkLib.volanDestHit(idx.stops[ps[j]], destKey, destFold, destOpts)) hits.push(j);
+          if (BkkLib.gtfsAlights(trips[i], j) && BkkLib.volanDestHit(idx.stops[ps[j]], destKey, destFold, destOpts)) hits.push(j);
         }
         if (!hits.length) continue;
       }
       const visits = [];
       let h = 0;
       for (let o = first; o < ps.length; o++) {
-        if (!wanted.has(ps[o])) continue;
+        if (!wanted.has(ps[o]) || !BkkLib.gtfsBoards(trips[i], o)) continue;
         if (!hasDest) {
           visits.push([o, -1]);
           continue;
@@ -6972,8 +7733,8 @@ register({
           break;
         }
         if (oidx < 0) continue;
-        const destStop2 = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
-        const arrMin = didx >= 0 ? ms[didx] : null;
+        const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
+        const arrMin = didx >= 0 ? BkkLib.gtfsArrMin(t2, didx) : null;
         const travel = arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440 ? arrMin - depMin : null;
         const kind = BkkLib.gtfsRouteKind(t2[4], vehicle, rawType);
         const boardStop = idx.stops[ps[oidx]];
@@ -6993,7 +7754,7 @@ register({
           sched: depTs,
           delay: late,
           rtDelay: late !== 0,
-          head: dest && dest.name || destStop2 && destStop2.name || "",
+          head: dest && dest.name || destStop && destStop.name || "",
           platform: "",
           wheelchair: false,
           bikesAllowed: false,
@@ -7431,14 +8192,18 @@ register({
     if (text) out.name = text;
     return out;
   },
-  _plannerDestCache: /* @__PURE__ */ new Map(),
+  /* index -> (operator and destination -> stops): by the index itself, as
+     one loaded again from the same URL may number its stops otherwise. */
+  _plannerDestCache: /* @__PURE__ */ new WeakMap(),
   /* The index stops that are the card's destination, null when more than
      the service takes (a town) or none. */
   _plannerDestStops(idx, dest, opIx) {
-    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest);
+    const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest, opIx);
     if (!destKey && !destFold) return null;
-    const key = [idx.url || "", opIx == null ? "" : opIx, destKey || "", destFold, dest.lat || "", dest.lon || ""].join("|");
-    if (BkkLib._plannerDestCache.has(key)) return BkkLib._plannerDestCache.get(key);
+    const key = [opIx == null ? "" : opIx, destKey || "", destFold, destOpts.whole || "", destOpts.lat || "", destOpts.lon || ""].join("|");
+    let cache = BkkLib._plannerDestCache.get(idx);
+    if (!cache) BkkLib._plannerDestCache.set(idx, cache = /* @__PURE__ */ new Map());
+    if (cache.has(key)) return cache.get(key);
     const out = [];
     let over = false;
     for (let i = 0; i < idx.stops.length && !over; i++) {
@@ -7449,10 +8214,8 @@ register({
       over = out.length > PLANNER_MAX_STOPS;
     }
     const hit = over || !out.length ? null : out;
-    BkkLib._plannerDestCache.set(key, hit);
-    while (BkkLib._plannerDestCache.size > 64) {
-      BkkLib._plannerDestCache.delete(BkkLib._plannerDestCache.keys().next().value);
-    }
+    cache.set(key, hit);
+    while (cache.size > 64) cache.delete(cache.keys().next().value);
     return hit;
   },
   /* The planner_board request of a Volán (opIx null) or city card, or null
@@ -7518,8 +8281,8 @@ register({
   },
   /* Whether a line's trips in an index ever ride from the card's origin
      (at: index stops) to its destination (hit(stop index)): null when the
-     line never calls at the origin there (the index cannot tell), else
-     true or false. The planner answers both ends by their whole station,
+     line can never be boarded at the origin there (the index cannot tell),
+     else true or false. The planner answers both ends by their whole station,
      so it lists a line that passes a sibling pole only (Debrecen's 23 at
      Bem tér for an Árpád tér card, which no 23 reaches); the timetable,
      which has every trip of the line, rules such a row out. */
@@ -7528,10 +8291,10 @@ register({
     let calls = false;
     for (let n = 0; n < trips.length; n++) {
       const ps = trips[n][2] || [];
-      const o = ps.findIndex((p) => at.has(p));
+      const o = ps.findIndex((p, i) => at.has(p) && BkkLib.gtfsBoards(trips[n], i));
       if (o < 0) continue;
       calls = true;
-      for (let j = o + 1; j < ps.length; j++) if (hit(ps[j])) return true;
+      for (let j = o + 1; j < ps.length; j++) if (hit(ps[j]) && BkkLib.gtfsAlights(trips[n], j)) return true;
     }
     return calls ? false : null;
   },
@@ -7554,8 +8317,11 @@ register({
     return out;
   },
   /* An index's stops of the destination's very name (its key or folded
-     name), an operator's only for a city card (opIx). */
+     name), an operator's only for a city card (opIx); a destination picked
+     as one of them is that stop and its poles. */
   _stopsNamed(idx, dest, opIx) {
+    const picked = BkkLib._pickedDestStop(idx, dest, opIx) && BkkLib._plannerDestStops(idx, dest, opIx);
+    if (picked) return picked;
     const key = dest && dest.key ? String(dest.key) : "";
     const fold = BkkLib.fold(dest && (dest.name || dest.key) || "");
     if (!idx || !key && !fold) return [];
@@ -7581,9 +8347,11 @@ register({
      else a city's stop by its points ([{lat, lon}]) and the town's other
      stops' (rivals): the Volán stops at that place (_stopsNear); dest
      {key, name, points, rivals}: the card's destination, a Volán stop of
-     its name or at its place. */
+     its name or at its place.
+     Only the planner's hkir trips are Volán's: Kecskemét's own 480 is no
+     coach, though a Volán line has that number too. */
   plannerRowsGeo(vidx, rows, origin, dest) {
-    const want = (rows || []).filter((r) => r && !r.gtfs && r.source === "mavplusz" && r.label);
+    const want = (rows || []).filter((r) => r && !r.gtfs && r.source === "mavplusz" && r.label && (!r.plannerTrip || /^hkir:/i.test(r.plannerTrip.id)));
     if (!vidx || !want.length || !origin) return rows;
     const raw = String(origin.id || "");
     const id = raw.indexOf(":") >= 0 ? raw.slice(raw.indexOf(":") + 1) : raw;
@@ -7605,9 +8373,10 @@ register({
     const around = BkkLib._stopsNear(vidx, origin.points, origin.rivals);
     const area = city ? BkkLib._stopsNear(vidx, origin.points, null) : /* @__PURE__ */ new Set();
     if (!own.size && !around.size) return city ? dropCoaches() : rows;
-    const originAt = (ps) => {
-      const o = ps.findIndex((p) => own.has(p));
-      return o >= 0 ? o : ps.findIndex((p) => around.has(p));
+    const originAt = (t2) => {
+      const ps = t2[2] || [];
+      const o = ps.findIndex((p, i) => own.has(p) && BkkLib.gtfsBoards(t2, i));
+      return o >= 0 ? o : ps.findIndex((p, i) => around.has(p) && BkkLib.gtfsBoards(t2, i));
     };
     let exact = new Set(BkkLib._stopsNamed(vidx, dest, null));
     const near = BkkLib._stopsNear(vidx, dest && dest.points, dest && dest.rivals);
@@ -7619,10 +8388,11 @@ register({
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(vidx, dest);
     if (!exact.size && !near.size && !destKey && !destFold) return rows;
     const loose = !exact.size && !near.size;
-    const destAt = (ps, o) => {
+    const destAt = (t2, o) => {
+      const ps = t2[2] || [];
       const tiers = loose ? [(p) => BkkLib.volanDestHit(vidx.stops[p], destKey, destFold, destOpts)] : [(p) => exact.has(p), (p) => near.has(p)];
       for (let k = 0; k < tiers.length; k++) {
-        for (let j = o + 1; j < ps.length; j++) if (tiers[k](ps[j])) return j;
+        for (let j = o + 1; j < ps.length; j++) if (tiers[k](ps[j]) && BkkLib.gtfsAlights(t2, j)) return j;
       }
       return -1;
     };
@@ -7640,7 +8410,7 @@ register({
         const t2 = trips[n];
         const ps = t2[2] || [];
         const mins = t2[3] || [];
-        const o = originAt(ps);
+        const o = originAt(t2);
         const dayAt = (k) => {
           const m = Number(mins[k]);
           return Number.isFinite(m) ? days.find((d) => Math.abs(d.base + m * 60 - sched) <= PLANNER_GEO_SEC && BkkLib.volanServiceOk(vidx, t2[0], d.ymd, d.dow)) : void 0;
@@ -7659,7 +8429,7 @@ register({
           const k = ps.findIndex((p, j) => area.has(p) && dayAt(j) !== void 0);
           if (k >= 0) byArea = dayAt(k);
         }
-        const to = destAt(ps, o);
+        const to = destAt(t2, o);
         if (day !== void 0 || byArea !== void 0) timed = true;
         if (to < 0) continue;
         if (day !== void 0) {
@@ -8241,8 +9011,17 @@ register({
     });
     return names;
   },
+  /* Where the rider boards: the call at the row's own pole (origin.pole),
+     of several the one nearest its time (origin.sched), as a loop trip
+     passes the stop twice. Without a pole, or one the trip does not name,
+     the first call at the stop, its area or its name. */
   originIndex(sts, stops, origin) {
     if (!origin) return 0;
+    if (origin.pole) {
+      const off = (i) => Math.abs((sts[i].departureTime || sts[i].arrivalTime || 0) - (origin.sched || 0));
+      const calls = (sts || []).map((s, i) => i).filter((i) => sts[i].stopId === origin.pole);
+      if (calls.length) return calls.reduce((best, i) => off(i) < off(best) ? i : best);
+    }
     const oid = origin.id || origin;
     const on = origin.name || "";
     const originObj = { id: oid, name: on };
@@ -8437,13 +9216,11 @@ register({
     const isDest = BkkLib.nameMatcher(destKey);
     return sts.slice(oidx + 1).some((s) => isDest((stops[s.stopId] || {}).name));
   },
+  /* Rejects when the trip could not be asked: that is no "does not go
+     there". */
   async tripGoesTo(apiKey, cache, tripId, origin, destKey) {
     if (!tripId || !destKey) return false;
-    try {
-      return BkkLib.tripReaches(await BkkLib.tripDetails(apiKey, cache, tripId), origin, destKey);
-    } catch (_e) {
-      return false;
-    }
+    return BkkLib.tripReaches(await BkkLib.tripDetails(apiKey, cache, tripId), origin, destKey);
   },
   /* What tripGoesTo would answer from the cached trip details alone:
      true / false, or undefined when the trip was never loaded. */
@@ -8651,12 +9428,13 @@ register({
           const vidx = planned.some((r) => !r.gtfs && r.source === "mavplusz") ? await ix.volan().catch(() => null) : null;
           const cidx = vidx ? await ix.city() : null;
           const ends = cidx ? BkkLib.plannerCardStops(cidx, stopId, opts.originName, BkkLib.opIx(cidx, opts.city), dest) : null;
-          cityRows = BkkLib.plannerRowsGeo(
+          const kept = BkkLib.plannerRowsGeo(
             vidx,
             planned,
             { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [], rivals: ends ? ends.originRivals : [] },
             Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] })
           );
+          if (kept.length) cityRows = kept;
         }
       }
       if (opts.deferGps) return cityRows;
@@ -8670,11 +9448,28 @@ register({
     const now = Math.floor(Date.now() / 1e3);
     const latest = now + horizon * 60;
     let rows = [];
+    const sourceFailed = (err, source, optional, unknown) => {
+      if (typeof opts.onSourceError === "function") opts.onSourceError(optional ? null : err, source, unknown);
+    };
+    const futarFailed = (err, unknown) => sourceFailed(
+      err,
+      "futar",
+      mode === "volan" || mode === "all" && !!err && err.i18nKey === "errNoApiKey",
+      unknown
+    );
     const queryFutar = !opts.skipFutar && (mode === "bkk" || mode === "mav" || /^BKK_/i.test(String(stopId || "")));
     const futarTask = queryFutar ? (async () => {
       let candidates = [];
       const routeOfTrip = /* @__PURE__ */ new Map();
-      const poleOfTrip = /* @__PURE__ */ new Map();
+      const callOrder = /* @__PURE__ */ new Map();
+      const oncePerTrip = (list) => {
+        const first = /* @__PURE__ */ new Map();
+        list.forEach((row) => {
+          const had = first.get(row.tripId);
+          if (!had || callOrder.get(row) < callOrder.get(had)) first.set(row.tripId, row);
+        });
+        return list.filter((row) => first.get(row.tripId) === row);
+      };
       try {
         let poles = [];
         const poleRoutes = Array.from(selected);
@@ -8695,9 +9490,13 @@ register({
           poles = [stopId].concat(saved.filter((p) => !kids.has(p)));
         }
         let boardErr = null;
+        const toldUntil = /* @__PURE__ */ new Map();
         const loadBoards = (ids) => Promise.all(ids.map(async (pid) => {
           try {
-            return await BkkLib.departureBoard(apiKey, pid, horizon);
+            const data = await BkkLib.departureBoard(apiKey, pid, horizon);
+            const { count: count2, spanMin } = BkkLib.boardSpanMin(data, now);
+            toldUntil.set(pid, count2 >= BOARD_CAP_ROWS && spanMin + 2 < horizon ? now + spanMin * 60 : Infinity);
+            return data;
           } catch (err) {
             if (!boardErr) boardErr = err;
             return null;
@@ -8760,8 +9559,11 @@ register({
             payloads = payloads.concat(await loadBoards(fresh));
           }
         }
-        const seenTrip = /* @__PURE__ */ new Set();
-        payloads.forEach((data) => {
+        if (boardErr) {
+          futarFailed(boardErr, (row) => ![row.board, row.pole].some((id) => (row.dep || 0) < (toldUntil.get(id) || 0)));
+        }
+        const seenCall = /* @__PURE__ */ new Set();
+        payloads.forEach((data, boardIx) => {
           if (!data) return;
           const refs = (data.data || {}).references || {};
           const routes = refs.routes || {};
@@ -8770,7 +9572,9 @@ register({
           const times = entry.stopTimes || [];
           const stops = refs.stops || {};
           times.forEach((st) => {
-            if (!st.tripId || seenTrip.has(st.tripId)) return;
+            const pole = st.stopId || entry.stopId || "";
+            const call = `${st.tripId}|${pole}|${st.departureTime}`;
+            if (!st.tripId || seenCall.has(call)) return;
             const trip = trips[st.tripId] || {};
             const rid = trip.routeId;
             const rt = routes[rid] || {};
@@ -8779,9 +9583,8 @@ register({
             const dep = st.predictedDepartureTime || st.departureTime;
             if (dep && dep > latest + 60) return;
             if (dep && !departureStillDue(dep, now)) return;
-            seenTrip.add(st.tripId);
+            seenCall.add(call);
             if (rid) routeOfTrip.set(st.tripId, rid);
-            if (st.stopId || entry.stopId) poleOfTrip.set(st.tripId, st.stopId || entry.stopId);
             const fallbackColor = mode === "volan" ? "F9AB13" : "4477aa";
             const fallbackText = mode === "volan" ? "000000" : "ffffff";
             const veh = st.vehicle || {};
@@ -8790,6 +9593,8 @@ register({
             candidates.push({
               tripId: st.tripId,
               source: "futar",
+              pole,
+              board: poles[boardIx],
               label: rt.iconDisplayText || rt.shortName || "?",
               color: "#" + String(rt.color || fallbackColor).replace("#", ""),
               text: "#" + String(rt.textColor || fallbackText).replace("#", ""),
@@ -8825,13 +9630,16 @@ register({
             });
           });
         });
+        candidates.forEach((row, i) => callOrder.set(row, i));
         candidates.sort((a, b) => (a.dep || 0) - (b.dep || 0));
       } catch (err) {
         if (mode !== "volan" && mode !== "all") throw err;
+        futarFailed(err);
       }
       let sure = [];
       let maybe = [];
       const headHitsDest = (row) => !!(dest && (BkkLib.nameEq(row.head, dest.name) || BkkLib.nameEq(row.head, dest.key)));
+      const originOf = (row) => Object.assign({}, origin, { pole: row.pole, sched: row.sched });
       const ruledOut = (row) => {
         const rid = routeOfTrip.get(row.tripId);
         return !!rid && BkkLib.patternMissesDest(
@@ -8840,18 +9648,18 @@ register({
           destKey,
           row.head,
           row.tripId,
-          poleOfTrip.get(row.tripId)
+          row.pole
         );
       };
       if (destKey && candidates.length) {
         candidates.forEach((row) => {
-          const known = headHitsDest(row) || BkkLib.knownTripGoesTo(cache, row.tripId, origin, destKey);
+          const known = headHitsDest(row) || BkkLib.knownTripGoesTo(cache, row.tripId, originOf(row), destKey);
           if (known === true) sure.push(row);
           else if (known === void 0 && !ruledOut(row)) maybe.push(row);
         });
-        sure = sure.slice(0, maxRows);
+        sure = oncePerTrip(sure).slice(0, maxRows);
       } else {
-        sure = candidates.slice(0, maxRows);
+        sure = oncePerTrip(candidates).slice(0, maxRows);
       }
       const asFutar = (list) => list.map((row) => Object.assign({ travel: null }, row));
       const early = asFutar(sure);
@@ -8868,18 +9676,25 @@ register({
             });
             await Promise.all(Array.from(unloaded).map((rid) => BkkLib.loadRoutePattern(apiKey, cache, rid, true, true).catch(() => null)));
             const open = pool.filter((row) => !ruledOut(row));
-            const picked = sure.slice();
-            let found = 0;
-            for (let i = 0; i < open.length && (sureFull ? found < maxRows : picked.length < maxRows); i += 16) {
+            let picked = sure.slice();
+            const unasked = /* @__PURE__ */ new Set();
+            let missed = null;
+            for (let i = 0; i < open.length; i += 16) {
+              if (picked.length >= maxRows && (open[i].dep || 0) >= (picked[maxRows - 1].dep || 0)) break;
               const chunk = open.slice(i, i + 16);
-              const flags = await Promise.all(chunk.map((row) => BkkLib.tripGoesTo(apiKey, cache, row.tripId, origin, destKey)));
+              const flags = await Promise.all(chunk.map((row) => BkkLib.tripGoesTo(apiKey, cache, row.tripId, originOf(row), destKey).catch((err) => {
+                unasked.add(row.tripId);
+                if (!missed || (row.dep || 0) < missed.dep) missed = { dep: row.dep || 0, err };
+                return false;
+              })));
               flags.forEach((ok, j) => {
-                if (!ok) return;
-                picked.push(chunk[j]);
-                found += 1;
+                if (ok) picked.push(chunk[j]);
               });
+              picked = oncePerTrip(picked).sort((a, b) => (a.dep || 0) - (b.dep || 0));
             }
-            picked.sort((a, b) => (a.dep || 0) - (b.dep || 0));
+            if (missed && (!picked.length || missed.dep < (picked[0].dep || 0))) {
+              futarFailed(missed.err, (row) => unasked.has(row.tripId));
+            }
             const full = asFutar(picked.slice(0, maxRows));
             if (typeof opts.onFutarUpdate === "function") opts.onFutarUpdate(full);
           })();
@@ -8911,11 +9726,13 @@ register({
               minutesAfter: horizon
             }).catch(() => null);
             if (planned) {
-              extraVolan = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
+              const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
+              if (kept.length) extraVolan = kept;
             }
           }
         } catch (err) {
           if (mode !== "all") throw err;
+          sourceFailed(err, "gtfs", !/^(volan_|hkir_)/i.test(String(stopId || "")));
         }
       }
       if (mode === "all") {
@@ -8925,7 +9742,8 @@ register({
           if (cityId) {
             extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon);
           }
-        } catch (_e) {
+        } catch (err) {
+          sourceFailed(err, "gtfs", String(stopId || "").indexOf(":") < 0);
         }
       }
       if ((extraVolan.length || extraCity.length) && typeof opts.onPartial === "function") {
@@ -9348,367 +10166,6 @@ register({
   }
 });
 
-// src/lib/realtime.js
-var RT_MAX_TRIPS = 40;
-var RT_MAX_STOPS = 120;
-var RT_KEY_MAX = 96;
-var RT_TRIP_ID_MAX = 128;
-var RT_ROUTE_MAX = 32;
-var RT_START_MAX = 2880;
-var RT_STOP_ID_MAX = 64;
-var RT_STOPS_BEFORE = 20;
-var RT_CACHE_MS = 25e3;
-var RT_FAIL_LIMIT = 3;
-var RT_FAIL_ROUND_MS = 15e3;
-var RT_RETRY_MS = 5 * 6e4;
-var RT_KNOWN_MS = 3 * 6e4;
-var RT_LATE_MAX_MIN = 60;
-var RT_EARLY_MAX_S = -20 * 60;
-var RT_LATE_MAX_S = 6 * 3600;
-register({
-  hasRealtime(hass) {
-    const domain = hass && hass.services && hass.services.hungarian_transport;
-    return !!(domain && typeof domain === "object" && domain.realtime);
-  },
-  _rtCache: /* @__PURE__ */ new Map(),
-  _rtInflight: /* @__PURE__ */ new Map(),
-  /* Each feed's failure streak, pause and warning, by feed id: one feed
-     answering says nothing about another that keeps rejecting. */
-  _rtFeeds: /* @__PURE__ */ new Map(),
-  _rtFeed(feed) {
-    let st = BkkLib._rtFeeds.get(feed);
-    if (!st) {
-      st = { fails: 0, lastFailAt: 0, downUntil: 0, warned: false };
-      BkkLib._rtFeeds.set(feed, st);
-    }
-    return st;
-  },
-  /* Feeds the integration has no realtime data for: not asked again until
-     the page reloads. */
-  _rtNoFeed: /* @__PURE__ */ new Set(),
-  _rtKnown: /* @__PURE__ */ new Map(),
-  rtKnownDelay(tripId, nowMs) {
-    const hit = BkkLib._rtKnown.get(String(tripId || ""));
-    if (!hit) return 0;
-    if ((nowMs == null ? Date.now() : nowMs) - hit.at > RT_KNOWN_MS) {
-      BkkLib._rtKnown.delete(String(tripId));
-      return 0;
-    }
-    return hit.delay;
-  },
-  /* How many minutes past their timetable time gtfsDepartures still looks
-     at trips: the largest delay a feed reported lately. */
-  rtLateWindowMin(nowMs) {
-    const now = nowMs == null ? Date.now() : nowMs;
-    let most = 0;
-    BkkLib._rtKnown.forEach((hit, key) => {
-      if (now - hit.at > RT_KNOWN_MS) {
-        BkkLib._rtKnown.delete(key);
-        return;
-      }
-      if (hit.delay > most) most = hit.delay;
-    });
-    return Math.min(RT_LATE_MAX_MIN, Math.ceil(most / 60));
-  },
-  _rtRemember(tripId, delay, nowMs) {
-    const key = String(tripId || "");
-    if (!key) return;
-    BkkLib._rtKnown.set(key, { delay, at: nowMs == null ? Date.now() : nowMs });
-    while (BkkLib._rtKnown.size > 500) BkkLib._rtKnown.delete(BkkLib._rtKnown.keys().next().value);
-  },
-  /* The trip a GTFS departure row is, as gtfsDepartures saw it in the index:
-     the index's trip_id (trip element 6, when the index has it), its route
-     and first time, and its stops up to the alighting stop, without the
-     city index's operator prefix. */
-  rtGtfsDescriptor(feed, idx, t2, oidx, didx, ymd) {
-    if (!feed || !t2) return null;
-    const ps = t2[2] || [];
-    const ms = t2[3] || [];
-    const hi = didx >= 0 && didx - oidx < RT_MAX_STOPS - RT_STOPS_BEFORE ? didx : oidx;
-    const lo = Math.max(0, oidx - RT_STOPS_BEFORE);
-    const pre = feed + ":";
-    const stops = [];
-    const calls = /* @__PURE__ */ new Map();
-    ps.forEach((p) => calls.set(p, (calls.get(p) || 0) + 1));
-    const repeat = [];
-    for (let i = lo; i <= hi && stops.length < RT_MAX_STOPS; i++) {
-      const st = idx.stops[ps[i]];
-      const id = String(st && (st.fid || st.id) || "");
-      if (calls.get(ps[i]) > 1) repeat.push(stops.length);
-      stops.push(id.indexOf(pre) === 0 ? id.slice(pre.length) : id);
-    }
-    const out = {
-      feed,
-      route: String(t2[1] || ""),
-      start: Number.isFinite(Number(ms[0])) ? Number(ms[0]) : null,
-      date: String(ymd || ""),
-      stops,
-      from: oidx - lo
-    };
-    if (repeat.length) out.repeat = repeat;
-    if (typeof t2[6] === "string" && t2[6]) out.trip = t2[6];
-    if (hi === didx && didx >= 0) out.to = didx - lo;
-    return out;
-  },
-  /* The service request for one row, or null for a row with nothing to
-     look up. Train rows (mav mode) are looked up by train number. */
-  rtRequest(row, ctx) {
-    if (!row || !row.tripId) return null;
-    const rt = row.rt;
-    if (rt && rt.feed) {
-      const req2 = { key: String(row.tripId).slice(0, RT_KEY_MAX) };
-      if (rt.trip) req2.trip_id = String(rt.trip).slice(0, RT_TRIP_ID_MAX);
-      if (rt.route) req2.route = String(rt.route).slice(0, RT_ROUTE_MAX);
-      if (Number.isInteger(rt.start) && rt.start >= 0 && rt.start <= RT_START_MAX) req2.start = rt.start;
-      if (/^\d{8}$/.test(rt.date || "")) req2.date = rt.date;
-      const stops = (rt.stops || []).filter((s) => s && String(s).length <= RT_STOP_ID_MAX).slice(0, RT_MAX_STOPS);
-      if (stops.length === (rt.stops || []).length && stops.length) {
-        req2.stops = stops.map(String);
-        if (Number.isInteger(rt.from) && rt.from < stops.length) req2.from = rt.from;
-        if (Number.isInteger(rt.to) && rt.to < stops.length) req2.to = rt.to;
-        const repeat = (rt.repeat || []).filter((i) => Number.isInteger(i) && i >= 0 && i < stops.length);
-        if (repeat.length) req2.repeat = repeat;
-      }
-      return { feed: rt.feed, req: req2 };
-    }
-    const mode = ctx && ctx.mode;
-    if (mode !== "mav" && mode !== "all" || !BkkLib.isTrainRow(row)) return null;
-    const num = String(BkkLib.rowTrainNumber(row) || "").replace(/^0+/, "");
-    if (!/^\d{1,6}$/.test(num)) return null;
-    const req = { key: ("t:" + num + ":" + String(row.tripId)).slice(0, RT_KEY_MAX), train: num };
-    const from = BkkLib.elviraStationCode(ctx.stopId);
-    const to = BkkLib.elviraStationCode(ctx.destStopId);
-    if (from) {
-      req.stops = to && to !== from ? [from, to] : [from];
-      req.from = 0;
-      if (req.stops.length > 1) req.to = 1;
-    }
-    return { feed: "mav", req };
-  },
-  rtTripsFromResult(res) {
-    const payload = BkkLib.servicePayload(res);
-    if (!payload || typeof payload !== "object") return null;
-    if (payload.error === "rt_no_feed") return { noFeed: true, trips: {} };
-    const trips = payload.trips;
-    const out = { trips: trips && typeof trips === "object" ? trips : {} };
-    if (payload.error) out.error = String(payload.error);
-    if (payload.partial === true) out.partial = true;
-    return out;
-  },
-  /* One service call per feed and set of trips, shared by the cards that
-     ask the same within RT_CACHE_MS. Null when the call failed. */
-  async realtimeFetch(hass, feed, trips) {
-    if (!BkkLib.hasRealtime(hass) || BkkLib._rtNoFeed.has(feed)) return null;
-    const st = BkkLib._rtFeed(feed);
-    if (Date.now() < st.downUntil) return null;
-    const sig = feed + "|" + JSON.stringify(trips);
-    const hit = BkkLib._rtCache.get(sig);
-    if (hit && Date.now() - hit.at < RT_CACHE_MS) return hit.out;
-    const running = BkkLib._rtInflight.get(sig);
-    if (running) return running;
-    const run = (async () => {
-      try {
-        const res = await BkkLib.callServiceResponse(hass, "hungarian_transport", "realtime", { feed, trips });
-        st.warned = false;
-        st.fails = 0;
-        st.lastFailAt = 0;
-        const out = BkkLib.rtTripsFromResult(res);
-        if (out && out.noFeed) BkkLib._rtNoFeed.add(feed);
-        BkkLib._rtCache.set(sig, { at: Date.now(), out });
-        while (BkkLib._rtCache.size > 32) BkkLib._rtCache.delete(BkkLib._rtCache.keys().next().value);
-        return out;
-      } catch (err) {
-        const now = Date.now();
-        if (now - st.lastFailAt >= RT_FAIL_ROUND_MS) {
-          st.fails += 1;
-          st.lastFailAt = now;
-        }
-        if (st.fails >= RT_FAIL_LIMIT) st.downUntil = now + RT_RETRY_MS;
-        if (!st.warned) {
-          st.warned = true;
-          console.warn(`Live delays and positions (hungarian_transport.realtime, feed ${feed}) unavailable, retrying in a few minutes:`, err);
-        }
-        return null;
-      } finally {
-        BkkLib._rtInflight.delete(sig);
-      }
-    })();
-    BkkLib._rtInflight.set(sig, run);
-    return run;
-  },
-  /* FUTÁR's own prediction or vehicle, or an ELVIRA delay: the row's live
-     data, which the feed does not replace. A delay the feed gave on an
-     earlier poll (rtDelay) is its own to update. */
-  _rtMayDelay(row) {
-    if (row.plannerLive) return false;
-    if (row.rtDelay) return true;
-    if (Number(row.delay || 0) !== 0) return false;
-    if (row.motisLive) return false;
-    return !(BkkLib.rowSource(row) === "futar" && BkkLib.mapGpsLatLon(row.lat, row.lon));
-  },
-  _rtMayPosition(row) {
-    return !!(row.rtPos || row.gpsCarried || !BkkLib.mapGpsLatLon(row.lat, row.lon));
-  },
-  /* A trip the feed cancelled, or that passes the card's boarding or
-     destination stop by: kept like a known delay, so the next poll's
-     timetable rows are struck through from their first paint, not only
-     once the feed has answered again. A cancellation is the trip's, kept by
-     trip id; a skipped stop is the card's boarding and destination stops',
-     kept by trip id and those stops (another card's destination on the
-     same departure is another answer). A row without stops of its own (a
-     train, asked by number) takes the card's, from ctx (stopId,
-     destStopId), as rtRequest does. */
-  _rtFlags: /* @__PURE__ */ new Map(),
-  _rtFlagKeys(row, ctx) {
-    const trip = String(row && row.tripId || "");
-    if (!trip) return null;
-    const rt = row.rt;
-    const stops = rt && Array.isArray(rt.stops) ? rt.stops : null;
-    const at = (i) => stops && Number.isInteger(i) && i >= 0 && i < stops.length ? String(stops[i]) : "";
-    const from = at(rt && rt.from);
-    let skip = null;
-    if (from) {
-      skip = "s|" + trip + "|" + from + ">" + at(rt.to);
-    } else if (ctx && ctx.stopId) {
-      skip = "s|" + trip + "|card:" + String(ctx.stopId) + ">" + String(ctx.destStopId || "");
-    }
-    return { cancel: "c|" + trip, skip };
-  },
-  _rtFlagGet(key, now) {
-    const hit = key ? BkkLib._rtFlags.get(key) : null;
-    if (!hit) return false;
-    if (now - hit > RT_KNOWN_MS) {
-      BkkLib._rtFlags.delete(key);
-      return false;
-    }
-    return true;
-  },
-  _rtFlagSet(key, on, nowMs) {
-    if (!key) return;
-    if (!on) {
-      BkkLib._rtFlags.delete(key);
-      return;
-    }
-    BkkLib._rtFlags.delete(key);
-    BkkLib._rtFlags.set(key, nowMs);
-    while (BkkLib._rtFlags.size > 500) BkkLib._rtFlags.delete(BkkLib._rtFlags.keys().next().value);
-  },
-  /* What the feed said lately about this row's trip, or null. */
-  rtKnownFlags(row, nowMs, ctx) {
-    const keys = BkkLib._rtFlagKeys(row, ctx);
-    if (!keys) return null;
-    const now = nowMs == null ? Date.now() : nowMs;
-    const canceled = BkkLib._rtFlagGet(keys.cancel, now);
-    const skipped = !canceled && BkkLib._rtFlagGet(keys.skip, now);
-    return canceled || skipped ? { canceled, skipped } : null;
-  },
-  /* Copy one answer onto its row. True when something changed. */
-  /* A row's alerts from the realtime feeds (src 'rt') replaced by this
-     answer's, none too: a withdrawn or reworded one does not stay. The
-     other sources' are kept, and the row's own realtime ones too after a
-     partial answer (row.rtPartial: a failed feed's alerts are missing
-     from it, not withdrawn). True when they changed. */
-  _rtSetAlerts(row, list, now) {
-    const before = Array.isArray(row.alerts) ? row.alerts : [];
-    const kept = before.filter((a) => a && a.src !== "rt");
-    const fresh = BkkLib.rtAlerts(list, now);
-    const next = row.rtPartial ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === "rt" && BkkLib.alertActive(a, now))) : BkkLib.mergeAlerts(kept, fresh);
-    if (!next.length && !before.length) return false;
-    if (JSON.stringify(next) === JSON.stringify(before)) return false;
-    row.alerts = next;
-    return true;
-  },
-  applyRealtimeRow(row, hit, nowSec, ctx) {
-    if (!row || !hit || typeof hit !== "object") return false;
-    let changed = false;
-    const now = nowSec == null ? Math.floor(Date.now() / 1e3) : nowSec;
-    if (hit.alerts_only === true) {
-      return BkkLib._rtSetAlerts(row, hit.alerts, now);
-    }
-    const canceled = hit.canceled === true;
-    const skipped = !canceled && hit.skipped === true;
-    if (!!row.rtCanceled !== canceled || !!row.rtSkipped !== skipped) changed = true;
-    row.rtCanceled = canceled;
-    row.rtSkipped = skipped;
-    if (BkkLib._rtSetAlerts(row, hit.alerts, now)) changed = true;
-    const keys = BkkLib._rtFlagKeys(row, ctx);
-    if (keys) {
-      BkkLib._rtFlagSet(keys.cancel, canceled, now * 1e3);
-      if (!canceled) BkkLib._rtFlagSet(keys.skip, skipped, now * 1e3);
-    }
-    const delay = Number(hit.delay);
-    const hasDelay = hit.delay != null && Number.isFinite(delay);
-    const sched = Number(row.sched || row.dep || 0);
-    const at = Number(hit.time);
-    const hasTime = hit.time != null && Number.isFinite(at) && at > 0 && !hit.approx && sched > 0 && at - sched >= RT_EARLY_MAX_S && at - sched <= RT_LATE_MAX_S;
-    if ((hasDelay || hasTime) && BkkLib._rtMayDelay(row)) {
-      if (sched > 0) {
-        row.dep = hasTime ? at : sched + delay;
-        row.delay = row.dep - sched;
-      }
-      row.rtDelay = true;
-      BkkLib._rtRemember(row.tripId, row.delay, now * 1e3);
-      const destDelay = Number(hit.dest_delay);
-      if (row.travel != null && hit.dest_delay != null && Number.isFinite(destDelay) && !hit.approx) {
-        if (row.travelSched == null) row.travelSched = Number(row.travel);
-        const boardDelay = sched > 0 ? row.delay : delay;
-        const travel = Math.round(row.travelSched + (destDelay - boardDelay) / 60);
-        if (travel > 0) row.travel = travel;
-      }
-      changed = true;
-    }
-    const v = hit.vehicle;
-    const gps = v && BkkLib.mapGpsLatLon(v.lat, v.lon);
-    if (gps && BkkLib._rtMayPosition(row)) {
-      row.lat = gps[0];
-      row.lon = gps[1];
-      const ts = Number(v.timestamp);
-      row.gpsAt = Number.isFinite(ts) && ts > 0 ? Math.min(ts, now) : now;
-      delete row.gpsCarried;
-      if (v.bearing != null && Number.isFinite(Number(v.bearing))) row.heading = Number(v.bearing);
-      if (v.speed != null && Number.isFinite(Number(v.speed))) row.speed = Number(v.speed);
-      row.rtPos = true;
-      changed = true;
-    }
-    return changed;
-  },
-  /* Look up the rows' trips and copy delays and positions onto them.
-     Resolves to true when a row changed (the caller repaints). */
-  async attachRealtime(hass, rows, ctx) {
-    const list = Array.isArray(rows) ? rows : [];
-    if (!list.length || !BkkLib.hasRealtime(hass)) return false;
-    const byFeed = /* @__PURE__ */ new Map();
-    list.forEach((row) => {
-      const ask = BkkLib.rtRequest(row, ctx || {});
-      if (!ask || BkkLib._rtNoFeed.has(ask.feed)) return;
-      let group = byFeed.get(ask.feed);
-      if (!group) byFeed.set(ask.feed, group = { trips: [], rows: /* @__PURE__ */ new Map() });
-      if (group.trips.length >= RT_MAX_TRIPS || group.rows.has(ask.req.key)) return;
-      group.trips.push(ask.req);
-      group.rows.set(ask.req.key, row);
-    });
-    if (!byFeed.size) return false;
-    let changed = false;
-    await Promise.all(Array.from(byFeed.entries()).map(async ([feed, group]) => {
-      const out = await BkkLib.realtimeFetch(hass, feed, group.trips);
-      if (!out) return;
-      const nowSec = Math.floor(Date.now() / 1e3);
-      const answered = !out.error && !out.noFeed;
-      group.rows.forEach((row, key) => {
-        if (answered) row.rtAnswered = true;
-        row.rtPartial = answered && out.partial === true;
-        const hit = out.trips[key];
-        if (answered && !hit) {
-          if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
-          return;
-        }
-        if (BkkLib.applyRealtimeRow(row, hit, nowSec, ctx)) changed = true;
-      });
-    }));
-    return changed;
-  }
-});
-
 // src/lib/stop-history.js
 var HISTORY_KEY = "hungarian_transport_planner_stops";
 var HISTORY_KEEP = 24;
@@ -10022,7 +10479,8 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
   const otherTrain = (a, b) => {
     const ta = String(a && a.tripId || "");
     const tb = String(b && b.tripId || "");
-    if (ta !== tb && BkkLib.rowSource(a) === "futar" && BkkLib.rowSource(b) === "futar") return true;
+    const source = BkkLib.rowSource(a);
+    if (ta && tb && ta !== tb && source === BkkLib.rowSource(b) && (source === "futar" || source === "mavplusz")) return true;
     const x = numbersOf(a);
     const y = numbersOf(b);
     return !!x.length && !!y.length && !x.some((n) => y.indexOf(n) >= 0);
@@ -10037,8 +10495,8 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
   const terminusOf = (row) => String((BkkLib.rowRole(row) === "elvira" ? row.end || row.head : row.head) || "").trim();
   const sameTrain = (p, row) => BkkLib.isTrainRow(p) && minuteOf(p) === minuteOf(row) && !!railKindOf(p) && railKindOf(p) === railKindOf(row) && !!terminusOf(p) && BkkLib.nameEq(terminusOf(p), terminusOf(row)) && !otherTrain(p, row);
   const byTimePaired = /* @__PURE__ */ new Set();
-  const timeMatch = (tk, row) => {
-    const rows = (byTime.get(tk) || []).filter((i) => !otherTrain(out[i], row));
+  const timeMatch = (tk, row, isHost) => {
+    const rows = (byTime.get(tk) || []).filter((i) => !otherTrain(out[i], row) && !(isHost && BkkLib.rowSource(out[i]) !== BkkLib.rowSource(row)));
     const tid = String(row.tripId || "");
     const own = tid ? rows.find((i) => String(out[i].tripId || "") === tid) : void 0;
     if (own !== void 0) return own;
@@ -10046,7 +10504,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     if (free !== void 0) return free;
     return rows.length ? rows[0] : -1;
   };
-  const add = (row, skipUnmatched, asNew) => {
+  const add = (row, skipUnmatched, asNew, isHost) => {
     const strict = skipUnmatched || !!asNew;
     if (!row || !departureStillDue(row.dep || row.sched)) return;
     const n = BkkLib.rowTrainNumber(row);
@@ -10090,7 +10548,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
       }
     }
     const tk = timeOf(row);
-    const timed = strict ? -1 : timeMatch(tk, row);
+    const timed = strict ? -1 : timeMatch(tk, row, isHost);
     if (timed >= 0) {
       overlay(out[timed], row);
       byTimePaired.add(timed);
@@ -10111,7 +10569,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     registerNumber(n, idx);
     registerNumber(looseNumber(row), idx, byLoose);
   };
-  hosts.forEach((row) => add(row, false));
+  hosts.forEach((row) => add(row, false, null, true));
   extra.forEach((row) => {
     const own = addUnmatched ? addUnmatched(row) : null;
     add(row, overlayOnly && !own, own);
@@ -10359,7 +10817,7 @@ function elviraSource(deps) {
       const rows = BkkLib.elviraRowsFromResult(res);
       const list = Array.isArray(rows) ? rows : [];
       if (payload && payload.dest_error) {
-        return { rows: list, error: String(payload.dest_error), detail: `${destName || dest}: ${payload.dest_error}` };
+        return { rows: list, error: String(payload.dest_error), detail: String(payload.dest_error) };
       }
       return { rows: list, error: "", detail: "" };
     }
@@ -10387,6 +10845,7 @@ async function runBoard(poll, src, knownElvira) {
   const shown = () => poll.board();
   const hasFutar = () => BkkLib.hasFutar(apiKey(), hass());
   const nowSec = () => Math.floor(src.now() / 1e3);
+  const cap = maxDepartureRows(cfg.minutesAfter);
   const show = (phase, changes) => {
     const cur = shown();
     poll.show(Object.assign({
@@ -10478,6 +10937,64 @@ async function runBoard(poll, src, knownElvira) {
     const kept = (cur.rows || []).filter((row) => BkkLib.rowRole(row) === "elvira" && !have.has(String(row.tripId)) && departureStillDue(row.dep, now)).map((row) => Object.assign({}, row));
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));
   };
+  const byDeparture = (list) => list.sort((a, b) => (a.dep || 0) - (b.dep || 0));
+  const lost = /* @__PURE__ */ new Map();
+  const isLost = (row, source) => (lost.get(source) || []).some((about) => !about || about(row));
+  let lostErr = null;
+  const before = shown().filled ? [] : shown().rows || [];
+  const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
+  const standApart = (rows, list) => {
+    const now = nowSec();
+    const slot = (row) => `${String(row.label || "").toUpperCase()}|${Math.round(Number(row.sched || row.dep || 0) / 60)}`;
+    const have = new Set(list.map((row) => String(row.tripId || "")));
+    const were = before.filter((row) => row && departureStillDue(row.dep, now));
+    const beside = new Set(were.filter((row) => have.has(String(row.tripId || ""))).map(slot));
+    const count2 = (all, at) => all.filter((row) => slot(row) === at).length;
+    const alone = /* @__PURE__ */ new Set();
+    return rows.filter((row) => {
+      if (have.has(String(row.tripId || ""))) return false;
+      const at = slot(row);
+      const listed2 = count2(list, at);
+      if (listed2) return beside.has(at) && listed2 < count2(were, at);
+      if (alone.has(at)) return true;
+      alone.add(at);
+      return false;
+    });
+  };
+  const keepLost = (list) => {
+    if (!lost.size) return list;
+    const have = new Set(list.map((row) => String(row.tripId || "")));
+    const now = nowSec();
+    const kept = before.filter((row) => row && (isLost(row, row.delayFrom) || isLost(row, BkkLib.rowSource(row))) && departureStillDue(row.dep, now) && (row.delayFrom || !have.has(String(row.tripId || "")))).map((row) => Object.assign({}, row, {
+      lat: null,
+      lon: null,
+      vehicleStatus: "",
+      stopDistancePercent: null
+    }));
+    if (!kept.length) return list;
+    const keptTrip = new Map(kept.map((row) => [String(row.tripId || ""), row]));
+    const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
+    const apart = standApart(kept, list);
+    const rows = BkkLib.mergeRows(list, kept.filter((row) => !apart.includes(row)), cap).concat(apart);
+    own.forEach(({ row, tripId, source }) => {
+      const old = keptTrip.get(String(row.tripId || ""));
+      if (!old) return;
+      Object.assign(row, { tripId, source });
+      if (row.plannerLive || row.rtDelay || Number(row.delay || 0) !== 0 || !Number(old.delay || 0)) return;
+      Object.assign(row, { dep: old.dep, delay: old.delay, rtDelay: true, delayFrom: delaySource(old) });
+    });
+    return byDeparture(rows);
+  };
+  const added = (shown().rows || []).filter((row) => row && BkkLib.rowSource(row) === "elvira");
+  const byNumber = (row) => {
+    const kind = row.railKind === "S" ? "SV" : row.railKind;
+    return kind && row.label === kind && row.trainNumber ? { label: String(row.trainNumber) } : null;
+  };
+  const keepAdded = (answered) => {
+    const now = nowSec();
+    const have = new Set(BkkLib.elviraBoardRows(answered, now).map((row) => String(row.tripId || "")));
+    return answered.concat(added.filter((row) => !have.has(String(row.tripId || "")) && departureStillDue(row.dep, now)).map((row) => Object.assign({}, row, byNumber(row))));
+  };
   const elviraGone = mode === "mav" && !BkkLib.hasElvira(hass()) && !hasFutar();
   const mavBoard = mode === "mav" && (BkkLib.hasElvira(hass()) || elviraGone) && !(src.now() < poll.state.viaFutarUntil && hasFutar());
   try {
@@ -10487,6 +11004,7 @@ async function runBoard(poll, src, knownElvira) {
     }
     const wantElvira = (mode === "mav" || mode === "all") && BkkLib.hasElvira(hass());
     const asksElvira = !!knownElvira || elviraGone || wantElvira;
+    let elviraPending = !mavBoard && asksElvira;
     const elviraP = knownElvira ? Promise.resolve(knownElvira) : elviraGone ? Promise.resolve({ rows: [], error: "not_loaded", detail: "" }) : wantElvira ? src.elvira(
       hass(),
       cfg.stopId,
@@ -10503,20 +11021,21 @@ async function runBoard(poll, src, knownElvira) {
       clampMinutesAfter(cfg.minutesAfter),
       { apiKey: apiKey(), originName: cfg.stopName || "", destName: cfg.destName || "" }
     )).catch(() => null) : Promise.resolve(null);
-    const cap = maxDepartureRows(cfg.minutesAfter);
     let earlyRows = [];
     let futarFull = null;
     let elviraRows = [];
     let mavErr = null;
     const addElvira = (row) => BkkLib.elviraBoardRows([row], nowSec())[0] || null;
+    const ownRows = () => keepLost(futarFull ? BkkLib.mergeRows(earlyRows, futarFull, cap) : earlyRows.slice());
     const publish = () => {
       if (!live()) return;
       if (mavBoard) {
         if (elviraRows.length) listed("board", elviraRows, { banner: mavErr || "" });
         return;
       }
-      let list = futarFull ? BkkLib.mergeRows(earlyRows, futarFull, cap) : earlyRows.slice();
-      list = BkkLib.overlayRows(list, elviraRows, cap, addElvira);
+      let list = ownRows();
+      const trains = elviraPending && list.length ? keepAdded([]) : elviraRows;
+      list = BkkLib.overlayRows(list, trains, cap, addElvira);
       if (!list.length && startThrough && !futarFull) {
         const cur = shown();
         if (cur.banner) {
@@ -10531,7 +11050,7 @@ async function runBoard(poll, src, knownElvira) {
         return;
       }
       if (!list.length) return;
-      listed("board", list);
+      listed("board", list, { banner: lostErr || "" });
     };
     let startThrough = null;
     let throughResolve = () => {
@@ -10559,13 +11078,24 @@ async function runBoard(poll, src, knownElvira) {
         onPartial: (list) => {
           if (!live()) return;
           const cur = shown();
-          const kept = (cur.filled ? [] : cur.rows || []).filter((row) => BkkLib.rowSource(row) === "futar").map((row) => Object.assign({}, row));
-          listed("partial", kept.length ? BkkLib.mergeRows(kept, list, cap) : list);
+          const now = nowSec();
+          const planner = (row) => BkkLib.rowSource(row) === "mavplusz";
+          if (!cur.filled && !list.some(planner) && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
+          const kept = (cur.filled ? [] : cur.rows || []).filter((row) => delaySource(row) === "futar" && !isLost(row, "futar")).map((row) => Object.assign({}, row));
+          const fresh = list.map((row) => Object.assign({}, row));
+          const apart = standApart(kept, fresh);
+          const beside = kept.filter((row) => !apart.includes(row));
+          const own = keepLost((beside.length ? BkkLib.mergeRows(beside, fresh, cap) : fresh).concat(apart));
+          listed("partial", BkkLib.overlayRows(own, elviraPending ? keepAdded([]) : [], cap, addElvira));
         },
         /* departures() hands its through-check over instead of starting
            it: it runs once the first rows are painted (below). */
         armThroughCheck: (fn) => {
           startThrough = fn;
+        },
+        onSourceError: (err, source, about) => {
+          lost.set(source, (lost.get(source) || []).concat(about || null));
+          if (err && !lostErr) lostErr = err;
         },
         onFutarUpdate: (full) => {
           throughResolve();
@@ -10624,7 +11154,14 @@ async function runBoard(poll, src, knownElvira) {
     const needsTravel = (row) => row.travel == null && BkkLib.rowSource(row) === "futar";
     const fillTravel = (list) => Promise.all((list || []).map(async (row) => {
       if (!needsTravel(row)) return;
-      row.travel = await src.rideTime(apiKey(), row.tripId, cfg.destKey, row.dep, origin, ctx.tripCache());
+      row.travel = await src.rideTime(
+        apiKey(),
+        row.tripId,
+        cfg.destKey,
+        row.dep,
+        Object.assign({}, origin, { pole: row.pole, sched: row.sched }),
+        ctx.tripCache()
+      );
     }));
     const rtCtx = { mode, stopId: cfg.stopId, destStopId: cfg.destStopId || "" };
     const gpsTravel = Promise.all([
@@ -10633,7 +11170,7 @@ async function runBoard(poll, src, knownElvira) {
         show("gps", { rows: withGps });
         const rt = await src.realtime(hass(), withGps, rtCtx);
         if (!rt || !live() || shown().rows !== withGps) return;
-        show("realtime", { rows: withGps });
+        show("realtime", { rows: byDeparture(withGps) });
       }),
       fillTravel(firstRows)
     ]);
@@ -10647,13 +11184,14 @@ async function runBoard(poll, src, knownElvira) {
     if (!mavBoard && asksElvira) {
       const answer = await elviraP;
       if (!live()) return;
-      elviraRows = answer.rows;
+      elviraPending = false;
+      elviraRows = answer.error ? keepAdded(answer.rows) : answer.rows;
       if (!answer.error && mode === "mav") poll.state.viaFutarUntil = 0;
       publish();
     }
     await throughWait;
     if (!live()) return;
-    const hosts = mavBoard ? elviraRows : futarFull ? BkkLib.mergeRows(earlyRows, futarFull, cap) : earlyRows.slice();
+    const hosts = mavBoard ? elviraRows : ownRows();
     if (!hosts.length) {
       let filled = await src.transitous(hosts, origin, dest, {
         mode,
@@ -10667,7 +11205,7 @@ async function runBoard(poll, src, knownElvira) {
       }
       const merged = BkkLib.overlayRows(filled, elviraRows, cap, addElvira);
       earlyRows = merged;
-      listed("filled", merged, { banner: mavErr || "", filled: filled.length > 0 });
+      listed("filled", merged, { banner: mavErr || lostErr || "", filled: filled.length > 0 });
     }
     show("settled", { quiet: true });
     await gpsTravel;
@@ -10682,7 +11220,7 @@ async function runBoard(poll, src, knownElvira) {
       if (!live() || shown().rows !== latest) return;
       await src.realtime(hass(), withGps, rtCtx);
       if (!live() || shown().rows !== latest) return;
-      last = withGps;
+      last = byDeparture(withGps);
     }
     show("done", { rows: last });
   } catch (err) {
@@ -10824,6 +11362,7 @@ function journeyPlan(deps) {
     deps.planner.now(pair).then(async (journey) => {
       if (runs.stale(token)) return;
       loading = false;
+      failed = false;
       held = null;
       own = journey;
       deps.changed("card");
@@ -10839,6 +11378,7 @@ function journeyPlan(deps) {
       if (runs.stale(token)) return;
       loading = false;
       held = null;
+      failed = true;
       deps.changed("card");
     });
   };
@@ -10865,7 +11405,7 @@ function journeyPlan(deps) {
     get loading() {
       return loading;
     },
-    /* The last chosen-time search failed (try again, not "no route"). */
+    /* The last search failed (try again, not "no route"). */
     get failed() {
       return failed;
     },
@@ -10885,6 +11425,7 @@ function journeyPlan(deps) {
       key = "";
       loading = false;
       done = false;
+      failed = false;
     },
     /* Most, Indulás, Érkezés or another time. Most once more plans now
        again with the plan on screen kept until the new one lands; a chosen
@@ -10897,6 +11438,7 @@ function journeyPlan(deps) {
       held = keep;
       list = [];
       done = false;
+      failed = false;
       loading = false;
     },
     /* A reload starts: an answer still coming is for the last run. For now
@@ -10905,6 +11447,7 @@ function journeyPlan(deps) {
       loadedAt = deps.now();
       runs.bump();
       key = "";
+      failed = false;
       if (timed()) {
         held = null;
         return;
@@ -10994,9 +11537,17 @@ var FUTAR_START_M = 2500;
 var GPS_PREFER_M = 400;
 var GPS_NEAR_M = 3e3;
 var GPS_FAR_M = 4e3;
+var PLANNER_ROUTE_WAIT_MS = 2e3;
+var withinMs = (promise, ms) => {
+  let timer = null;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
 var TRAIN_MISS_M = 3e3;
 var TRAIN_HIT_M = 1500;
-var SAME_SPOT_M = 30;
+var SAME_SPOT_M2 = 30;
 var PLANNER_SHAPE_NEAR_M = 300;
 var PUBLISHED_MIN_POINTS = 8;
 async function alightPoint(row, cfg, own, src, transitous) {
@@ -11073,7 +11624,8 @@ async function rideGeometry(ride, src) {
   };
   const plannerTrip = BkkLib.plannerTripOf(row);
   if (plannerTrip && src.plannerTrip && !BkkLib.isTrainRow(row)) {
-    const planned = await src.plannerTrip(plannerTrip).catch(() => null);
+    const asked = src.plannerTrip(plannerTrip).catch(() => null);
+    const planned = await (gtfsGeo && gtfsGeo.shape && gtfsGeo.shape.length >= 2 ? withinMs(asked, PLANNER_ROUTE_WAIT_MS) : asked);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
@@ -11242,7 +11794,7 @@ async function rideGeometry(ride, src) {
   shape = BkkLib.validMapShape(shape);
   if (shape.length < 2 && gtfsGeo && gtfsGeo.stopLine.length >= 2) shape = gtfsGeo.stopLine;
   let approx = false;
-  if (shape.length < 2 && board && destPt && BkkLib.haversineMeters(board, destPt) > SAME_SPOT_M) {
+  if (shape.length < 2 && board && destPt && BkkLib.haversineMeters(board, destPt) > SAME_SPOT_M2) {
     shape = [board, destPt];
     approx = true;
   }
@@ -11449,6 +12001,7 @@ var BUBI_CARD_TAG = "hungarian-transport-bubi-card";
 var BUBI_REFRESH_S = 60;
 var MIN_REFRESH_S2 = 30;
 var CENTER = [47.4979, 19.054];
+var DEFAULT_HEIGHT = 420;
 var LOW_BIKES = 3;
 var BUBI_SYSTEMS = { molbubi: "MOL Bubi", donkey: "Donkey Republic" };
 var RETIRED_SYSTEMS = /* @__PURE__ */ new Set(["donkey"]);
@@ -11500,8 +12053,8 @@ var TEXT = {
     edOthers: "Show the other stations on the map too",
     edMap: "Show the map",
     edList: "Show the list of the picked stations",
-    edHeight: "Map height (px)",
-    edRefresh: "Refresh (seconds)",
+    edHeight: `Map height (px, empty: ${DEFAULT_HEIGHT})`,
+    edRefresh: `Refresh (seconds, empty: ${BUBI_REFRESH_S})`,
     edCluster: "Group nearby stations when zoomed out",
     edScroll: "Zoom with the mouse wheel",
     edLoading: "Loading MOL Bubi’s stations…",
@@ -11530,8 +12083,8 @@ var TEXT = {
     edOthers: "A többi állomás is látsszon a térképen",
     edMap: "Térkép mutatása",
     edList: "A kiválasztott állomások listája",
-    edHeight: "Térkép magassága (px)",
-    edRefresh: "Frissítés (másodperc)",
+    edHeight: `Térkép magassága (px, üres: ${DEFAULT_HEIGHT})`,
+    edRefresh: `Frissítés (másodperc, üres: ${BUBI_REFRESH_S})`,
     edCluster: "Közeli állomások csoportosítása kicsinyítve",
     edScroll: "Nagyítás egérgörgővel",
     edLoading: "A MOL Bubi állomások betöltése…",
@@ -11551,17 +12104,18 @@ function esc(text) {
     "'": "&#39;"
   })[c]);
 }
+var numeric = (v) => v == null || v === "" || typeof v === "boolean" ? NaN : Number(v);
+var count = (v) => Number.isFinite(numeric(v)) ? numeric(v) : "–";
 function stationLevel(st) {
   if (!st || st.renting === false || st.stale) return "off";
-  const bikes = Number(st.bikes);
+  const bikes = numeric(st.bikes);
   if (!Number.isFinite(bikes)) return "off";
   if (bikes <= 0) return "empty";
   return bikes < LOW_BIKES ? "low" : "ok";
 }
-var coord = (v) => v == null || v === "" || typeof v === "boolean" ? NaN : Number(v);
 function mappableStations(payload) {
   const rows = payload && Array.isArray(payload.stations) ? payload.stations : [];
-  return rows.filter((st) => st && st.id != null && Number.isFinite(coord(st.lat)) && Number.isFinite(coord(st.lon)) && Math.abs(coord(st.lat)) <= 90 && Math.abs(coord(st.lon)) <= 180);
+  return rows.filter((st) => st && st.id != null && Number.isFinite(numeric(st.lat)) && Number.isFinite(numeric(st.lon)) && Math.abs(numeric(st.lat)) <= 90 && Math.abs(numeric(st.lon)) <= 180);
 }
 var leafletPromise = null;
 function loadLeaflet() {
@@ -11593,7 +12147,8 @@ function normalizeBubiConfig(config) {
   const cfg = config && typeof config === "object" ? config : {};
   const height = Number(cfg.height);
   const refresh = Number(cfg.refresh);
-  const stations = Array.isArray(cfg.stations) ? [...new Set(cfg.stations.map((v) => String(v == null ? "" : v).trim()).filter(Boolean))] : [];
+  const listed = ["string", "number"].includes(typeof cfg.stations) ? [cfg.stations] : cfg.stations;
+  const stations = Array.isArray(listed) ? [...new Set(listed.map((v) => String(v == null ? "" : v).trim()).filter(Boolean))] : [];
   return {
     system: isBubiSystem(cfg.system) ? cfg.system : "molbubi",
     title: typeof cfg.title === "string" && cfg.title.trim() ? cfg.title : null,
@@ -11603,7 +12158,7 @@ function normalizeBubiConfig(config) {
     show_list: cfg.show_list !== false,
     cluster: cfg.cluster !== false,
     scroll_zoom: cfg.scroll_zoom !== false,
-    height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : 420,
+    height: Number.isFinite(height) && height >= 200 && height <= 1200 ? Math.round(height) : DEFAULT_HEIGHT,
     refresh: Number.isFinite(refresh) && refresh >= MIN_REFRESH_S2 ? Math.round(refresh) : BUBI_REFRESH_S,
     /* Before the station picker: only the stations with a sensor. */
     only_configured: cfg.only_configured === true
@@ -11630,7 +12185,7 @@ function clusterStations(rows, toPx, cell) {
 var CLUSTER_UNTIL_ZOOM = 15;
 var CLUSTER_PX = 44;
 function bikesOf(st) {
-  return Number.isFinite(Number(st.bikes)) ? Number(st.bikes) : 0;
+  return Number.isFinite(numeric(st.bikes)) ? numeric(st.bikes) : 0;
 }
 var BubiMapCard = class extends HTMLElement {
   constructor() {
@@ -11692,7 +12247,7 @@ var BubiMapCard = class extends HTMLElement {
     this._hass = hass;
     if (first) {
       this._render();
-      this._start();
+      if (this.isConnected) this._start();
     }
   }
   getCardSize() {
@@ -11785,12 +12340,11 @@ var BubiMapCard = class extends HTMLElement {
       el.innerHTML = "";
       return;
     }
-    const num = (v) => Number.isFinite(Number(v)) ? Number(v) : "–";
     el.innerHTML = this._picked().map((id) => {
       const st = this._all.get(id);
       if (!st) return "";
-      const eb = st.ebikes != null ? ` · ⚡ ${num(st.ebikes)}` : "";
-      return `<div class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}<span class="bubi-row-name">${esc(st.name || id)}</span><span class="bubi-row-num">🚲 ${num(st.bikes)}${eb} · 🅿️ ${num(st.docks)}</span></div>`;
+      const eb = st.ebikes != null ? ` · ⚡ ${count(st.ebikes)}` : "";
+      return `<div class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}<span class="bubi-row-name">${esc(st.name || id)}</span><span class="bubi-row-num">🚲 ${count(st.bikes)}${eb} · 🅿️ ${count(st.docks)}</span></div>`;
     }).join("");
   }
   async _start() {
@@ -11874,20 +12428,19 @@ var BubiMapCard = class extends HTMLElement {
       }
     }
     this._drawMarkers();
+    if (this._open) this._repaintPopup(this._open.id, false);
   }
   _pinHtml(st, onMap = true) {
     const id = String(st.id);
     const mine = this._configured.has(id) ? " bubi-mine" : "";
     const picked = onMap && this._config.show_others && this._picked().includes(id) ? " bubi-picked" : "";
-    const bikes = Number.isFinite(Number(st.bikes)) ? String(st.bikes) : "–";
-    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}">${esc(bikes)}</div>`;
+    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}">${count(st.bikes)}</div>`;
   }
   _popupHtml(st) {
     const id = String(st.id);
-    const num = (v) => Number.isFinite(Number(v)) ? Number(v) : "–";
     const lines = [`<b>${esc(st.name || id)}</b>`];
-    lines.push(`🚲 ${num(st.bikes)} ${esc(this._t("bikes"))}${st.ebikes != null ? ` · ⚡ ${num(st.ebikes)} ${esc(this._t("ebikes"))}` : ""}`);
-    lines.push(`🅿️ ${num(st.docks)} ${esc(this._t("docks"))}${st.capacity != null ? ` · ${esc(this._t("capacity"))} ${num(st.capacity)}` : ""}`);
+    lines.push(`🚲 ${count(st.bikes)} ${esc(this._t("bikes"))}${st.ebikes != null ? ` · ⚡ ${count(st.ebikes)} ${esc(this._t("ebikes"))}` : ""}`);
+    lines.push(`🅿️ ${count(st.docks)} ${esc(this._t("docks"))}${st.capacity != null ? ` · ${esc(this._t("capacity"))} ${count(st.capacity)}` : ""}`);
     if (st.renting === false) lines.push(`<span class="bubi-warn">${esc(this._t("closed"))}</span>`);
     if (st.stale) lines.push(`<span class="bubi-warn">${esc(this._t("stale"))}</span>`);
     const note = this._note.get(id);
@@ -11928,11 +12481,16 @@ var BubiMapCard = class extends HTMLElement {
     this._repaintPopup(id);
     this._drawMarkers();
   }
-  _repaintPopup(id) {
+  /* The open popup with the station as it is now. A refresh does not move
+     the map back to it (autoPan) when the user has moved on. */
+  _repaintPopup(id, autoPan = true) {
     const open = this._open;
     const st = this._all.get(id);
     if (!open || open.id !== id || !st) return;
-    open.popup.setContent(this._popupHtml(st));
+    const html = this._popupHtml(st);
+    if (open.popup.getContent() === html) return;
+    open.popup.options.autoPan = autoPan;
+    open.popup.setContent(html);
     this._wirePopup(open.popup, id);
   }
   /* Opens a station's popup (a list row, or a pin). */
@@ -11955,7 +12513,8 @@ var BubiMapCard = class extends HTMLElement {
     const map = this._map;
     if (!L || !map || !this._layer) return;
     const rows = [...this._stations.values()];
-    if (!this._fitted && rows.length) {
+    const size = map.getSize();
+    if (!this._fitted && rows.length && size.x && size.y) {
       const own = this._picked().map((id) => this._all.get(id)).filter(Boolean);
       const pts = (own.length ? own : rows).map((st) => [Number(st.lat), Number(st.lon)]);
       this._fitted = true;
@@ -11973,12 +12532,12 @@ var BubiMapCard = class extends HTMLElement {
         continue;
       }
       const bikes = g.items.reduce((n, st) => n + bikesOf(st), 0);
-      const size = Math.min(52, 30 + Math.round(Math.sqrt(g.items.length) * 3));
+      const size2 = Math.min(52, 30 + Math.round(Math.sqrt(g.items.length) * 3));
       const icon = L.divIcon({
         className: "",
-        html: `<div class="bubi-group" style="width:${size}px;height:${size}px">${bikes}<small>${g.items.length}</small></div>`,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2]
+        html: `<div class="bubi-group" style="width:${size2}px;height:${size2}px">${bikes}<small>${g.items.length}</small></div>`,
+        iconSize: [size2, size2],
+        iconAnchor: [size2 / 2, size2 / 2]
       });
       const m = L.marker([g.lat, g.lon], { icon, title: this._t("cluster")(g.items.length, bikes) });
       m.on("click", () => {
@@ -12045,10 +12604,9 @@ var BubiMapCardEditor = class extends HTMLElement {
     this._paint();
   }
   _schema() {
-    const picked = (this._config.stations || []).map(String);
+    const { stations: picked, system: current } = normalizeBubiConfig(this._config);
     const known = new Set((this._options || []).map((o) => o.value));
     const options = [...this._options || [], ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
-    const current = normalizeBubiConfig(this._config).system;
     const offered = (value) => !RETIRED_SYSTEMS.has(value) || value === current;
     const systems = Object.entries(BUBI_SYSTEMS).filter(([value]) => offered(value)).map(([value, label]) => ({ value, label }));
     for (const row of this._systems || []) if (offered(row.value) && !systems.some((o) => o.value === row.value)) systems.push(row);
@@ -12128,8 +12686,11 @@ var BubiMapCardEditor = class extends HTMLElement {
       show_list: cfg.show_list,
       cluster: cfg.cluster,
       scroll_zoom: cfg.scroll_zoom,
-      height: cfg.height,
-      refresh: cfg.refresh
+      /* As configured, half-typed or none: the form fires on every
+         keystroke, and the card's own value put back would replace the
+         number being typed. */
+      height: this._config.height,
+      refresh: this._config.refresh
     };
   }
 };
@@ -12922,7 +13483,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       const lang2 = this._lang();
       const signature = lang2 + ":" + ops.map((o) => o.id).join("|");
       if (sel.dataset.ops === signature && sel.options.length > 1) {
-        if (cur && sel.value !== cur) sel.value = cur;
+        if (sel.value !== cur) sel.value = cur;
         return;
       }
       const ph = t(lang2, "cityPlaceholder");
@@ -13573,14 +14134,17 @@ var BKKHopCard = class extends HTMLElement {
     const cfg = this._config || {};
     const every = refreshSeconds(cfg.refresh) * 1e3;
     this._poll = setInterval(() => {
-      if (pollRun.busy) return;
-      pollRun.busy = true;
-      pollRun.run().catch((err) => {
-        if (!this._runs.stale(pollRun.gen)) this._showErr(err);
-      }).finally(() => {
-        pollRun.busy = false;
-      });
+      this._runPoll(pollRun);
     }, every);
+  }
+  _runPoll(pollRun) {
+    if (pollRun.busy) return;
+    pollRun.busy = true;
+    pollRun.run().catch((err) => {
+      if (!this._runs.stale(pollRun.gen)) this._showErr(err);
+    }).finally(() => {
+      pollRun.busy = false;
+    });
   }
   /* The poll of the current reload again, if there is one to pick up. */
   _resumePoll() {
@@ -13981,9 +14545,9 @@ var BKKHopCard = class extends HTMLElement {
       const link = a.url ? ` <a href="${esc2(a.url)}" target="_blank" rel="noopener noreferrer">${esc2(t(lang2, "alertsLink"))}</a>` : "";
       return `<li><div class="alert-title">${esc2(head)}${link}</div>${more}</li>`;
     });
-    const count = all.length > 1 ? `<span class="alert-count" title="${esc2(t(lang2, "alertsMore", all.length - 1))}">+${all.length - 1}</span>` : "";
+    const count2 = all.length > 1 ? `<span class="alert-count" title="${esc2(t(lang2, "alertsMore", all.length - 1))}">+${all.length - 1}</span>` : "";
     const chevron = `<svg class="alert-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${CHEVRON_ICON}"/></svg>`;
-    return `<details class="alerts" role="note" aria-label="${label}"${this._alertsOpen ? " open" : ""}><summary>${icon}<span class="alert-head">${esc2(first)}</span><span class="alert-all">${label} (${all.length})</span>${count}${chevron}</summary><ul>${items.join("")}</ul></details>`;
+    return `<details class="alerts" role="note" aria-label="${label}"${this._alertsOpen ? " open" : ""}><summary>${icon}<span class="alert-head">${esc2(first)}</span><span class="alert-all">${label} (${all.length})</span>${count2}${chevron}</summary><ul>${items.join("")}</ul></details>`;
   }
   /* An alert pictogram: the same icon as the banner's, its headers as the
      tooltip. */
@@ -14937,26 +15501,29 @@ ${this._stopPinCss()}
       if (board.phase === "done") this._syncOpenMap();
       if (board.phase === "failed") this._syncOpenMap(true);
     };
-    const run = () => BkkLib.nextBoard({
-      ctx: this._ctx,
-      mode,
-      state: state2,
-      board: () => ({
-        rows: this._rawRows,
-        banner: this._err,
-        loading: this._loading,
-        filled: this._rowsFilled
-      }),
-      show,
-      current
-    });
+    const run = () => {
+      this._boardAt = Date.now();
+      return BkkLib.nextBoard({
+        ctx: this._ctx,
+        mode,
+        state: state2,
+        board: () => ({
+          rows: this._rawRows,
+          banner: this._err,
+          loading: this._loading,
+          filled: this._rowsFilled
+        }),
+        show,
+        current
+      });
+    };
     this._loading = !(this._rows || []).length;
     this._paint();
     try {
       await run();
-      if (!this.isConnected || !current() || !this._shouldPoll()) return;
+      if (!this.isConnected || !current()) return;
       this._pollRun = { gen, run, busy: false };
-      if (this._pageHidden()) return;
+      if (!this._shouldPoll() || this._pageHidden()) return;
       this._armPoll(this._pollRun);
     } finally {
       if (current()) this._reloadActive = false;
@@ -15064,15 +15631,33 @@ var BKKPlannerCard = class extends BKKHopCard {
       return;
     }
     this._refreshLive();
+    this._followMap();
+  }
+  /* The board does not poll here, but a vehicle on an open map moves: while
+     one is up, the board runs again once every poll interval, and the map
+     follows its rows as on a departure card (_syncOpenMap). The plan under
+     the board stays (_boardSettled). */
+  _followMap() {
+    const p = this._pollRun;
+    if (!p || p.busy || this._runs.stale(p.gen) || this._plan.timed) return;
+    if (!this._mapState || this._openMapKey === "journey") return;
+    if (Date.now() - this._boardAt < refreshSeconds((this._config || {}).refresh) * 1e3) return;
+    this._runPoll(p);
+  }
+  /* The rows, and the positions on them, may be minutes old by now. */
+  async _openVehicleMap(row) {
+    await super._openVehicleMap(row);
+    this._followMap();
   }
   /* The timetable journey on screen (a chosen time's itineraries too)
      follows its city rides' live delays between plans, as the departure
      card's rows do: once every poll interval, on the countdown tick, its
      rides are asked of the realtime feeds again and the journey retimed in
      place (journey.js, refreshLiveJourneys). A ride now cancelled, or late
-     enough to miss its change, needs another plan: "now" plans again, at
-     most once in LIVE_REPLAN_MS, so a journey the timetable keeps broken
-     does not plan on every poll; a chosen time keeps what it shows. */
+     enough to miss its change, is marked so and needs another plan: "now"
+     plans again, at most once in LIVE_REPLAN_MS, so a journey the
+     timetable keeps broken does not plan on every poll; a chosen time
+     keeps the marked itinerary. */
   _refreshLive() {
     if (this._liveBusy) return;
     const now = Date.now();
@@ -15085,13 +15670,12 @@ var BKKPlannerCard = class extends BKKHopCard {
     const pair = plan.pairToken();
     BkkLib.refreshLiveJourneys(this._ctx.hass(), journeys).then((res) => {
       if (!plan.samePair(pair) || !this.isConnected) return;
+      if (res.changed.length) this._paintJourney();
       const shown = plan.shown;
       if (!plan.timed && shown && res.broken.indexOf(shown) >= 0 && Date.now() - (this._liveReplanAt || 0) >= LIVE_REPLAN_MS && !this._reloadActive) {
         this._liveReplanAt = Date.now();
         this._reloadSafe();
-        return;
       }
-      if (res.changed.length) this._paintJourney();
     }).catch(() => {
     }).finally(() => {
       this._liveBusy = false;
@@ -15171,6 +15755,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (!this._runs.stale(gen)) this._reloadActive = false;
   }
   _boardSettled() {
+    if (this._pollRun && this._pollRun.busy) return;
     this._considerJourney();
   }
   /* The stop pair as the journey plan takes it. */
@@ -15223,6 +15808,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     const journey = this._plan.shown;
     if (journey && journey.legs && journey.legs.length) return "";
     if (this._plan.loading) return t(lang2, "cardLoading");
+    if (this._plan.failed && !this._loading && !this._err) return t(lang2, "plannerSearchFailed");
     return super._emptyBodyMessage(lang2, cfg);
   }
   disconnectedCallback() {
@@ -15388,8 +15974,10 @@ var BKKPlannerCard = class extends BKKHopCard {
       };
       const dep = liveAt(leg.delay);
       const arr = liveAt(leg.arrDelay);
+      const mark = this._legMark(leg);
+      const markTag = mark ? `<span class="rt-tag" title="${esc2(mark.tip)}">${esc2(mark.text)}</span>` : "";
       const tipAttr = (x) => x.tip ? ` title="${esc2(x.tip)}"` : "";
-      items.push(`<li class="tl-ride" style="--c:${esc2(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc2(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-stop">${esc2(leg.from || "")}</div><div class="tl-line"><span class="j-badge" style="${esc2(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc2(leg.label || "?")}</span><span class="tl-head">${esc2(leg.headsign || leg.to || "")}</span><span class="tl-min">${esc2(t(lang2, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc2(this._fmtClock(leg.endMs))}</span> ${esc2(leg.to || "")}</div>${this._legAlertsHtml(leg, lang2)}</div></li>`);
+      items.push(`<li class="tl-ride${mark ? mark.cls : ""}" style="--c:${esc2(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc2(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-stop">${esc2(leg.from || "")}</div><div class="tl-line"><span class="j-badge" style="${esc2(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc2(leg.label || "?")}</span><span class="tl-head">${esc2(leg.headsign || leg.to || "")}</span>${markTag}<span class="tl-min">${esc2(t(lang2, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc2(this._fmtClock(leg.endMs))}</span> ${esc2(leg.to || "")}</div>${this._legAlertsHtml(leg, lang2)}</div></li>`);
     });
     const last = legs[legs.length - 1];
     if (last) {
@@ -15417,8 +16005,17 @@ var BKKPlannerCard = class extends BKKHopCard {
     }).join("");
     return `<ul class="tl-alerts" aria-label="${esc2(t(lang2, "legAlerts", alerts.length))}">${items}</ul>`;
   }
-  /* The rides of a journey as badges for its table row; a walk-only trip
-     shows its walk. */
+  /* What the live data says against a timetable ride: cancelled, passing
+     its stop by, or gone before the ride ahead of it arrives. */
+  _legMark(leg) {
+    const lang2 = this._lang();
+    if (leg.canceled) return { cls: " gone", text: t(lang2, "rowCanceled"), tip: t(lang2, "tipCanceled") };
+    if (leg.skipped) return { cls: " gone", text: t(lang2, "rowSkipped"), tip: t(lang2, "tipSkipped") };
+    if (leg.missed) return { cls: " missed", text: t(lang2, "plannerMissed"), tip: t(lang2, "tipMissed") };
+    return null;
+  }
+  /* The rides of a journey as badges for its table row (one that cannot be
+     taken struck through); a walk-only trip shows its walk. */
   _rideChips(journey) {
     const esc2 = BkkLib.esc;
     const legs = journey.legs || [];
@@ -15427,7 +16024,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       const min = legs.reduce((n, leg) => n + (Number(leg.minutes) || 0), 0);
       return `<span class="chip-walk"><ha-icon icon="mdi:walk"></ha-icon>${esc2(min)}</span>`;
     }
-    return rides.map((leg) => `<span class="j-badge" style="${esc2(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc2(leg.label || "?")}</span>`).join('<span class="chip-sep">›</span>');
+    return rides.map((leg) => ({ leg, mark: this._legMark(leg) })).map(({ leg, mark }) => `<span class="j-badge${mark ? " off" : ""}"${mark ? ` title="${esc2(mark.text)}"` : ""} style="${esc2(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc2(leg.label || "?")}</span>`).join('<span class="chip-sep">›</span>');
   }
   /* One itinerary as a table row (departure, rides, transfers, arrival,
      duration); open, it unfolds in place into its summary, inline map,
@@ -15522,6 +16119,8 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._journeySig = sig;
     this._journeySigOf = shown;
     this._teardownPlannerInlineMap();
+    const active = this.shadowRoot.activeElement;
+    const focus = !active || !host.contains(active) ? "" : active.id === "pmap" ? "#pmap" : active.classList.contains("itin-head") ? `.itin-head[data-i="${active.getAttribute("data-i")}"]` : "";
     host.innerHTML = "";
     if (!view) return;
     const box = document.createElement("div");
@@ -15529,6 +16128,8 @@ var BKKPlannerCard = class extends BKKHopCard {
     box.innerHTML = view.html;
     host.appendChild(box);
     this._bindJourneyBox(box, view.useBoard);
+    const again = focus && box.querySelector(focus);
+    if (again) again.focus({ preventScroll: true });
   }
   _bindJourneyBox(box, useBoard) {
     const btn = box.querySelector("#pmap");
@@ -16182,6 +16783,9 @@ ${this._stopPinCss()}
       .tl .tl-b { position: relative; padding: 0 0 12px 14px; min-width: 0; font-size: 14px; }
       .tl .tl-t.late, .tl .tl-at.late { color: var(--error-color, #e66); }
       .tl .tl-t.early, .tl .tl-at.early { color: var(--success-color, #2e9e4f); }
+      .tl .tl-ride.gone .tl-t, .tl .tl-ride.gone .tl-at, .tl .tl-ride.gone .tl-head,
+      .j-badge.off { text-decoration: line-through; }
+      .tl .tl-ride.gone .tl-line .j-badge, .tl .tl-ride.gone .tl-head, .j-badge.off { opacity: .55; }
       .tl .tl-b::before {
         content: ''; position: absolute; left: 0; top: 4px; bottom: -4px;
         border-left: 4px solid var(--c, var(--divider-color)); border-radius: 2px;

@@ -2,7 +2,7 @@
    any other custom element. */
 import { JSDOM } from 'jsdom';
 import { errText, t as i18nT } from './src/i18n.js';
-import { tzShiftYmd } from './src/config.js';
+import { tzEpochSec, tzShiftYmd } from './src/config.js';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost:8123/local/hungarian-transport/',
@@ -2511,6 +2511,25 @@ check('railAfterCity picks Tiszai not G\u00f6m\u00f6ri',
   && withRail.train.color.toLowerCase() === '2e5ea8'
   && withRail.walk.stationWalk,
   JSON.stringify(withRail && { from: withRail.walk.from, to: withRail.walk.to, color: withRail.train.color }));
+{
+  /* The stopping train leaves first, the IC overtakes it; an express later
+     is there with the IC; one row has no ride time. */
+  const prevBetween = Lib.elviraBetween;
+  const now = Math.floor(Date.now() / 1000);
+  const tr = (label, inMin, travel) => ({ label, trainNumber: label, dep: now + inMin * 60, travel, headsign: 'Kelenföld', destHit: true });
+  const picked = async (rows) => {
+    Lib.elviraBetween = async () => rows;
+    const got = await Lib.railAfterCity(zooIx, 'k', { states: {} }, 'Miskolc', hubPath, destKelenf, now);
+    return got && got.train.label;
+  };
+  const ic = await picked([tr('S', 10, 200), tr('IC', 25, 120)]);
+  const later = await picked([tr('IC', 25, 120), tr('EX', 35, 110), tr('S', 10, 200)]);
+  const timed = await picked([tr('S', 10, 0), tr('IC', 25, 120)]);
+  const only = await picked([tr('S', 10, 0), tr('Z', 20, 0)]);
+  Lib.elviraBetween = prevBetween;
+  check('railAfterCity takes the train that arrives first',
+    ic === 'IC' && later === 'EX' && timed === 'IC' && only === 'S', JSON.stringify({ ic, later, timed, only }));
+}
 Lib.nextCityRide = origRide;
 Lib.searchStops = origSearch;
 Lib.elviraBetween = origElvira;
@@ -3630,6 +3649,39 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     JSON.stringify({ armed: !!armed, early: early.length, full: full && full.length, b1: !!(full && full.some((r) => r.tripId === 'B1')) }));
 }
 {
+  /* Direct rows that reach far into the horizon do not fill the list: the
+     check goes on until no trip left to ask leaves before the list's last
+     row, and no further. */
+  const now = Math.floor(Date.now() / 1000);
+  const all = [];
+  for (let i = 0; i < 12; i++) all.push({ tripId: `D${i}`, departureTime: now + 90 + i * 300 });
+  for (let i = 0; i < 60; i++) all.push({ tripId: `T${i}`, departureTime: now + 120 + i * 58 });
+  all.sort((a, b) => a.departureTime - b.departureTime);
+  const trips = {};
+  all.forEach((st) => { trips[st.tripId] = { routeId: 'R_A', tripHeadsign: st.tripId[0] === 'D' ? 'Zugló' : 'Rákospalota' }; });
+  const board = { data: { entry: { stopTimes: all }, references: { trips, routes: { R_A: { shortName: '7', type: 'BUS' } }, stops: {} } } };
+  const keep = { departureBoard: Lib.departureBoard, tripGoesTo: Lib.tripGoesTo, originPoles: Lib.originPoles, loadRoutePattern: Lib.loadRoutePattern };
+  Lib.departureBoard = async () => board;
+  Lib.originPoles = async () => [];
+  Lib.loadRoutePattern = async () => null;
+  let asked = 0;
+  Lib.tripGoesTo = async () => { asked += 1; return true; };
+  let armed = null;
+  let full = null;
+  await Lib.departures(IX, 'test-key', 'BKK_F1', [], { key: 'zugló', name: 'Zugló' }, {
+    mode: 'bkk', minutesAfter: 60, cache: {},
+    armThroughCheck: (fn) => { armed = fn; },
+    onFutarUpdate: (rows) => { full = rows; },
+  });
+  if (armed) armed();
+  await new Promise((r) => setTimeout(r, 20));
+  Object.assign(Lib, keep);
+  const got = (full || []).map((r) => r.tripId).join();
+  check('the through-check leaves out no trip that leaves before the last row it lists',
+    !!full && full.length > 12 && got === all.slice(0, full.length).map((st) => st.tripId).join() && asked === 32,
+    JSON.stringify({ rows: full && full.length, asked, got }));
+}
+{
   /* A hub's eight lines, six departures each; only line 1 passes the
      destination (mid-route, headed elsewhere), and line 2 only on one of
      its two variants. The other routes' patterns rule their trips out:
@@ -4604,6 +4656,176 @@ const waitForPoll = async (hop, ms) => {
     src.includes("document.addEventListener('visibilitychange'") && src.includes("document.removeEventListener('visibilitychange'"));
 }
 
+/* Editor: Local switched off drops the city, and the select shows that. */
+{
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  ed._ctx = { indexes: () => ({ city: async () => ({ ops: [{ id: 'szeged', name: 'Szeged' }, { id: 'pecs', name: 'Pécs' }] }) }) };
+  ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+  ed.setConfig({ helyi: true, city: 'szeged' });
+  const wait = () => new Promise((res) => setTimeout(res, 0));
+  await wait();
+  const city = ed.querySelector('#city');
+  const helyi = ed.querySelector('#helyi');
+  const before = city.value;
+  for (const on of [false, true]) {
+    helyi.checked = on;
+    helyi.dispatchEvent(new Event('change'));
+    await wait();
+  }
+  check('Local off and on again: the city select shows no city, as the config has none',
+    before === 'szeged' && ed._config.helyi === true && !ed._config.city && city.value === '',
+    JSON.stringify({ before, city: ed._config.city, shown: city.value }));
+  ed.remove();
+}
+
+/* The Bubi map card on the real Leaflet: jsdom lays nothing out, so the
+   map's size is what the test says. */
+{
+  const { readFile: rf } = await import('node:fs/promises');
+  const keep = { L: window.L, RO: globalThis.ResizeObserver };
+  const proto = dom.window.HTMLElement.prototype;
+  const size = { w: 400, h: 420 };
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => size.w });
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => size.h });
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(fn) { this.fn = fn; observers.push(this); }
+    observe() {}
+    disconnect() {}
+  };
+  new Function(await rf('./dist/leaflet/leaflet.js', 'utf8'))();
+  const restoreBubi = () => {
+    delete proto.clientWidth;
+    delete proto.clientHeight;
+    window.L = keep.L;
+    globalThis.ResizeObserver = keep.RO;
+  };
+  const settle = () => new Promise((res) => setTimeout(res, 20));
+  let stations = [];
+  let calls = 0;
+  const hass = {
+    language: 'en',
+    states: {},
+    services: { hungarian_transport: { bubi_stations: {} } },
+    connection: { sendMessagePromise: async () => { calls += 1; return { response: { stations: structuredClone(stations) } }; } },
+  };
+  const bubiCard = async (config, attach = true) => {
+    const c = document.createElement('hungarian-transport-bubi-card');
+    c.setConfig(config);
+    if (attach) document.body.appendChild(c);
+    c.hass = hass;
+    await settle();
+    return c;
+  };
+
+  stations = [
+    { id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 3, docks: null },
+    { id: '2', name: 'B', lat: 47.51, lon: 19.07, bikes: null, docks: 5 },
+    { id: '3', name: 'C', lat: 47.52, lon: 19.09, bikes: 0, docks: 0 },
+  ];
+  const counted = await bubiCard({ stations: ['1', '2', '3'] });
+  const nums = [...counted.shadowRoot.querySelectorAll('.bubi-row-num')].map((el) => el.textContent);
+  check('Bubi list: a count the feed does not give is a dash, not 0',
+    nums.join('|') === '🚲 3 · 🅿️ –|🚲 – · 🅿️ 5|🚲 0 · 🅿️ 0', nums.join('|'));
+  const pins = [...counted.shadowRoot.querySelectorAll('.bubi-map .bubi-pin')].map((el) => `${el.className} ${el.textContent}`);
+  check('Bubi pin: unknown bikes are a grey dash, none a red 0',
+    pins.join('|') === 'bubi-pin bubi-ok 3|bubi-pin bubi-off –|bubi-pin bubi-empty 0', pins.join('|'));
+  counted._focus('1');
+  const pop = counted.shadowRoot.querySelector('.bubi-pop');
+  check('Bubi popup: unknown docks are a dash', !!pop && pop.textContent.includes('– free docks'), pop && pop.textContent);
+  counted.remove();
+
+  calls = 0;
+  const unseen = await bubiCard({ show_map: false }, false);
+  check('a Bubi card not attached asks nothing', calls === 0 && !unseen._timer, JSON.stringify({ calls, timer: !!unseen._timer }));
+  document.body.appendChild(unseen);
+  await settle();
+  check('a Bubi card polls once attached', calls === 1 && !!unseen._timer, JSON.stringify({ calls, timer: !!unseen._timer }));
+  unseen.remove();
+  check('a Bubi card taken off stops polling', !unseen._timer);
+
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const inView = (c) => {
+    const b = c._map.getBounds();
+    return stations.filter((st) => b.contains([st.lat, st.lon])).length;
+  };
+  const seen = await bubiCard({});
+  const zoom = seen._map.getZoom();
+  check('the Bubi map opens on every station', inView(seen) === 41, String(inView(seen)));
+  seen.remove();
+  Object.assign(size, { w: 0, h: 0 });
+  const later = await bubiCard({});
+  Object.assign(size, { w: 400, h: 420 });
+  observers.at(-1).fn();
+  check('a Bubi map drawn while hidden opens on every station once shown',
+    inView(later) === 41 && later._map.getZoom() === zoom, JSON.stringify({ inView: inView(later), zoom: later._map.getZoom(), want: zoom }));
+  later._map.setZoom(zoom + 2, { animate: false });
+  await later._refresh();
+  observers.at(-1).fn();
+  check('and keeps the user’s zoom after that', later._map.getZoom() === zoom + 2, String(later._map.getZoom()));
+  later.remove();
+
+  stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 5, docks: 2 }];
+  hass.user = { is_admin: true };
+  const open = await bubiCard({});
+  open._focus('1');
+  const popText = () => open.shadowRoot.querySelector('.bubi-pop').textContent;
+  const firstPop = open.shadowRoot.querySelector('.bubi-pop');
+  await open._refresh();
+  check('an open Bubi popup is left alone while nothing changes', open.shadowRoot.querySelector('.bubi-pop') === firstPop);
+  open._map.panBy([600, 600], { animate: false });
+  const at = open._map.getCenter();
+  Object.assign(stations[0], { bikes: 0, docks: 7 });
+  await open._refresh();
+  check('an open Bubi popup follows the refresh', popText().includes('🚲 0 bikes') && popText().includes('7 free docks'), popText());
+  await settle();
+  check('and does not pull the map back to it', open._map.getCenter().equals(at), String(open._map.getCenter()));
+  const added = [];
+  open._add = (id) => added.push(id);
+  open.shadowRoot.querySelector('.bubi-pop button[data-add]').click();
+  check('the Add button works after a refresh', added.join() === '1', added.join());
+  open.remove();
+  delete hass.user;
+
+  const bubiEditor = async (config) => {
+    const ed = document.createElement('hungarian-transport-bubi-card-editor');
+    /* Home Assistant hands the changed config back to the editor. */
+    ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+    ed.setConfig(config);
+    ed.hass = hass;
+    await settle();
+    return ed;
+  };
+  const typed = await bubiEditor({ height: 500, refresh: 90 });
+  const type = (key, value) => {
+    const form = typed.querySelector('ha-form');
+    form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { ...form.data, [key]: value } } }));
+    return form.data[key];
+  };
+  const steps = [type('height', 50), type('height', undefined), type('height', 6), type('height', 60), type('height', 600), type('refresh', 1)];
+  check('Bubi editor: a half-typed or cleared number is not replaced by the default',
+    JSON.stringify(steps) === JSON.stringify([50, undefined, 6, 60, 600, 1]), JSON.stringify(steps));
+  check('Bubi editor: the default of an empty number is in its label',
+    typed.querySelector('ha-form').computeLabel({ name: 'height' }) === 'Map height (px, empty: 420)'
+    && typed.querySelector('ha-form').computeLabel({ name: 'refresh' }) === 'Refresh (seconds, empty: 60)');
+
+  for (const [given, want] of [[1, '1'], ['1', '1'], [{ a: 1 }, '']]) {
+    const ed = await bubiEditor({ stations: given });
+    const form = ed.querySelector('ha-form');
+    check(`Bubi editor: stations: ${JSON.stringify(given)} in the YAML still opens the form`,
+      !!form && Array.isArray(form.schema) && form.data.stations.join() === want, JSON.stringify(form && form.data));
+  }
+  const single = await bubiCard({ stations: 1 });
+  check('Bubi card: one station id not in a list is that station', single.shadowRoot.querySelectorAll('.bubi-row').length === 1);
+  single.remove();
+
+  document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
+  restoreBubi();
+}
+
 /* Editor: typing the title must not restart a destination load in flight. */
 {
   const ed = document.createElement('hungarian-transport-card-editor');
@@ -5512,6 +5734,14 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
   check('Szeged’s cross streets keep two "Londoni körút" stops apart, the bare name joins the pole beside it',
     szeged.length === 2 && szeged[0].routeKeys.join() === 'a' && szeged[1].routeKeys.join() === 'b,c',
     JSON.stringify(szeged.map((h) => h.routeKeys)));
+  const lujza = Lib.destHitsForQuery([
+    { key: 'a', name: 'Lujza utca', id: 'volan-nyiregyhaza:hkir_1', lat: 47.95, lon: 21.7 },
+    { key: 'b', name: 'Lujza utca (Tünde utca)', id: 'volan-nyiregyhaza:hkir_2', lat: 47.9565, lon: 21.7 },
+    { key: 'c', name: 'Lujza utca (Fő utca)', id: 'volan-nyiregyhaza:hkir_3', lat: 47.9508, lon: 21.7 },
+  ], '', []);
+  check('a stop of the same feed 700 m off is offered on its own, as the board takes the picked one only',
+    lujza.map((h) => h.routeKeys.join()).join('|') === 'a,c|b',
+    JSON.stringify(lujza.map((h) => h.routeKeys)));
   check('two cross streets of one town are two stops, a bare name may be either',
     !Lib.nameEq('Szeged, Londoni k\u00f6r\u00fat (Bakay N\u00e1ndor utca)', 'Szeged, Londoni k\u00f6r\u00fat (K\u00e1lv\u00e1ria sug\u00e1r\u00fat)')
     && !Lib.nameEq('Londoni k\u00f6r\u00fat (Bakay N\u00e1ndor utca)', 'Londoni k\u00f6r\u00fat (K\u00e1lv\u00e1ria sug\u00e1r\u00fat)')
@@ -6801,6 +7031,41 @@ const settle = async (el) => {
   ed.remove();
 }
 
+/* The itineraries are drawn again on each fold: a keyboard user stays on
+   the row, or on the map button, and a repaint takes no focus from
+   elsewhere. */
+{
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  pc._reloadSafe = () => {};
+  document.body.appendChild(pc);
+  pc.setConfig({ language: 'hu', stopId: 'geo:47.19,18.41', stopName: 'A', destKey: 'b', destName: 'B' });
+  const journey = (min) => ({ durationMin: min, transfers: 0, walkMin: 0, waitMin: 0, legs: [{ walk: false, label: '7', color: '009EE3', minutes: min, from: 'A', to: 'B' }] });
+  pc._rows = [];
+  await showItineraries(pc, { mode: 'depart', at: Date.now() + 3600 * 1000 }, [journey(20), journey(25)]);
+  pc._paint();
+  const head = (i) => pc.shadowRoot.querySelectorAll('.itin-head')[i];
+  const focused = () => {
+    const el = pc.shadowRoot.activeElement;
+    return el ? `${el.id || el.className}:${el.getAttribute('data-i') || ''}` : 'none';
+  };
+  const repaint = () => { pc._journeySig = ''; pc._paintJourney(); return focused(); };
+  const seen = [];
+  head(1).focus();
+  for (let i = 0; i < 2; i++) {
+    head(1).click();
+    seen.push(focused(), head(1).getAttribute('aria-expanded'));
+  }
+  head(0).click();
+  const map = pc.shadowRoot.querySelector('#pmap');
+  if (map) map.focus();
+  seen.push(repaint());
+  if (pc.shadowRoot.activeElement) pc.shadowRoot.activeElement.blur();
+  seen.push(repaint());
+  check('folding an itinerary keeps the focus on its row, and a repaint on the map button',
+    seen.join() === 'itin-head:1,true,itin-head:1,false,pmap:,none', seen.join());
+  pc.remove();
+}
+
 /* Folding an itinerary, or opening another, right after its map was drawn
    must not leave Leaflet to throw from a removed map. The fake models
    Leaflet 1.9.4: an animated zoom ends on its own 250 ms timer, which reads
@@ -7099,11 +7364,11 @@ const settle = async (el) => {
       ready: tr.arr,
     };
   };
-  const viaHubAt = async (trips) => {
+  const viaHubAt = async (trips, hass = null) => {
     IX.city = async () => cityOf(['Búza tér', 'Tiszai pályaudvar', 'Gömöri pályaudvar'], trips);
     Date.now = () => at(8, 17);
     try {
-      return await Lib.cityRailJourney(IX, '', null, { id: 'miskolc:0', name: 'Búza tér' }, { id: 'BKK_005501024', name: 'Kelenföld' });
+      return await Lib.cityRailJourney(IX, '', hass, { id: 'miskolc:0', name: 'Búza tér' }, { id: 'BKK_005501024', name: 'Kelenföld' });
     } finally {
       Date.now = realNow;
     }
@@ -7133,6 +7398,198 @@ const settle = async (el) => {
     && fromOf(noTrain) === 'Tiszai pályaudvar' && noTrain.endMs === at(11, 0)
     && asked.length === 2,
     JSON.stringify({ later: fromOf(laterTrain), none: fromOf(noTrain), asked }));
+
+  /* The rides planned at 08:17 from stop 0 to the station, stop 1. */
+  const ridesTo = async (names, trips, coords) => {
+    const idx = cityOf(names, trips);
+    (coords || []).forEach((lat, i) => { idx.stops[i].lat = lat; });
+    IX.city = async () => idx;
+    Date.now = () => at(8, 17);
+    try {
+      const j = await Lib.cityRailJourney(IX, '', null, idx.stops[0], { id: '', name: 'Tiszai pályaudvar' });
+      return j && j.legs.filter((l) => !l.walk).map((l) => `${l.label} ${Lib.hm(l.startMs / 1000)}-${Lib.hm(l.endMs / 1000)}`).join(', ');
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const mids = [0, 1, 2, 3, 4, 5, 6].map((n) => 'Megálló ' + n);
+  const hubNames = ['Búza tér', 'Tiszai pályaudvar'].concat(mids);
+  const all = (route, stops, mins) => {
+    const out = [];
+    for (let m = 0; m < 24 * 60; m += 10) out.push([0, route, stops, mins.map((x) => m + x), 3]);
+    return out;
+  };
+  /* Seven faster ways with a change, all of them at dawn only. */
+  const dawn = [];
+  mids.forEach((_n, i) => {
+    dawn.push([0, 'F' + i, [0, 2 + i], [300, 302], 3]);
+    dawn.push([0, 'G' + i, [2 + i, 1], [303, 305], 3]);
+  });
+  const direct = await ridesTo(hubNames, dawn.concat(all('2', [0, 1], [0, 25])));
+  /* The same with six direct ones at dawn, and now only with a change. */
+  const dawnDirect = mids.map((_n, i) => [0, 'D' + i, [0, 1], [300, 302 + i], 3]);
+  const change = await ridesTo(hubNames.concat('Szinva'),
+    dawn.concat(dawnDirect, all('3', [0, 9], [0, 10]), all('4', [9, 1], [0, 10])));
+  check('faster ways to the station that do not run now leave room for the one that does',
+    direct === '2 08:20-08:45' && change === '3 08:20-08:30, 4 08:30-08:40', JSON.stringify({ direct, change }));
+
+  /* A line of 40 stops; the origin and the station are its last two. */
+  const long = ['Búza tér', 'Tiszai pályaudvar'];
+  for (let i = 0; i < 38; i++) long.push('Megálló ' + i);
+  const order = long.map((_n, i) => i).slice(2).concat([0, 1]);
+  const farEnd = await ridesTo(long, all('B', order, order.map((_s, i) => 2 * i)));
+  check('a ride at the end of a long line is found', farEnd === 'B 08:26-08:28', JSON.stringify(farEnd));
+
+  /* The other "Búza tér" is 1.1 km away, then 220 m, then without a place. */
+  const poles = [];
+  for (const d of [0.01, 0.002, null]) {
+    poles.push(await ridesTo(['Búza tér', 'Tiszai pályaudvar', 'Búza tér'],
+      all('1', [2, 1], [5, 15]).concat([[0, '9', [0, 1], [600, 610], 3]]), [48.1, 48.2, d == null ? undefined : 48.1 + d]));
+  }
+  check('a same-named stop is the origin’s other pole within 400 m only',
+    poles[0] === '9 10:00-10:10' && poles[1] === '1 08:25-08:35' && poles[2] === '1 08:25-08:35',
+    JSON.stringify(poles));
+  /* A change between two stops of one name 1.1 km apart is no 3 minute walk. */
+  const farChange = await ridesTo(['Búza tér', 'Tiszai pályaudvar', 'Vámos', 'Vámos'],
+    all('5', [0, 2], [0, 5]).concat(all('6', [3, 1], [0, 5]), [[0, '9', [0, 1], [600, 610], 3]]), [48.1, 48.2, 48.13, 48.14]);
+  check('nor is a change between far same-named stops', farChange === '9 10:00-10:10', JSON.stringify(farChange));
+
+  /* The same rides with the realtime feed: `feed(trip id, call number)`
+     answers a delay in minutes, 'x' for a cancelled trip, null for none. */
+  const keepCall = Lib.callServiceResponse;
+  const liveHass = { states: {}, services: { hungarian_transport: { realtime: {} } } };
+  const freshFeeds = () => ['_rtCache', '_rtKnown', '_rtFlags', '_rtFeeds'].forEach((k) => Lib[k].clear());
+  let feedCalls = [];
+  const useFeed = (feed) => {
+    freshFeeds();
+    feedCalls = [];
+    Lib.callServiceResponse = async (_h, _d, _s, data) => {
+      feedCalls.push(data.trips.map((r) => r.trip_id));
+      const out = {};
+      data.trips.forEach((r) => {
+        const got = feed(r.trip_id, feedCalls.length);
+        if (got != null) out[r.key] = got === 'x' ? { canceled: true } : { delay: got * 60, dest_delay: got * 60 };
+      });
+      return { response: { trips: out } };
+    };
+  };
+  const trip = (route, stops, mins) => [0, route, stops, mins, 3, 0, `${route}@${Lib.hm(Date.UTC(2026, 9, 19, 22, mins[0]) / 1000)}`];
+  const hm = (h, m) => h * 60 + m;
+  const say = (j) => j && j.legs.filter((l) => !l.walk).map((l) => `${l.label} ${Lib.hm(l.startMs / 1000)}-${Lib.hm(l.endMs / 1000)}${
+    l.delay ? ` +${l.delay / 60}` : ''}${l.canceled ? ' cancelled' : ''}${l.missed ? ' missed' : ''}`).join(', ');
+  const planLive = async (names, trips, h, m, oneDay) => {
+    const idx = cityOf(names, trips);
+    if (oneDay) idx.c = [['1111111', '20261020', '20261020']];
+    IX.city = async () => idx;
+    Date.now = () => at(h, m);
+    try {
+      return await Lib.cityRailJourney(IX, '', liveHass, idx.stops[0], { id: '', name: 'Tiszai pályaudvar' });
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const three = ['Búza tér', 'Tiszai pályaudvar', 'Vámos'];
+  const nine = [];
+  for (let m = hm(8, 0); m <= hm(11, 0); m += 10) nine.push(trip('B', [2, 1], [m, m + 10]));
+  useFeed((id) => (id === 'A@08:20' ? 40 : 0));
+  const lateChange = say(await planLive(three, [trip('A', [0, 2], [hm(8, 20), hm(8, 30)])].concat(nine), 8, 17));
+  check('a ride too late for the trips near its change takes the line’s next one',
+    lateChange === 'A 09:00-09:10 +40, B 09:10-09:20', JSON.stringify(lateChange));
+  useFeed((id) => (id === 'A@08:20' ? 'x' : 0));
+  const hourlyA = [trip('A', [0, 1], [hm(8, 20), hm(8, 30)]), trip('A', [0, 1], [hm(9, 20), hm(9, 30)])];
+  const nextHour = say(await planLive(three, hourlyA, 8, 17));
+  check('a cancelled bus gives way to the line’s next one an hour later, asked too',
+    nextHour === 'A 09:20-09:30' && feedCalls.flat().includes('A@09:20'), JSON.stringify({ nextHour, feedCalls }));
+  const lastOne = say(await planLive(three, hourlyA.slice(0, 1), 8, 17, true));
+  freshFeeds();
+  useFeed((id) => (id === 'A@08:20' ? 15 : 0));
+  const lastChange = say(await planLive(three,
+    [trip('A', [0, 2], [hm(8, 20), hm(8, 30)]), trip('B', [2, 1], [hm(8, 40), hm(8, 50)])], 8, 17, true));
+  check('with nothing else to take the plan says which ride is cancelled or missed',
+    lastOne === 'A 08:20-08:30 cancelled' && lastChange === 'A 08:35-08:45 +15, B 08:40-08:50 missed',
+    JSON.stringify({ lastOne, lastChange }));
+  /* Seven ways of two lines each, every 10 minutes: more trips than one
+     call takes. Those of the first call are cancelled, the rest late. */
+  const many = [];
+  for (let m = hm(8, 0); m <= hm(10, 0); m += 10) {
+    mids.forEach((_n, i) => {
+      many.push(trip('F' + i, [0, 2 + i], [m, m + 5 + i]), trip('G' + i, [2 + i, 1], [m + 5, m + 15 + i]));
+    });
+  }
+  useFeed((_id, call) => (call === 1 ? 'x' : 2));
+  const crowded = await planLive(hubNames, many, 8, 17);
+  const crowdedRides = crowded.legs.filter((l) => !l.walk);
+  check('a plan never takes a trip the feed was not asked about, and asks at most 40 a call, five calls',
+    feedCalls.length > 1 && feedCalls.length <= 5 && feedCalls.every((c) => c.length <= 40)
+    && crowdedRides.every((l) => l.delay === 120), JSON.stringify({ calls: feedCalls.map((c) => c.length), plan: say(crowded) }));
+  /* A bus every two minutes, each one asked about cancelled: after five
+     calls the next of them is still unknown. */
+  const fast = [];
+  for (let m = hm(8, 20); m <= hm(10, 0); m += 2) fast.push(trip('A', [0, 1], [m, m + 5]));
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const sureRide = await planLive(three, fast.concat([trip('Z', [0, 1], [hm(8, 25), hm(9, 40)])]), 8, 17);
+  const sureCalls = feedCalls.length;
+  useFeed(() => 'x');
+  const onlyUnasked = await planLive(three, fast, 8, 17);
+  const wasAsked = (j) => feedCalls.flat().includes(`A@${Lib.hm(j.legs.find((l) => !l.walk).startMs / 1000)}`);
+  check('after the last call a ride asked about is taken before one nobody asked about, which stays when it is the only one',
+    say(sureRide) === 'Z 08:25-09:40' && sureCalls === 5
+    && /^A \d\d:\d\d-\d\d:\d\d$/.test(say(onlyUnasked)) && !wasAsked(onlyUnasked) && feedCalls.length === 5,
+    JSON.stringify({ sure: say(sureRide), sureCalls, only: say(onlyUnasked), calls: feedCalls.length }));
+  /* The poll learns that it is cancelled too: the next plan goes on. */
+  Date.now = () => at(8, 18);
+  let refreshed;
+  try { refreshed = await Lib.refreshLiveJourneys(liveHass, [onlyUnasked]); } finally { Date.now = realNow; }
+  const calledOff = say(onlyUnasked);
+  feedCalls = [];
+  const nextPlan = await planLive(three, fast, 8, 18);
+  check('the plan made after a poll found its ride cancelled does not take that ride again',
+    refreshed.broken.length === 1 && calledOff.endsWith(' cancelled') && feedCalls.length <= 5
+    && nextPlan.startMs > onlyUnasked.startMs, JSON.stringify({ calledOff, next: say(nextPlan), calls: feedCalls.length }));
+  /* The same buses to Tiszai, one on time to Gömöri; both have a train. */
+  trainFrom = (_hub, ready) => ({ dep: ready + 600, arr: ready + 4200 });
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const sureHub = await viaHubAt(fast.concat([trip('Y', [0, 2], [hm(8, 25), hm(9, 40)])]), liveHass);
+  trainFrom = (hub, ready) => (hub === 'Gömöri pályaudvar' ? null : { dep: ready + 600, arr: ready + 4200 });
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const onlyHub = await viaHubAt(fast.concat([trip('Y', [0, 2], [hm(8, 25), hm(9, 40)])]), liveHass);
+  check('nor is the station reached on a ride nobody asked about chosen, unless only it has a train',
+    fromOf(sureHub) === 'Gömöri pályaudvar' && fromOf(onlyHub) === 'Tiszai pályaudvar',
+    JSON.stringify({ sure: say(sureHub), only: say(onlyHub) }));
+  /* At 08:40 the 08:20 bus is 25 minutes late: due at 08:45. */
+  useFeed((id) => (id === 'A@08:20' ? 25 : 0));
+  const stillDue = say(await planLive(three, [trip('A', [0, 1], [hm(8, 20), hm(8, 22)]), trip('A', [0, 1], [hm(9, 5), hm(9, 7)])], 8, 40));
+  check('a bus long past its timetable arrival but still to come is taken', stillDue === 'A 08:45-08:47 +25', JSON.stringify(stillDue));
+  /* On screen: 14 minutes after its timetable arrival the bus is still
+     followed, as it is known to be later than that; once it has arrived,
+     no longer. */
+  useFeed(() => 0);
+  const onScreen = await planLive(three, [trip('A', [0, 1], [hm(8, 20), hm(8, 25)])], 8, 17);
+  const poll = async (h, m, late) => {
+    useFeed(() => late);
+    Date.now = () => at(h, m);
+    try { await Lib.refreshLiveJourneys(liveHass, [onScreen]); } finally { Date.now = realNow; }
+    return `${say(onScreen)} ${feedCalls.length}`;
+  };
+  const followed = [await poll(8, 30, 12), await poll(8, 39, 22), await poll(8, 58, 22)];
+  check('a late bus on screen is followed until it has arrived',
+    followed.join('|') === 'A 08:32-08:37 +12 1|A 08:42-08:47 +22 1|A 08:42-08:47 +22 0', JSON.stringify(followed));
+  freshFeeds();
+  Lib.callServiceResponse = keepCall;
+  {
+    const card = document.createElement('hungarian-transit-stop-card-plan');
+    card.setConfig({ language: 'hu' });
+    const ride = (extra) => ({ walk: false, label: '7', from: 'A', to: 'B', minutes: 5, startMs: at(8, 0), endMs: at(8, 5), ...extra });
+    const drawn = [{}, { canceled: true }, { skipped: true }, { missed: true }, { canceled: false, missed: false }].map((extra) => {
+      const box = document.createElement('div');
+      const j = { legs: [ride(extra)] };
+      box.innerHTML = card._legTimeline(j) + card._rideChips(j);
+      const tag = box.querySelector('.rt-tag');
+      return [tag ? tag.textContent : '', !!box.querySelector('.tl-ride.gone'), !!box.querySelector('.j-badge.off')].join();
+    });
+    check('the planner marks a cancelled, a not stopping and a missed ride in its timeline and row',
+      drawn.join('|') === ',false,false|Törölve,true,true|Nem áll meg,true,true|Nem éred el,false,true|,false,false', JSON.stringify(drawn));
+  }
   Object.assign(Lib, keep);
 }
 
@@ -10300,6 +10757,68 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   }
 }
 
+/* The planner's board does not poll, but the vehicle on its open map moves
+   with the row, once a poll interval, and the plan under it stays. */
+{
+  const layer = () => ({ addTo() { return this; }, setLatLng(p) { this.pt = p; }, setIcon(i) { this.html = i.html; }, redraw() {} });
+  const fakeMap = { setView() { return this; }, invalidateSize() {}, fitBounds() {}, removeLayer() {}, remove() {}, on() {} };
+  const keep = { nextBoard: Lib.nextBoard, apiKeyFromDashboard: Lib.apiKeyFromDashboard, reachableDests: Lib.reachableDests };
+  const prevL = window.L;
+  window.L = {
+    map: () => fakeMap, tileLayer: () => layer(), divIcon: (o) => o,
+    marker: (pt, o) => Object.assign(layer(), { pt, html: o.icon.html }),
+    polyline: () => layer(), latLngBounds: () => ({ extend() {} }),
+  };
+  const prevRaf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  try {
+    let boards = 0;
+    let plans = 0;
+    const dep = Math.floor(now / 1000) + 900;
+    Lib.nextBoard = async (poll) => {
+      boards += 1;
+      const rows = [{ tripId: 'BKK_FM_1', label: '7', head: 'B', rawType: 'BUS', dep, sched: dep, lat: 47.5 + boards / 100, lon: 19.05 }];
+      const all = { rows, banner: '', loading: false, filled: false, quiet: false };
+      poll.show(Object.assign({ phase: 'settled' }, all, { quiet: true }));
+      poll.show(Object.assign({ phase: 'done' }, all));
+    };
+    Lib.apiKeyFromDashboard = async () => '';
+    Lib.reachableDests = async () => ({ dests: [], destRoutes: {} });
+    pc.setConfig({ language: 'hu', stopId: 'BKK_F00001', stopName: 'A', destKey: 'b', destName: 'B', destStopId: 'BKK_F00002' });
+    pc._planner.now = async () => { plans += 1; return null; };
+    pc._loadRowMapShape = async () => ({ shape: [[47.4, 19.05], [47.7, 19.05]], board: [47.6, 19.05], alight: [47.7, 19.05] });
+    pc.hass = { states: {}, language: 'hu', services: { hungarian_transport: { futar: {} } }, connection: {} };
+    document.body.appendChild(pc);
+    await settleTicks();
+    const at = () => pc._mapMarker && pc._mapMarker.pt[0].toFixed(2);
+    const tick = async (sec) => { now += sec * 1000; pc._tickPaint(); await settleTicks(); return boards; };
+    const first = { boards, plans };
+    const closed = await tick(50);
+    await pc._openVehicleMap(pc._rows[0]);
+    await settleTicks();
+    const opened = { boards, at: at() };
+    const soon = await tick(15);
+    const later = { boards: await tick(35), at: at(), plans };
+    pc._closeVehicleMap();
+    const after = await tick(60);
+    check('the vehicle on the planner’s open map follows its row once a poll interval, with no new plan',
+      first.boards === 1 && closed === 1 && opened.boards === 2 && opened.at === '47.52' && soon === 2
+      && later.boards === 3 && later.at === '47.53' && later.plans === first.plans && after === 3,
+      JSON.stringify({ first, closed, opened, soon, later, after }));
+  } finally {
+    Date.now = realNow;
+    pc.remove();
+    Object.assign(Lib, keep);
+    Lib._hass = null;
+    window.L = prevL;
+    globalThis.requestAnimationFrame = prevRaf;
+  }
+}
+
 /* The planner's search errors are its own: a search does not drop the
    board's banner, and a failed search's banner goes once a search
    succeeds or after a while, not only on the next pick. */
@@ -10973,6 +11492,83 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   Lib.transitousFetch = keepFetch;
   check('a planner search with Transitous down rejects; an empty answer is no route',
     !!planErr && Array.isArray(emptyList) && emptyList.length === 0, JSON.stringify({ planErr: planErr && planErr.message, emptyList }));
+  /* "Now" tells the two apart too, and FUTÁR answering is an answer. */
+  const nowPlan = async (motis, futar) => {
+    const keepNow = { transitousFetch: Lib.transitousFetch, futarPlanTrip: Lib.futarPlanTrip };
+    Lib.transitousFetch = motis;
+    Lib.futarPlanTrip = futar;
+    try {
+      const j = await Lib.planJourney(IX, 'k', { id: 'x', name: 'A', lat: 47.4627, lon: 19.0247 },
+        { id: 'y', name: 'B', lat: 47.1813, lon: 18.4148 }, null, {});
+      return j && j.legs.some((leg) => !leg.walk) ? 'journey' : 'none';
+    } catch { return 'failed'; } finally { Object.assign(Lib, keepNow); }
+  };
+  const isDown = async () => { throw new Error('down'); };
+  const noPlan = async () => ({ itineraries: [] });
+  const noFutarPlan = async () => ({ data: { entry: { plan: { itineraries: [] } } } });
+  const nowPlans = [await nowPlan(isDown, isDown), await nowPlan(noPlan, isDown), await nowPlan(isDown, noFutarPlan)];
+  check('a plan for now with every source down rejects; one empty answer is no route',
+    nowPlans.join() === 'failed,none,none', JSON.stringify(nowPlans));
+  {
+    const keepNow = Lib.planJourney;
+    Lib.planJourney = async () => { throw new Error('route search unavailable'); };
+    const card = document.createElement('hungarian-transit-stop-card-plan');
+    document.body.appendChild(card);
+    card._reloadSafe = () => {};
+    card.hass = { states: {}, language: 'hu', services: {} };
+    card.setConfig({ language: 'hu', stopId: 'x', stopName: 'A', stopLat: 47.5, stopLon: 19.0, destKey: 'b', destName: 'B', destLat: 47.4, destLon: 19.1 });
+    card._loading = false;
+    card._considerJourney();
+    await settleTicks();
+    const cfgNow = { stopId: 'x', destKey: 'b' };
+    const outage = card._emptyBodyMessage('hu', cfgNow);
+    card._err = 'x';
+    const ownError = card._emptyBodyMessage('hu', cfgNow);
+    card._err = '';
+    Lib.planJourney = async () => null;
+    card._plan.begin();
+    card._considerJourney();
+    await settleTicks();
+    const none = card._emptyBodyMessage('hu', cfgNow);
+    Lib.planJourney = keepNow;
+    card.remove();
+    check('the planner’s "now" view says the search failed, not that nothing leaves',
+      outage === i18nT('hu', 'plannerSearchFailed') && ownError === '' && none === i18nT('hu', 'cardNoDepartures'),
+      JSON.stringify({ outage, ownError, none }));
+  }
+  /* A 404 is an unknown stop unless the older version answers the same. */
+  {
+    const keepApi = { fetch: globalThis.fetch, api: Lib._motisApi };
+    const urls = [];
+    let v6 = true;
+    globalThis.fetch = async (url) => {
+      const path = new URL(String(url)).pathname;
+      urls.push(path);
+      const known = path.endsWith('/plan') && (v6 || path.indexOf('/v5/') > 0);
+      return known ? new Response('{"itineraries":[]}', { status: 200 }) : new Response('', { status: 404 });
+    };
+    const ask = async (name) => {
+      try { await Lib.transitousFetch(Lib.motisPath(name), {}); return 'ok'; } catch (err) { return String(err.status); }
+    };
+    const start = Lib._motisApi;
+    const unknown = await ask('stoptimes');
+    const kept = Lib._motisApi === start;
+    const plan = await ask('plan');
+    const planUrl = urls[urls.length - 1];
+    /* The Transitous ids guessed for a FUTÁR stop are asked once each. */
+    urls.length = 0;
+    await Lib.transitousStopRef({ id: 'BKK_CSF01131', name: 'Keleti' });
+    const guesses = urls.filter((u) => u.endsWith('/stoptimes'));
+    v6 = false;
+    const gone = await ask('plan');
+    const moved = Lib._motisApi;
+    globalThis.fetch = keepApi.fetch;
+    Lib._motisApi = keepApi.api;
+    check('an unknown Transitous stop does not switch the page to the older API; a missing version does',
+      unknown === '404' && kept && plan === 'ok' && planUrl === '/api/v6/plan' && gone === 'ok' && moved === 'v5'
+      && guesses.length === Lib.bkkTransitousStopIds('BKK_CSF01131').length && guesses.every((u) => u.indexOf('/v6/') > 0),
+      JSON.stringify({ guesses, unknown, kept, plan, planUrl, gone, moved, urls }));
+  }
   const keepPJ = Lib.planJourneys;
   let planCalls = 0;
   Lib.planJourneys = async () => { planCalls += 1; throw new Error('down'); };
@@ -11295,6 +11891,52 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     !!later && later.o === 3 && later.d === 4 && later.dep === base + (nowMin + 5) * 60
       && !!back && back.o === 3 && back.d === 4 && back.arr === base + (nowMin + 12) * 60,
     JSON.stringify({ later: later && [later.o, later.d], back: back && [back.o, back.d] }));
+
+  /* A trip row's element 7: at Korhaz (1) the bus arrives 6 minutes before
+     it leaves, at Lakotelep (2) it only sets down, at Korhaz (3) it only
+     takes on. */
+  const calls = [0, 'N', [0, 1, 2, 3, 4], [nowMin + 5, nowMin + 20, nowMin + 25, nowMin + 30, nowMin + 40], 3, -1, 'T', [[1, 6], [2], [3]]];
+  const callIdx = { ...loopIdx, stops: loopStops.map((s) => ({ ...s })), t: [calls] };
+  callIdx.stops[3].name = 'Rendelo';
+  callIdx.stops[3].fold = 'rendelo';
+  callIdx.stops[3].key = Lib.norm('Rendelo');
+  const toStop = (i) => ({ id: 'x:' + i, key: callIdx.stops[i].key, name: callIdx.stops[i].name });
+  const board = (from, dest) => Lib.gtfsDepartures(callIdx, 'x:' + from, dest, callIdx.stops[from].name, 0, '', '', 'bus', 'BUS', 60);
+  const wait = board(0, toStop(1));
+  const onward = board(1, toStop(4));
+  check('a ride ends when the bus reaches a stop it waits at, and leaves it after the wait',
+    wait.length === 1 && wait[0].travel === 9 && onward.length === 1 && onward[0].sched === base + (nowMin + 20) * 60
+      && onward[0].travel === 20,
+    JSON.stringify({ wait: wait.map((r) => r.travel), onward: onward.map((r) => [(r.sched - base) / 60 - nowMin, r.travel]) }));
+  check('no departure is listed from a stop the bus only sets down at, nor from its last one',
+    board(2, null).length === 0 && board(2, toStop(4)).length === 0 && board(3, null).length === 1
+      && Lib.gtfsDepartures({ ...callIdx, t: [[0, 'N', [0, 1], [nowMin + 5, nowMin + 20], 3]] }, 'x:1', null, 'Korhaz', 0, '', '', 'bus', 'BUS', 60).length === 0,
+    JSON.stringify([board(2, null).length, board(2, toStop(4)).length, board(3, null).length]));
+  const reachable = Lib.gtfsReachableDests(callIdx, { id: 'x:0', name: 'Belvaros' }, 0).dests.map((d) => d.name).sort();
+  check('a stop the bus only takes on at is no destination',
+    board(0, toStop(3)).length === 0 && JSON.stringify(reachable) === '["Belvaros","Korhaz","Lakotelep"]'
+      && Lib.gtfsReachableDests(callIdx, { id: 'x:2', name: 'Lakotelep' }, 0).dests.length === 0,
+    JSON.stringify(reachable));
+  const rideTo = (o, d) => Lib.nextCityRide(callIdx, o, d, 'N', nowSec);
+  const between = (o, d) => Lib.cityRidesBetween(callIdx, o, d, 'N', nowSec, nowSec + 3600).length;
+  check('a planned city ride keeps to the calls that take on and set down, and to the arrival before a wait',
+    !!rideTo(0, 1) && rideTo(0, 1).arr === base + (nowMin + 14) * 60 && rideTo(2, 4) === null && rideTo(0, 3) === null
+      && between(0, 1) === 1 && between(2, 4) === 0 && between(0, 3) === 0,
+    JSON.stringify([rideTo(0, 1) && (rideTo(0, 1).arr - base) / 60 - nowMin, rideTo(2, 4), rideTo(0, 3)]));
+  const edges = Lib._cityHubGraph(callIdx, 0, Lib.volanDay(0).ymd).rideAt;
+  const edge = (o, d) => (edges.get(o) || []).find((e) => e.to === d);
+  check('the city ride graph has no edge from a set-down-only call or to a take-on-only one',
+    !!edge(0, 1) && edge(0, 1).ride === 9 && !edge(2, 4) && !edge(0, 3) && !!edge(3, 4),
+    JSON.stringify([...edges.values()].flat().map((e) => [e.from, e.to, e.ride])));
+  const reaches = (o, ds) => Object.fromEntries([...Lib._cityArrivals(callIdx, {}, o, nowSec, ds.map((to) => ({ to, routes: ['N'] })))]
+    .map(([d, at]) => [d, (at - base) / 60 - nowMin]));
+  check('the city ride search boards and gets off only where the bus takes on and sets down, at the arrival before a wait',
+    JSON.stringify([reaches(0, [1, 3]), reaches(2, [4]), reaches(3, [4])]) === '[{"1":14},{},{"4":40}]',
+    JSON.stringify([reaches(0, [1, 3]), reaches(2, [4]), reaches(3, [4])]));
+  check('a vehicle waiting at a stop stands there in the timetable position',
+    JSON.stringify(Lib.gtfsTimedStops(Lib.gtfsTripGeo(callIdx, calls, 0, 1, 1000)).slice(0, 2).map((s) => s.dep - s.arr)) === '[0,360]');
+  check('a realtime request names the trip by its first departure',
+    Lib.rtGtfsDescriptor('x', callIdx, [0, 'N', [0, 1], [364, 390], 3, -1, 'T', [[0, 4]]], 0, 1, '20261102').start === 360);
 
   /* 2. A geocoder outage for a stop without coordinates is "try again"
      (rejects), not "no route for this time". */
@@ -11828,6 +12470,28 @@ const review5Planner = async (now) => {
       JSON.stringify({ dep: row.dep - s0, delay: row.delay, travel: row.travel }));
   }
 
+  /* A station the coach reaches at one stand and leaves from another six
+     minutes later: the integration answers for the boarding stand, the row
+     keeps the later departure and the ride its length. */
+  {
+    const two = {
+      ...volanIdx,
+      stops: [mk(0, 'hkir_1', 'Zirc, Rákóczi tér', 47.26, 17.87), mk(1, 'hkir_2', 'Veszprém, autóbusz-állomás', 47.1, 17.91),
+        mk(2, 'hkir_3', 'Várpalota, Szabadság tér', 47.2, 18.14)],
+      t: [[0, '1010', [0, 1, 2], [nowMin - 20, nowMin + 11, nowMin + 36], 3, -1, 'T2', [[1, 6]]]],
+    };
+    const [row] = Lib.gtfsDepartures(two, 'hkir_2',
+      { key: Lib.norm('Várpalota, Szabadság tér'), name: 'Várpalota, Szabadság tér' }, 'Veszprém, autóbusz-állomás', null,
+      '', '', 'coach', 'COACH', 60);
+    const at = row && row.sched;
+    const { req: ask } = Lib.rtRequest(row, {}) || {};
+    Lib.applyRealtimeRow(row, { delay: 0, time: at, dest_delay: 60, approx: false }, nowSec);
+    check('a row leaving from a station’s second stand keeps that departure with live data',
+      ask && at === day.base + (nowMin + 11) * 60 && row.dep === at && row.delay === 0 && row.travel === 26
+        && ask.start === nowMin - 20 && ask.stops[ask.from] === 'hkir_2',
+      JSON.stringify({ row, ask }));
+  }
+
   /* A loop trip: the card tells the integration which stops of its slice the
      trip calls at more than once, so their order comes from the others. */
   {
@@ -11843,6 +12507,45 @@ const review5Planner = async (now) => {
     check('a trip without repeated stops sends no repeat', plain.repeat === undefined, JSON.stringify(plain));
   }
 
+  /* Miskolc's and Debrecen's feeds name stops by ids of their own: a trip whose line starts
+     at the same minute from its other end that day is not asked by its start,
+     which would take the other way's bus for it. */
+  {
+    const idx = {
+      stops: ['miskolc:1', 'miskolc:2', 'miskolc:3', 'miskolc:4', 'pecs:1', 'pecs:2',
+        'debrecen:SP1', 'debrecen:SP2', 'debrecen:SP3', 'debrecen:SP4'].map((id) => ({ id })),
+      c: [['1111100', '20261101', '20261231'], ['0000011', '20261101', '20261231']], a: [[], []], r: [[], []],
+      t: [
+        [0, '14', [0, 1], [430, 450], 3, -1, 'M1'], [0, '14', [2, 3], [430, 450], 3, -1, 'M2'],
+        [0, '14', [0, 1], [460, 480], 3, -1, 'M3'], [1, '14', [2, 3], [460, 480], 3, -1, 'M4'],
+        [0, '7', [0, 1], [430, 450], 3, -1, 'M5'], [0, '7', [4, 5], [430, 450], 3, -1, 'P1'],
+        [0, '8', [0, 1], [430, 450], 3, -1, 'M6'], [0, '8', [0, 1, 2], [430, 450, 455], 3, -1, 'M7'],
+        [0, '36A', [6, 7], [493, 520], 3, -1, 'D1'], [0, '36A', [8, 9], [493, 520], 3, -1, 'D2'],
+        [0, '36A', [6, 7], [523, 550], 3, -1, 'D3'],
+      ],
+    };
+    const ask = (feed, n, ymd) => {
+      const d = Lib.rtGtfsDescriptor(feed, idx, idx.t[n], 0, 1, ymd);
+      return Lib.rtRequest({ tripId: 'gtfs:x', rt: d }, {}).req;
+    };
+    const start = (...args) => ask(...args).start;
+    const got = {
+      bothEnds: [start('miskolc', 0, '20261102'), start('miskolc', 1, '20261102')],
+      otherDaysTrip: start('miskolc', 2, '20261102'),
+      otherTown: start('miskolc', 4, '20261102'),
+      sameWay: start('miskolc', 6, '20261102'),
+      ownStopIds: start('veszprem', 0, '20261102'),
+    };
+    check('a Miskolc trip sharing its line and minute with the other end is not asked by its start, any other is',
+      JSON.stringify(got) === JSON.stringify({ bothEnds: [undefined, undefined], otherDaysTrip: 460, otherTown: 430,
+        sameWay: 430, ownStopIds: 430 }),
+      JSON.stringify(got));
+    const deb = [8, 9, 10].map((n) => ask('debrecen', n, '20261102'));
+    check('nor is a Debrecen one, which is still asked by its trip id',
+      JSON.stringify(deb.map((r) => [r.trip_id, r.start === undefined ? null : r.start])) === '[["D1",null],["D2",null],["D3",523]]',
+      JSON.stringify(deb));
+  }
+
   /* A stop the build renamed to an older id (keep_stop_ids) is sent to the
      integration by the feed's own id, which the realtime feed names. */
   {
@@ -11850,6 +12553,40 @@ const review5Planner = async (now) => {
     const d = Lib.rtGtfsDescriptor('paks', idx, [0, '1', [0, 1, 2], [480, 482, 484], 3, -1, 'T7'], 0, 2, '20261102');
     check('a renamed stop is matched on the feed by its own id',
       JSON.stringify(d.stops) === '["A","NEW","C"]', JSON.stringify(d));
+  }
+
+  /* Debrecen's live feed has the timetable's trip ids and other stop ids: the
+     request tells where in the trip its stops are. No other feed's does. */
+  {
+    const n = 30;
+    const idx = { stops: Array.from({ length: n }, (_, i) => ({ id: `debrecen:SP${i}` })) };
+    const t = [0, '1', idx.stops.map((_, i) => i), idx.stops.map((_, i) => 480 + i), 3, -1, 'T6'];
+    const ask = (feed, trip) => Lib.rtRequest({ tripId: 'gtfs:1:20261102:505:0',
+      rt: Lib.rtGtfsDescriptor(feed, idx, trip, 25, 28, '20261102') }, {}).req;
+    const deb = ask('debrecen', t);
+    check('a Debrecen request says where in the trip its stops are',
+      deb.stops[0] === 'SP5' && deb.first === 5 && deb.calls === n && deb.from === 20 && deb.to === 23,
+      JSON.stringify(deb));
+    check('without a trip id it does not', ask('debrecen', t.slice(0, 6)).first === undefined
+      && ask('debrecen', t.slice(0, 6)).calls === undefined);
+    check('nor does another feed’s request', ask('paks', t).first === undefined && ask('paks', t).calls === undefined);
+  }
+
+  /* A far platform the index split off its station, called at right after
+     the boarding stand: the request names it, or the integration would take
+     its update for the station's last stand, the one the trip leaves from. */
+  {
+    const idx = { stops: [{ id: 'szfv:X' }, { id: 'szfv:B' }, { id: 'szfv:B_11' }, { id: 'szfv:C' }, { id: 'szfv:B1' }] };
+    const d = (ps, oidx, didx) => {
+      const r = Lib.rtGtfsDescriptor('szfv', idx, [0, '34', ps, ps.map((_, i) => 420 + i), 3, -1, 'T5'], oidx, didx, '20261228');
+      return [r.stops.join(), r.from, r.to];
+    };
+    const got = [d([0, 1, 2, 3], 1, -1), d([0, 1, 2, 3], 1, 2), d([0, 1, 2, 3], 1, 3), d([0, 1, 4], 1, -1), d([0, 1, 3], 1, -1),
+      d([0, 1], 1, -1)];
+    check('a request without a destination names the far platform of its own station the trip calls at next',
+      JSON.stringify(got) === JSON.stringify([['X,B,B_11', 1, undefined], ['X,B,B_11', 1, 2], ['X,B,B_11,C', 1, 3], ['X,B', 1, undefined],
+        ['X,B', 1, undefined], ['X,B', 1, undefined]]),
+      JSON.stringify(got));
   }
 
   /* The request keeps within the service schema: a field at its limit is
@@ -11972,6 +12709,44 @@ const review5Planner = async (now) => {
     mavSent && mavSent.service_data.trips[0].train === '822'
       && JSON.stringify(mavSent.service_data.trips[0].stops) === '["005501024","005506189"]',
     JSON.stringify(mavSent && mavSent.service_data));
+  /* The integration takes a train without a word for today's run or last
+     night's: a row of another day says which run it is. */
+  {
+    const today = Lib.volanDay(0);
+    const noon = today.base + 12 * 3600;
+    const ctx = { mode: 'mav', stopId: 'BKK_005501024', destStopId: 'BKK_005506189' };
+    const row = (tripId, at) => ({ tripId, label: 'IC', vehicle: 'rail', rawType: 'RAIL', trainNumber: '822', sched: at, dep: at });
+    const ask = (tripId, at) => {
+      const { date, sched: when, train } = Lib.rtRequest(row(tripId, at), ctx).req;
+      return [train, date || '', when || 0];
+    };
+    const got = [ask('elvira:IC822', noon), ask('elvira:IC822', noon + 86400), ask('elvira:IC822', noon - 86400),
+      ask('mavplusz:1:36322592:20261206', noon + 86400), ask('mavplusz:1:36322592:', noon + 86400)];
+    check('a train row says its service date when it knows it, else its scheduled time when that is not today',
+      JSON.stringify(got) === JSON.stringify([['822', '', 0], ['822', '', noon + 86400], ['822', '', noon - 86400],
+        ['822', '20261206', 0], ['822', '', noon + 86400]]),
+      JSON.stringify(got));
+    /* 00:51 and 05:59 today may be last night's run, 06:00 is today's. */
+    const small = [51, 359, 360].map((m) => ask('elvira:IC822', tzEpochSec(today.ymd, m)));
+    check('a train row leaving in the small hours says its scheduled time, today too',
+      JSON.stringify(small) === JSON.stringify([['822', '', tzEpochSec(today.ymd, 51)],
+        ['822', '', tzEpochSec(today.ymd, 359)], ['822', '', 0]])
+        && ask('mavplusz:1:36322592:20261206', tzEpochSec(today.ymd, 51))[2] === 0,
+      JSON.stringify(small));
+
+    /* An older integration, or a feed, answering with another day's run. */
+    const alerts = [{ id: 'a', header: { hu: 'Vágányzár' }, description: {}, url: '', start: 0, end: 0 }];
+    const other = row('elvira:IC822', noon + 86400);
+    Lib.applyRealtimeRow(other, { delay: 120, time: noon + 120, approx: false, canceled: false, alerts,
+      vehicle: { lat: 46.5, lon: 18.4, timestamp: nowSec } }, nowSec, ctx);
+    const late = row('elvira:IC822', noon);
+    Lib.applyRealtimeRow(late, { delay: 6 * 3600, time: noon + 6 * 3600, approx: false }, nowSec, ctx);
+    check('an answer whose time is another day’s run gives the row its alerts only',
+      other.dep === other.sched && !other.rtDelay && !other.rtPos && other.lat == null && other.alerts.length === 1
+        && late.delay === 6 * 3600,
+      JSON.stringify({ other, late: late.delay }));
+    Lib._rtKnown.clear();
+  }
   check('FUTÁR’s live delay and position and an ELVIRA delay are not replaced; a train without a position gets one',
     futar.delay === 60 && futar.lat === 47.4 && elvira.delay === 300 && elvira.lat === 46.5,
     JSON.stringify({ futar: [futar.delay, futar.lat], elvira: [elvira.delay, elvira.lat] }));
@@ -12076,6 +12851,63 @@ const review5Planner = async (now) => {
   }
   check('a realtime feed that keeps rejecting is paused after three polls and warned about once, while another feed answers',
     asked.b === 3 && asked.a === 10 && warned === 1, JSON.stringify({ asked, warned }));
+}
+
+/* An integration updated on disk but not restarted yet refuses the whole
+   call for a field its schema does not know (voluptuous' words, over the
+   websocket): the rows of the call keep their live data. */
+{
+  const asked = [];
+  let refuse = "extra keys not allowed @ data['trips'][1]['sched']. Got 1795045860";
+  const hass = { services: { hungarian_transport: { realtime: {} } }, connection: { sendMessagePromise: async (msg) => {
+    const { trips } = msg.service_data;
+    asked.push(trips);
+    if (refuse && (refuse === 'down' || trips.some((t) => 'sched' in t || 'first' in t || 'calls' in t))) throw { code: 'invalid_format', message: refuse };
+    return { response: { feed: 'mav', trips: { b: { delay: 60 } } } };
+  } } };
+  let trips = [{ key: 'a', train: '822', date: '20261206' }, { key: 'b', train: '3311', sched: 1795045860 }];
+  const keepWarn = console.warn;
+  let warned = 0;
+  console.warn = () => { warned += 1; };
+  const fetchNow = () => {
+    Lib._rtCache.clear();
+    return Lib.realtimeFetch(hass, 'mav', trips);
+  };
+  Lib._rtFeeds.clear();
+  try {
+    const old = await fetchNow();
+    check('an integration that does not know sched yet is asked without it, and that is no failure',
+      asked.length === 2 && asked[0][1].sched === 1795045860
+        && JSON.stringify(asked[1]) === JSON.stringify([trips[0], { key: 'b', train: '3311' }])
+        && old && old.trips.b.delay === 60 && warned === 0 && Lib._rtFeed('mav').fails === 0,
+      JSON.stringify({ asked, old, warned }));
+    asked.length = 0;
+    refuse = '';
+    await fetchNow();
+    const restarted = asked.length === 1 && asked[0][1].sched === 1795045860;
+    asked.length = 0;
+    refuse = 'down';
+    const down = await fetchNow();
+    check('once restarted it is asked with sched again, and a call failing otherwise is not repeated',
+      restarted && down === null && asked.length === 1 && warned === 1, JSON.stringify({ restarted, asked, warned }));
+    /* Debrecen's first and calls: voluptuous names one of them only. */
+    asked.length = 0;
+    trips = [{ key: 'b', trip_id: 'T6', stops: ['SP5'], from: 0, first: 5, calls: 30 }];
+    for (const field of ['first', 'calls']) {
+      Lib._rtFeeds.clear();
+      refuse = `extra keys not allowed @ data['trips'][0]['${field}']. Got 5`;
+      const deb = await fetchNow();
+      check(`nor does one that does not know ${field} yet lose the feed`,
+        asked.length === 2 && JSON.stringify(asked[1]) === JSON.stringify([{ key: 'b', trip_id: 'T6', stops: ['SP5'], from: 0 }])
+          && deb && deb.trips.b.delay === 60 && warned === 1,
+        JSON.stringify({ asked, deb, warned }));
+      asked.length = 0;
+    }
+  } finally {
+    console.warn = keepWarn;
+    Lib._rtFeeds.clear();
+    Lib._rtCache.clear();
+  }
 }
 
 /* Transitous in an outage (transitous.js): an empty card's fill polls it

@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from custom_components.hungarian_transport import elvira, futar, jsonsafe, mav_daily, mavplusz
+from custom_components.hungarian_transport import bubi, elvira, futar, jsonsafe, mav_daily, mavplusz
 
 FIXTURES = Path(__file__).parent / "fixtures"
 ROOT = Path(__file__).parent.parent
@@ -126,6 +126,8 @@ def test_a_deep_answer_is_refused_before_it_is_decoded(monkeypatch) -> None:
         elvira._parse_board(bytearray(deep))
     with pytest.raises(RecursionError):
         futar._decode(bytearray(deep))
+    with pytest.raises(RecursionError):
+        bubi._decode(bytearray(deep), None)
     with pytest.raises(mav_daily.DailyIndexError, match="manifest is not JSON: JSON nested deeper"):
         mav_daily.check_manifest(deep)
     raw = gzip.compress(deep)

@@ -76,6 +76,7 @@ export function journeyPlan(deps) {
     deps.planner.now(pair).then(async (journey) => {
       if (runs.stale(token)) return;
       loading = false;
+      failed = false;
       held = null;
       own = journey;
       deps.changed('card');
@@ -91,6 +92,7 @@ export function journeyPlan(deps) {
       loading = false;
       /* The held plan is the one this replaced: a stale one is no answer. */
       held = null;
+      failed = true;
       /* The planner does not poll: a board left on "Loading…" would stay. */
       deps.changed('card');
     });
@@ -107,7 +109,7 @@ export function journeyPlan(deps) {
     get list() { return list; },
     get openIndex() { return open; },
     get loading() { return loading; },
-    /* The last chosen-time search failed (try again, not "no route"). */
+    /* The last search failed (try again, not "no route"). */
     get failed() { return failed; },
     /* The "now" plan is old enough to plan again. */
     get stale() {
@@ -126,6 +128,7 @@ export function journeyPlan(deps) {
       key = '';
       loading = false;
       done = false;
+      failed = false;
     },
 
     /* Most, Indulás, Érkezés or another time. Most once more plans now
@@ -139,6 +142,7 @@ export function journeyPlan(deps) {
       held = keep;
       list = [];
       done = false;
+      failed = false;
       loading = false;
     },
 
@@ -148,6 +152,7 @@ export function journeyPlan(deps) {
       loadedAt = deps.now();
       runs.bump();
       key = '';
+      failed = false;
       if (timed()) {
         held = null;
         return;

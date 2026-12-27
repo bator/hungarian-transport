@@ -133,12 +133,14 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
      Budapest-Déli leaves Kelenföld in the same minute as 8738 to Siófok. */
   const numbersOf = (row) => [BkkLib.rowTrainNumber(row), looseNumber(row)]
     .map(numberKey).filter(Boolean);
-  /* Two FUTÁR trips are two departures, whatever their label and minute:
-     paired, one row would carry one's trip id under the other's headsign. */
+  /* Two trips of FUTÁR or of mavplusz.hu are two departures, whatever their
+     label and minute: paired, one row would carry one's trip id under the
+     other's headsign, or one of a line's two buses would be gone (Miskolc). */
   const otherTrain = (a, b) => {
     const ta = String((a && a.tripId) || '');
     const tb = String((b && b.tripId) || '');
-    if (ta !== tb && BkkLib.rowSource(a) === 'futar' && BkkLib.rowSource(b) === 'futar') return true;
+    const source = BkkLib.rowSource(a);
+    if (ta && tb && ta !== tb && source === BkkLib.rowSource(b) && (source === 'futar' || source === 'mavplusz')) return true;
     const x = numbersOf(a);
     const y = numbersOf(b);
     return !!x.length && !!y.length && !x.some((n) => y.indexOf(n) >= 0);
@@ -166,10 +168,13 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     && !otherTrain(p, row);
   /* Two trips of one line can leave in the same minute: byTime keeps
      every row under its label and minute, and a row pairs with the one
-     of its own trip id, else one not paired yet, else any it may be. */
+     of its own trip id, else one not paired yet, else any it may be. A
+     host pairs only with one of its own source: a list of several sources
+     is a merged one, whose rows are departures of their own. */
   const byTimePaired = new Set();
-  const timeMatch = (tk, row) => {
-    const rows = (byTime.get(tk) || []).filter((i) => !otherTrain(out[i], row));
+  const timeMatch = (tk, row, isHost) => {
+    const rows = (byTime.get(tk) || []).filter((i) => !otherTrain(out[i], row)
+      && !(isHost && BkkLib.rowSource(out[i]) !== BkkLib.rowSource(row)));
     const tid = String(row.tripId || '');
     const own = tid ? rows.find((i) => String(out[i].tripId || '') === tid) : undefined;
     if (own !== undefined) return own;
@@ -180,7 +185,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
   /* skipUnmatched: an overlay-only row, dropped when nothing pairs it.
      asNew: the row added in its place when nothing does; it pairs as
      strictly as an overlay-only row, plus sameTrain. */
-  const add = (row, skipUnmatched, asNew) => {
+  const add = (row, skipUnmatched, asNew, isHost) => {
     const strict = skipUnmatched || !!asNew;
     if (!row || !departureStillDue(row.dep || row.sched)) return;
     const n = BkkLib.rowTrainNumber(row);
@@ -235,7 +240,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
        minute would copy booking onto the other FUTÁR train. Spec is
        trainNumber (byNum) plus branded/numbered pairing above. */
     const tk = timeOf(row);
-    const timed = strict ? -1 : timeMatch(tk, row);
+    const timed = strict ? -1 : timeMatch(tk, row, isHost);
     if (timed >= 0) {
       overlay(out[timed], row);
       byTimePaired.add(timed);
@@ -256,7 +261,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     registerNumber(n, idx);
     registerNumber(looseNumber(row), idx, byLoose);
   };
-  hosts.forEach((row) => add(row, false));
+  hosts.forEach((row) => add(row, false, null, true));
   extra.forEach((row) => {
     const own = addUnmatched ? addUnmatched(row) : null;
     add(row, overlayOnly && !own, own);

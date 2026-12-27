@@ -277,7 +277,9 @@ integration's options, but not the **Ask mavplusz.hu** option. The sensor
 reads FUTÁR's live board through the same key, cache and limit as the cards,
 and with a destination keeps only the trips that stop there later (each
 trip's stops are read once and kept for half an hour). While FUTÁR fails,
-its mavplusz.hu fallback answers as it does for the cards. A very busy stop's
+its mavplusz.hu fallback answers as it does for the cards. When a name is
+several stops of the city and only some of their boards fail, the departures
+already known from those stand in for up to 15 minutes. A very busy stop's
 board ends after about 60 departures, so with a far look-ahead its last rows
 may be missing.
 
@@ -345,7 +347,9 @@ its URL. It counts the free e-scooters and e-bikes
 within a circle: drag the pin and size the circle (at most 5 km in radius), and
 optionally name it (Home, Office). The state is the vehicles inside; the
 attributes are `scooters`, `bikes`, `radius`, and the nearest one's
-distance (`nearest_m`), kind, range and place. A sensor added by URL reads
+distance (`nearest_m`), kind, range and place. Until the feed's vehicle
+types have been read once, `scooters`, `bikes` and the kind are left out
+rather than given as 0. A sensor added by URL reads
 that system's feed; one of the Dott sensors added before reads Dott's
 public GBFS feed for Hungary (`gbfs.api.ridedott.com`, no key). Each feed
 is read once a minute for all its sensors together; reserved and disabled
@@ -442,7 +446,9 @@ line from Móricz Zsigmond körtér to Fővám tér (M4 metro, trams 47 and 49):
 ![BKK card: M4 metro and trams from Móricz Zsigmond körtér to Fővám tér](images/en/card-bkk.webp)
 
 A red time means the vehicle runs late; the scheduled time is struck
-through next to it.
+through next to it. When BKK does not answer a refresh, or only for some of
+the stop's platforms, the card keeps the departures that are still due and
+says why above them.
 
 ### 4.6 A Volán card
 
@@ -540,8 +546,10 @@ Trains draw their own route (best with the MÁV timetable added, see
 
 ![Map of a MÁV train from Kelenföld](images/en/map-mav.webp)
 
-Volán coaches and city lines draw the route from the operator's own
-timetable data, without any third-party service:
+Volán coaches and city lines draw the trip's route from `mavplusz.hu` while
+the **Ask mavplusz.hu** option is on. Without it, or when `mavplusz.hu` has
+no answer, the route comes from the operator's own timetable data, without
+any third-party service:
 
 ![Map of a Volán coach from Népliget to Kecskemét](images/en/map-volan.webp)
 
@@ -672,6 +680,12 @@ The next one takes city bus 73 to the railway station, InterCity 803 to
 Budapest and the M4 metro:
 
 ![From Kossuth tér in Pécs to Budapest-Keleti: coach, bus and metro](images/en/planner-cityrail.webp)
+
+A city ride to the station that the planner takes from the timetable shows
+its live delay as the departure card does. When it is cancelled, skips its
+stop, or would leave before the ride ahead of it arrives, the timeline marks
+it **Cancelled**, **Not stopping** or **Missed**; on **Now** the card then
+looks for another route.
 
 ---
 

@@ -2,8 +2,9 @@ import { BkkLib, register } from '../lib/core.js';
 
 /* The ride map's geometry (GLOSSARY.md): the route one departure row runs
    between the stop pair, and where the rider boards and alights. Which
-   source wins lives here, in this order: the MÁV index (trains), the GTFS
-   row's shapes.txt route, FUTÁR's trip polyline and Transitous's hop
+   source wins lives here, in this order: the MÁV index (trains),
+   mavplusz.hu's route of the trip (planner_trip, when the integration asks
+   the planner), the GTFS row's shapes.txt route, FUTÁR's trip polyline and Transitous's hop
    (weighed against each other and the vehicle's GPS), the coach_shape
    service, the GTFS stop line, and last a straight line marked
    approximate. The sources come in through adapters (rideMapSources
@@ -22,6 +23,14 @@ const GPS_PREFER_M = 400;
 const GPS_NEAR_M = 3000;
 /* A Transitous route this far from the vehicle's GPS is another trip's. */
 const GPS_FAR_M = 4000;
+/* How long the planner's route is waited for when the timetable has one. */
+const PLANNER_ROUTE_WAIT_MS = 2000;
+/* What `promise` answers, or null after `ms`. */
+const withinMs = (promise, ms) => {
+  let timer = null;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
 /* A Transitous train route that misses the alighting station by more
    than this, while FUTÁR's passes within TRAIN_HIT_M, is another
    train's (a number shared by two trains). */
@@ -134,7 +143,11 @@ export async function rideGeometry(ride, src) {
   };
   const plannerTrip = BkkLib.plannerTripOf(row);
   if (plannerTrip && src.plannerTrip && !BkkLib.isTrainRow(row)) {
-    const planned = await src.plannerTrip(plannerTrip).catch(() => null);
+    /* With the timetable's route in hand a slow planner is not waited out:
+       the map draws that one, and the answer is there for the next map. */
+    const asked = src.plannerTrip(plannerTrip).catch(() => null);
+    const planned = await (gtfsGeo && gtfsGeo.shape && gtfsGeo.shape.length >= 2
+      ? withinMs(asked, PLANNER_ROUTE_WAIT_MS) : asked);
     if (planned && planned.shape && planned.shape.length >= 2) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;

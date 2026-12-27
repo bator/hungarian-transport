@@ -28,6 +28,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+import custom_components.hungarian_transport as integration
 from custom_components.hungarian_transport import mavplusz, realtime
 from custom_components.hungarian_transport.const import DOMAIN, SERVICE_REALTIME
 
@@ -114,7 +115,7 @@ def test_truncated_feed_is_a_decode_error() -> None:
 
 
 def _ld(num: int, body: bytes) -> bytes:
-    return bytes([(num << 3) | 2, len(body)]) + body
+    return bytes([(num << 3) | 2]) + _varint(len(body)) + body
 
 
 def test_alerts_are_read_and_deleted_entities_dropped() -> None:
@@ -211,6 +212,20 @@ def test_an_open_start_stays_open_when_periods_are_joined() -> None:
     assert alert.as_json(400)["start"] == 300 and alert.as_json(400)["end"] == 0
     joined = realtime.Alert("b", {"hu": "x"}, {}, "", [(0, 200), (150, 500)], (("", "R", ""),))
     assert joined.as_json(100)["end"] == 500
+
+
+def test_an_alert_is_in_force_in_every_one_of_its_periods() -> None:
+    """Night works announced once, a period a night: in force on the tenth
+    night too, not only on the first eight."""
+    nights = [(NOW + (n - 9) * 86400, NOW + (n - 9) * 86400 + 3600) for n in range(12)]
+    periods = b"".join(_ld(1, b"\x08" + _varint(a) + b"\x10" + _varint(b)) for a, b in nights)
+    alert = _ld(5, periods + _ld(5, _ld(2, b"hkir:R1")) + _ld(10, _ld(1, _ld(1, b"Works"))))
+    feed = realtime.decode_feed(_ld(1, b"\x0a\x032.0") + _ld(2, _ld(1, b"a") + alert), "hkir:")
+    assert feed.alerts[0].periods == nights
+    (got,) = realtime.trip_alerts([(None, feed, None)], "", "R1", [], NOW + 60)
+    assert (got["start"], got["end"]) == nights[9]
+    # Between two nights, and after the last one, it is not.
+    assert not feed.alerts[0].active(NOW + 7200) and not feed.alerts[0].active(nights[-1][1] + 1)
 
 
 def test_train_numbers_from_static() -> None:
@@ -437,6 +452,23 @@ def test_route_and_start_match_for_feeds_with_other_trip_ids() -> None:
     assert _answer(cfg, loaded, route="3", start=523 + 1440, stops=["SP1826"], **{"from": 0}) is not None
 
 
+def test_the_only_trip_at_that_minute_must_call_at_the_cards_stops() -> None:
+    """Route 3 starts at 08:43 from both ends; the card's own trip is not in
+    the feeds: the other way's bus, not calling at the card's stop, is not
+    the card's, whatever the planner said of the minute."""
+    ((src, tu, vp, _tr),) = loaded = _loaded("veszprem", "VBUSZ:")
+    own, other = "1140_1457_084300_A_HP", "1140_2058_084300_A_HP"
+    del tu.trip_updates[own], vp.vehicles[own]
+    cfg = _cfg("trip", "route_start")
+    assert _answer(cfg, loaded, route="3", start=523, stops=["SP1826"], **{"from": 0}) is None
+    # Its own card's stop, or a card naming none, as ever.
+    assert _answer(cfg, loaded, route="3", start=523, stops=["SP1724"], **{"from": 0})["trip_id"] == other
+    assert _answer(cfg, loaded, route="3", start=523)["trip_id"] == other
+    # One of the card's stops is enough: a stop the feed lacks beside it.
+    hit = _answer(cfg, loaded, route="3", start=523, stops=["SP9999", "SP1724"], **{"from": 0})
+    assert hit["trip_id"] == other
+
+
 def test_feed_with_foreign_stop_ids_gives_the_current_delay() -> None:
     loaded = _loaded("miskolc", "mvkzrt:")
     hit = _answer(_cfg("route_start"), loaded, route="32", start=515, stops=["638481"], **{"from": 0})
@@ -444,6 +476,65 @@ def test_feed_with_foreign_stop_ids_gives_the_current_delay() -> None:
     # The update at the vehicle's current stop (SP375).
     assert hit["approx"] is True and hit["delay"] == -21
     assert hit["vehicle"]["lat"] == pytest.approx(48.08612, abs=1e-5)
+
+
+def test_a_feed_with_the_cards_trip_ids_and_other_stop_ids_goes_by_position() -> None:
+    """Debrecen: the trip ids are the card's, the stop ids are not (SP… in the
+    timetable, ST… live). The card says where in the trip its stops are, so
+    the delay is the one at its stop, not where the bus is now."""
+    src = realtime.Source("tu", "vp", "debrecen:", "")
+
+    def loaded(*ups: realtime.StopUpdate):
+        feed = realtime.Feed(timestamp=NOW)
+        feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "24", 0, None, list(ups)))
+        return [(src, feed, None, None)]
+
+    def up(n: int, delay: int | None, relationship: int = 0) -> realtime.StopUpdate:
+        return realtime.StopUpdate(f"ST{n}", None, delay, None, delay, None, relationship)
+
+    cfg = _cfg("trip", "route_start")
+    # The bus has served the first two stops (0 there) and is 5 minutes late.
+    ups = [up(9, 0), up(8, 0), up(7, 300), up(6, 320), up(5, 340)]
+    req = {"trip_id": "T1", "stops": ["SP2", "SP3", "SP4", "SP5"], "from": 1, "to": 3}
+    at = {**req, "first": 1, "calls": 5}
+    hit = _answer(cfg, loaded(*ups), **at)
+    assert (hit["delay"], hit["dest_delay"], hit["approx"]) == (300, 340, False)
+    # A prefixed trip id is the same trip.
+    assert _answer(cfg, loaded(*ups), **{**at, "trip_id": "debrecen:T1"})["delay"] == 300
+    # The feed skipping the card's stop is known too.
+    hit = _answer(cfg, loaded(ups[0], ups[1], up(7, None, 1), *ups[3:]), **at)
+    assert (hit["skipped"], hit["delay"]) == (True, None)
+    # Another number of calls, or a card that does not say: no position to go
+    # by, so the current delay as before.
+    for data, ask in ((ups[1:], at), (ups, req), (ups, {**at, "first": 2})):
+        hit = _answer(cfg, loaded(*data), **ask)
+        assert (hit["delay"], hit["dest_delay"], hit["approx"]) == (0, None, True)
+    # A trip found by its line and start is not the card's own: no position.
+    feed = realtime.Feed(timestamp=NOW)
+    feed.add_trip_update(realtime.TripUpdate("1_2_080000_A", "20261102", "24", 0, None, ups))
+    hit = _answer(cfg, [(src, feed, None, None)], **{**at, "route": "24", "start": 480})
+    assert (hit["trip_id"], hit["delay"], hit["approx"]) == ("1_2_080000_A", 0, True)
+    # Where the feed names the card's stops, those decide.
+    named = [realtime.StopUpdate(f"SP{n}", None, d, None, d, None) for n, d in ((3, 60), (2, 0), (4, 90), (1, 0), (5, 120))]
+    hit = _answer(cfg, loaded(*named), **at)
+    assert (hit["delay"], hit["dest_delay"]) == (60, 120)
+
+
+def test_an_alert_names_the_cards_stop_by_either_id() -> None:
+    """A Debrecen stop by its timetable id or the live feed's own, with or
+    without live data of the trip in the feed."""
+    feed = realtime.Feed(timestamp=NOW)
+    ups = [realtime.StopUpdate(f"ST{n}", None, 60, None, 60, None) for n in (9, 8)]
+    feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "24", 0, None, ups))
+    feed.alerts = [
+        realtime.Alert(stop, {"hu": "Lezárás"}, {}, "", [], (("", "", stop),)) for stop in ("SP1", "ST9", "SP7", "ST7")
+    ]
+    loaded = [(realtime.Source("tu", "vp", "debrecen:", ""), feed, None, None)]
+    cfg = _cfg("trip", "route_start")
+    hit = _answer(cfg, loaded, trip_id="T1", stops=["SP1", "SP2"], first=0, calls=2, **{"from": 0, "to": 1})
+    assert hit["delay"] == 60 and [a["id"] for a in hit["alerts"]] == ["SP1", "ST9"]
+    hit = _answer(cfg, loaded, trip_id="T2", stops=["SP1", "SP2"], first=0, calls=2, **{"from": 0, "to": 1})
+    assert hit["alerts_only"] and [a["id"] for a in hit["alerts"]] == ["SP1"]
 
 
 def test_trip_updates_take_the_route_their_pattern_had_in_a_vehicle() -> None:
@@ -599,6 +690,41 @@ def test_feed_numbers_no_json_holds_never_reach_the_answer() -> None:
     assert hit["vehicle"]["timestamp"] == NOW + 60
 
 
+def test_an_alerts_times_and_a_vehicles_status_fit_64_bits() -> None:
+    """The same for the other numbers an answer passes on from a feed: an
+    alert's period and a vehicle's current_status."""
+    from homeassistant.helpers.json import json_bytes
+
+    position = _ld(2, b"\x0d\x00\x00\x3e\x42\x15\x00\x00\x98\x41")
+    text = _ld(10, _ld(1, _ld(1, b"Works")))
+
+    def feed(status: int, start: int, end: int) -> realtime.Feed:
+        vehicle = _ld(4, _ld(1, _ld(1, b"T1")) + position + b"\x20" + _varint(status))
+        period = _ld(1, b"\x08" + _varint(start) + b"\x10" + _varint(end))
+        alert = _ld(5, period + _ld(5, _ld(5, b"S1")) + text)
+        return realtime.decode_feed(
+            _ld(1, b"\x0a\x032.0") + _ld(2, _ld(1, b"v") + vehicle) + _ld(2, _ld(1, b"a") + alert)
+        )
+
+    def answer(got: realtime.Feed) -> dict:
+        hit = _answer(_cfg("trip"), [(realtime.Source("tu", "vp", "", ""), None, got, None)], trip_id="T1", stops=["S1"])
+        json_bytes({"trips": {"k": hit}})
+        return hit
+
+    # "Until further notice", in 64 bits or past them, is an open end.
+    for end in (2 ** 64 - 1, 2 ** 65):
+        hit = answer(feed(2 ** 65, NOW - 60, end))
+        assert hit["vehicle"]["lat"] == 47.5 and hit["vehicle"]["status"] is None
+        assert [(a["start"], a["end"]) for a in hit["alerts"]] == [(NOW - 60, 0)]
+    # A start as far ahead has not come: no alert in force, nor an open start.
+    assert "alerts" not in answer(feed(2, 2 ** 65, 0))
+    # What feeds do send is kept.
+    for status in (0, 1, 2):
+        hit = answer(feed(status, NOW - 60, NOW + 60))
+        assert hit["vehicle"]["status"] == status
+        assert [(a["start"], a["end"]) for a in hit["alerts"]] == [(NOW - 60, NOW + 60)]
+
+
 def test_a_loop_trip_takes_each_stops_own_call() -> None:
     # A ... B ... A: the second A is the alighting stop, 7 minutes late.
     loaded = _one_trip(_stu(b"A", 1, 0, when=NOW + 1000), _stu(b"B", 2, 60), _stu(b"A", 3, 120, when=NOW + 2000))
@@ -628,6 +754,74 @@ def test_an_out_and_back_trip_takes_each_calls_own_update() -> None:
         [(b"A", 0), (b"X", 10), (b"A", 20), (b"X", 30), (b"A", 40)], start=1)))
     hit = _answer(cfg, loaded, trip_id="T1", stops=["A", "X", "A", "X", "A"], repeat=[0, 1, 2, 3, 4], **{"from": 3, "to": 4})
     assert (hit["delay"], hit["dest_delay"]) == (30, 40)
+
+
+@pytest.mark.parametrize("timed", [False, True], ids=["delays", "delays-and-times"])
+def test_a_stations_two_stands_are_left_from_the_last_and_reached_at_the_first(timed: bool) -> None:
+    """The coach sets down at B_99 and takes on at B_5 six minutes later: one
+    call of the card's index, at the later stand's minute. The wait takes up
+    a delay of the arrival, so the first stand's is not the departure's."""
+    plan = {"A_1": 0, "B_99": 1740, "B_5": 2100, "C_1": 3600}
+
+    def up(stop: str, delay: int | None, rel: int = 0) -> realtime.StopUpdate:
+        when = NOW + plan[stop] + delay if timed and delay is not None else None
+        return realtime.StopUpdate(stop, None, delay, when, delay, when, rel)
+
+    def ask(*ups: realtime.StopUpdate, **req):
+        feed = realtime.Feed(timestamp=NOW)
+        feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "1010", 0, None, list(ups)))
+        req = {"stops": ["A", "B", "C"], "from": 1, "to": 2, **req}
+        return _answer(_cfg("trip"), [(realtime.Source("tu", "vp", "", ""), feed, None, None)], trip_id="T1", **req)
+
+    def at(stop: str, delay: int) -> int | None:
+        return NOW + plan[stop] + delay if timed else None
+
+    late = (up("A_1", 600), up("B_99", 600), up("B_5", 240), up("C_1", 200))
+    hit = ask(*late)
+    assert (hit["delay"], hit["time"]) == (240, at("B_5", 240))
+    assert (hit["dest_delay"], hit["dest_time"]) == (200, at("C_1", 200))
+    # On time: no departure at the arrival stand's time.
+    assert ask(up("A_1", 0), up("B_99", 0), up("B_5", 0), up("C_1", 0))["time"] == at("B_5", 0)
+    # A ride to the station ends at the arrival stand.
+    hit = ask(*late, **{"from": 0, "to": 1})
+    assert (hit["delay"], hit["dest_delay"], hit["dest_time"]) == (600, 600, at("B_99", 600))
+    # A stop after it without an update takes the delay the coach left with.
+    assert ask(*late[:3])["dest_delay"] == 240
+    # The boarding stand skipped, or without a prediction: so is the departure.
+    hit = ask(late[0], late[1], up("B_5", None, 1), late[3])
+    assert (hit["delay"], hit["skipped"]) == (None, True)
+    hit = ask(late[0], late[1], up("B_5", None, 2), late[3])
+    assert (hit["delay"], hit["time"], hit["approx"], hit["skipped"]) == (None, None, False, False)
+    # Only the arrival stand skipped: the coach still leaves from the other.
+    hit = ask(late[0], up("B_99", None, 1), late[2], late[3])
+    assert (hit["delay"], hit["skipped"]) == (240, False)
+    # An empty update there takes the arrival stand's delay, not its time.
+    hit = ask(late[0], late[1], up("B_5", None), late[3])
+    assert (hit["delay"], hit["time"]) == (600, None)
+
+
+def test_a_later_call_or_a_far_platform_is_no_stand_of_the_same_call() -> None:
+    cfg = _cfg("trip")
+    # Out and back past a two-stand station: each call has its own two.
+    loaded = _one_trip(*(_stu(s, i, d) for i, (s, d) in enumerate(
+        [(b"B_9", 0), (b"B_5", 10), (b"C", 20), (b"B_9", 30), (b"B_5", 40), (b"D", 50)], start=1)))
+    req = {"trip_id": "T1", "stops": ["B", "C", "B", "D"], "repeat": [0, 2]}
+    hit = _answer(cfg, loaded, **req, **{"from": 0, "to": 2})
+    assert (hit["delay"], hit["dest_delay"]) == (10, 30)
+    assert _answer(cfg, loaded, **req, **{"from": 2, "to": 3})["delay"] == 40
+    # A loop whose stops between the feed leaves out: the same stand again is
+    # the later call.
+    loaded = _one_trip(_stu(b"B_5", 1, 10), _stu(b"B_5", 9, 90), _stu(b"D", 10, 95))
+    assert _answer(cfg, loaded, **req, **{"from": 0, "to": 3})["delay"] == 10
+    # A platform the index split off its station (the card's next stop).
+    loaded = _one_trip(_stu(b"B_9", 1, 10), _stu(b"B_5", 2, 90))
+    hit = _answer(cfg, loaded, trip_id="T1", stops=["B", "B_5"], **{"from": 0, "to": 1})
+    assert (hit["delay"], hit["dest_delay"]) == (10, 90)
+    # The same for a card without a destination, which names it too.
+    assert _answer(cfg, loaded, trip_id="T1", stops=["B", "B_5"], **{"from": 0})["delay"] == 10
+    loaded = _one_trip(_stu(b"B_9", 1, 10), _stu(b"B_5", 2, rel=1))
+    hit = _answer(cfg, loaded, trip_id="T1", stops=["B", "B_5"], **{"from": 0})
+    assert (hit["delay"], hit["skipped"]) == (10, False)
 
 
 def test_a_predicted_time_without_a_delay_is_answered() -> None:
@@ -714,6 +908,23 @@ def test_a_train_is_todays_or_last_nights_run(day, found) -> None:
     assert (_answer(_cfg("train"), loaded, train="822", date="20261030") is not None) is (day in (b"20261030", b""))
 
 
+def test_a_trains_sched_says_which_days_runs_it_can_be() -> None:
+    """The run of the day the row leaves on, or the night before's: a row
+    of 00:30 tomorrow is never last night's run, one of yesterday 23:50
+    never today's."""
+    midnight = NOW - NOW % 86400 - 3600  # 2026-11-02 in Budapest
+    req = {"train": "822", "stops": ["S1"], "from": 0}
+    for day, scheds in (
+        (b"20261101", {midnight - 600: True, midnight + 600: True, midnight + 86400 + 1800: False}),
+        (b"20261102", {midnight - 600: False, midnight + 600: True, midnight + 86400 + 1800: True}),
+    ):
+        loaded = [(realtime.Source("tu", "", "", ""), _runs((day, 120)), None, {"822": ["T1"]})]
+        for sched, found in scheds.items():
+            assert (_answer(_cfg("train"), loaded, sched=sched, **req) is not None) is found, (day, sched - midnight)
+        # A date it names is the run, whatever the sched.
+        assert _answer(_cfg("train"), loaded, date=day.decode(), sched=midnight + 9 * 86400, **req) is not None
+
+
 def test_a_feed_with_too_many_stop_updates_is_refused(monkeypatch) -> None:
     monkeypatch.setattr(realtime, "MAX_FEED_STOP_UPDATES", 3)
     with pytest.raises(realtime.RtDecodeError):
@@ -764,6 +975,14 @@ SZFV_REQ = {
         {"key": "missing", "trip_id": "hkir_nope"},
     ],
 }
+
+
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_actions_description_names_every_field_of_a_trip(lang: str) -> None:
+    path = Path(integration.__file__).parent / "translations" / f"{lang}.json"
+    fields = json.loads(path.read_text(encoding="utf-8"))["services"][SERVICE_REALTIME]["fields"]
+    words = set(re.findall(r"[a-z_]+", fields["trips"]["description"]))
+    assert {str(k) for k in integration.REALTIME_TRIP_SCHEMA.schema} <= words
 
 
 async def test_service_answers_and_shares_one_fetch_per_interval(hass, aioclient_mock, freezer) -> None:
@@ -978,6 +1197,8 @@ async def test_a_bad_static_body_does_not_take_the_kept_copys_validators(
         {"feed": "volan", "trips": [{"key": "a", "from": realtime.MAX_STOPS}]},
         {"feed": "volan", "trips": [{"key": "a", "repeat": [realtime.MAX_STOPS]}]},
         {"feed": "volan", "trips": [{"key": "a", "repeat": ["x"]}]},
+        {"feed": "volan", "trips": [{"key": "a", "first": -1}]},
+        {"feed": "volan", "trips": [{"key": "a", "calls": 0}]},
         # A YAML .inf: invalid, not an OverflowError out of the schema.
         {"feed": "volan", "trips": [{"key": "a", "start": float("inf")}]},
         {"feed": "volan", "trips": [{"key": "a", "from": float("inf")}]},

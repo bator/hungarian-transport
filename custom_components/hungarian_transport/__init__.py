@@ -166,15 +166,18 @@ FUTAR_SERVICE_SCHEMA = vol.Schema(
     }
 )
 # What the cards send for each departure row (src/lib/realtime.js rtRequest,
-# its RT_KEY_MAX, RT_TRIP_ID_MAX, RT_ROUTE_MAX, RT_START_MAX and
-# RT_STOP_ID_MAX); anything longer or larger is refused before a feed is
+# its RT_KEY_MAX, RT_TRIP_ID_MAX, RT_ROUTE_MAX, RT_START_MAX, RT_SCHED_MAX
+# and RT_STOP_ID_MAX); anything longer or larger is refused before a feed is
 # touched. The start is the trip's first time in minutes from its service
 # day's midnight: GTFS times run past 24:00, so up to two days.
 REALTIME_KEY_MAX = 96
 REALTIME_TRIP_ID_MAX = 128
 REALTIME_ROUTE_MAX = 32
 REALTIME_START_MAX = 2880
+# 2100-01-01, as an epoch.
+REALTIME_SCHED_MAX = 4102444800
 REALTIME_STOP_ID_MAX = 64
+REALTIME_CALLS_MAX = 1000
 
 
 REALTIME_TRIP_SCHEMA = vol.Schema(
@@ -187,6 +190,9 @@ REALTIME_TRIP_SCHEMA = vol.Schema(
         # business alone: the hub never asks the planner for it.
         vol.Optional("date"): vol.All(cv.string, vol.Match(r"^\d{8}$")),
         vol.Optional("train"): vol.All(cv.string, vol.Match(r"^\d{1,6}$")),
+        # A train row's scheduled departure (epoch) at stops[from], when its
+        # service date is not known: which day's run it is.
+        vol.Optional("sched"): vol.All(_finite_int, vol.Range(min=0, max=REALTIME_SCHED_MAX)),
         vol.Optional("stops", default=list): vol.All(
             cv.ensure_list,
             vol.Length(max=realtime.MAX_STOPS),
@@ -200,6 +206,9 @@ REALTIME_TRIP_SCHEMA = vol.Schema(
         ),
         vol.Optional("from"): vol.All(_finite_int, vol.Range(min=0, max=realtime.MAX_STOPS - 1)),
         vol.Optional("to"): vol.All(_finite_int, vol.Range(min=0, max=realtime.MAX_STOPS - 1)),
+        # stops[0]'s position among the trip's calls, and their number.
+        vol.Optional("first"): vol.All(_finite_int, vol.Range(min=0, max=REALTIME_CALLS_MAX)),
+        vol.Optional("calls"): vol.All(_finite_int, vol.Range(min=1, max=REALTIME_CALLS_MAX)),
     }
 )
 REALTIME_SERVICE_SCHEMA = vol.Schema(
@@ -499,18 +508,20 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 translation_domain=DOMAIN,
                 translation_key="same_station",
             )
-        rows, dest_failure = await boards.between(
+        rows, failure = await boards.between(
             origin,
             dest,
             call.data["minutes_after"],
             call.data["dest_name"],
             call.data.get("at"),
         )
-        if dest_failure is None:
+        if failure is None:
             return {"departures": rows}
         # The rows still come, but without the destination's arrivals their
-        # destHit is not to be trusted.
-        code = ELVIRA_RATE_LIMITED if isinstance(dest_failure, ElviraRateLimited) else ELVIRA_UNAVAILABLE
+        # destHit is not to be trusted, or without tomorrow's origin board
+        # the trains past midnight are missing. One field for both: the cards
+        # keep the trains they had, under the banner.
+        code = ELVIRA_RATE_LIMITED if isinstance(failure, ElviraRateLimited) else ELVIRA_UNAVAILABLE
         return {"departures": rows, "dest_error": code}
 
     hass.services.async_register(
@@ -666,16 +677,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             departure.CONF_ROUTES: call.data["routes"],
         }
         answer = await departure.async_board(board, settings)
-        # A refused FUTÁR key asks for a new one, as the futar action does,
-        # also when the fallback answered for it.
-        # Only for the board still in use: one a reload replaced (a new key)
-        # speaks of the old key.
-        if (
-            call.data["feed"] == departure.FEED_BKK
-            and hass.data.get(DOMAIN, {}).get(departure.BKK) is board
-            and (answer.get("error") == FUTAR_AUTH or getattr(board, "key_rejected", False))
-        ):
-            entry.async_start_reauth(hass)
+        departure.start_reauth_if_rejected(hass, entry, call.data["feed"], board, answer)
         if answer.get("error"):
             return error_answer(empty, str(answer["error"]), answer.get("detail"))
         rows = departure.upcoming(list(answer.get("departures") or []), time.time())
