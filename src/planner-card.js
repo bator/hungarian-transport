@@ -148,6 +148,25 @@ export class BKKPlannerCard extends BKKHopCard {
       return;
     }
     this._refreshLive();
+    this._followMap();
+  }
+
+  /* The board does not poll here, but a vehicle on an open map moves: while
+     one is up, the board runs again once every poll interval, and the map
+     follows its rows as on a departure card (_syncOpenMap). The plan under
+     the board stays (_boardSettled). */
+  _followMap() {
+    const p = this._pollRun;
+    if (!p || p.busy || this._runs.stale(p.gen) || this._plan.timed) return;
+    if (!this._mapState || this._openMapKey === 'journey') return;
+    if (Date.now() - this._boardAt < refreshSeconds((this._config || {}).refresh) * 1000) return;
+    this._runPoll(p);
+  }
+
+  /* The rows, and the positions on them, may be minutes old by now. */
+  async _openVehicleMap(row) {
+    await super._openVehicleMap(row);
+    this._followMap();
   }
 
   /* The timetable journey on screen (a chosen time's itineraries too)
@@ -252,6 +271,8 @@ export class BKKPlannerCard extends BKKHopCard {
   }
 
   _boardSettled() {
+    /* A run for the open map (_followMap) is no new plan. */
+    if (this._pollRun && this._pollRun.busy) return;
     this._considerJourney();
   }
 

@@ -10333,6 +10333,68 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   }
 }
 
+/* The planner's board does not poll, but the vehicle on its open map moves
+   with the row, once a poll interval, and the plan under it stays. */
+{
+  const layer = () => ({ addTo() { return this; }, setLatLng(p) { this.pt = p; }, setIcon(i) { this.html = i.html; }, redraw() {} });
+  const fakeMap = { setView() { return this; }, invalidateSize() {}, fitBounds() {}, removeLayer() {}, remove() {}, on() {} };
+  const keep = { nextBoard: Lib.nextBoard, apiKeyFromDashboard: Lib.apiKeyFromDashboard, reachableDests: Lib.reachableDests };
+  const prevL = window.L;
+  window.L = {
+    map: () => fakeMap, tileLayer: () => layer(), divIcon: (o) => o,
+    marker: (pt, o) => Object.assign(layer(), { pt, html: o.icon.html }),
+    polyline: () => layer(), latLngBounds: () => ({ extend() {} }),
+  };
+  const prevRaf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  try {
+    let boards = 0;
+    let plans = 0;
+    const dep = Math.floor(now / 1000) + 900;
+    Lib.nextBoard = async (poll) => {
+      boards += 1;
+      const rows = [{ tripId: 'BKK_FM_1', label: '7', head: 'B', rawType: 'BUS', dep, sched: dep, lat: 47.5 + boards / 100, lon: 19.05 }];
+      const all = { rows, banner: '', loading: false, filled: false, quiet: false };
+      poll.show(Object.assign({ phase: 'settled' }, all, { quiet: true }));
+      poll.show(Object.assign({ phase: 'done' }, all));
+    };
+    Lib.apiKeyFromDashboard = async () => '';
+    Lib.reachableDests = async () => ({ dests: [], destRoutes: {} });
+    pc.setConfig({ language: 'hu', stopId: 'BKK_F00001', stopName: 'A', destKey: 'b', destName: 'B', destStopId: 'BKK_F00002' });
+    pc._planner.now = async () => { plans += 1; return null; };
+    pc._loadRowMapShape = async () => ({ shape: [[47.4, 19.05], [47.7, 19.05]], board: [47.6, 19.05], alight: [47.7, 19.05] });
+    pc.hass = { states: {}, language: 'hu', services: { hungarian_transport: { futar: {} } }, connection: {} };
+    document.body.appendChild(pc);
+    await settleTicks();
+    const at = () => pc._mapMarker && pc._mapMarker.pt[0].toFixed(2);
+    const tick = async (sec) => { now += sec * 1000; pc._tickPaint(); await settleTicks(); return boards; };
+    const first = { boards, plans };
+    const closed = await tick(50);
+    await pc._openVehicleMap(pc._rows[0]);
+    await settleTicks();
+    const opened = { boards, at: at() };
+    const soon = await tick(15);
+    const later = { boards: await tick(35), at: at(), plans };
+    pc._closeVehicleMap();
+    const after = await tick(60);
+    check('the vehicle on the planner’s open map follows its row once a poll interval, with no new plan',
+      first.boards === 1 && closed === 1 && opened.boards === 2 && opened.at === '47.52' && soon === 2
+      && later.boards === 3 && later.at === '47.53' && later.plans === first.plans && after === 3,
+      JSON.stringify({ first, closed, opened, soon, later, after }));
+  } finally {
+    Date.now = realNow;
+    pc.remove();
+    Object.assign(Lib, keep);
+    Lib._hass = null;
+    window.L = prevL;
+    globalThis.requestAnimationFrame = prevRaf;
+  }
+}
+
 /* The planner's search errors are its own: a search does not drop the
    board's banner, and a failed search's banner goes once a search
    succeeds or after a while, not only on the next pick. */
