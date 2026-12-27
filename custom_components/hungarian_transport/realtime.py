@@ -2891,9 +2891,9 @@ def _at_stop(
     tu: TripUpdate, stops: list[str], index: int, arriving: bool, repeat: frozenset[int] = frozenset()
 ) -> tuple[int | None, int | None, int | None]:
     """(delay, predicted epoch, relationship) at stops[index]: its own
-    update, else the nearest earlier one's delay (GTFS-RT delays propagate
-    down the trip). Of a station's several stands (_match_stops) its own is
-    the last, where the trip leaves from, or the first when arriving, as in
+    update, else the nearest earlier one's delay, the one it left with
+    (GTFS-RT delays propagate down the trip). Of a station's several
+    stands (_match_stops) its own is the last, where the trip leaves from, or the first when arriving, as in
     the card's index (gtfs_compact._trip_calls). The feeds do not say which
     stands take on; in the Volán timetable no call that can be boarded has
     a set-down-only stand after the boarding one. SKIPPED stops are passed over, but a SKIPPED update of
@@ -2913,7 +2913,7 @@ def _at_stop(
             continue
         if u.relationship == 2:
             return None, None, 2
-        first, second = ((u.arr_delay, u.dep_delay) if arriving else (u.dep_delay, u.arr_delay))
+        first, second = ((u.arr_delay, u.dep_delay) if arriving and u is own else (u.dep_delay, u.arr_delay))
         raw = first if first is not None else second
         delay = _plausible(raw)
         when = None

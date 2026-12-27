@@ -941,7 +941,8 @@ trips:
     vehicle: {lat: 47.19302, lon: 18.403648, bearing: 327.0, speed: 1.9, timestamp: 1793605748, stop_id: hkir_665955_2, status: 1}
 ```
 
-A stop without an update of its own takes the nearest earlier stop's delay.
+A stop without an update of its own takes the nearest earlier stop's delay,
+the one the vehicle left it with.
 A stop the feed marks SKIPPED has no delay (`skipped`), and one marked
 NO_DATA (or after a NO_DATA stop) has none either, not even the approximate
 one. A stop a loop trip calls at twice (listed in `repeat`) takes its first

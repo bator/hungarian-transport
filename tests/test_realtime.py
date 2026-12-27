@@ -417,6 +417,25 @@ def test_a_stop_without_its_own_update_takes_the_earlier_stops_delay() -> None:
     assert (hit["delay"], hit["approx"]) == (119, False)
 
 
+def test_a_destination_without_its_own_update_takes_the_delay_the_vehicle_left_with() -> None:
+    def ask(*ups: realtime.StopUpdate) -> tuple[int | None, int | None]:
+        feed = realtime.Feed(timestamp=NOW)
+        feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "R", 0, None, list(ups)))
+        loaded = [(realtime.Source("tu", "vp", "", ""), feed, None, None)]
+        hit = _answer(_cfg("trip"), loaded, trip_id="T1", stops=["A", "B", "C"], **{"from": 0, "to": 2})
+        return hit["delay"], hit["dest_delay"]
+
+    # On time at the origin, leaving five minutes late.
+    origin = realtime.StopUpdate("A", None, 0, None, 300, None)
+    assert ask(origin) == (300, 300)
+    # Held at B: the delay it left B with, not the one it came with.
+    held = realtime.StopUpdate("B", None, 60, None, 480, None)
+    assert ask(origin, held) == (300, 480)
+    # Without a departure delay there, its arrival's; its own update first.
+    assert ask(origin, realtime.StopUpdate("B", None, 60, None, None, None)) == (300, 60)
+    assert ask(origin, held, realtime.StopUpdate("C", None, 420, None, 0, None)) == (300, 420)
+
+
 def test_an_implausible_delay_is_dropped_but_the_position_stays() -> None:
     loaded = _loaded("volan-szekesfehervar", "hkir:")
     # 611-1 reports -5108 s (85 minutes early) everywhere: a vehicle on the
