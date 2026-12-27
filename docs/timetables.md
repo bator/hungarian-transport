@@ -409,6 +409,20 @@ would find the indexes a few minutes too young and leave them to the
 afternoon run, and the rebuild would drift later week by week. With half a
 day to spare, the same morning run of the next week rebuilds them.
 
+A publisher's next zip often comes only on the day the last one ends, or a
+few days later, and the town would then have no departures until the weekly
+rebuild. So the afternoon run (one that starts at 12:00 UTC or later) also
+builds the city index on the last day of any operator's timetable in it, and
+1, 3 and 6 days after it, to look for that operator's next zip (`ends` in
+`timetables.json`; `LOOK_DAYS` in `scripts/pages_timetables.py`). That is the
+last day with at least a quarter of the trips of its fullest day around the
+build: a few trips that go on for longer (Kaposvár's one Sunday trip in
+November 2026) are no timetable. When one of
+them has a later timetable, the index is published like any other build;
+otherwise it is thrown away and the published one stays, so an operator whose
+season is over (Bahart) costs a few builds, not a daily one, and the installs
+download nothing. After the sixth day the weekly rebuild finds it.
+
 The rebuild runs the builders (`scripts/build_volan_index.py`,
 `scripts/build_city_index.py`) of the latest stable release, never main's:
 the highest `vX.Y.Z` that is not a prerelease, checked out for the job, as
@@ -476,6 +490,7 @@ and counts here are examples):
    "url": "city-index.json.gz", "size": 1400000, "sha256": "…",
    "feed": "miskolc:1.3;veszprem:20260831-1;…", "built_at": "2026-11-09T10:35:00Z",
    "trips": 60000, "stops": 7000, "operators": 22,
+   "ends": {"miskolc": "20270131", "veszprem": "20261230", "…": "…"},
    "shapes": {"dir": "city-shapes-…", "n": 64, "files": {"…": {}}}
   }
  }
@@ -488,7 +503,10 @@ and counts here are examples):
 - Per index: `url`, `size` and `sha256` of the index file; `feed`, exactly
   the index's own `"feed"` (the Volán feed version, or the city operators'
   feed versions); `built_at`, when that index was built; `trips`, `stops`,
-  and for the city index `operators`.
+  and for the city index `operators` and `ends`: the last day of each
+  operator's timetable, for a few days also of one that left the index because
+  its calendar ended (manifests from before it lack it, and the integration
+  ignores it: it tells the next runs when to look for a new zip, above).
 - `shapes` names the folder from the index's head (`dir`), its number of
   files (`n`, 64) and the size and sha256 of each, `00.json.gz` to
   `63.json.gz`; it is `null` for an index without shapes.
@@ -953,7 +971,7 @@ are under a quarter of the old index, the new one has to keep 90% of them
 (under 50 still running: all trips). A failed run makes no release (see [When an
 update fails](#when-an-update-fails)). A city feed whose download fails or
 whose zip does not load keeps the previous release's timetable, with a
-warning (up to three feeds at once), as on the weekly Pages rebuild.
+warning (feeds of up to three hosts at once), as on the weekly Pages rebuild.
 To accept a feed that is gone for good, list its id in the `allow_missing`
 input of a manual release run, or in the `HUNGARIAN_TRANSPORT_ALLOW_MISSING`
 repository variable for every run, the weekly Pages rebuild included (the
@@ -964,7 +982,14 @@ A city feed whose new zip starts after today (V-Busz put Veszprém's
 December timetable up on 26 November, valid from 1 December) keeps the
 previous index's trips of that operator for the days before it, with a
 warning naming the days bridged; every city build does this, from the
-previous index. The `bridge_from` input of a manual release run (a release
+previous index. So does one of which only a small part runs already (a night
+line, the weekend service, a single special day): a day with under a quarter
+of the previous index's trips is bridged when the new zip runs at least half
+of them on a later day of the same kind (workday, Saturday or Sunday) within
+five weeks, and did not on such a day in the four weeks before. After a
+workday on which the new zip already ran in full, a Saturday or Sunday
+without trips is a holiday and is not bridged. A timetable that only got
+smaller has no such later day and is taken as it is. The `bridge_from` input of a manual release run (a release
 tag such as `v1.10.24`) takes those trips from that release's city index
 instead of the previous release's.
 The local rebuild below keeps an install current every day, ahead of the
@@ -1181,7 +1206,10 @@ The indexes from GitHub Pages fail on two sides:
 - On GitHub, a Volán or city build that fails, or that a guard below
   refuses, leaves the published index on the site, with a warning on the
   run. That index keeps its old `built_at`, so the next run (twice a day)
-  tries again. A published file that cannot be carried over into the new
+  tries again. When the published index was built 9 days ago or longer (or
+  is not there) and the run did not build it either, the run is red (the
+  `freshness` job; it holds back no deploy): something refuses or breaks it
+  on every run, and the installs' timetables run out. A published file that cannot be carried over into the new
   site fails the run, and nothing is deployed: the site stays as it was.
 - In Home Assistant, a check that fails (GitHub unreachable, a redirect, a
   file that still does not match its manifest when looked at again) leaves
@@ -1208,9 +1236,10 @@ trips of the one in place. The message names the feed:
   On the weekly Pages rebuild and in a release run such a feed keeps its
   timetable from the previous index (the Pages rebuild: the site's, else the
   latest release's; a release run: the previous release's) instead, with a
-  *City feed carried over* warning that names the error, as long as no more
-  than three feeds failed at once (more is the network, not one publisher)
-  and the previous index has a running timetable of it; a feed listed in
+  *City feed carried over* warning that names the error, when the previous
+  index has a running timetable of it and the feeds failing so are on no more
+  than three hosts (more is the network, not one publisher; menetbrand and
+  gy-mate.hu serve eight feeds each); a feed listed in
   `HUNGARIAN_TRANSPORT_ALLOW_MISSING` is left out as before. A release run
   carries since 1.10.27: menetbrand's empty Debrecen zip of 2 December 2026
   (every file 0 bytes) failed the release before.
@@ -1227,10 +1256,13 @@ A feed whose calendar has ended is left out of the index with a warning.
 That is not a failure once the timetable the index had for it has ended as
 well: Bahart after the last sailing of the season, the Kecskemét narrow-gauge
 railway out of season, or a feed published for a few weeks at a time
-(Miskolc) whose next zip is late. It comes back with the publisher's next
-zip. A Volán index whose calendar has ended is refused outright, and so is
+(Miskolc) whose next zip is late. It comes back with the
+rebuild that finds the publisher's next zip: on GitHub Pages one of the looks
+on the days after its end, or the weekly one
+([above](#the-volán-and-city-indexes)). A Volán index whose calendar has ended is refused outright, and so is
 one whose timetable starts after today while the index in place still runs
-(the publisher put the next one up early): the index in place stays, and the
+(the publisher put the next one up early, also when a small part of it runs
+already, told as for a city feed above): the index in place stays, and the
 same zip is taken from its first day on. A release run fails until then.
 
 To accept a loss on purpose, set `HUNGARIAN_TRANSPORT_ALLOW_MISSING` to the

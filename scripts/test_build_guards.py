@@ -625,9 +625,37 @@ with tempfile.TemporaryDirectory() as tmp:
             err = raises(lambda: release_build(carry=carry))
     finally:
         bci.MAX_CARRIED = real_max
-    check("more failed downloads than MAX_CARRIED: none is carried, the guard refuses them by name",
+    seen: dict = {}
+    check("more failed hosts than MAX_CARRIED: none is carried, the guard refuses them by name",
           isinstance(err, IndexGuardError) and "b missing" in str(err) and "c missing" in str(err)
           and "City feed carried over" not in buf.getvalue(), repr((err, buf.getvalue())))
+
+    # What counts are hosts, and feeds that have something to carry: eight
+    # feeds are on gtfs.menetbrand.com, and Bahart's zip has no trips all
+    # winter while the index in place has none of it either.
+    real_max, bci.MAX_CARRIED = bci.MAX_CARRIED, 1
+    was_feeds = bci.CITY_FEEDS
+    bci.CITY_FEEDS = [dict(f, url=f"https://proxy.example/{f['id']}.zip") if f["id"] in ("b", "c") else f
+                      for f in was_feeds]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            err = raises(lambda: seen.update(release_build(carry=carry)))
+        check("more failed feeds than MAX_CARRIED, but of one host: each is carried",
+              err is None and set(seen.get("carried") or {}) == {"b", "c"} and out.read_bytes() == previous_bytes,
+              repr((err, seen)))
+        bci.CITY_FEEDS = [*was_feeds, {"id": "off", "name": "OFF", "url": "https://off.example/off.zip",
+                                       "file": "off.zip"}]
+        down.clear()
+        down |= {"b", "off"}
+        seen.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            err = raises(lambda: seen.update(release_build(carry=carry)))
+        check("a failed feed with nothing to carry (out of season) does not count towards MAX_CARRIED",
+              err is None and set(seen.get("carried") or {}) == {"b"} and seen["skipped"] == ["off", "volan-local"],
+              repr((err, seen)))
+    finally:
+        bci.MAX_CARRIED = real_max
+        bci.CITY_FEEDS = was_feeds
 
     down.clear()
     down |= {"b"}
@@ -1677,6 +1705,31 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a Volán zip that starts after today is written where nothing runs yet",
           err is None and again is None and "early" in feed_in(fresh), repr((err, again)))
 
+    # The same with a few services that run already: they do not make the
+    # zip current (min(calendar_start) alone took it, and the index then had
+    # those few trips a day until the 12th).
+    mixed = Path(tmp) / "mixed" / "volan-index.json.gz"
+    mixed.parent.mkdir()
+    build_index(gtfs_zip(Path(tmp) / "forty.zip", city_feed("1001", trips=40)), mixed, min_trips=3, today="20261109")
+    files = city_feed("1001", trips=44)
+    files["calendar.txt"] += f"S2,1,1,1,1,1,1,1,20261112,{FAR_END}\n"
+    files["trips.txt"] = "route_id,service_id,trip_id\n" + "".join(
+        f"R1,{'S1' if i < 4 else 'S2'},T{i}\n" for i in range(44))
+    files["feed_info.txt"] = "feed_publisher_name,feed_version\nx,early\n"
+    mzip = gtfs_zip(Path(tmp) / "mixed.zip", files)
+    err = raises(lambda: build_index(mzip, mixed, min_trips=3, today="20261109"))
+    check("a Volán zip put up early with a few services valid already does not replace an index that still runs",
+          isinstance(err, IndexGuardError) and err.until == "20261111" and "2026-11-12" in str(err)
+          and "early" not in feed_in(mixed), repr((err, feed_in(mixed))))
+    err = raises(lambda: build_index(mzip, mixed, min_trips=3, today="20261112"))
+    check("it does on the day its timetable begins", err is None and "early" in feed_in(mixed), repr(err))
+    # A cut (9 of 40 trips, no more on a later day) is no early zip.
+    fewer = gtfs_zip(Path(tmp) / "fewer.zip", {**city_feed("1001", trips=9),
+                                               "feed_info.txt": "feed_publisher_name,feed_version\nx,fewer\n"})
+    err = raises(lambda: build_index(fewer, mixed, min_trips=3, today="20261112"))
+    check("a zip that only has fewer trips is not refused as one put up early",
+          "the new timetable starts" not in str(err), repr(err))
+
 # ---- 5. MÁV: MAV_GTFS_URL refresh, audit before write ----------------------
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -2167,6 +2220,65 @@ with tempfile.TemporaryDirectory() as tmp:
         info, idx = build(today="20261201", bridge=prev_dir / out.name)
         check("on the new zip's first day nothing is bridged", info["bridged"] == {}
               and runs_on(idx, "v", "20261130") == 0, repr(info["bridged"]))
+        # A zip of which some services run already: a weekday service from 1
+        # December (90 trips) next to a weekend one (30 trips) and a night
+        # line (2 trips) valid since the summer. Its first service day is
+        # not after today, but the weekdays before 1 December need the
+        # previous index; the weekend, which the new zip has, does not.
+        def mixed_feed(weekday_from: str, removed: str = "", others_from: str = "20260601") -> dict[str, str]:
+            files = dated_feed("20260601", "20261230", trips=122)
+            days = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+            files["calendar.txt"] = days + (f"WD,1,1,1,1,1,0,0,{weekday_from},20261230\n"
+                                            f"WE,0,0,0,0,0,1,1,{others_from},20261230\n"
+                                            f"NI,1,1,1,1,1,1,1,{others_from},20261230\n")
+            files["trips.txt"] = "route_id,service_id,trip_id,shape_id\n" + "".join(
+                f"R1,{'WD' if i < 90 else 'WE' if i < 120 else 'NI'},T{i},SH1\n" for i in range(122))
+            if removed:
+                files["calendar_dates.txt"] = "service_id,date,exception_type\n" + "".join(
+                    f"{sv},{d},2\n" for d in removed.split(",") for sv in ("WD", "WE", "NI"))
+            return files
+
+        # Friday 27 November, the weekend, Monday 30, Tuesday 1 December, Saturday 5.
+        mixed_days = ("20261127", "20261128", "20261129", "20261130", "20261201", "20261205")
+        gtfs_zip(base / "v.zip", mixed_feed("20261201"))
+        out.write_bytes(previous_bytes)
+        info, idx = build(bridge=prev_dir / out.name)
+        check("a new zip with some services valid already keeps the previous trips on the days its main service"
+              " does not run yet, and lists no departure twice",
+              info["bridged"] == {"v": {"from": "20261201", "until": "20261130", "trips": 60}}
+              and [runs_on(idx, "v", d) for d in mixed_days] == [60, 32, 32, 60, 92, 32]
+              and "::warning title=City timetable bridged::v: its new timetable starts 2026-12-01" in info["stdout"],
+              repr((info["bridged"], [runs_on(idx, "v", d) for d in mixed_days])))
+        # A start_date in the past whose first days calendar_dates.txt
+        # removes: the same.
+        gtfs_zip(base / "v.zip", mixed_feed("20261126", "20261126,20261127,20261128,20261129,20261130", "20261126"))
+        out.write_bytes(previous_bytes)
+        info, idx = build(bridge=prev_dir / out.name)
+        check("a new zip whose first days are removed in calendar_dates.txt is bridged over them",
+              info["bridged"] == {"v": {"from": "20261201", "until": "20261130", "trips": 60}}
+              and [runs_on(idx, "v", d) for d in mixed_days] == [60, 60, 60, 60, 92, 32],
+              repr((info["bridged"], [runs_on(idx, "v", d) for d in mixed_days])))
+        # A cut that stays: what the new zip says now is what runs (the
+        # guard judges how much of it may go), no old trips next to it.
+        gtfs_zip(base / "v.zip", dated_feed("20261101", "20261230", trips=40))
+        out.write_bytes(previous_bytes)
+        info, idx = build(bridge=prev_dir / out.name)
+        check("a reduced timetable that already runs is not bridged",
+              info["bridged"] == {} and runs_on(idx, "v", "20261128") == 40, repr(info["bridged"]))
+        # One day without service in a zip that ran before it (a holiday).
+        gtfs_zip(base / "v.zip", mixed_feed("20261101", "20261130"))
+        out.write_bytes(previous_bytes)
+        info, idx = build(bridge=prev_dir / out.name)
+        check("a day off of a timetable that already runs is not bridged",
+              info["bridged"] == {} and runs_on(idx, "v", "20261130") == 0, repr(info["bridged"]))
+        # The same on the first Saturday after its start_date: no earlier
+        # Saturday shows that it runs, the workdays before do.
+        gtfs_zip(base / "v.zip", mixed_feed("20261123", "20261128", "20261123"))
+        out.write_bytes(previous_bytes)
+        info, idx = build(bridge=prev_dir / out.name)
+        check("a holiday on the first Saturday of a timetable that already runs is not bridged",
+              info["bridged"] == {} and [runs_on(idx, "v", d) for d in mixed_days] == [92, 0, 32, 92, 92, 32],
+              repr((info["bridged"], [runs_on(idx, "v", d) for d in mixed_days])))
         # A seasonal feed between seasons (Kecskemét's narrow gauge from
         # April): the previous index starts in the future as well.
         gtfs_zip(base / "v.zip", dated_feed("20270410", "20271031", extra="20270411"))

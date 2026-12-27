@@ -19,6 +19,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -576,6 +577,29 @@ with tempfile.TemporaryDirectory() as tmp_name:
     check("the due CLI: an unreadable timetables.json is due", rc == 0 and outputs.get("due") == "true", out)
     rc, out, err, outputs = run("due", "--schema", S, "--live-url", "http://example.invalid", "--now", NOW.isoformat())
     check("the due CLI takes only an https live URL", rc == 2, repr((rc, err)))
+    # stale: what the workflow's freshness job goes red on when the run does
+    # not build it either.
+    nine = timedelta(days=9)
+    minute = timedelta(minutes=1)
+    for label, man_, want in (
+        ("both a day old", aged(day, day), ""),
+        ("the city index 8 days old (due, but not for days yet)", aged(day, timedelta(days=8)), ""),
+        ("the city index a minute short of 9 days", aged(day, nine - minute), ""),
+        ("the city index 9 days old", aged(day, nine), "city"),
+        ("both a month old", aged(timedelta(days=30), timedelta(days=30)), "volan,city"),
+        ("no city index", {**aged(day, day), "indexes": {"volan": aged(day, day)["indexes"]["volan"]}}, "city"),
+        ("a city built_at without an offset", {**aged(day, day), "indexes": {
+            **aged(day, day)["indexes"], "city": {**fresh["indexes"]["city"], "built_at": "2026-11-15T10:00:00"}}},
+         "city"),
+        ("no manifest that reads", None, ""),
+    ):
+        if man_ is None:
+            (due_live / "timetables.json").unlink()
+        else:
+            (due_live / "timetables.json").write_text(json.dumps(man_))
+        rc, out, err, outputs = run("due", "--schema", S, "--live-dir", str(due_live), "--now", NOW.isoformat())
+        check(f"the due CLI, {label}: stale={want or '(none)'}", rc == 0 and outputs.get("stale") == want,
+              repr((rc, outputs, err)))
 
     # ---- baseline -----------------------------------------------------------
     rc, out, err, _ = run("baseline", "--live-dir", str(live), "--out", str(tmp / "base1"))
@@ -1006,6 +1030,103 @@ with tempfile.TemporaryDirectory() as tmp_name:
     check("a carried index keeps its release_feed and release_version",
           rc == 0 and man_rf2["indexes"] == man_rf["indexes"]
           and man_rf2["indexes"]["city"].get("release_version") == "v1.10.24", repr((rc, out, err)))
+
+    # ---- an operator whose calendar ends: looks for its next zip ----------
+    # Pécs's zip ends on 17 November; two runs a day, as the workflow's.
+    def city_on(folder: Path, day_: datetime, next_zip: str | None, tail: bool = False) -> Path:
+        """What the city builder makes on day_: Szeged, and Pécs until its
+        zip ends, then again once the publisher has put the next one up.
+        With tail, one of its trips goes on every Sunday to 6 December, as
+        Kaposvár's did in the autumn of 2026."""
+        folder.mkdir(parents=True)
+        ymd = day_.strftime("%Y%m%d")
+        ops = [part("szeged", "abc")]
+        if next_zip is not None and ymd >= next_zip:
+            ops.append({**part("pecs", next_zip), "c": [["1111111", next_zip, "20270331"]]})
+        elif tail:
+            old_ = part("pecs", "20261101")
+            old_["t"][0][0] = 1
+            ops.append({**old_, "c": [["1111111", "20261101", "20261117"], ["0000001", "20261101", "20261206"]],
+                        "a": [[], []], "r": [[], []]})
+        elif ymd <= "20261117":
+            ops.append({**part("pecs", "20261101"), "c": [["1111111", "20261101", "20261117"]]})
+        gtfs_compact.write_index(ops, folder / "city-index.json.gz", with_operators=True, today=ymd)
+        return folder / "city-index.json.gz"
+
+    def main_(cmd: str, *args: str) -> tuple[int, dict]:
+        """As run(), in this process (these are many runs)."""
+        with contextlib.redirect_stdout(io.StringIO()) as buf_:
+            code = pt.main([cmd, "--schema", S, *args])
+        return code, dict(ln.split("=", 1) for ln in buf_.getvalue().splitlines() if re.match(r"[a-z_]+=", ln))
+
+    def runs_from(label: str, first: datetime, next_zip: str | None, tail: bool = False
+                  ) -> tuple[list[str], list[str], dict]:
+        """The runs that built the city index and those that published it
+        ("DD.HH") in the two weeks after the site's build at first, and the
+        entry then published."""
+        ws = tmp / f"looks-{label}"
+        site_ = ws / "live"
+        site_.mkdir(parents=True)
+        entry_ = pt.build_entry(city_on(ws / "b0", first, None, tail), pt.utc_text(first), SCHEMA)
+        builds, published = [], []
+        for hours in range(6, 14 * 24):
+            at = first + timedelta(hours=hours)
+            if at.hour not in (5, 15):
+                continue
+            volan_entry = {**fresh["indexes"]["volan"], "built_at": pt.utc_text(at - timedelta(days=1))}
+            (site_ / "timetables.json").write_text(json.dumps(
+                {**fresh, "built_at": pt.utc_text(at), "indexes": {"volan": volan_entry, "city": entry_}}))
+            feeds_ = ws / "feeds.json"
+            sign_live(site_)
+            outputs = main_("due", "--live-dir", str(site_), "--now", at.isoformat(), "--release-out", str(feeds_))[1]
+            if outputs["indexes"] != "city":
+                assert outputs["indexes"] == "", outputs
+                continue
+            stamp = at.strftime("%d.%H")
+            builds.append(stamp)
+            out_dir = ws / f"p-{stamp}"
+            rc = main_("part", "--index", str(city_on(ws / f"b-{stamp}", at, next_zip, tail)), "--out", str(out_dir),
+                       "--now", at.isoformat(), "--release-feeds", str(feeds_))[0]
+            assert rc == (0 if out_dir.exists() else 3), rc
+            if rc == 0:
+                published.append(stamp)
+                entry_ = json.loads((out_dir / "part.json").read_text())["indexes"]["city"]
+        return builds, published, entry_
+
+    monday = NOW.replace(minute=0)
+    builds, published, last = runs_from("late", monday, "20261119")
+    check("a feed that ends on the 17th, its next zip out on the 19th: looked for in the afternoon runs"
+          " of the 17th, 18th and 20th, taken on the 20th, not at the weekly rebuild of the 23rd; from then on once a week again",
+          builds == ["17.15", "18.15", "20.15", "27.05"] and published == ["20.15", "27.05"]
+          and last["ends"] == {"szeged": "20991231", "pecs": "20270331"}, repr((builds, published, last.get("ends"))))
+    builds, published, last = runs_from("season", monday, None)
+    check("a feed whose season is over: a few looks that publish nothing, the weekly rebuild when it is due, and no"
+          " more looks after it",
+          builds == ["17.15", "18.15", "20.15", "23.05", "30.05"]
+          and published == ["23.05", "30.05"] and last["operators"] == 1, repr((builds, published)))
+    builds, published, last = runs_from("left", monday - timedelta(days=4), "20261121")
+    check("a weekly rebuild that leaves the ended operator out keeps its last day, and it is looked for on",
+          builds == ["17.15", "18.15", "19.05", "20.15", "23.15"]
+          and published == ["19.05", "23.15"] and last["ends"].get("pecs") == "20270331",
+          repr((builds, published, last.get("ends"))))
+    builds, published, last = runs_from("tail", monday, "20261119", tail=True)
+    check("a feed whose timetable ends on the 17th but for one trip a week: looked for and taken as if that trip"
+          " ended as well",
+          builds == ["17.15", "18.15", "20.15", "27.05"] and published == ["20.15", "27.05"]
+          and last["ends"].get("pecs") == "20270331", repr((builds, published, last.get("ends"))))
+    builds, published, last = runs_from("tail-left", monday - timedelta(days=4), "20261121", tail=True)
+    check("a weekly rebuild after its end does not take the one trip for its timetable",
+          builds == ["17.15", "18.15", "19.05", "20.15", "23.15"]
+          and published == ["19.05", "23.15"] and last["ends"].get("pecs") == "20270331",
+          repr((builds, published, last.get("ends"))))
+    check("the Volán index has no operators, and so no ends", "ends" not in fresh["indexes"]["volan"])
+    for label, ends in (("no ends (built before they were recorded)", None), ("ends that are no object", ["20261116"]),
+                        ("an end that is no date", {"pecs": "20261399"}), ("an end that is no text", {"pecs": 1}),
+                        ("an unexpected operator id", {"pecs\n::error::x": "20261116"})):
+        man_ = aged(day, day)
+        man_["indexes"]["city"]["ends"] = ends
+        check(f"looks, {label}: nothing to look for",
+              pt.looks(man_, monday.replace(hour=15)) == {} and pt.just_ended(man_, monday + day) == {})
 
     # ---- a published manifest without a signature that verifies ----------
     # Every deploy signs its manifest anew: one whose signature does not

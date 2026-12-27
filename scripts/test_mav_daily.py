@@ -1580,9 +1580,9 @@ check("one run at a time, none cancelled half-way",
 build, deploy, attest_job = job("build"), job("deploy"), job("attest")
 tt_job, site_job, sign_job = job("timetables"), job("site"), job("sign")
 jobs_block = TEXT.split("\njobs:\n", 1)[1]
-check("seven jobs: build (MÁV), timetables, site, sign, deploy, signatures, attest",
+check("eight jobs: build (MÁV), timetables, site, sign, deploy, signatures, freshness, attest",
       re.findall(r"^  ([\w-]+):$", jobs_block, re.M)
-      == ["build", "timetables", "site", "sign", "deploy", "signatures", "attest"],
+      == ["build", "timetables", "site", "sign", "deploy", "signatures", "freshness", "attest"],
       repr(re.findall(r"^  ([\w-]+):$", jobs_block, re.M)))
 sig_job = job("signatures")
 check("the signatures job runs after the deploy (whatever it did) when the site job names an untrusted"
@@ -1601,6 +1601,29 @@ with tempfile.TemporaryDirectory() as _sig_tmp:
               done.returncode == 1 and done.stdout.count("::error title=Published manifest signature does not"
                                                          " verify::") == 1
               and f"verify::{shown}:" in done.stdout and "::warning::" not in done.stdout, repr(done.stdout))
+fresh_job = job("freshness")
+check("the freshness job runs after the timetables job (failed or not) when a published index is stale, with no"
+      " permissions, no checkout and no secret, and no job waits for it",
+      "    needs: timetables" in fresh_job
+      and "    if: ${{ !cancelled() && needs.timetables.outputs.stale != '' }}" in fresh_job
+      and re.search(r"^    permissions: \{\}$", fresh_job, re.M) is not None and "actions/checkout" not in fresh_job
+      and "secrets." not in fresh_job and "stale: ${{ steps.due.outputs.stale }}" in tt_job
+      and not re.search(r"needs:.*freshness", TEXT), fresh_job)
+with tempfile.TemporaryDirectory() as _fresh_tmp:
+    # (stale, built in this run, the indexes the run is red for)
+    for stale_, built_, red in (("city", "", ["city"]), ("city", "volan", ["city"]), ("city", "volan,city", []),
+                                ("volan,city", "city", ["volan"]), ("volan,city", "", ["volan", "city"])):
+        done, _ = bash(step_script("A published Volán or city index is out of date"), Path(_fresh_tmp),
+                       STALE=stale_, BUILT=built_)
+        check(f"the freshness step, stale {stale_}, built {built_ or 'nothing'}: "
+              + (f"exit 1, an error for {' and '.join(red)}" if red else "green"),
+              done.returncode == (1 if red else 0)
+              and re.findall(r"^::error title=Published (\w+) index out of date::", done.stdout, re.M) == red,
+              repr((done.returncode, done.stdout, done.stderr)))
+    done, _ = bash(step_script("A published Volán or city index is out of date"), Path(_fresh_tmp),
+                   STALE="x::warning::y", BUILT="")
+    check("the freshness step echoes no unexpected name", done.returncode == 1 and "::warning::" not in done.stdout,
+          repr(done.stdout))
 check("the build and timetables jobs run side by side, the site job after both, whatever they did (failed,"
       " timed out), unless the run is cancelled",
       "needs:" not in build and "needs:" not in tt_job and "    needs: [build, timetables]" in site_job
