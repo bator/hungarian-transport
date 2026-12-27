@@ -15,12 +15,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import gzip
-import json
 import logging
 from pathlib import Path
 import threading
 from typing import Any
 
+from .jsonsafe import loads_by_row
 from .planner_board import fold
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,34 +37,18 @@ MAX_INDEX_BYTES = 48 * 1024 * 1024
 MAX_NAMES = 40000
 
 
-def index_for(feed: str, city_operators: frozenset[str] | None = None) -> tuple[str, str | None] | None:
-    """(index file, city operator or None) whose stops name feed's, or None
-    when no index has them (BKK, a city network the index lacks)."""
+def index_for(feed: str) -> str:
+    """The index file that names feed's stops: the city index for every feed
+    that is not Volán or rail, whether or not it has them (BKK, a city
+    network the index lacks)."""
     if feed == "volan":
-        return VOLAN_INDEX, None
+        return VOLAN_INDEX
     if feed in ("mav", "gysev"):
-        return MAV_INDEX, None
-    if city_operators is None or feed in city_operators:
-        return CITY_INDEX, feed
-    return None
+        return MAV_INDEX
+    return CITY_INDEX
 
 
-def _names_of(index: Any, operator: str | None, file: str) -> list[str]:
-    if not isinstance(index, dict):
-        return []
-    raw: list[str] = []
-    if file == MAV_INDEX:
-        for row in index.get("st") or ():
-            if isinstance(row, list) and row and isinstance(row[0], str):
-                raw.append(row[0])
-    else:
-        prefix = f"{operator}:" if operator else None
-        for row in index.get("s") or ():
-            if not isinstance(row, list) or len(row) < 2 or not isinstance(row[1], str):
-                continue
-            if prefix is not None and not str(row[0]).startswith(prefix):
-                continue
-            raw.append(row[1])
+def _listed(raw: list[str], file: str) -> list[str]:
     seen: dict[str, str] = {}
     for name in raw:
         text = " ".join(name.split())
@@ -79,9 +63,23 @@ def _names_of(index: Any, operator: str | None, file: str) -> list[str]:
     return [seen[k] for k in sorted(seen)]
 
 
-def _operators(index: Any) -> frozenset[str]:
-    rows = index.get("o") if isinstance(index, dict) else None
-    return frozenset(str(r[0]) for r in rows or () if isinstance(r, list) and r)
+def _names_of(index: Any, file: str) -> dict[str, list[str]]:
+    """The stop names in the index, by city operator; under "" those of an
+    index of one network."""
+    if not isinstance(index, dict):
+        return {}
+    if file == MAV_INDEX:
+        rows = [r for r in index.get("st") or () if isinstance(r, list) and r and isinstance(r[0], str)]
+        return {"": _listed([r[0] for r in rows], file)}
+    rows = [r for r in index.get("s") or () if isinstance(r, list) and len(r) >= 2 and isinstance(r[1], str)]
+    if file != CITY_INDEX:
+        return {"": _listed([r[1] for r in rows], file)}
+    raw: dict[str, list[str]] = {str(r[0]): [] for r in index.get("o") or () if isinstance(r, list) and r}
+    for row in rows:
+        operator = raw.get(str(row[0]).partition(":")[0])
+        if operator is not None:
+            operator.append(row[1])
+    return {operator: _listed(names, file) for operator, names in raw.items()}
 
 
 class StopNames:
@@ -93,10 +91,9 @@ class StopNames:
         # hass.async_add_executor_job: the indexes are read off the event loop.
         self._run = run
         self._lock = threading.Lock()
-        # file -> (mtime_ns, size), and what was read of it.
+        # file -> (mtime_ns, size), and what was read of it (_names_of).
         self._stamps: dict[str, tuple[int, int]] = {}
-        self._names: dict[tuple[str, str | None], list[str]] = {}
-        self._city_ops: frozenset[str] | None = None
+        self._names: dict[str, dict[str, list[str]]] = {}
 
     def _read(self, file: str) -> Any:
         path = self._www / file
@@ -104,7 +101,7 @@ class StopNames:
         if st.st_size > MAX_INDEX_BYTES:
             raise ValueError(f"{file} is over {MAX_INDEX_BYTES} bytes")
         with gzip.open(path, "rt", encoding="utf-8") as fh:
-            return json.load(fh), (st.st_mtime_ns, st.st_size)
+            return loads_by_row(fh.read()), (st.st_mtime_ns, st.st_size)
 
     def _stamp(self, file: str) -> tuple[int, int] | None:
         try:
@@ -114,38 +111,19 @@ class StopNames:
         return st.st_mtime_ns, st.st_size
 
     def _load(self, feed: str) -> list[str]:
+        file = index_for(feed)
         with self._lock:
-            city_stamp = self._stamp(CITY_INDEX)
-            if city_stamp != self._stamps.get(CITY_INDEX):
-                self._city_ops = None
-                for key in [k for k in self._names if k[0] == CITY_INDEX]:
-                    del self._names[key]
-            # The Volán and rail lists need no city index: one that cannot
-            # be read leaves them as they are.
-            where = index_for(feed, frozenset())
-            if where is None:
-                if self._city_ops is None and city_stamp is not None:
-                    index, stamp = self._read(CITY_INDEX)
-                    self._city_ops = _operators(index)
-                    self._stamps[CITY_INDEX] = stamp
-                    del index
-                where = index_for(feed, self._city_ops if self._city_ops is not None else frozenset())
-            if where is None:
-                return []
-            file, operator = where
             stamp = self._stamp(file)
+            if stamp is None or stamp != self._stamps.get(file):
+                self._names.pop(file, None)
             if stamp is None:
                 return []
-            if stamp != self._stamps.get(file):
-                for key in [k for k in self._names if k[0] == file]:
-                    del self._names[key]
-            key = (file, operator)
-            if key not in self._names:
-                index, got = self._read(file)
-                self._names[key] = _names_of(index, operator, file)
-                self._stamps[file] = got
-                del index
-            return self._names[key]
+            if file not in self._names:
+                # Every city's names at once: the form of another one then
+                # does not read the index again.
+                index, self._stamps[file] = self._read(file)
+                self._names[file] = _names_of(index, file)
+            return self._names[file].get(feed if file == CITY_INDEX else "", [])
 
     async def names(self, feed: str) -> list[str]:
         """feed's stop names, sorted; [] when no index has them or it
