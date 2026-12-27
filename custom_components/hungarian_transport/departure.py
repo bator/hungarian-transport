@@ -47,6 +47,7 @@ from homeassistant.util import dt as dt_util
 from . import bkk_departure, planner_board, timetable_departure
 from .const import CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ, DOMAIN
 from .responses import (
+    FUTAR_AUTH,
     FUTAR_RATE_LIMITED,
     FUTAR_UNAVAILABLE,
     PLANNER_RATE_LIMITED,
@@ -169,6 +170,21 @@ async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+def start_reauth_if_rejected(
+    hass: HomeAssistant, entry: ConfigEntry, feed: str, board: Any, answer: Mapping[str, Any]
+) -> None:
+    """A refused FUTÁR key asks for a new one, as the futar action does,
+    also when the fallback answered for it. Only for the board still in
+    use: one a reload replaced (a new key) speaks of the old key. Home
+    Assistant keeps one reauth open however often it is asked."""
+    if (
+        feed == FEED_BKK
+        and hass.data.get(DOMAIN, {}).get(BKK) is board
+        and (answer.get("error") == FUTAR_AUTH or getattr(board, "key_rejected", False))
+    ):
+        entry.async_start_reauth(hass)
+
+
 def title(data: Mapping[str, Any]) -> str:
     origin = str(data.get(CONF_ORIGIN) or "").strip()
     dest = str(data.get(CONF_DESTINATION) or "").strip()
@@ -216,10 +232,10 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         super().__init__(hass, _LOGGER, name=f"{DOMAIN} {title(data)}", update_interval=SCAN_INTERVAL)
         self._entry = entry
         self.settings = dict(data)
-        self._good_at: float | None = None
 
     async def _async_update_data(self) -> list[dict[str, Any]]:
-        board, why = source(self.hass, self._entry, str(self.settings.get(CONF_FEED) or ""))
+        feed = str(self.settings.get(CONF_FEED) or "")
+        board, why = source(self.hass, self._entry, feed)
         if board is None:
             raise UpdateFailed(
                 {
@@ -228,19 +244,29 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
                 }.get(str(why), "Hungarian transport is starting or reloading")
             )
         answer = await async_board(board, self.settings)
+        # No card may be open to find a refused key.
+        start_reauth_if_rejected(self.hass, self._entry, feed, board, answer)
         error = answer.get("error")
         now = time.time()
+        # Each row has the time of the answer it is from ("read"): those of a
+        # failed stop area get older while the other areas' are renewed.
+        known = [row for row in self.data or () if now - row["read"] < STALE_FOR]
         if not error:
-            self._good_at = now
-            return list(answer.get("departures") or [])
-        if (
-            error in PASSING_ERRORS
-            and self.data
-            and self._good_at is not None
-            and now - self._good_at < STALE_FOR
-        ):
+            rows = [{**row, "read": now} for row in answer.get("departures") or []]
+            failed = answer.get("partial")
+            if not failed:
+                return rows
+            # Some of BKK's stop areas failed: the rows known of those stand
+            # in. A trip that calls at two areas shows at its first call still
+            # to come, as on a whole board (bkk_departure.board_rows).
+            kept = [row for row in known if row.get("area") in failed]
+            first: dict[Any, dict[str, Any]] = {}
+            for row in upcoming([*kept, *rows], now):
+                first.setdefault(row.get("trip_id"), dict(row))
+            return list(first.values())
+        if error in PASSING_ERRORS and known:
             # A busy or failing planner: the rows already known stand in.
-            return [dict(row) for row in upcoming(self.data, now)]
+            return [dict(row) for row in upcoming(known, now)]
         raise UpdateFailed(f"{error}: {answer.get('detail') or ''}".rstrip(": "))
 
 

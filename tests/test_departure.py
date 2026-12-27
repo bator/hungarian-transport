@@ -283,6 +283,93 @@ async def test_sensor_shows_the_next_departure(hass, freezer, board) -> None:
 
 
 @needs_subentries
+async def test_sensor_keeps_the_rows_of_a_failed_stop_area(hass, freezer, board) -> None:
+    """One of a BKK stop's areas fails: its known rows stand in, as a whole
+    board's do, and not the other area's later departure alone."""
+    freezer.move_to(NOW)
+
+    def state_minutes() -> list[float]:
+        attrs = hass.states.get(ENTITY_ID).attributes
+        return [
+            (dt_util.parse_datetime(d["departure"]).timestamp() - _epoch(0)) / 60 for d in attrs["departures"]
+        ]
+
+    async def refresh(seconds: float) -> None:
+        freezer.tick(seconds)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    both = {"trip_id": "both"}
+    whole = [_row(4, area="A"), _row(8, area="A", **both), _row(14, area="B"), _row(40, area="B")]
+    board["answers"] = [{"feed": "volan", "departures": whole}]
+    await _setup(hass, [_subentry()])
+    assert state_minutes() == [4, 8, 14, 40]
+
+    # A is down. B's rows are its new ones (the one at 14 is gone); a trip
+    # that calls at both keeps its earlier call.
+    partial = {"feed": "volan", "departures": [_row(10, area="B", **both), _row(41, area="B")], "partial": ["A"]}
+    board["answers"] = [partial]
+    await refresh(61)
+    assert state_minutes() == [4, 8, 41]
+    # Its rows leave when due.
+    await refresh(5 * 60)
+    assert state_minutes() == [8, 41]
+
+    # A whole board again, then A down for longer than STALE_FOR: what is
+    # known of it is too old, and B's rows are all there is.
+    board["answers"] = [{"feed": "volan", "departures": [_row(35, area="A"), _row(41, area="B")]}]
+    await refresh(61)
+    assert state_minutes() == [35, 41]
+    board["answers"] = [{**partial, "departures": [_row(41, area="B")]}]
+    await refresh(61)
+    assert state_minutes() == [35, 41]
+    await refresh(departure.STALE_FOR)
+    assert state_minutes() == [41]
+
+    # B's trip calls at A too and is known of A alone. Then A is down and B
+    # answers: the trip is at its earlier call there.
+    board["answers"] = [{"feed": "volan", "departures": [_row(38, area="A", **both)], "partial": ["B"]}]
+    await refresh(61)
+    assert state_minutes() == [38, 41]
+    board["answers"] = [{"feed": "volan", "departures": [_row(34, area="B", **both)], "partial": ["A"]}]
+    await refresh(61)
+    assert state_minutes() == [34]
+
+
+@needs_subentries
+async def test_sensor_an_outage_after_a_failed_stop_area(hass, freezer, board) -> None:
+    """Each row stands in for STALE_FOR from the answer it is from: a failed
+    area's do not outlive that, and the other's are not cut short by it."""
+    freezer.move_to(NOW)
+
+    def lines() -> list[str]:
+        return [d["line"] for d in hass.states.get(ENTITY_ID).attributes["departures"]]
+
+    async def refresh(seconds: float) -> None:
+        freezer.tick(seconds)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    a, b = _row(50, route="a", area="A"), _row(55, route="b", area="B")
+    board["answers"] = [{"feed": "volan", "departures": [a, b]}]
+    await _setup(hass, [_subentry()])
+    board["answers"] = [{"feed": "volan", "departures": [b], "partial": ["A"]}]
+    await refresh(departure.STALE_FOR - 120)
+    assert lines() == ["a", "b"]
+
+    # Everything is down: A's row is as old as the whole board, B's is new.
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_UNAVAILABLE)]
+    await refresh(61)
+    assert lines() == ["a", "b"]
+    await refresh(61)
+    assert lines() == ["b"]
+    await refresh(departure.STALE_FOR - 180)
+    assert lines() == ["b"]
+    await refresh(61)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+
+
+@needs_subentries
 async def test_sensor_without_departures_is_unknown(hass, freezer, board) -> None:
     freezer.move_to(NOW)
     board["answers"] = [{"feed": "volan", "departures": []}]

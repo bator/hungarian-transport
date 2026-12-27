@@ -426,6 +426,58 @@ async def test_a_city_copy_the_updater_would_restore_wins(
     assert (await _round(hass, card_assets))["city"] == wt.LOCAL_WINS
 
 
+UNDATED_COPY = "miskolc:1.1;veszprem:20260601"
+UNDATED_SERVED = "miskolc:1.3;veszprem:20261101"
+UNDATED_PAGES = "miskolc:1.4;veszprem:20261220"
+
+
+def _aged(path: Path, days: float) -> None:
+    at = time.time() - days * 86400
+    os.utime(path, (at, at))
+
+
+def test_the_copy_of_an_updater_given_up_holds_back_nothing(tmp_path) -> None:
+    """An undated operator that changed since the copy was made can never
+    beat it by the updater's rule: only one that still runs counts."""
+    www, durable = _www(tmp_path, UNDATED_SERVED)
+    copy = durable / timetables.CITY_INDEX
+    copy.write_bytes(_index("city", UNDATED_COPY, None))
+    today = date(2026, 12, 27)
+    assert wt.decide("city", UNDATED_PAGES, www, durable, today=today) == wt.LOCAL_WINS
+    _aged(copy, 200)
+    assert wt.decide("city", UNDATED_PAGES, www, durable, today=today) == wt._INSTALL
+    # Its last traces are as old as the copy; www/ still serving its copy is
+    # no sign of life either.
+    for name in wt.UPDATER_TRACES:
+        (durable / name).write_text("{}", encoding="utf-8")
+        _aged(durable / name, 100)
+    (www / timetables.CITY_INDEX).write_bytes(copy.read_bytes())
+    assert wt.decide("city", UNDATED_PAGES, www, durable, today=today) == wt._INSTALL
+
+
+@pytest.mark.parametrize("trace", ["state.json", "update.log"])
+def test_an_updater_that_runs_keeps_an_old_copy(tmp_path, trace) -> None:
+    """Months without a new feed leave the copy old: what every run writes
+    tells that it runs, also of one a week."""
+    www, durable = _www(tmp_path, UNDATED_SERVED)
+    copy = durable / timetables.CITY_INDEX
+    copy.write_bytes(_index("city", UNDATED_COPY, None))
+    _aged(copy, 200)
+    (durable / trace).write_text("{}", encoding="utf-8")
+    _aged(durable / trace, 8)
+    assert wt.decide("city", UNDATED_PAGES, www, durable, today=date(2026, 12, 27)) == wt.LOCAL_WINS
+
+
+def test_the_updater_s_traces_are_what_it_writes(tmp_path) -> None:
+    """UPDATER_TRACES are the files update_volan_index.py and run_update.sh
+    write in their folder."""
+    script = (ROOT / "scripts" / "update_volan_index.py").read_text(encoding="utf-8")
+    wrapper = (ROOT / "scripts" / "run_update.sh").read_text(encoding="utf-8")
+    state, log = wt.UPDATER_TRACES
+    assert f'state_path = base / "{state}"' in script
+    assert f'log="$base/{log}"' in wrapper
+
+
 def test_the_updater_rule_is_the_update_script_s(tmp_path) -> None:
     """updater_newer is scripts/update_volan_index.served_feeds_newer on feeds."""
     import importlib.util

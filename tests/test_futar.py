@@ -21,7 +21,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from custom_components import hungarian_transport as integration
-from custom_components.hungarian_transport import cache as cache_mod, futar
+from custom_components.hungarian_transport import bkk_departure, cache as cache_mod, departure, futar
 from custom_components.hungarian_transport.const import CONF_API_KEY, DOMAIN, SERVICE_FUTAR
 from custom_components.hungarian_transport.futar import BKK_API
 
@@ -274,6 +274,40 @@ def _reauth_issue(hass, entry) -> ir.IssueEntry | None:
     return ir.async_get(hass).async_get_issue(
         "homeassistant", f"config_entry_reauth_{DOMAIN}_{entry.entry_id}"
     )
+
+
+@pytest.mark.skipif(
+    not hasattr(config_entries, "ConfigSubentryFlow"), reason="config subentries arrived in Home Assistant 2025.3"
+)
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_a_next_departure_sensor_starts_the_reauth(hass, aioclient_mock, monkeypatch, fallback) -> None:
+    """No card open and no action called: the BKK sensor's own poll finds
+    the refused key, also when the mavplusz.hu fallback answers for it."""
+    aioclient_mock.get(re.compile(r".*"), status=401)
+    if fallback:
+
+        async def answered(self, *_args, **_kwargs):
+            return {"feed": "bkk", "departures": []}
+
+        monkeypatch.setattr(bkk_departure.BkkDepartures, "query", answered)
+        monkeypatch.setattr(bkk_departure.BkkDepartures, "key_rejected", True)
+    data = {departure.CONF_FEED: "bkk", departure.CONF_ORIGIN: "Széll Kálmán tér M", departure.CONF_MINUTES_AFTER: 60}
+    assert await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=DOMAIN,
+        options={CONF_API_KEY: "secret-key"},
+        subentries_data=[
+            {"data": data, "subentry_type": departure.SUBENTRY_DEPARTURE, "title": "x", "unique_id": "bkk|x"}
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    for minute in (1, 2):
+        async_fire_time_changed(hass, dt_util.utcnow() + departure.SCAN_INTERVAL * minute + timedelta(seconds=1))
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(_reauth_flows(hass)) == 1
 
 
 async def test_a_key_accepted_again_ends_the_reauth(hass, aioclient_mock, clock) -> None:

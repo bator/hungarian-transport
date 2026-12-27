@@ -53,7 +53,8 @@ when:
   operator rule: the build knew this version's index or a newer one. The
   Volán index is one dated feed: newer is newer;
 - and, when the local updater script (scripts/update_volan_index.py) keeps
-  a durable copy of the index in /config/hungarian-transport, the Pages
+  a durable copy of the index in /config/hungarian-transport and still runs
+  (updater_runs: the copy of one given up holds back nothing), the Pages
   index is newer than that copy by the script's own rule
   (served_feeds_newer: every operator of the copy still there, none older,
   one later, an undated one unchanged). Otherwise the script would put its
@@ -184,6 +185,15 @@ MAX_FEED_AHEAD = timedelta(days=400)
 # than this older in the served one than on Pages (release_stale), the
 # operator rule decides again. Pages rebuilds the city index weekly.
 RELEASE_STALE = timedelta(days=21)
+# The local updater runs daily and leaves a trace each time (UPDATER_TRACES);
+# one with none this long is taken for given up. Two weeks, so that one run
+# weekly, or a Home Assistant off for a while, still counts as running.
+UPDATER_IDLE = timedelta(days=14)
+# What a run of it writes in /config/hungarian-transport besides the indexes'
+# copies: state.json at the end of every run (update_volan_index.save_state,
+# also of one that failed), update.log as run_update.sh's output, also of a
+# run that was killed.
+UPDATER_TRACES = ("state.json", "update.log")
 MANIFEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
 INDEX_TIMEOUT = aiohttp.ClientTimeout(total=300)
 SHARD_TIMEOUT = aiohttp.ClientTimeout(total=120)
@@ -533,6 +543,21 @@ def updater_newer(pages: str, durable: str | None, today: date | None = None) ->
     return later
 
 
+def updater_runs(durable: Path, copy: Path, now: float | None = None) -> bool:
+    """Whether the local updater still runs: its copy of the index, or one
+    of UPDATER_TRACES in durable, was written within UPDATER_IDLE. What
+    www/ serves is no sign of it: the updater's last index stays there
+    until the next HACS update."""
+    now = time_mod.time() if now is None else now
+    for path in (copy, *(durable / name for name in UPDATER_TRACES)):
+        try:
+            if abs(now - path.stat().st_mtime) < UPDATER_IDLE.total_seconds():
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def volan_newer(pages: str, installed: str | None, today: date | None = None) -> bool:
     """served_index.newer_feed, but an installed date more than
     MAX_FEED_AHEAD ahead is older than any (_day)."""
@@ -591,7 +616,8 @@ def decide_why(
 ) -> tuple[str, str | None]:
     """Whether the Pages index name of feed replaces what www/ serves:
     _INSTALL, else UP_TO_DATE (the same feed), LOCAL_WINS (the local
-    updater's durable copy in durable/ is not older by its own rule) or
+    updater still runs and its durable copy in durable/ is not older by its
+    own rule) or
     SUPERSEDED; with why it was not installed when that is SUPERSEDED:
     SERVED_NEWER (www/ serves an index Pages' does not beat by the operator
     rule), RELEASE_NEWER (www/ serves the city index of a release newer
@@ -614,7 +640,12 @@ def decide_why(
     # its copy back anyway, and until then the cards have one.
     if current is not None and copy.is_file():
         kept = served_index.read_feed(copy)
-        if kept is not None and kept != feed and not updater_newer(feed, kept):
+        if (
+            kept is not None
+            and kept != feed
+            and not updater_newer(feed, kept)
+            and updater_runs(durable, copy)
+        ):
             return LOCAL_WINS, None
     if name == "city" and current is not None and release_newer(running, release_version):
         size = out.stat().st_size
