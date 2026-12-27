@@ -85,10 +85,13 @@ MAX_STOP_UPDATES = 400
 # refused rather than kept.
 MAX_FEED_STOP_UPDATES = 200000
 MAX_STRING = 256
-# Service alerts: so many per feed, informed entities per alert, alerts per
-# trip in an answer, and characters of an alert's text (header, description).
+# Service alerts: so many per feed, informed entities per alert, active
+# periods per alert (one a night for over a year: an alert whose periods are
+# cut is over once the kept ones are), alerts per trip in an answer, and
+# characters of an alert's text (header, description).
 MAX_ALERTS = 500
 MAX_INFORMED = 200
+MAX_ALERT_PERIODS = 400
 MAX_TRIP_ALERTS = 4
 MAX_ALERT_TEXT = 2000
 # Upstream fetches (cache misses only) per second and the burst on top: every
@@ -385,14 +388,11 @@ class Alert:
                 if (not a or a <= now) and (not b or now <= b):
                     start, end = a, b
                     break
-            # Later periods that carry it on (0 = open end).
-            grew = True
-            while grew and end:
-                grew = False
-                for a, b in spans:
-                    if a <= end and (not b or b > end):
-                        end, grew = b, True
-                        break
+            # Later periods that carry it on (0 = open end), in the order
+            # they start.
+            for a, b in spans:
+                if end and a <= end and (not b or b > end):
+                    end = b
         elif self.periods:
             start = 0 if any(not a for a, _b in self.periods) else min(a for a, _b in self.periods)
             end = 0 if any(not b for _a, b in self.periods) else max(b for _a, b in self.periods)
@@ -601,7 +601,8 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
                     start = pval
                 elif pnum == 2 and pwire == 0:
                     end = pval
-            periods.append((start, end))
+            if len(periods) < MAX_ALERT_PERIODS:
+                periods.append((start, end))
         elif num == 5 and wire == 2:
             informed += 1
             if informed > MAX_INFORMED:
@@ -630,7 +631,7 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
     # or without a word to show is left out.
     if not (header or description) or not selectors:
         return None
-    return Alert(alert_id, header, description, url, periods[:8], tuple(selectors))
+    return Alert(alert_id, header, description, url, periods, tuple(selectors))
 
 
 def trip_alerts(

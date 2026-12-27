@@ -114,7 +114,7 @@ def test_truncated_feed_is_a_decode_error() -> None:
 
 
 def _ld(num: int, body: bytes) -> bytes:
-    return bytes([(num << 3) | 2, len(body)]) + body
+    return bytes([(num << 3) | 2]) + _varint(len(body)) + body
 
 
 def test_alerts_are_read_and_deleted_entities_dropped() -> None:
@@ -211,6 +211,20 @@ def test_an_open_start_stays_open_when_periods_are_joined() -> None:
     assert alert.as_json(400)["start"] == 300 and alert.as_json(400)["end"] == 0
     joined = realtime.Alert("b", {"hu": "x"}, {}, "", [(0, 200), (150, 500)], (("", "R", ""),))
     assert joined.as_json(100)["end"] == 500
+
+
+def test_an_alert_is_in_force_in_every_one_of_its_periods() -> None:
+    """Night works announced once, a period a night: in force on the tenth
+    night too, not only on the first eight."""
+    nights = [(NOW + (n - 9) * 86400, NOW + (n - 9) * 86400 + 3600) for n in range(12)]
+    periods = b"".join(_ld(1, b"\x08" + _varint(a) + b"\x10" + _varint(b)) for a, b in nights)
+    alert = _ld(5, periods + _ld(5, _ld(2, b"hkir:R1")) + _ld(10, _ld(1, _ld(1, b"Works"))))
+    feed = realtime.decode_feed(_ld(1, b"\x0a\x032.0") + _ld(2, _ld(1, b"a") + alert), "hkir:")
+    assert feed.alerts[0].periods == nights
+    (got,) = realtime.trip_alerts([(None, feed, None)], "", "R1", [], NOW + 60)
+    assert (got["start"], got["end"]) == nights[9]
+    # Between two nights, and after the last one, it is not.
+    assert not feed.alerts[0].active(NOW + 7200) and not feed.alerts[0].active(nights[-1][1] + 1)
 
 
 def test_train_numbers_from_static() -> None:

@@ -989,7 +989,7 @@ take about 0.3 s on a laptop.
 ## Service alerts
 
 A feed's Alert entities are kept with its trip updates (at most 500 a feed,
-200 informed entities each). The `realtime` service's answer for a trip
+200 informed entities and 400 active periods each). The `realtime` service's answer for a trip
 carries, under `alerts`, up to four alerts in force now that are about the
 trip, its route or one of the card's stops. Each informed entity is matched
 whole: one about route R at stop S is shown on R's trips at S only. An alert
