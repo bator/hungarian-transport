@@ -948,7 +948,9 @@ one. A stop a loop trip calls at twice (listed in `repeat`) takes its first
 update after the previous stop's, or its first one when there is none after
 it (a feed that dropped the calls already served); a stop the trip calls at
 once sets the order. Of the updates a station's stands have in a row,
-`stops[from]` takes the last and `stops[to]` the first. A stop with a predicted time but no delay answers
+`stops[from]` takes the last and `stops[to]` the first; a stand that is the
+next of `stops` itself (a far platform the index lists apart) is not one of
+them, so the card names it even without a destination. A stop with a predicted time but no delay answers
 with `time` and a null `delay`. A feed whose
 header timestamp is more than 15 minutes old is a stalled publisher, not live
 data: it answers as unavailable.

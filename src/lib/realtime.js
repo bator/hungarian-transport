@@ -130,17 +130,27 @@ register({
   },
   /* The trip a GTFS departure row is, as gtfsDepartures saw it in the index:
      the index's trip_id (trip element 6, when the index has it), its route
-     and first time, and its stops up to the alighting stop, without the
-     city index's operator prefix. */
+     and first time, and its stops up to the alighting stop (the boarding
+     one without a destination), without the city index's operator prefix. */
   rtGtfsDescriptor(feed, idx, t, oidx, didx, ymd) {
     if (!feed || !t) return null;
     const ps = t[2] || [];
     /* The trip's first departure (a first call boarded from two stands is
        stored at the later one's). */
     const start = Number(BkkLib.gtfsArrMin(t, 0));
-    const hi = didx >= 0 && didx - oidx < RT_MAX_STOPS - RT_STOPS_BEFORE ? didx : oidx;
+    let hi = didx >= 0 && didx - oidx < RT_MAX_STOPS - RT_STOPS_BEFORE ? didx : oidx;
     const lo = Math.max(0, oidx - RT_STOPS_BEFORE);
     const pre = feed + ':';
+    /* A stop renamed to an older id still matches the feed by its own id. */
+    const idOf = (i) => {
+      const st = idx.stops[ps[i]];
+      const id = String((st && (st.fid || st.id)) || '');
+      return id.indexOf(pre) === 0 ? id.slice(pre.length) : id;
+    };
+    /* A far platform of the boarding station (B_11 of B), split off by the
+       index and called at next, is named too: the integration takes the last
+       of a station's stands the request does not name apart. */
+    if (hi === oidx && oidx + 1 < ps.length && idOf(oidx + 1).indexOf(idOf(oidx) + '_') === 0) hi += 1;
     const stops = [];
     /* The stops the trip calls at more than once (a loop): the integration
        takes their order from the others. */
@@ -148,11 +158,8 @@ register({
     ps.forEach((p) => calls.set(p, (calls.get(p) || 0) + 1));
     const repeat = [];
     for (let i = lo; i <= hi && stops.length < RT_MAX_STOPS; i++) {
-      const st = idx.stops[ps[i]];
-      /* A stop renamed to an older id still matches the feed by its own id. */
-      const id = String((st && (st.fid || st.id)) || '');
       if (calls.get(ps[i]) > 1) repeat.push(stops.length);
-      stops.push(id.indexOf(pre) === 0 ? id.slice(pre.length) : id);
+      stops.push(idOf(i));
     }
     const out = {
       feed,

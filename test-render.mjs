@@ -12572,6 +12572,23 @@ const review5Planner = async (now) => {
     check('nor does another feed’s request', ask('paks', t).first === undefined && ask('paks', t).calls === undefined);
   }
 
+  /* A far platform the index split off its station, called at right after
+     the boarding stand: the request names it, or the integration would take
+     its update for the station's last stand, the one the trip leaves from. */
+  {
+    const idx = { stops: [{ id: 'szfv:X' }, { id: 'szfv:B' }, { id: 'szfv:B_11' }, { id: 'szfv:C' }, { id: 'szfv:B1' }] };
+    const d = (ps, oidx, didx) => {
+      const r = Lib.rtGtfsDescriptor('szfv', idx, [0, '34', ps, ps.map((_, i) => 420 + i), 3, -1, 'T5'], oidx, didx, '20261228');
+      return [r.stops.join(), r.from, r.to];
+    };
+    const got = [d([0, 1, 2, 3], 1, -1), d([0, 1, 2, 3], 1, 2), d([0, 1, 2, 3], 1, 3), d([0, 1, 4], 1, -1), d([0, 1, 3], 1, -1),
+      d([0, 1], 1, -1)];
+    check('a request without a destination names the far platform of its own station the trip calls at next',
+      JSON.stringify(got) === JSON.stringify([['X,B,B_11', 1, undefined], ['X,B,B_11', 1, 2], ['X,B,B_11,C', 1, 3], ['X,B', 1, undefined],
+        ['X,B', 1, undefined], ['X,B', 1, undefined]]),
+      JSON.stringify(got));
+  }
+
   /* The request keeps within the service schema: a field at its limit is
      sent, one past it is trimmed or left out, so the call is not refused. */
   {

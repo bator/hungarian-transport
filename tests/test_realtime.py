@@ -816,6 +816,11 @@ def test_a_later_call_or_a_far_platform_is_no_stand_of_the_same_call() -> None:
     loaded = _one_trip(_stu(b"B_9", 1, 10), _stu(b"B_5", 2, 90))
     hit = _answer(cfg, loaded, trip_id="T1", stops=["B", "B_5"], **{"from": 0, "to": 1})
     assert (hit["delay"], hit["dest_delay"]) == (10, 90)
+    # The same for a card without a destination, which names it too.
+    assert _answer(cfg, loaded, trip_id="T1", stops=["B", "B_5"], **{"from": 0})["delay"] == 10
+    loaded = _one_trip(_stu(b"B_9", 1, 10), _stu(b"B_5", 2, rel=1))
+    hit = _answer(cfg, loaded, trip_id="T1", stops=["B", "B_5"], **{"from": 0})
+    assert (hit["delay"], hit["skipped"]) == (10, False)
 
 
 def test_a_predicted_time_without_a_delay_is_answered() -> None:
