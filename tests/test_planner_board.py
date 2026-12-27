@@ -409,6 +409,34 @@ async def test_a_stop_the_planner_lacks(make_departures) -> None:
     deps.close()
 
 
+async def test_a_destination_the_planner_no_longer_has(make_departures) -> None:
+    """No board of the destination's stops: planner_no_stop, not an empty
+    board, and the destination is looked up again."""
+    deps, fake, clock = make_departures("volan")
+    assert (await _query(deps, "volan"))["departures"]
+    known = fake.case["board"]["data"]["d0"]
+    fake.case["board"]["data"]["d0"] = None
+    clock.now += pb.BOARD_TTL + 1
+    answer = await _query(deps, "volan")
+    assert answer["error"] == PLANNER_NO_STOP and "destination" in answer["detail"]
+    assert answer["departures"] == []
+    fake.case["board"]["data"]["d0"] = known
+    # The fake answers the destination's lookup alone now.
+    fake.case["resolve"] = {"data": {"e0n": fake.case["resolve"]["data"]["e1n"]}}
+    clock.now += pb.BOARD_TTL + 1
+    asked = len(fake.asked)
+    answer = await _query(deps, "volan")
+    assert answer["departures"] and "error" not in answer
+    assert fake.asked[asked]["variables"] == {"e0name": "Veszprém, autóbusz-állomás"}
+    assert len(fake.asked) == asked + 2
+    # A destination no trip calls at is a stop all the same: an empty board.
+    fake.case["board"]["data"]["d0"] = {"gtfsId": "hkir:hkir_558455", "stoptimesWithoutPatterns": []}
+    clock.now += pb.BOARD_TTL + 1
+    answer = await _query(deps, "volan")
+    assert answer["departures"] == [] and "error" not in answer
+    deps.close()
+
+
 async def test_a_lookup_with_a_failed_alias_is_not_kept_for_hours(make_departures) -> None:
     """A GraphQL error on one of a stop's poles: the poles found are used,
     and the stop is looked up again after REQUEST_FAIL_TTL."""

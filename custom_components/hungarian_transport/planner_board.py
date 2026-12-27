@@ -569,11 +569,13 @@ def route_name(value: Any) -> str:
 
 
 class Board(NamedTuple):
-    """One planner answer: the departures (rows, in time order) and whether
-    the planner knew any of the origin's stops."""
+    """One planner answer: the departures (rows, in time order), whether
+    the planner knew any of the origin's stops, and whether any of the
+    destination's (True without one)."""
 
     rows: tuple[dict[str, Any], ...]
     known: bool
+    dest_known: bool = True
 
 
 def _dest_calls(data: dict[str, Any], dest: Sequence[str]) -> dict[str, list[int]]:
@@ -648,7 +650,7 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     # Every row the answer holds (BOARD_MAX_BYTES bounds it): a route filter
     # and the card's cap come after (query), and a filtered line may leave
     # later than the stop's first hundreds of departures.
-    return Board(tuple(rows), known)
+    return Board(tuple(rows), known, not dest or any(data.get(f"d{i}") is not None for i in range(len(dest))))
 
 
 def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | None:
@@ -801,10 +803,11 @@ class PlannerDepartures:
             return error_answer(empty, PLANNER_RATE_LIMITED, str(err))
         except _Failed as err:
             return error_answer(empty, PLANNER_UNAVAILABLE, str(err) or type(err).__name__)
-        if not board.known:
-            # The planner no longer has the stops looked up: looked up again.
-            self._forget(prefix, origin)
-            return error_answer(empty, PLANNER_NO_STOP, "the origin is not a stop of mavplusz.hu")
+        for which, ep, known in (("origin", origin, board.known), ("destination", dest, board.dest_known)):
+            if not known:
+                # The planner no longer has the stops looked up: looked up again.
+                self._forget(prefix, ep)
+                return error_answer(empty, PLANNER_NO_STOP, f"the {which} is not a stop of mavplusz.hu")
         cut = self._wall() - START_BACK
         wanted = route_filter(routes)
         rows = [row for row in board.rows if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)]
