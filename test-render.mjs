@@ -3630,6 +3630,39 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     JSON.stringify({ armed: !!armed, early: early.length, full: full && full.length, b1: !!(full && full.some((r) => r.tripId === 'B1')) }));
 }
 {
+  /* Direct rows that reach far into the horizon do not fill the list: the
+     check goes on until no trip left to ask leaves before the list's last
+     row, and no further. */
+  const now = Math.floor(Date.now() / 1000);
+  const all = [];
+  for (let i = 0; i < 12; i++) all.push({ tripId: `D${i}`, departureTime: now + 90 + i * 300 });
+  for (let i = 0; i < 60; i++) all.push({ tripId: `T${i}`, departureTime: now + 120 + i * 58 });
+  all.sort((a, b) => a.departureTime - b.departureTime);
+  const trips = {};
+  all.forEach((st) => { trips[st.tripId] = { routeId: 'R_A', tripHeadsign: st.tripId[0] === 'D' ? 'Zugló' : 'Rákospalota' }; });
+  const board = { data: { entry: { stopTimes: all }, references: { trips, routes: { R_A: { shortName: '7', type: 'BUS' } }, stops: {} } } };
+  const keep = { departureBoard: Lib.departureBoard, tripGoesTo: Lib.tripGoesTo, originPoles: Lib.originPoles, loadRoutePattern: Lib.loadRoutePattern };
+  Lib.departureBoard = async () => board;
+  Lib.originPoles = async () => [];
+  Lib.loadRoutePattern = async () => null;
+  let asked = 0;
+  Lib.tripGoesTo = async () => { asked += 1; return true; };
+  let armed = null;
+  let full = null;
+  await Lib.departures(IX, 'test-key', 'BKK_F1', [], { key: 'zugló', name: 'Zugló' }, {
+    mode: 'bkk', minutesAfter: 60, cache: {},
+    armThroughCheck: (fn) => { armed = fn; },
+    onFutarUpdate: (rows) => { full = rows; },
+  });
+  if (armed) armed();
+  await new Promise((r) => setTimeout(r, 20));
+  Object.assign(Lib, keep);
+  const got = (full || []).map((r) => r.tripId).join();
+  check('the through-check leaves out no trip that leaves before the last row it lists',
+    !!full && full.length > 12 && got === all.slice(0, full.length).map((st) => st.tripId).join() && asked === 32,
+    JSON.stringify({ rows: full && full.length, asked, got }));
+}
+{
   /* A hub's eight lines, six departures each; only line 1 passes the
      destination (mid-route, headed elsewhere), and line 2 only on one of
      its two variants. The other routes' patterns rule their trips out:

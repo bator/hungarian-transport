@@ -890,19 +890,16 @@ register({
           )));
           const open = pool.filter((row) => !ruledOut(row));
           const picked = sure.slice();
-          let found = 0;
-          for (let i = 0; i < open.length && (sureFull ? found < maxRows : picked.length < maxRows); i += 16) {
+          for (let i = 0; i < open.length; i += 16) {
+            /* A full list is done once the next trip leaves too late for it. */
+            if (picked.length >= maxRows && (open[i].dep || 0) >= (picked[maxRows - 1].dep || 0)) break;
             const chunk = open.slice(i, i + 16);
             const flags = await Promise.all(chunk.map((row) => (
               BkkLib.tripGoesTo(apiKey, cache, row.tripId, origin, destKey)
             )));
-            flags.forEach((ok, j) => {
-              if (!ok) return;
-              picked.push(chunk[j]);
-              found += 1;
-            });
+            flags.forEach((ok, j) => { if (ok) picked.push(chunk[j]); });
+            picked.sort((a, b) => (a.dep || 0) - (b.dep || 0));
           }
-          picked.sort((a, b) => (a.dep || 0) - (b.dep || 0));
           const full = asFutar(picked.slice(0, maxRows));
           if (typeof opts.onFutarUpdate === 'function') opts.onFutarUpdate(full);
         })();
