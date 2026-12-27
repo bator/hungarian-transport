@@ -913,7 +913,8 @@ minutesAfter: 180
 A tervező ugyanazokat a `language`, `theme`, `name`, `apiKey` és `minutesAfter`
 kulcsokat fogadja. A `nearEntity` (egy `person.`, `device_tracker.` vagy
 `zone.` entitás) az, ahonnan a **Közelben** keres; nélküle a dashboardot
-néző felhasználó személye. A forrást és a célt a szerkesztőben is megadhatod, vagy
-rábízhatod a kártyára. A tervező minden szolgáltatót átfog, ezért a
+néző felhasználó személye. A forrást és a célt magán a kártyán választod ki,
+nem a szerkesztőben; YAML-ben a `stopId`, a `destKey` és a `destName` adja meg
+őket előre (lásd [7.1](#71-a-tervező-hozzáadása)). A tervező minden szolgáltatót átfog, ezért a
 szerkesztője nem kínálja a *Szolgáltató szerint* témát: válassz egy
 szolgáltatót, vagy maradj a Home Assistant témájánál.

@@ -872,6 +872,8 @@ minutesAfter: 180
 The planner takes the same `language`, `theme`, `name`, `apiKey` and `minutesAfter`
 options. `nearEntity` (a `person.`, `device_tracker.` or `zone.` entity) is
 where **Near me** looks from; without it, the person of the user looking at
-the dashboard. Origin and destination can be set in the editor or left to the
-card. The planner spans every operator, so its editor does not offer
+the dashboard. Origin and destination are picked on the card itself, not in
+the editor; in YAML, `stopId`, `destKey` and `destName` preset them (see
+[7.1](#71-adding-the-planner)).
+The planner spans every operator, so its editor does not offer
 *By operator*: pick one operator's colours or keep Home Assistant's.

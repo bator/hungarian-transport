@@ -568,6 +568,23 @@ def test_manual_says_where_near_me_sends_the_coordinates(lang, start, end, coord
     assert f"`{host}`" in near and coordinates in near
 
 
+@pytest.mark.parametrize(
+    ("lang", "start", "link"),
+    [
+        ("README.md", "### Planner ", "(#71-adding-the-planner)"),
+        ("README.hu.md", "### Tervező ", "(#71-a-tervező-hozzáadása)"),
+    ],
+)
+def test_manual_reference_sets_the_planners_stops_in_yaml(lang, start, link) -> None:
+    """The planner's editor hides its stop fields (planner-editor.js
+    _hideModeControls); the reference said to set them there."""
+    assert "['modeSwitches', 'q', 'dq', 'minutesAfterChips'].forEach" in _doc("src", "planner-editor.js")
+    manual = _doc("docs", "manual", lang)
+    planner = manual[manual.index(start) :]
+    for part in ("`stopId`", "`destKey`", "`destName`", link):
+        assert part in planner
+
+
 def test_timetables_privacy_names_every_request() -> None:
     """The privacy paragraph lists the signatures fetched with each
     manifest, the settle re-read and the retries."""
