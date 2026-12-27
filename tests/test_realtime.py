@@ -519,6 +519,23 @@ def test_a_feed_with_the_cards_trip_ids_and_other_stop_ids_goes_by_position() ->
     assert (hit["delay"], hit["dest_delay"]) == (60, 120)
 
 
+def test_an_alert_names_the_cards_stop_by_either_id() -> None:
+    """A Debrecen stop by its timetable id or the live feed's own, with or
+    without live data of the trip in the feed."""
+    feed = realtime.Feed(timestamp=NOW)
+    ups = [realtime.StopUpdate(f"ST{n}", None, 60, None, 60, None) for n in (9, 8)]
+    feed.add_trip_update(realtime.TripUpdate("T1", "20261102", "24", 0, None, ups))
+    feed.alerts = [
+        realtime.Alert(stop, {"hu": "Lezárás"}, {}, "", [], (("", "", stop),)) for stop in ("SP1", "ST9", "SP7", "ST7")
+    ]
+    loaded = [(realtime.Source("tu", "vp", "debrecen:", ""), feed, None, None)]
+    cfg = _cfg("trip", "route_start")
+    hit = _answer(cfg, loaded, trip_id="T1", stops=["SP1", "SP2"], first=0, calls=2, **{"from": 0, "to": 1})
+    assert hit["delay"] == 60 and [a["id"] for a in hit["alerts"]] == ["SP1", "ST9"]
+    hit = _answer(cfg, loaded, trip_id="T2", stops=["SP1", "SP2"], first=0, calls=2, **{"from": 0, "to": 1})
+    assert hit["alerts_only"] and [a["id"] for a in hit["alerts"]] == ["SP1"]
+
+
 def test_trip_updates_take_the_route_their_pattern_had_in_a_vehicle() -> None:
     # The OTP city feeds put route_id only in the vehicle's descriptor.
     (src, tu, vp, _tr) = _loaded("miskolc", "mvkzrt:")[0]

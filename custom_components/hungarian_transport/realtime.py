@@ -3008,7 +3008,9 @@ def _answer(
             approx = delay is not None
     skipped = board_rel == 1 or dest_rel == 1
     route_id = (vp.route_id if vp else "") or (tu.route_id if tu else "")
-    alerts = trip_alerts(loaded, tid, route_id or _request_routes(cfg, loaded, req), stops, now)
+    # An alert may name a stop by the timetable's id or the feed's own.
+    alert_stops = [*(req.get("stops") or []), *stops]
+    alerts = trip_alerts(loaded, tid, route_id or _request_routes(cfg, loaded, req), alert_stops, now)
     if (
         delay is None and when is None and dest_delay is None and dest_when is None
         and vehicle is None and not canceled and not skipped and not alerts
