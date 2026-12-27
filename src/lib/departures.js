@@ -161,10 +161,16 @@ register({
       return Object.assign({}, h, { label: label });
     });
     const foldedQ = BkkLib.fold(q);
+    /* Before the cut: a "…, vasútállomás" typed in full comes first, and what
+       only the geocoder or FUTÁR takes for the text comes last. */
+    const rank = BkkLib.nameSearch(q);
+    const asTyped = (h) => { const r = rank(h.name); return r < 0 ? 3 : r; };
     hits.sort((a, b) => {
       const as = (foldedQ.includes('arpad hid') && BkkLib.fold(a.name).includes('goncz arpad')) ? 0 : 1;
       const bs = (foldedQ.includes('arpad hid') && BkkLib.fold(b.name).includes('goncz arpad')) ? 0 : 1;
       if (as !== bs) return as - bs;
+      const typed = asTyped(a) - asTyped(b);
+      if (typed) return typed;
       return (a.label || a.name).localeCompare(b.label || b.name, 'hu');
     });
     if (mode === 'all') hits = BkkLib.collapseSameNameStops(hits);

@@ -7031,6 +7031,31 @@ const settle = async (el) => {
   ed.remove();
 }
 
+/* fold() drops a closing "vasútállomás", so the editor's destination list
+   had the station for no word of it, and past its 50 rows for its name. */
+{
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  ed.hass = { states: {}, language: 'hu' };
+  ed._probeKey = () => {};
+  const keepReach = Lib.reachableDests;
+  const dests = Array.from({ length: 60 }, (_x, i) => ({ key: `eger, ${i}. utca`, name: `Eger, ${10 + i}. utca` }))
+    .concat({ key: 'eger', name: 'Eger, vasútállomás' });
+  Lib.reachableDests = async () => ({ dests, destRoutes: {} });
+  ed.setConfig({ volan: true, language: 'hu', stopId: 'volan_1', stopName: 'Eger, autóbusz-állomás' });
+  await settleTicks();
+  const listed = (q) => {
+    ed._paintDestHits(q);
+    return [...ed.querySelectorAll('#destHits button.hit')].map((b) => b.textContent);
+  };
+  const got = ['Eger, vasútállomás', 'Eger, vasút', 'vasútállomás'].map((q) => listed(q)[0]);
+  check('the editor destination list finds a town\u2019s railway station by its name and by a word of it',
+    got.every((n) => n === 'Eger, vasútállomás') && listed('Eger')[0] === 'Eger, 10. utca',
+    JSON.stringify(got));
+  Lib.reachableDests = keepReach;
+  ed.remove();
+}
+
 /* The itineraries are drawn again on each fold: a keyboard user stays on
    the row, or on the map button, and a repaint takes no focus from
    elsewhere. */

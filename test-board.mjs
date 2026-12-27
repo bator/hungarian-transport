@@ -1559,6 +1559,39 @@ test('on a card of every operator a city stop is a coach stop of its own town on
   });
 });
 
+/* fold() drops a closing "vasútállomás": the station was "eger" to the
+   search, behind every other stop of the town and the cut at 20. */
+test('the stop search finds a town’s railway station by its name and by a word of it', async () => {
+  const names = Array.from({ length: 30 }, (_x, i) => `Eger, ${10 + i}. utca`).concat('Eger, autóbusz-állomás', 'Eger, vasútállomás');
+  const stops = (id, op) => names.map((name, i) => [`${id}10000${i}`, name, `10000${i}`].concat(op));
+  const base = { v: 29, g: names.flatMap(() => [4790000, 2037000]), c: [], a: [], r: [], t: [] };
+  const queries = ['Eger, vasútállomás', 'Eger, vasút', 'vasútállomás', 'Eger vasutallomas'];
+  const keep = BkkLib.addTransitousVolanStops;
+  /* Transitous names more of the town's stops: another cut at 20. */
+  BkkLib.addTransitousVolanStops = async (_ix, byId) => {
+    for (let i = 0; i < 9; i++) byId.set(`volan_9${i}`, { id: `volan_9${i}`, name: `Eger, ${i}. tér` });
+  };
+  try {
+    await kaposvarBoard(Object.assign({}, base, { s: stops('hkir_', []) }), async (volan, ix) => {
+      const nat = Object.assign({}, ix, { volan: async () => volan });
+      for (const q of queries) {
+        assert.equal((await BkkLib.searchStops(nat, '', q, 'volan'))[0].name, 'Eger, vasútállomás', q);
+      }
+      /* The town alone is still its coach station first. */
+      assert.equal(BkkLib.gtfsSearchStops(volan, 'Eger', null)[0].name, 'Eger, autóbusz-állomás');
+    });
+    await kaposvarBoard(Object.assign({}, base, { s: stops('volan-eger:hkir_', [0]), o: [['volan-eger', 'Eger — helyi']] }), async (idx, ix) => {
+      for (const q of queries) {
+        assert.equal((await BkkLib.searchStops(ix, '', q, 'helyi', 'volan-eger'))[0].name, 'Eger, vasútállomás', q);
+        assert.deepEqual(BkkLib.citySearchAll(idx, q).map((s) => s.name), ['Eger, vasútállomás'], q);
+        assert.equal(BkkLib.destHitsForQuery(names.map((name) => ({ key: BkkLib.norm(name), name })), q, [])[0].name, 'Eger, vasútállomás', q);
+      }
+    });
+  } finally {
+    BkkLib.addTransitousVolanStops = keep;
+  }
+});
+
 /* Loading a GTFS index (gtfs.js _loadGtfsIndex): its stops and lookup
    maps are built in slices, the page getting the event loop back in
    between. */
@@ -1588,12 +1621,14 @@ test('an index’s stops are built in slices that hand the event loop back, into
       assert.deepEqual([...sliced[m].keys()], [...whole[m].keys()]);
       assert.deepEqual([...sliced[m].values()].map((st) => st.i), [...whole[m].values()].map((st) => st.i));
     }
-    /* Each stop as the index always had it: its name's norm() and fold(). */
+    /* Each stop as the index always had it: its name's norm(), fold() and
+       wholeFold(). */
     whole.stops.forEach((st, i) => {
       const g = raw.g[2 * i] || raw.g[2 * i + 1];
       assert.deepEqual(st, {
         i, id: raw.s[i][0], name: raw.s[i][1], num: raw.s[i][2], op: raw.s[i][3],
         key: BkkLib.norm(raw.s[i][1]), fold: BkkLib.fold(raw.s[i][1]),
+        whole: BkkLib.wholeFold(raw.s[i][1]),
         lat: g ? raw.g[2 * i] / 1e5 : null, lon: g ? raw.g[2 * i + 1] / 1e5 : null,
       });
     });

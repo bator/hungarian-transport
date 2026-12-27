@@ -324,6 +324,8 @@ register({
     await BkkLib._sliced(rows.length, (i) => {
       const row = rows[i];
       const key = BkkLib.norm(row[1]);
+      /* fold() of the name, from its norm() already at hand. */
+      const fold = BkkLib.foldNormed(key);
       const st = {
         i,
         id: row[0],
@@ -331,8 +333,8 @@ register({
         num: String(row[2] || ''),
         op: row.length > 3 ? Number(row[3]) : 0,
         key,
-        /* fold() of the name, from its norm() already at hand. */
-        fold: BkkLib.foldNormed(key),
+        fold,
+        whole: BkkLib.wholeFoldOf(row[1], fold),
         lat: g && (g[2 * i] || g[2 * i + 1]) ? g[2 * i] / 1e5 : null,
         lon: g && (g[2 * i] || g[2 * i + 1]) ? g[2 * i + 1] / 1e5 : null,
       };
@@ -814,14 +816,16 @@ register({
   citySearchAll(idx, q) {
     const f = BkkLib.fold(q);
     if (!f || !idx) return [];
+    const rank = BkkLib.nameSearch(q);
     const best = new Map();
     (idx.stops || []).forEach((s) => {
       const fold = s.fold || BkkLib.fold(s.name);
-      if (!fold || fold.indexOf(f) < 0) return;
+      const at = fold ? rank(s.name, fold, s.whole) : -1;
+      if (at < 0) return;
       const op = (idx.ops || [])[s.op];
       if (!op) return;
       const prev = best.get(op.id);
-      const start = fold.startsWith(f) ? 0 : 1;
+      const start = 2 * at + (fold.startsWith(f) ? 0 : 1);
       if (!prev || start < prev.start || (start === prev.start && s.name.localeCompare(prev.stop.name, 'hu') < 0)) {
         best.set(op.id, { stop: s, start: start });
       }
@@ -844,8 +848,15 @@ register({
     const city = !(opIx == null || opIx < 0);
     if (!f && !city) return [];
     const pool = city ? BkkLib.cityStops(idx, opIx) : idx.stops;
-    const hits = f ? pool.filter((s) => s.fold.indexOf(f) >= 0) : pool.slice();
+    const rank = BkkLib.nameSearch(q);
+    const at = new Map();
+    pool.forEach((s) => {
+      const r = f ? rank(s.name, s.fold, s.whole) : 0;
+      if (r >= 0) at.set(s, r);
+    });
+    const hits = Array.from(at.keys());
     hits.sort((a, b) => {
+      if (at.get(a) !== at.get(b)) return at.get(a) - at.get(b);
       const ah = BkkLib.isCoachStationFold(a.fold) ? 0 : 1;
       const bh = BkkLib.isCoachStationFold(b.fold) ? 0 : 1;
       if (ah !== bh) return ah - bh;
