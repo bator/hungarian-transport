@@ -71,6 +71,22 @@ def main() -> int:
     failed |= not check("hm minutes out of range", hm("08:60:00") is None and hm("08:-5:00") is None)
     failed |= not check("hm last minute of an hour", hm("08:59:00") == 539)
 
+    # operator_ends: 20 trips on workdays to 30 October 2026 (a Friday), and
+    # one a week more under a calendar that goes on to rest_until.
+    def ends(rest_mask: str, rest_until: str, today: str) -> dict[str, str]:
+        return gc.operator_ends({
+            "o": [["x", "X"]], "s": [["1", "A", "", 0]],
+            "c": [["1111100", "20260901", "20261030"], [rest_mask, "20260901", rest_until]],
+            "a": [], "r": [], "t": [[0 if i else 1, "1", [0, 0]] for i in range(21)]}, today)
+
+    failed |= not check("operator_ends: a weekend with next to no service at the calendar's end is no earlier end",
+                        ends("0000001", "20261101", "20261010") == {"x": "20261101"})
+    got = [ends("0000001", until, day)["x"] for until in ("20261206", "20991231") for day in ("20261010", "20261105")]
+    failed |= not check("operator_ends: one trip a week that goes on is not the timetable, before its end nor after",
+                        got == ["20261030"] * 4, str(got))
+    failed |= not check("operator_ends: where only that trip is left, its own end",
+                        ends("0000001", "20261206", "20261201") == {"x": "20261206"})
+
     ids = [f["id"] for f in CITY_FEEDS]
     failed |= not check("city feeds unique ids", len(ids) == len(set(ids)), str(ids))
     for expected in (

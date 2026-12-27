@@ -409,9 +409,12 @@ day to spare, the same morning run of the next week rebuilds them.
 A publisher's next zip often comes only on the day the last one ends, or a
 few days later, and the town would then have no departures until the weekly
 rebuild. So the afternoon run (one that starts at 12:00 UTC or later) also
-builds the city index on the last service day of any operator in it, and 1,
-3 and 6 days after it, to look for that operator's next zip (`ends` in
-`timetables.json`; `LOOK_DAYS` in `scripts/pages_timetables.py`). When one of
+builds the city index on the last day of any operator's timetable in it, and
+1, 3 and 6 days after it, to look for that operator's next zip (`ends` in
+`timetables.json`; `LOOK_DAYS` in `scripts/pages_timetables.py`). That is the
+last day with at least a quarter of the trips of its fullest day around the
+build: a few trips that go on for longer (Kaposvár's one Sunday trip in
+November 2026) are no timetable. When one of
 them has a later timetable, the index is published like any other build;
 otherwise it is thrown away and the published one stays, so an operator whose
 season is over (Bahart) costs a few builds, not a daily one, and the installs
@@ -497,9 +500,9 @@ and counts here are examples):
 - Per index: `url`, `size` and `sha256` of the index file; `feed`, exactly
   the index's own `"feed"` (the Volán feed version, or the city operators'
   feed versions); `built_at`, when that index was built; `trips`, `stops`,
-  and for the city index `operators` and `ends`: the last service day of
-  each operator, for a few days also of one that left the index because its
-  calendar ended (manifests from before it lack it, and the integration
+  and for the city index `operators` and `ends`: the last day of each
+  operator's timetable, for a few days also of one that left the index because
+  its calendar ended (manifests from before it lack it, and the integration
   ignores it: it tells the next runs when to look for a new zip, above).
 - `shapes` names the folder from the index's head (`dir`), its number of
   files (`n`, 64) and the size and sha256 of each, `00.json.gz` to

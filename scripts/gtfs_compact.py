@@ -1971,6 +1971,44 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
             [(base + timedelta(days=n)).strftime("%Y%m%d") for n in early])
 
 
+# An operator's timetable has ended when next to none of it runs any more
+# (operator_ends), even if a few trips go on: Kaposvár's of October 2026 ran
+# to the 31st, one Sunday trip to 6 December. A weekend (TAIL_DAYS) without
+# much service before the calendar's end is not such an end.
+TAIL_DAYS = 2
+# The end is looked for this many days ahead; a timetable that still runs
+# then has its calendar's.
+ENDS_WITHIN = 400
+
+
+def operator_ends(idx: dict, today: str) -> dict[str, str]:
+    """Operator id -> the last day (YYYYMMDD) its timetable in an index
+    already read runs: the last day with at least EARLY_THIN of the trips of
+    its fullest day around today (EARLY_PAST days before to EARLY_DAYS
+    after), so it is the same for the same zip some weeks after that day
+    too; its last service day (calendar_end) when that is no more than
+    TAIL_DAYS later, or nothing runs around today. Without those that have
+    no calendar end."""
+    ends = {op: end for op, (_trips, end) in (operator_stats_of(idx) or {}).items() if end}
+    base = _date(today)
+    if base is None:
+        return ends
+    first = base - timedelta(days=EARLY_PAST)
+    for op, part in operator_calendars(idx).items():
+        last = _date(ends.get(op))
+        if last is None or last < first:
+            continue
+        days = min((last - first).days + 1, ENDS_WITHIN)
+        trips = _day_trips([part], first, days)
+        most = max(trips[:EARLY_PAST + EARLY_DAYS + 1])
+        if not most:
+            continue
+        end = max(n for n, runs in enumerate(trips) if runs >= most * EARLY_THIN)
+        if days - 1 - end > TAIL_DAYS:
+            ends[op] = (first + timedelta(days=end)).strftime("%Y%m%d")
+    return ends
+
+
 def stale_parts(parts: list[dict], today: str | None = None) -> list[tuple[str, str]]:
     """(op_id, last service day) of the parts whose calendar ended before today."""
     today = today or date.today().strftime("%Y%m%d")

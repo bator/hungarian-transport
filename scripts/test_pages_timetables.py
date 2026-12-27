@@ -1033,14 +1033,21 @@ with tempfile.TemporaryDirectory() as tmp_name:
 
     # ---- an operator whose calendar ends: looks for its next zip ----------
     # Pécs's zip ends on 17 November; two runs a day, as the workflow's.
-    def city_on(folder: Path, day_: datetime, next_zip: str | None) -> Path:
+    def city_on(folder: Path, day_: datetime, next_zip: str | None, tail: bool = False) -> Path:
         """What the city builder makes on day_: Szeged, and Pécs until its
-        zip ends, then again once the publisher has put the next one up."""
+        zip ends, then again once the publisher has put the next one up.
+        With tail, one of its trips goes on every Sunday to 6 December, as
+        Kaposvár's did in the autumn of 2026."""
         folder.mkdir(parents=True)
         ymd = day_.strftime("%Y%m%d")
         ops = [part("szeged", "abc")]
         if next_zip is not None and ymd >= next_zip:
             ops.append({**part("pecs", next_zip), "c": [["1111111", next_zip, "20270331"]]})
+        elif tail:
+            old_ = part("pecs", "20261101")
+            old_["t"][0][0] = 1
+            ops.append({**old_, "c": [["1111111", "20261101", "20261117"], ["0000001", "20261101", "20261206"]],
+                        "a": [[], []], "r": [[], []]})
         elif ymd <= "20261117":
             ops.append({**part("pecs", "20261101"), "c": [["1111111", "20261101", "20261117"]]})
         gtfs_compact.write_index(ops, folder / "city-index.json.gz", with_operators=True, today=ymd)
@@ -1052,14 +1059,15 @@ with tempfile.TemporaryDirectory() as tmp_name:
             code = pt.main([cmd, "--schema", S, *args])
         return code, dict(ln.split("=", 1) for ln in buf_.getvalue().splitlines() if re.match(r"[a-z_]+=", ln))
 
-    def runs_from(label: str, first: datetime, next_zip: str | None) -> tuple[list[str], list[str], dict]:
+    def runs_from(label: str, first: datetime, next_zip: str | None, tail: bool = False
+                  ) -> tuple[list[str], list[str], dict]:
         """The runs that built the city index and those that published it
         ("DD.HH") in the two weeks after the site's build at first, and the
         entry then published."""
         ws = tmp / f"looks-{label}"
         site_ = ws / "live"
         site_.mkdir(parents=True)
-        entry_ = pt.build_entry(city_on(ws / "b0", first, None), pt.utc_text(first), SCHEMA)
+        entry_ = pt.build_entry(city_on(ws / "b0", first, None, tail), pt.utc_text(first), SCHEMA)
         builds, published = [], []
         for hours in range(6, 14 * 24):
             at = first + timedelta(hours=hours)
@@ -1077,7 +1085,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
             stamp = at.strftime("%d.%H")
             builds.append(stamp)
             out_dir = ws / f"p-{stamp}"
-            rc = main_("part", "--index", str(city_on(ws / f"b-{stamp}", at, next_zip)), "--out", str(out_dir),
+            rc = main_("part", "--index", str(city_on(ws / f"b-{stamp}", at, next_zip, tail)), "--out", str(out_dir),
                        "--now", at.isoformat(), "--release-feeds", str(feeds_))[0]
             assert rc == (0 if out_dir.exists() else 3), rc
             if rc == 0:
@@ -1098,6 +1106,16 @@ with tempfile.TemporaryDirectory() as tmp_name:
           and published == ["23.05", "30.05"] and last["operators"] == 1, repr((builds, published)))
     builds, published, last = runs_from("left", monday - timedelta(days=4), "20261121")
     check("a weekly rebuild that leaves the ended operator out keeps its last day, and it is looked for on",
+          builds == ["17.15", "18.15", "19.05", "20.15", "23.15"]
+          and published == ["19.05", "23.15"] and last["ends"].get("pecs") == "20270331",
+          repr((builds, published, last.get("ends"))))
+    builds, published, last = runs_from("tail", monday, "20261119", tail=True)
+    check("a feed whose timetable ends on the 17th but for one trip a week: looked for and taken as if that trip"
+          " ended as well",
+          builds == ["17.15", "18.15", "20.15", "27.05"] and published == ["20.15", "27.05"]
+          and last["ends"].get("pecs") == "20270331", repr((builds, published, last.get("ends"))))
+    builds, published, last = runs_from("tail-left", monday - timedelta(days=4), "20261121", tail=True)
+    check("a weekly rebuild after its end does not take the one trip for its timetable",
           builds == ["17.15", "18.15", "19.05", "20.15", "23.15"]
           and published == ["19.05", "23.15"] and last["ends"].get("pecs") == "20270331",
           repr((builds, published, last.get("ends"))))

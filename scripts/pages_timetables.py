@@ -12,7 +12,8 @@ site. The integration reads timetables.json
   timetables.json             format, schema, built_at, commit, and per
                               index (volan, city) its url, size, sha256,
                               feed, built_at, trips, stops (city: operators,
-                              and ends, the last service day of each),
+                              and ends, the last day the timetable of
+                              each runs, gtfs_compact.operator_ends),
                               release_feed (the feed of the latest stable
                               release's index of that name when it was
                               built, when known), release_version (that
@@ -72,11 +73,11 @@ gtfs_compact.INDEX_SCHEMA), not this checkout's:
            older release with the same feeds still holds a release's
            installs back). An index that is not due is still built, only
            to look for an operator's next zip, on the LOOK_DAYS after the
-           last service day the published manifest names for it (looks;
+           last day the published manifest names for it (ends; looks,
            in the afternoon run, not on a day it was built already). --release-out:
            those feeds as JSON, {"indexes": {name: feed}}, for part, with
            "release": --release-tag when the feeds were read, "ends":
-           {name: {operator: last day}} of the operators whose calendar
+           {name: {operator: last day}} of the operators whose timetable
            ended in the last LOOK_DAYS, and "look": the same of those an
            index is built for only to look.
   baseline (--live-url URL | --live-dir DIR) [--release-url URL |
@@ -176,7 +177,7 @@ import mav_pages_site as mav_site  # noqa: E402
 import sign_manifest  # noqa: E402
 # INDEX_SCHEMA: only assemble's last resort for a site without any index
 # (the schema of the code that builds the indexes is passed as --schema).
-from gtfs_compact import INDEX_SCHEMA, UA, operator_stats_of, shapes_stem  # noqa: E402
+from gtfs_compact import INDEX_SCHEMA, UA, operator_ends, shapes_stem  # noqa: E402
 from index_digest import digest  # noqa: E402
 # The integration's own reading of an index head and a feed's date, from
 # its package folder, put on sys.path here as well (gtfs_compact does it
@@ -204,10 +205,10 @@ STALE_AFTER = timedelta(days=9)
 # A publisher's next zip often comes only when the last one ends, or days
 # later (Kaposvár in December 2026): waiting for the weekly rebuild would
 # leave the town without departures for up to a week. So an index is also
-# built this many days after an operator's last service day (0: that day,
-# for a zip put up in time), by a run that starts at LOOK_HOUR UTC or later:
-# the afternoon one, with what the publishers put up that day. A few builds
-# per end, and an index with nothing new is not published: neither the
+# built this many days after the last day of an operator's timetable (0:
+# that day, for a zip put up in time), by a run that starts at LOOK_HOUR UTC
+# or later: the afternoon one, with what the publishers put up that day. A
+# few builds per end, and an index with nothing new is not published: neither the
 # publishers nor the installs get a daily rebuild while a zip stays away, or
 # a season is over.
 LOOK_DAYS = (0, 1, 3, 6)
@@ -605,7 +606,8 @@ def build_entry(index: Path, built_at: str, schema: int, now: datetime | None = 
                    "trips": len(trips), "stops": len(stops)}
     if isinstance(data.get("o"), list):
         entry["operators"] = len(data["o"])
-        entry["ends"] = {op: end for op, (_trips, end) in sorted((operator_stats_of(data) or {}).items()) if end}
+        day = (now or parse_time(built_at) or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        entry["ends"] = dict(sorted(operator_ends(data, day.strftime("%Y%m%d")).items()))
     sh = data.get("sh")
     if sh is None:
         entry["shapes"] = None
@@ -751,7 +753,7 @@ def due(live: dict | None, why: str, force: bool, now: datetime, schema: int,
 
 
 def entry_ends(entry: object) -> dict[str, str]:
-    """Operator -> last service day (YYYYMMDD) as a manifest entry records
+    """Operator -> last day (YYYYMMDD) as a manifest entry records
     them (ends); {} for an entry without them (the Volán index's, one built
     before they were recorded)."""
     ends = entry.get("ends") if isinstance(entry, dict) else None
@@ -772,7 +774,7 @@ def days_since(day: str, today: date) -> int | None:
 
 
 def looks(live: dict | None, now: datetime) -> dict[str, dict[str, str]]:
-    """Name -> {operator: last service day} of the published indexes to
+    """Name -> {operator: last day} of the published indexes to
     build in this run for these operators' next zips (LOOK_DAYS,
     LOOK_HOUR), whatever their age. Not one built today already."""
     if now.astimezone(timezone.utc).hour < LOOK_HOUR:
@@ -792,7 +794,7 @@ def looks(live: dict | None, now: datetime) -> dict[str, dict[str, str]]:
 
 
 def just_ended(live: dict | None, now: datetime) -> dict[str, dict[str, str]]:
-    """Name -> {operator: last service day} of the operators whose calendar
+    """Name -> {operator: last day} of the operators whose timetable
     ended before today, with a day of LOOK_DAYS still to come or today."""
     indexes = live.get("indexes") if live is not None else None
     today = now.astimezone(timezone.utc).date()
@@ -1124,7 +1126,7 @@ def read_release(path: Path | None) -> tuple[dict[str, str], str | None]:
 
 
 def read_ends(path: Path | None, key: str, name: str) -> dict[str, str]:
-    """Operator -> last service day under key ("ends", "look") of due's
+    """Operator -> last day under key ("ends", "look") of due's
     --release-out file for the index name; {} without them."""
     try:
         data = json.loads(path.read_text(encoding="utf-8")) if path is not None and path.is_file() else {}
