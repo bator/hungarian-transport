@@ -50,7 +50,7 @@ from typing import Any, NamedTuple
 import aiohttp
 
 from . import futar, jsonsafe, mavplusz, realtime, upstream
-from .cache import CallLater, SharedTTLCache, TaskFactory
+from .cache import CallLater, SharedTTLCache, TaskFactory, wait_shared
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1473,7 +1473,7 @@ class PlannerBoards:
         fut = batch.futures.get(key)
         if fut is None:
             fut = batch.futures[key] = asyncio.get_running_loop().create_future()
-        return await asyncio.shield(fut)
+        return await wait_shared(fut)
 
     async def _send(self, batch: _Batch) -> None:
         """Sends one batch after TRIP_BATCH_WAIT: MAX_TRIPS_PER_REQUEST a

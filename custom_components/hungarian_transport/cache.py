@@ -51,6 +51,22 @@ def close_on_stop(hass: HomeAssistant, close: Callable[[], None]) -> Callable[[]
     return hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _stop)
 
 
+def _retrieve(task: asyncio.Future[Any]) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
+async def wait_shared(task: asyncio.Future[Any]) -> Any:
+    """The result of a request others wait for too: one caller giving up (a
+    card detached) must not cancel it, and wait() leaves it running. So does
+    shield(), but from Python 3.14 on it hands the error of a request its
+    caller gave up on to the event loop, and Home Assistant logs it as an
+    ERROR with a traceback, once per caller."""
+    task.add_done_callback(_retrieve)
+    await asyncio.wait([task])
+    return task.result()
+
+
 class SharedTTLCache:
     """TTL cache in front of slow upstream calls (ELVIRA, FUTÁR).
 
@@ -105,13 +121,7 @@ class SharedTTLCache:
             task = self._task_factory(fetch())
             self._inflight[key] = task
             task.add_done_callback(partial(self._store, key))
-        # One caller giving up (a card detached) must not cancel the request
-        # the other callers are waiting for: wait() leaves it running. So does
-        # shield(), but from Python 3.14 on it hands the error of a request
-        # its caller gave up on to the event loop, and Home Assistant logs it
-        # as an ERROR with a traceback, once per caller.
-        await asyncio.wait([task])
-        return task.result()
+        return await wait_shared(task)
 
     def fresh(self, key: Hashable, lasting: float = 0.0) -> tuple[bool, Any]:
         """(True, the value) when get(key) would answer from the cache now

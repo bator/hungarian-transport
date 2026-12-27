@@ -35,6 +35,7 @@ from custom_components.hungarian_transport.responses import (
     PLANNER_UNAVAILABLE,
 )
 
+from .test_cache import loop_errors
 from .test_upstream import FakeClock
 
 FIX = json.loads((Path(__file__).parent / "fixtures" / "realtime" / "planner_board.json").read_text(encoding="utf-8"))
@@ -822,7 +823,7 @@ async def test_a_lookup_with_a_failed_alias_is_not_kept_for_hours(make_departure
     deps.close()
 
 
-async def test_a_caller_giving_up_leaves_the_others_their_lookup(make_departures) -> None:
+async def test_a_caller_giving_up_leaves_the_others_their_lookup(make_departures, monkeypatch) -> None:
     """The first caller looks the stop up, the second waits for the same
     lookup: a script restarted (mode: restart) is no answer to the sensor."""
     deps, fake, _clock = make_departures("miskolc")
@@ -852,6 +853,20 @@ async def test_a_caller_giving_up_leaves_the_others_their_lookup(make_departures
     answers = await asyncio.gather(_query(deps, "miskolc", limit=11), _query(deps, "miskolc", limit=12))
     assert [answer["error"] for answer in answers] == [PLANNER_UNAVAILABLE] * 2
     assert len(fake.asked) == 3 and not deps._resolving
+    # Nor is it logged by the event loop for a caller that gave up.
+    errors = loop_errors(monkeypatch)
+    asked.clear()
+    answered.clear()
+    gone = asyncio.ensure_future(_query(deps, "miskolc", limit=13))
+    await asked.wait()
+    gone.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await gone
+    answered.set()
+    while deps._resolving:
+        await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert errors == []
     deps.close()
 
 

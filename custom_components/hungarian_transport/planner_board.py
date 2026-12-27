@@ -70,7 +70,7 @@ import unicodedata
 import aiohttp
 
 from . import futar, mavplusz, mavplusz_board, upstream
-from .cache import CallLater, SharedTTLCache, TaskFactory
+from .cache import CallLater, SharedTTLCache, TaskFactory, wait_shared
 from .responses import (
     PLANNER_NO_FEED,
     PLANNER_NO_STOP,
@@ -1192,7 +1192,7 @@ class PlannerDepartures:
                 self._resolving[(prefix, ep)] = waits[ep] = task
             task.add_done_callback(partial(self._resolve_done, prefix, ask))
         for ep, task in waits.items():
-            found[ep] = (await asyncio.shield(task))[ep]
+            found[ep] = (await wait_shared(task))[ep]
         return found[origin], found[dest] if dest is not None else ()
 
     def _resolve_done(self, prefix: str, endpoints: list[Endpoint], task: asyncio.Future[Any]) -> None:
