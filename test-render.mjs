@@ -11109,6 +11109,12 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   check('an alert written in HTML is shown as plain text',
     JSON.stringify(got) === JSON.stringify([['M4 & 7-es', "Buses 7, run M4's line. one two őr öt <b> line end"],
       ['5 < 6 & 7 > 6', 'a &foo; b']]), JSON.stringify(got));
+  const blank = Lib.motisAlerts([
+    { headerText: '', descriptionText: '<p>&nbsp;</p>' },
+    { headerText: '<p></p>', descriptionText: '<b>text</b>' },
+  ]);
+  check('an alert of markup alone is none, a header of it gives way to the text',
+    blank.length === 1 && Lib.alertText(blank[0], 'hu') === 'text', JSON.stringify(blank));
 }
 
 /* A ride's alerts are those in force while it runs, not at the moment the

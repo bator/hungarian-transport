@@ -37,8 +37,8 @@ const clip = (s) => {
    an already mapped object. */
 const translations = (value) => {
   if (value == null) return {};
-  if (typeof value === 'string') return value.trim() ? { '': clip(value) } : {};
-  const src = (value && typeof value.translations === 'object' && value.translations) || value;
+  const src = typeof value === 'string' ? { '': value }
+    : (typeof value.translations === 'object' && value.translations) || value;
   const out = {};
   Object.keys(src || {}).forEach((lang) => {
     const text = clip(src[lang]);
