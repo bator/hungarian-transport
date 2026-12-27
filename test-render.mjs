@@ -4866,6 +4866,10 @@ const waitForPoll = async (hop, ms) => {
     await settle();
     return ed;
   };
+  const sized = document.createElement('hungarian-transport-bubi-card');
+  sized.setConfig({ stations: ['1', '2', '3'] });
+  check('the Bubi card takes its own height in the sections view', sized.getGridOptions().rows === 'auto', JSON.stringify(sized.getGridOptions()));
+
   const typed = await bubiEditor({ height: 500, refresh: 90 });
   const type = (key, value) => {
     const form = typed.querySelector('ha-form');

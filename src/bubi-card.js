@@ -322,10 +322,10 @@ export class BubiMapCard extends HTMLElement {
     return (this._config.show_map ? Math.ceil(this._config.height / 50) : 0) + list + 1;
   }
 
+  /* Sections view: the card's own height, the map's set one and the list's.
+     Counted in grid rows it left a gap under the card. */
   getGridOptions() {
-    const rows = (this._config.show_map ? Math.ceil(this._config.height / 56) : 0)
-      + (this._config.show_list ? this._config.stations.length : 0) + 1;
-    return { columns: 12, min_columns: 4, rows: Math.max(2, rows), min_rows: 2 };
+    return { columns: 12, min_columns: 4, rows: 'auto', min_rows: 2 };
   }
 
   connectedCallback() {
