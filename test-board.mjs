@@ -660,6 +660,33 @@ test('two FUTÁR trips of one line in the same minute stay two departures while 
   }
 });
 
+test('a feed’s on-time answer stands against the failed source’s old delay', async () => {
+  let release = null;
+  const { src } = sources({
+    timetables: async (_k, _s, _r, _d, o) => {
+      o.onSourceError(new Error('BKK timeout'), 'futar');
+      return [bus('gtfs:1', 5, { source: 'gtfs' })];
+    },
+    realtime: async (_h, rows) => {
+      rows.forEach((row) => Object.assign(row, { dep: row.sched, delay: 0, rtDelay: true, delayFrom: undefined }));
+      return true;
+    },
+    elvira: () => new Promise((r) => { release = () => r({ rows: [], error: '', detail: '' }); }),
+  });
+  const card = screen(KELENFOLD, { mode: 'all', hass: ELVIRA_HASS, apiKey: 'k', board: {
+    rows: [bus('BKK_1', 5, { source: 'futar', dep: T0 + 420, delay: 120 })],
+  } });
+  const done = card.poll(src);
+  for (let i = 0; i < 50 && !card.phases().includes('realtime'); i++) await Promise.resolve();
+  assert.equal(card.board.rows[0].delay, 0);
+  /* ELVIRA's answer lists the board anew: before the last realtime pass too. */
+  card.shown.length = 0;
+  release();
+  await done;
+  assert.ok(card.phases().includes('board'));
+  card.shown.forEach((b) => assert.deepEqual(b.rows.map((r) => [r.tripId, r.dep - T0]), [['gtfs:1', 300]], b.phase));
+});
+
 /* A FUTÁR board through the production sources: departures() on a fake
    FUTÁR (BkkLib.fetch) with two poles, a stop's own and a far one. */
 async function futarBoard(cfg, opts, fn) {
