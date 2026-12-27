@@ -128,13 +128,16 @@ def test_a_member_of_too_many_columns_is_refused() -> None:
 def test_a_file_of_one_line_is_not_split_whole() -> None:
     """The refusal comes after one piece of the line, not after a list of
     millions of fields."""
-    src = OpenOnly({"wide.txt": b"," * 8_000_000})
-    tracemalloc.start()
-    with pytest.raises(ValueError, match="columns"):
-        next(gtfs_feed.open_csv(src, "wide.txt"))
-    _cur, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-    assert peak < 12_000_000
+    src = OpenOnly({"wide.txt": b"," * 8_000_000, "columns.txt": b"," * 200_000})
+    for name, why in (("wide.txt", "characters"), ("columns.txt", "columns")):
+        tracemalloc.start()
+        try:
+            with pytest.raises(ValueError, match=why):
+                next(gtfs_feed.open_csv(src, name))
+            _cur, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert peak < 12_000_000, name
 
 
 def test_a_row_of_many_lines_is_bounded_while_it_is_read() -> None:
@@ -150,6 +153,15 @@ def test_a_row_of_many_lines_is_bounded_while_it_is_read() -> None:
     _cur, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     assert peak < 12_000_000
+    # One long line without a line break in quotes: refused, not cut in two.
+    long = b"a,b,c\n" + b",".join([b"x" * 90_000] * 3) + b"\n1,2,3\n"
+    with pytest.raises(ValueError, match="characters"):
+        list(gtfs_feed.open_csv(OpenOnly({"long.txt": long}), "long.txt"))
+    # One of just the limit, its line break included, is a row.
+    last = gtfs_feed.MAX_LINE - 2 * 90_001 - 1
+    fits = b"a,b,c\n" + b",".join([b"x" * 90_000, b"x" * 90_000, b"x" * last]) + b"\n1,2,3\n"
+    rows = gtfs_feed.open_csv(OpenOnly({"fits.txt": fits}), "fits.txt")
+    assert [[len(v) for v in row.values()] for row in rows] == [[90_000, 90_000, last], [1, 1, 1]]
     # The limit is a row's, not the file's.
     many = b"trip_id\n" + b"T1234567\n" * (gtfs_feed.MAX_LINE // 8)
     assert sum(1 for _ in gtfs_feed.open_csv(OpenOnly({"many.txt": many}), "many.txt")) == gtfs_feed.MAX_LINE // 8

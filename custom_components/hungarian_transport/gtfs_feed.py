@@ -198,7 +198,9 @@ def csv_rows(z, real: str) -> Iterator[dict[str, str]]:
 
     def lines() -> Iterator[str]:
         nonlocal size
-        for line in iter(partial(text.readline, MAX_LINE), ""):
+        # One more than the limit: a longer line is refused, not cut into a
+        # part csv.reader would take for a whole row.
+        for line in iter(partial(text.readline, MAX_LINE + 1), ""):
             size += len(line)
             if size > MAX_LINE:
                 raise ValueError(f"{real}: a row of over {MAX_LINE} characters")
