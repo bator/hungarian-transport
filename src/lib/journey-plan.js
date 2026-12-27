@@ -41,6 +41,8 @@ export function journeyPlan(deps) {
   let done = false;
   let failed = false;
   let loadedAt = 0;
+  /* The language the plan of `key` was asked in. */
+  let lang = '';
   const timed = () => when.mode !== 'now' && when.at > 0;
   const shown = () => own || (timed() ? null : held);
 
@@ -170,11 +172,22 @@ export function journeyPlan(deps) {
       if (!pair.origin.id || !pair.dest.name) return;
       if (key === next && (loading || own || (isTimed && done))) return;
       key = next;
+      lang = pair.lang || '';
       loading = true;
       done = false;
       const token = runs.token();
       if (isTimed) planAt(pair, token);
       else planNow(pair, token);
+    },
+
+    /* The card's language may have changed: the plan's alerts are in the
+       one it was asked in, so a plan made is asked again, and the answer of
+       one still running is not for this card any more. */
+    relang(pair) {
+      if (!key || (pair.lang || '') === lang) return;
+      runs.bump();
+      key = '';
+      this.consider(pair);
     },
 
     /* A chosen time's itinerary i opens (-1: all folded). */
@@ -216,12 +229,13 @@ register({
     const stops = (pair) => [pair.origin, pair.dest];
     return {
       now: (pair) => BkkLib.planJourney(ctx.indexes(),
-        ctx.apiKey(), ...stops(pair), ctx.hass(), { minutesAfter: pair.horizon }),
+        ctx.apiKey(), ...stops(pair), ctx.hass(), { minutesAfter: pair.horizon, lang: pair.lang }),
       at: (pair, when) => BkkLib.planJourneys(ctx.indexes(),
         ctx.apiKey(), ...stops(pair), ctx.hass(), {
           time: when.at,
           arriveBy: when.mode === 'arrive',
           minutesAfter: TIMED_WINDOW_MIN,
+          lang: pair.lang,
         }),
       shapes: (journey) => BkkLib.fillJourneyShapes(journey),
     };

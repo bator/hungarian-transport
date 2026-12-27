@@ -211,6 +211,7 @@ export class BKKPlannerCard extends BKKHopCard {
       this._editRoute = false;
     }
     super.setConfig(config);
+    this._plan.relang(this._planPair());
   }
 
   /* A new origin, destination or a swap: whatever the running reload or
@@ -283,6 +284,7 @@ export class BKKPlannerCard extends BKKHopCard {
       origin: { id: cfg.stopId, name: cfg.stopName || '', lat: cfg.stopLat, lon: cfg.stopLon },
       dest: { id: cfg.destStopId || '', name: cfg.destName || '', lat: cfg.destLat, lon: cfg.destLon },
       horizon: clampMinutesAfter(cfg.minutesAfter),
+      lang: this._lang(),
     };
   }
 
@@ -310,6 +312,7 @@ export class BKKPlannerCard extends BKKHopCard {
   _langChanged() {
     if (this._pickersMounted) this._syncPickerLabels();
     super._langChanged();
+    this._plan.relang(this._planPair());
   }
 
   /* A hint under a search field keeps its i18n key, so a language change
@@ -516,12 +519,15 @@ export class BKKPlannerCard extends BKKHopCard {
      description as the tooltip, linked where the source gives a link. */
   _legAlertsHtml(leg, lang) {
     const esc = BkkLib.esc;
-    /* Those in force now: an itinerary kept on screen (a chosen time)
-       outlives its alerts. The next end is when the tick paints again. */
+    /* Those in force during the ride and not over yet: an itinerary kept on
+       screen outlives its alerts. The next end is when the tick paints
+       again. */
     const now = Date.now() / 1000;
+    const from = Math.max(now, (Number(leg && leg.startMs) || 0) / 1000);
+    const until = (Number(leg && leg.endMs) || 0) / 1000;
     /* Transitous' (alerts) and the realtime feeds' (liveAlerts). */
     const alerts = BkkLib.mergeAlerts(leg && leg.alerts, leg && leg.liveAlerts)
-      .filter((a) => BkkLib.alertActive(a, now));
+      .filter((a) => BkkLib.alertActive(a, from, until));
     alerts.forEach((a) => {
       const end = Number(a.end) || 0;
       if (end > now && (!this._alertEdge || end < this._alertEdge)) this._alertEdge = end;

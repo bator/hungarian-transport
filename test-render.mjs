@@ -5477,6 +5477,37 @@ const deferred = () => {
     && !later.some((pt) => [0, 1, 2, 3].some((i) => same(pt, lasso[i]))),
     JSON.stringify(later));
   const keepShape = Lib.gtfsShape;
+  /* Out through a housing estate and back past the boarding stop, then on:
+     the leg's own stops in between say which pass the rider boards at. */
+  const estate = [[47.0, 19.0], [47.005, 19.0], [47.01, 19.001], [47.005, 19.0002], [47.0, 19.0002], [47.0, 19.01], [47.0, 19.02]];
+  const drawn = async (shape, stops, from, to) => {
+    Lib.gtfsShape = async () => shape;
+    const j = { legs: [{ walk: false, label: '5T', gtfs: { shape: { dir: 'x', id: 1 }, stops, from, to } }] };
+    await Lib.fillJourneyShapes(j);
+    return j.legs[0].shape;
+  };
+  const [stand, top, high, past, station, offLine] = [[47.0, 19.0001], [47.01, 19.001], [47.005, 19.0], [47.005, 19.0002], [47.0, 19.02], [47.05, 19.01]];
+  const inEstate = (shape) => shape.some((pt) => same(pt, estate[2]));
+  const detour = await drawn(estate, [stand, high, top, null, past, offLine, station], 0, 6);
+  const afterIt = await drawn(estate, [stand, top, stand, [47.0, 19.01], station], 2, 4);
+  const wrongOrder = await drawn(estate, [stand, top, [47.0, 19.01], high, station], 0, 4);
+  const overSeam = await drawn(loop, [loop[30], loop[33], loop[1], loop[5]], 0, 3);
+  const otherWay = await drawn(line, [line[3], line[2], line[1]], 0, 2);
+  check('a city ride through a detour is drawn past its stops there, one boarded after it is not',
+    inEstate(detour) && detour.length === estate.length && !inEstate(afterIt) && inEstate(wrongOrder)
+    && overSeam.length === 12 && otherWay.length === 3 && same(otherWay[0], line[3]),
+    JSON.stringify({ detour, afterIt, wrongOrder: wrongOrder.length, overSeam: overSeam.length, otherWay }));
+  /* Out along a road and back: on the way back the shape has two of the
+     timetable's stops the other way round (Szeged 78A). The ride is not
+     drawn out to the far end and back for the one in between; a stop that
+     is itself at the far end still is on the way. */
+  const outBack = [[47.0, 19.0], [47.0, 19.08], [47.0002, 19.08], [47.0002, 19.0]];
+  const swapped = await drawn(outBack, [[47.0001, 19.03], [47.0001, 19.034], [47.0001, 19.025]], 0, 2);
+  const farEnd = await drawn(outBack, [[47.0001, 19.03], [47.0001, 19.079], [47.0001, 19.025]], 0, 2);
+  const east = (shape) => Math.max(...shape.map((pt) => pt[1]));
+  check('a stop in between that the shape has in another order draws no way round',
+    east(swapped) < 19.0301 && swapped.length === 2 && east(farEnd) === 19.08,
+    JSON.stringify({ swapped, farEnd }));
   Lib.gtfsShape = async () => loop;
   const journey = { legs: [{ walk: false, label: '78', gtfs: { shape: { dir: 'x', id: 1 }, stops: [loop[30], loop[5]], from: 0, to: 1 } }] };
   await Lib.fillJourneyShapes(journey);
@@ -7793,6 +7824,32 @@ const settle = async (el) => {
   check('the plan made after a poll found its ride cancelled does not take that ride again',
     refreshed.broken.length === 1 && calledOff.endsWith(' cancelled') && feedCalls.length <= 5
     && nextPlan.startMs > onlyUnasked.startMs, JSON.stringify({ calledOff, next: say(nextPlan), calls: feedCalls.length }));
+  /* The feed (or the call) fails just then: the cancellation is still
+     known, for the whole trip (not only to the stop it was asked for), and
+     no further call goes to a feed that said nothing. With no other bus the
+     plan shows the cancelled one as cancelled. */
+  const callOff = async (trips, fail, oneDay) => {
+    useFeed(() => 0);
+    const planned = await planLive(three, trips, 8, 17, oneDay);
+    useFeed((id) => (id === 'A@08:20' ? 'x' : 0));
+    Date.now = () => at(8, 18);
+    try { await Lib.refreshLiveJourneys(liveHass, [planned]); } finally { Date.now = realNow; }
+    const polled = say(planned);
+    let calls = 0;
+    const warn = console.warn;
+    console.warn = () => {};
+    Lib.callServiceResponse = async () => { calls += 1; return fail(); };
+    try { return [polled, say(await planLive(three, trips, 8, 19, oneDay)), calls]; } finally { console.warn = warn; }
+  };
+  const viaVamos = [trip('A', [0, 2, 1], [hm(8, 20), hm(8, 30), hm(8, 40)]), trip('A', [0, 2, 1], [hm(9, 0), hm(9, 10), hm(9, 20)]),
+    trip('C', [2, 1], [hm(8, 45), hm(8, 55)])];
+  const rtDown = async () => ({ response: { trips: {}, error: 'rt_unavailable' } });
+  const calledOffDown = [await callOff(viaVamos, rtDown), await callOff(viaVamos, async () => { throw new Error('timeout'); }),
+    await callOff(viaVamos.slice(0, 1), rtDown, true)];
+  check('nor does it when the feed fails for that plan, to or from another stop of the trip either',
+    JSON.stringify(calledOffDown) === JSON.stringify([
+      ['A 08:20-08:40 cancelled', 'A 09:00-09:20', 1], ['A 08:20-08:40 cancelled', 'A 09:00-09:20', 1],
+      ['A 08:20-08:40 cancelled', 'A 08:20-08:40 cancelled', 1]]), JSON.stringify(calledOffDown));
   /* The same buses to Tiszai, one on time to Gömöri; both have a train. */
   trainFrom = (_hub, ready) => ({ dep: ready + 600, arr: ready + 4200 });
   useFeed((id) => (id[0] === 'A' ? 'x' : 0));
@@ -11295,6 +11352,129 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     JSON.stringify(j && j.legs.map((l) => l.color)));
 }
 
+/* Transitous passes BKK's HTML alert descriptions on: the card gets their
+   text (blocks apart, inline tags not splitting a word, entities read),
+   and a "<" of a plain text stays. */
+{
+  const said = (headerText, descriptionText) => {
+    const a = Lib.motisAlerts([{ headerText, descriptionText }])[0];
+    return [Lib.alertText(a, 'hu'), Lib.alertText(a, 'hu', 'desc')];
+  };
+  const got = [
+    said('M4 &amp; 7-es', '<p><strong>Buses</strong> <strong>7,</strong> run <em>M</em>4&#39;s line.</p><ul><li>one&nbsp;two</li><li>&#x151;r &ouml;t &lt;b&gt;</li></ul>line<br/>end'),
+    said('5 < 6 & 7 > 6', 'a &foo; b'),
+  ];
+  check('an alert written in HTML is shown as plain text',
+    JSON.stringify(got) === JSON.stringify([['M4 & 7-es', "Buses 7, run M4's line. one two őr öt <b> line end"],
+      ['5 < 6 & 7 > 6', 'a &foo; b']]), JSON.stringify(got));
+  const blank = Lib.motisAlerts([
+    { headerText: '', descriptionText: '<p>&nbsp;</p>' },
+    { headerText: '<p></p>', descriptionText: '<b>text</b>' },
+  ]);
+  check('an alert of markup alone is none, a header of it gives way to the text',
+    blank.length === 1 && Lib.alertText(blank[0], 'hu') === 'text', JSON.stringify(blank));
+}
+
+/* A ride's alerts are those in force while it runs, not at the moment the
+   plan is made: one that starts during the ride counts, one over before it
+   does not. One already over is dropped from an itinerary kept on screen. */
+{
+  const realNow = Date.now;
+  const day = Date.parse('2026-12-31T00:00:00Z');
+  const iso = (h) => new Date(day + h * 3600000).toISOString();
+  const alert = (headerText, from, to) => ({ headerText, communicationPeriod: [{ start: iso(from), end: iso(to) }] });
+  const alerts = [alert('today', 8, 12), alert('night', 22.5, 27.5), alert('during', 23.2, 24), alert('later', 25, 26)];
+  const planned = (from, to) => Lib.motisJourney({ startTime: iso(from), legs: [
+    { mode: 'SUBWAY', routeShortName: 'M4', from: { name: 'A', alerts: [alert('stop', 22.9, 23.1)] }, to: { name: 'B' },
+      startTime: iso(from), endTime: iso(to), duration: (to - from) * 3600, alerts },
+  ] });
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  const shown = (j) => Array.from(pc._legAlertsHtml(j.legs[0], 'hu').matchAll(/<span>([^<]*)/g), (m) => m[1]);
+  const got = {};
+  try {
+    Date.now = () => day + 10 * 3600000;
+    const ahead = planned(23, 23.5);
+    const soon = planned(10.1, 10.5);
+    got.leg = ahead.legs[0].alerts.map((a) => Object.values(a.header)[0]);
+    got.ahead = shown(ahead);
+    got.soon = shown(soon);
+    got.board = Lib.motisAlerts(alerts).map((a) => Object.values(a.header)[0]);
+    pc._alertEdge = 0;
+    Date.now = () => day + 23.3 * 3600000;
+    got.riding = shown(ahead);
+    got.edge = (pc._alertEdge * 1000 - day) / 3600000;
+  } finally {
+    Date.now = realNow;
+  }
+  check('a ride planned for another time has the alerts in force while it runs',
+    JSON.stringify(got) === JSON.stringify({ leg: ['night', 'during', 'stop'], ahead: ['night', 'during', 'stop'],
+      soon: ['today'], board: ['today'], riding: ['night', 'during'], edge: 24 }), JSON.stringify(got));
+}
+
+/* The planner asks Transitous for the alerts of a plan in the card's
+   language (without one they came in English), again when it changes. */
+{
+  const keep = { transitousFetch: Lib.transitousFetch, withGtfsCoords: Lib.withGtfsCoords,
+    futarPlanTrip: Lib.futarPlanTrip, cityRailJourney: Lib.cityRailJourney };
+  const asked = [];
+  const leg = { mode: 'BUS', routeShortName: '7', from: { name: 'A' }, to: { name: 'B' },
+    startTime: new Date(Date.now() + 600000).toISOString(), endTime: new Date(Date.now() + 1200000).toISOString(), duration: 600 };
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.futarPlanTrip = async () => null;
+  Lib.cityRailJourney = async () => null;
+  Lib.transitousFetch = async (_path, params) => {
+    if (!params || !params.searchWindow || params.timetableView) return null;
+    asked.push(`${params.time ? 'at' : 'now'} ${params.language}`);
+    return { itineraries: [{ startTime: leg.startTime, endTime: leg.endTime, duration: 600, legs: [leg] }] };
+  };
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  document.body.appendChild(pc);
+  const cfg = { language: 'auto', stopId: 'X_1', stopName: 'A', stopLat: 47.5, stopLon: 19, destStopId: 'X_2',
+    destName: 'B', destKey: 'b', destLat: 47.6, destLon: 19.1 };
+  const settled = async () => { for (let i = 0; i < 100 && (pc._plan.loading || pc._reloadActive); i++) await new Promise((r) => setTimeout(r, 10)); };
+  try {
+    pc.hass = { states: {}, language: 'hu', services: {} };
+    pc.setConfig(cfg);
+    await new Promise((r) => setTimeout(r, 30));
+    await settled();
+    pc.hass = { states: {}, language: 'en', services: {} };
+    await settled();
+    pc.hass = { states: { a: {} }, language: 'en', services: {} };
+    pc.setConfig(Object.assign({}, cfg, { name: 'Title' }));
+    await settled();
+    pc.setConfig(Object.assign({}, cfg, { language: 'hu' }));
+    await settled();
+    await Lib.planJourneys(IX, '', { name: 'A', lat: 47.5, lon: 19 }, { name: 'B', lat: 47.6, lon: 19.1 }, null,
+      { time: Date.now() + 300000, lang: 'en' });
+  } finally {
+    pc.remove();
+    Object.assign(Lib, keep);
+  }
+  check('the planner’s alerts are asked for in the card’s language, once per language',
+    asked.join(',') === 'now hu,now en,now hu,at en', asked.join(','));
+}
+
+/* A one-stop ride whose stops share a timetable minute has no duration: it
+   stays in the itinerary (a dropped ride read as a bare walk), a walk of a
+   few steps does not. Both planners. */
+{
+  const at = Date.parse('2026-10-19T06:00:00Z');
+  const iso = (min) => new Date(at + min * 60000).toISOString();
+  const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((name) => ({ name }));
+  const motis = Lib.motisJourney({ startTime: iso(0), endTime: iso(10), duration: 600, legs: [
+    { mode: 'WALK', from: A, to: B, startTime: iso(0), endTime: iso(0), duration: 0, distance: 10 },
+    { mode: 'BUS', routeShortName: '7', from: B, to: C, startTime: iso(2), endTime: iso(9), duration: 420 },
+    { mode: 'BUS', routeShortName: '8', from: C, to: D, startTime: iso(10), endTime: iso(10), duration: 0 },
+  ] });
+  const futar = Lib.futarJourney({ startTime: at, endTime: at + 600000, duration: 600, legs: [
+    { mode: 'WALK', from: A, to: B, startTime: at, endTime: at, duration: 0, distance: 10 },
+    { mode: 'BUS', routeShortName: '8', from: C, to: D, startTime: at + 600000, endTime: at + 600000, duration: 0, distance: 300 },
+  ] });
+  const said = [motis, futar].map((j) => j && j.legs.map((l) => `${l.walk ? 'walk' : l.label} ${l.minutes} w${l.waitMin}`));
+  check('a ride within one timetable minute stays in the itinerary, a walk of a few steps does not',
+    JSON.stringify(said) === JSON.stringify([['7 7 w2', '8 1 w1'], ['8 1 w10']]), JSON.stringify(said));
+}
+
 /* The timetable position: between the last stop left and the next, along
    the shape; standing at a stop while dwelling; none before the first
    departure or from the last arrival on. */
@@ -12277,6 +12457,122 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       && !!arrive5 && arrive5[0] === 'Y' && arrive5[2] <= at5(14, 0) && arrive5[1] >= at5(11, 0)
       && Array.isArray(downDepart5) && downDepart5[1] === at5(14, 10),
     JSON.stringify({ depart5, arrive5, downDepart5 }));
+
+  /* A line that runs on tomorrow's service day only (weekday buses, asked
+     on Sunday) is the next ride: the city paths look a day ahead, as the
+     ride's own time does. An extra line of today's stays the earlier one. */
+  const weekday = Object.assign({}, city5, {
+    t: [[0, 'M', [0, 1], [320, 330], 3], [0, 'M', [0, 1], [900, 910], 3], [1, 'S', [0, 1], [840, 855], 3]],
+    c: [['1111100', '20200101', '20991231'], ['0000001', '20200101', '20991231']],
+  });
+  const sunday = {};
+  IX.city = async () => weekday;
+  try {
+    for (const [name, at] of [['morning', Date.UTC(2026, 9, 18, 8)], ['afternoon', Date.UTC(2026, 9, 18, 13)], ['night', Date.UTC(2026, 9, 18, 20, 50)]]) {
+      Date.now = () => at;
+      const j = await Lib.cityRailJourney(IX, '', null, { id: 'miskolc:0', name: 'Búza tér' }, { id: '', name: 'Tiszai pályaudvar' });
+      const leg = j && j.legs[0];
+      sunday[name] = leg ? `${leg.label} ${new Date(leg.startMs).toISOString().slice(5, 16)}` : 'none';
+    }
+  } finally {
+    Date.now = realNow5;
+    IX.city = async () => city5;
+  }
+  check('a city ride that runs only tomorrow is found today',
+    JSON.stringify(sunday) === JSON.stringify({ morning: 'S 10-18T12:00', afternoon: 'M 10-19T03:20', night: 'M 10-19T03:20' }),
+    JSON.stringify(sunday));
+
+  /* A city stop to a station elsewhere: Transitous has nothing and the
+     trains could not be asked for. That is "try again", not "no route",
+     now and for a chosen time; ELVIRA's empty answer is no route. */
+  const keepRail = { transitousJourneysResult: Lib.transitousJourneysResult, transitousJourney: Lib.transitousJourney,
+    withGtfsCoords: Lib.withGtfsCoords, railStationAtHub: Lib.railStationAtHub, searchStops: Lib.searchStops };
+  const warnRail = console.warn;
+  const railSaid = {};
+  let railAsked = 0;
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.transitousJourneysResult = async () => ({ list: [], failed: false, answered: true });
+  Lib.transitousJourney = async (_o, _d, _opts, asked) => { asked.answered = true; return null; };
+  Lib.railStationAtHub = async () => ({ id: 'BKK_005510009', name: 'Miskolc-Tiszai' });
+  console.warn = () => {};
+  Date.now = () => at5(8, 17);
+  try {
+    const answers = {
+      rejected: async () => { throw new Error('socket'); },
+      down: async () => ({ response: { departures: [], error: 'elvira_unavailable' } }),
+      none: async () => ({ response: { departures: [] } }),
+    };
+    for (const [name, answer] of Object.entries(answers)) {
+      const hass = { states: {}, services: { hungarian_transport: { elvira_between: {} } },
+        callService: async () => { railAsked += 1; return answer(); } };
+      const o = { id: 'miskolc:0', name: 'Búza tér' };
+      const d = { id: 'BKK_005501024', name: 'Budapest-Keleti' };
+      const said = (plan) => plan.then((j) => (j && j.length !== 0 ? 'found' : 'no route'), (err) => err.message);
+      railSaid[name] = [
+        await said(Lib.planJourney(IX, '', o, d, hass, {})),
+        await said(Lib.planJourneys(IX, '', o, d, hass, { time: at5(9, 0) })),
+        await said(Lib.planJourneys(IX, '', o, d, hass, { time: at5(12, 0), arriveBy: true })),
+      ];
+    }
+    /* Nor is a failed search for the station itself "no station": the one
+       at the city's hub, and the one by a stop of another town's. */
+    Lib.railStationAtHub = keepRail.railStationAtHub;
+    const far = { ...cityStops[1], i: 2, id: 'szeged:2', name: 'Vasútállomás', op: 1, key: Lib.norm('Vasútállomás'), fold: Lib.fold('Vasútállomás'), lat: 46.24, lon: 20.14 };
+    const stops = [...cityStops, far];
+    IX.city = async () => ({ ...city5, stops, byId: new Map(stops.map((st) => [st.id, st])),
+      ops: [...city5.ops, { i: 1, id: 'szeged', name: 'Szeged — helyi' }] });
+    const hassRail = { states: {}, services: { hungarian_transport: { elvira_between: {} } }, callService: answers.none };
+    for (const [name, search] of [['stationDown', async () => { throw new Error('FUTÁR timeout'); }], ['noStation', async () => []]]) {
+      Lib.searchStops = search;
+      railSaid[name] = [];
+      for (const d of [{ id: 'BKK_005501024', name: 'Budapest-Keleti' }, { id: far.id, name: far.name }]) {
+        for (const plan of [(...of) => Lib.planJourney(...of, {}), (...of) => Lib.planJourneys(...of, { time: at5(9, 0) })]) {
+          railSaid[name].push(await plan(IX, '', { id: 'miskolc:0', name: 'Búza tér' }, d, hassRail)
+            .then((j) => (j && j.length !== 0 ? 'found' : 'no route'), (err) => err.message));
+        }
+      }
+    }
+  } finally {
+    Date.now = realNow5;
+    IX.city = async () => city5;
+    console.warn = warnRail;
+    Object.assign(Lib, keepRail);
+  }
+  const outageRail = Array(3).fill('route search unavailable');
+  check('a city stop’s train that could not be looked up is a failed search, not "no route"',
+    railAsked >= 9 && JSON.stringify([railSaid.rejected, railSaid.down, railSaid.none]) === JSON.stringify([outageRail, outageRail, Array(3).fill('no route')]),
+    JSON.stringify({ railAsked, railSaid }));
+  check('a failed search for the station of a city stop is a failed search too, a place without one is not',
+    JSON.stringify([railSaid.stationDown, railSaid.noStation]) === JSON.stringify([Array(4).fill('route search unavailable'), Array(4).fill('no route')]),
+    JSON.stringify(railSaid));
+
+  /* An arrive-by search goes back in time until it has enough itineraries
+     (Transitous): the ones that have left are not listed for a moment still
+     ahead, and nothing else means no route. A past moment lists them. */
+  const keepBy = { transitousJourneysResult: Lib.transitousJourneysResult, withGtfsCoords: Lib.withGtfsCoords,
+    timedCityRailJourney: Lib.timedCityRailJourney };
+  let leaving = [[7, 30, 9, 40], [8, 16, 9, 50], [8, 17, 9, 55], [6, 0, 8, 0], [8, 40, 10, 0]];
+  const by = {};
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.timedCityRailJourney = async () => null;
+  Lib.transitousJourneysResult = async () => ({ failed: false, answered: true, list: leaving.map(([h, m, h2, m2]) => ({
+    startMs: at5(h, m), endMs: at5(h2, m2), transfers: 0, legs: [{ walk: false, label: 'X' }] })) });
+  Date.now = () => at5(8, 17) + 20000;
+  try {
+    const starts = async (o) => (await Lib.planJourneys(IX, '', {}, {}, null, o)).map((j) => Lib.hm(j.startMs / 1000));
+    by.ahead = await starts({ time: at5(10, 0), arriveBy: true });
+    by.past = await starts({ time: at5(8, 0), arriveBy: true });
+    by.depart = await starts({ time: at5(6, 0) });
+    leaving = leaving.slice(0, 2);
+    by.none = await starts({ time: at5(10, 0), arriveBy: true });
+  } finally {
+    Date.now = realNow5;
+    Object.assign(Lib, keepBy);
+  }
+  check('arrive by a moment still ahead lists no itinerary that has left',
+    JSON.stringify(by) === JSON.stringify({ ahead: ['08:40', '08:17'],
+      past: ['08:40', '08:17', '08:16', '07:30', '06:00'], depart: ['06:00', '07:30', '08:16', '08:17', '08:40'], none: [] }),
+    JSON.stringify(by));
 
   /* 6. More cards raise the FUTÁR gate's limit: the waiters it now has
      room for start at once. */

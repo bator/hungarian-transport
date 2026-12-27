@@ -23,6 +23,13 @@ const liveAskable = (leg, nowSec, behindS) => {
   if (!lv || !lv.rt || !(lv.sched > 0) || lv.sched > nowSec + LIVE_AHEAD_S) return false;
   return Math.max(lv.schedArr, (leg.endMs || 0) / 1000) >= nowSec - behindS;
 };
+/* The key a trip's cancellation is kept under (realtime.js _rtFlagSet)
+   whatever its stops, from its realtime descriptor: the feed's trip, else
+   the line and its start; '' when neither tells which trip it is. */
+const cancelKey = (rt) => {
+  if (!rt || !(rt.trip || rt.start != null)) return '';
+  return ['c|trip', rt.feed, rt.trip || rt.route + '@' + rt.start, rt.date].join('|');
+};
 /* A list of alerts as one string: whether a ride's changed (an alert
    reworded under its id too). */
 const alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
@@ -97,7 +104,7 @@ register({
       let meters = Math.max(0, Math.round(Number(leg.distance || 0)));
       if (!meters && walk) meters = minutes * 80;
       if (minutes <= 0) {
-        if (!walk || meters < 25) return;
+        if (walk && meters < 25) return;
         minutes = 1;
       }
       const from = leg.from || {};
@@ -195,7 +202,8 @@ register({
   },
   /* Several itineraries for the planner's chosen time: Transitous first,
      FUTÁR plan-trip when it has none. Nothing found because every source
-     that was asked failed (Transitous down, FUTÁR down or not set up)
+     that was asked failed (Transitous down, FUTÁR down or not set up), or
+     because ELVIRA did not say which trains go on from the city's station,
      rejects: that is "try again", not "no route for this time". */
   async planJourneys(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
@@ -220,14 +228,20 @@ register({
     }
     /* A city feed's stop to a station has no planner of its own: the
        city ride to the station and the train, as "Most" finds it. */
+    const asked = { railFailed: false };
     if (!list.length) {
-      const viaCity = await BkkLib.timedCityRailJourney(ix, apiKey, hass, origin, dest, opts);
+      const viaCity = await BkkLib.timedCityRailJourney(ix, apiKey, hass, origin, dest, Object.assign({}, opts, { asked }));
       if (viaCity) list = [viaCity];
     }
-    if (!list.length && failed && !answered) throw new Error('route search unavailable');
+    if (!list.length && (asked.railFailed || (failed && !answered))) throw new Error('route search unavailable');
     list.forEach((j) => BkkLib.nameJourneyEnds(j, origin, dest));
     list = BkkLib.dropDominatedJourneys(list);
-    const at = Number(opts.time) || Date.now();
+    const now = Date.now();
+    const at = Number(opts.time) || now;
+    /* An arrive-by search goes back in time until it has enough
+       itineraries: those that have left by now are no answer to a moment
+       still ahead. A time already past lists what ran then. */
+    if (opts.arriveBy && at > now) list = list.filter((j) => !j.startMs || j.startMs >= now - 60000);
     const key = opts.arriveBy ? 'endMs' : 'startMs';
     list.sort((a, b) => (a[key] || at) - (b[key] || at));
     if (opts.arriveBy) {
@@ -242,26 +256,28 @@ register({
   async timedCityRailJourney(ix, apiKey, hass, origin, dest, opts) {
     needIndexes(ix);
     const at = Number(opts && opts.time) || Date.now();
-    if (!(opts && opts.arriveBy)) return BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { time: at });
+    const asked = opts && opts.asked;
+    if (!(opts && opts.arriveBy)) return BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { time: at, asked });
     const starts = [];
     [60, 120, 180].forEach((back) => {
       const start = Math.max(at - back * 60000, Date.now());
       if (start < at && starts.indexOf(start) < 0) starts.push(start);
     });
     for (let i = 0; i < starts.length; i++) {
-      const j = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { time: starts[i] });
+      const j = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { time: starts[i], asked });
       if (!j) continue;
       if (j.endMs && j.endMs <= at) return j;
     }
     return null;
   },
   /* The best journey leaving now, or null. As with planJourneys, nothing
-     found because every source that was asked failed rejects. */
+     found because every source that was asked failed, or ELVIRA did,
+     rejects. */
   async planJourney(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
-    const asked = { failed: false, answered: false };
+    const asked = { failed: false, answered: false, railFailed: false };
     const motis = await BkkLib.transitousJourney(origin, dest, opts, asked);
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
     let futar = null;
@@ -280,15 +296,17 @@ register({
       asked.failed = true;
     }
     if (futar && futar.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(futar, origin, dest);
-    const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest);
-    if (!viaCity && !futar && asked.failed && !asked.answered) throw new Error('route search unavailable');
+    const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { asked });
+    if (!viaCity && !futar && (asked.railFailed || (asked.failed && !asked.answered))) throw new Error('route search unavailable');
     return viaCity || futar;
   },
-  /* One operator's ride and walk edges for a service day: the fastest
-     ride between any two stops of a trip (up to 150 minutes), with every
-     route that serves the pair, and walks between same-named stops no
-     further apart than one stop's poles (stopsTooFar). Built
-     once per day, not per question. Yesterday's rides after midnight are
+  /* One operator's ride and walk edges for a service day and the next: the
+     fastest ride between any two stops of a trip (up to 150 minutes), with
+     every route that serves the pair (the ride is timed on the day it runs,
+     so a line that runs tomorrow only is found by today's last search, as
+     nextCityRide looks), and walks between same-named stops no further
+     apart than one stop's poles (stopsTooFar). Built once per day, not per
+     question. Yesterday's rides after midnight are
      night edges of their own (`nightAt`, up to `nightUntil` in yesterday's
      minutes): tonight's 24:xx trips, timed by nextCityRide like any. */
   _cityHubGraphs: new WeakMap(),
@@ -305,6 +323,8 @@ register({
     const dow = tzDow(ymd);
     const yday = tzShiftYmd(ymd, -1);
     const ydow = tzDow(yday);
+    const tomorrow = tzShiftYmd(ymd, 1);
+    const tdow = tzDow(tomorrow);
     const ride = new Map();
     const night = new Map();
     let nightUntil = -1;
@@ -343,7 +363,9 @@ register({
       if (ps.length < 2) continue;
       const first = stops[ps[0]];
       if (!first || first.op !== op) continue;
-      if (BkkLib.volanServiceOk(idx, t[0], ymd, dow)) addPairs(ride, t, -Infinity);
+      if (BkkLib.volanServiceOk(idx, t[0], ymd, dow) || BkkLib.volanServiceOk(idx, t[0], tomorrow, tdow)) {
+        addPairs(ride, t, -Infinity);
+      }
       const last = ms[ps.length - 1];
       if (last > 24 * 60 && BkkLib.volanServiceOk(idx, t[0], yday, ydow)) {
         addPairs(night, t, 24 * 60);
@@ -539,7 +561,8 @@ register({
   /* Only from a city feed's own stop: a BKK or Volán origin matched by
      number or name lands on some other town's stop (BKK_F01020 "Kossuth
      Lajos utca" was a Miskolc one). opts.time (epoch ms) leaves then
-     instead of now. */
+     instead of now; opts.asked is told (railFailed) when the trains could
+     not be asked for. */
   async cityRailJourney(ix, apiKey, hass, origin, dest, opts) {
     needIndexes(ix);
     const atMs = Number(opts && opts.time) > 0 ? Number(opts.time) : undefined;
@@ -738,7 +761,7 @@ register({
               hubLat: destPt ? destPt[0] : undefined,
               hubLon: destPt ? destPt[1] : undefined,
               nearOnly: true,
-            });
+            }, opts && opts.asked);
           } catch (_e) {
             station = null;
           }
@@ -752,7 +775,7 @@ register({
          one on a ride the feeds were not asked about (liveCityPaths) only
          when there is no other. */
       const hubs = Array.from(bestAt.values()).sort((a, b) => a.ready - b.ready).slice(0, 3);
-      const rails = await Promise.all(hubs.map((city) => BkkLib.railAfterCity(ix, apiKey, hass, cityName, city.path, railDest, city.ready)
+      const rails = await Promise.all(hubs.map((city) => BkkLib.railAfterCity(ix, apiKey, hass, cityName, city.path, railDest, city.ready, opts && opts.asked)
         .catch(() => null)));
       best = null;
       let railBest = null;
@@ -851,7 +874,7 @@ register({
   },
   /* cityRailJourney's timed paths (timeCityPath's) again on the live times,
      each station's best (`beats`), the earliest station first; null when
-     the feeds say nothing about any ride.
+     the feeds say nothing about any ride, now or lately.
      A ride is taken on whichever trip of its lines gets there first among
      those leaving once the path is at the stop: by the live times of the
      trips asked (one cancelled or passing the stop by is none), by the
@@ -924,6 +947,7 @@ register({
     /* A ride an earlier plan or poll was told is gone: the plan made
        because of that does not take it again for want of asking. */
     const saidGone = (leg) => {
+      if (leg.live && BkkLib._rtFlagGet(cancelKey(leg.live.rt), Date.now())) return { gone: true, canceled: true };
       const flags = leg.live && BkkLib.rtKnownFlags({ tripId: keyOf(leg), rt: leg.live.rt });
       return flags ? { gone: true, canceled: flags.canceled } : null;
     };
@@ -985,7 +1009,9 @@ register({
       });
     });
     await ask(own.concat(near));
-    if (!live.size) return null;
+    /* No answer at all (the feed or the call failed): the timetable's plan,
+       unless it takes a ride said gone lately. */
+    if (!live.size && !own.some(saidGone)) return null;
     const order = (a, b) => (beats(a, b) ? -1 : (beats(b, a) ? 1 : 0));
     /* Each station's best path now, by station. */
     const choose = (pickRide) => {
@@ -1002,7 +1028,7 @@ register({
       const best = Array.from(choose(pick).values()).sort(order);
       if (!best.length) break;
       const taken = best.slice(0, stations).flatMap((timed) => timed.picks.filter(toAsk));
-      if (!taken.length) return best;
+      if (!taken.length || !live.size) return best;
       if (round === LIVE_ROUNDS) {
         const sure = choose((edge, ready) => pick(edge, ready, true));
         return best.map((timed) => {
@@ -1076,6 +1102,9 @@ register({
       return out;
     }
     rows.forEach((row) => {
+      /* Kept for the whole trip: a plan made next does not take the bus
+         to or from another of its stops either (liveCityPaths). */
+      if (row.rtCanceled != null) BkkLib._rtFlagSet(cancelKey(row.rt), row.rtCanceled, now * 1000);
       /* A ride the feed cancelled, or that passes its boarding or
          alighting stop by, is no ride: its paths are dropped. */
       if (row.rtCanceled || row.rtSkipped) {
@@ -1428,8 +1457,10 @@ register({
      (Székesfehérvár, Szombathely, Kaposvár …) or "Főpályaudvar" (Pécs)
      share no word with the station ("Székesfehérvár", "Pécs"), so the town
      names it then; a town with two stations goes by the hub's own word
-     (Miskolc "Gömöri pályaudvar" is Miskolc-Gömöri, not Miskolc-Tiszai). */
-  async railStationAtHub(ix, apiKey, cityName, path) {
+     (Miskolc "Gömöri pályaudvar" is Miskolc-Gömöri, not Miskolc-Tiszai).
+     A search that failed, with no station from the others, tells `asked`
+     (railFailed): that is not "no station here". */
+  async railStationAtHub(ix, apiKey, cityName, path, asked) {
     needIndexes(ix);
     const hubPt = BkkLib.finiteLatLon(path.hubLat, path.hubLon);
     const want = path.hubFold || path.hubName || '';
@@ -1443,12 +1474,14 @@ register({
     if (hubPt && path.hubName && queries.indexOf(path.hubName) < 0) queries.push(path.hubName);
     if (cityName && queries.indexOf(cityName) < 0) queries.push(cityName);
     const dist = (pt) => BkkLib.haversineMeters(hubPt, pt);
+    const how = {};
     for (let i = 0; i < queries.length; i++) {
       let hits = [];
       try {
-        hits = (await BkkLib.searchStops(ix, apiKey, queries[i], 'mav')) || [];
+        hits = (await BkkLib.searchStops(ix, apiKey, queries[i], 'mav', null, how)) || [];
       } catch (_e) {
         hits = [];
+        how.partial = true;
       }
       const near = hubPt ? hits
         .map((hit) => ({ hit, pt: BkkLib.finiteLatLon(hit.lat, hit.lon) }))
@@ -1475,12 +1508,13 @@ register({
         .sort((x, y) => extra(x) - extra(y))[0] : null;
       if (byTown) return byTown;
     }
+    if (how.partial && asked) asked.railFailed = true;
     return null;
   },
-  async railAfterCity(ix, apiKey, hass, cityName, path, dest, readySec) {
+  async railAfterCity(ix, apiKey, hass, cityName, path, dest, readySec, asked) {
     needIndexes(ix);
     if (!path || !path.hubName) return null;
-    const station = await BkkLib.railStationAtHub(ix, apiKey, cityName, path);
+    const station = await BkkLib.railStationAtHub(ix, apiKey, cityName, path, asked);
     if (!station || !station.id) return null;
     const walkStart = readySec;
     const walkEnd = readySec + 6 * 60;
@@ -1503,8 +1537,9 @@ register({
            destination's name, and heads each train with its own terminus.
            Its window starts at the walk's end, the planned time's, not now. */
         const destCode = await BkkLib.elviraResolveCode(ix, apiKey, dest.id, dest.name || '');
+        if (destCode === null && asked) asked.railFailed = true;
         const rows = destCode ? await BkkLib.elviraBetween(ix,
-          hass, station.id, destCode, 480, '', { apiKey, originName: station.name || '', at: walkEnd - 30 },
+          hass, station.id, destCode, 480, '', { apiKey, originName: station.name || '', at: walkEnd - 30, asked },
         ) : [];
         /* The train that is there first, not the one that leaves first: an
            IC overtakes a stopping train. Of two there together the later
