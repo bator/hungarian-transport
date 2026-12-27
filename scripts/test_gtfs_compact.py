@@ -1153,6 +1153,7 @@ def main() -> int:
     failed |= digest_checks()
     failed |= padded_feed_checks()
     failed |= untimed_stop_checks()
+    failed |= call_checks()
     failed |= frequency_checks()
 
     return 1 if failed else 0
@@ -1296,6 +1297,56 @@ def untimed_stop_checks() -> bool:
     return failed
 
 
+def call_checks() -> bool:
+    """A trip's calls (_trip_calls): the minute is the departure of the last
+    row that takes on, the arrival that of the first one that sets down, and
+    the calls nobody boards or alights at are noted, a station's consecutive
+    rows (its stands) being one call."""
+    failed = False
+    head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n"
+    stands = dict(_SMALL_FEED, **{
+        "stops.txt": "stop_id,stop_name\n1,Alpha\n1_1,Alpha\n1_2,Alpha\n2,Beta\n2_1,Beta\n2_2,Beta\n3,Gamma\n4,Delta\n",
+    })
+
+    def rows(body: str) -> tuple[list[list], list[list]]:
+        part = _parts_of(dict(stands, **{"stop_times.txt": head + body}))[0]
+        return part["t"], part["s"]
+
+    # Sets down at stand 1 at 15:59, takes on at stand 2 at 16:05.
+    (trip,), _ = rows("T1,15:30:00,15:30:00,1,1,,1\nT1,15:59:00,15:59:00,2_1,2,1,0\n"
+                      "T1,16:05:00,16:05:00,2_2,3,0,1\nT1,16:30:00,16:30:00,3,4,1,0\n")
+    failed |= not check("a station's two stands are one call: it leaves from the boarding one, arrives at the other",
+                        trip[2] == [0, 1, 2] and trip[3] == [930, 965, 990] and trip[7:] == [[[1, 6]]], str(trip))
+    # The boarding stand comes first: the wait at the second one is no departure.
+    (trip,), _ = rows("T1,08:00:00,08:00:00,1,1,,\nT1,08:10:00,08:10:00,2_1,2,0,0\n"
+                      "T1,08:15:00,08:15:00,2_2,3,1,0\nT1,08:30:00,08:30:00,3,4,,\n")
+    failed |= not check("a stand that only sets down does not move the departure", trip[3] == [480, 490, 510]
+                        and len(trip) == 7, str(trip))
+    (trip,), _ = rows("T1,18:00:00,18:00:00,1,1,,\nT1,19:00:00,19:15:00,2,2,,\nT1,19:40:00,19:50:00,3,3,,\n")
+    failed |= not check("a wait at a stop keeps both times; the last call's minute is its arrival",
+                        trip[3] == [1080, 1155, 1180] and trip[7:] == [[[1, 15]]], str(trip))
+    (trip,), _ = rows("T1,08:00:00,08:00:00,1,1,0,1\nT1,08:10:00,08:12:00,2,2,1,0\nT1,08:20:00,08:20:00,3,3,0,1\n"
+                      "T1,08:30:00,08:30:00,4,4,1,0\n")
+    failed |= not check("a set-down-only and a pick-up-only call are noted, the trip's ends are not",
+                        trip[3] == [480, 490, 500, 510] and trip[7:] == [[[], [1], [2]]], str(trip))
+    (trip,), _ = rows("T1,08:00:00,08:00:00,1,1,,\nT1,08:10:00,08:10:00,2,2,3,2\nT1,08:20:00,08:20:00,3,3,,\n")
+    failed |= not check("a call by arrangement (2, 3) takes on and sets down", len(trip) == 7, str(trip))
+    # The realtime feeds name a trip by its first departure.
+    (trip,), _ = rows("T1,06:00:00,06:00:00,1_1,1,,\nT1,06:04:00,06:04:00,1_2,2,,\nT1,06:30:00,06:30:00,3,3,,\n")
+    failed |= not check("a first call from two stands keeps the trip's first departure",
+                        trip[3] == [364, 390] and trip[7:] == [[[0, 4]]], str(trip))
+
+    waits = dict(stands, **{
+        "stop_times.txt": head + "T1,00:00:00,00:00:00,1,1,,\nT1,00:05:00,00:09:00,2,2,,\nT1,00:20:00,00:20:00,3,3,,\n",
+        "frequencies.txt": "trip_id,start_time,end_time,headway_secs,exact_times\nT1,08:00:00,09:00:00,1800,0\n",
+    })
+    copies = sorted(_parts_of(waits)[0]["t"], key=lambda t: t[3])
+    failed |= not check("a frequencies.txt copy keeps the waits",
+                        [t[3] for t in copies] == [[480, 489, 500], [510, 519, 530]]
+                        and all(t[7] == [[1, 4]] for t in copies), str(copies))
+    return failed
+
+
 def frequency_checks() -> bool:
     """frequencies.txt (the Sikló, the Libegő, the Dunakeszi ferry): a trip
     runs from each window's start every headway while before its end, its
@@ -1398,6 +1449,22 @@ def digest_checks() -> bool:
             "trip rows keep the feed's trip_id as element 6; a renamed trip_id is a change",
             [r[6] for r in rows] == [f"T{n}" for n in range(6)] and index_digest.digest(n1) != index_digest.digest(n2),
             str(rows[:2]),
+        )
+        # What the times do not say of the calls (element 7) is kept too, for
+        # a trip without a trip_id behind an empty one, and counts.
+        noted = [Path(tmp) / d for d in ("w1", "w2")]
+        for k, d in enumerate(noted):
+            d.mkdir()
+            part = _digest_part("x")
+            part["t"] = [[*t, "T0" if n else "", [[1, 4 + k]]] if n < 2 else t for n, t in enumerate(part["t"])]
+            write_index([part], d / "city-index.json.gz", with_operators=True)
+        w1, w2 = (d / "city-index.json.gz" for d in noted)
+        rows = json.loads(gzip.decompress(w1.read_bytes()))["t"]
+        failed |= not check(
+            "trip rows keep the notes on their calls as element 7; a changed wait is a change",
+            [r[6:] for r in rows] == [["", [[1, 4]]], ["T0", [[1, 4]]], [], [], [], []]
+            and index_digest.digest(w1) != index_digest.digest(w2),
+            str(rows[:3]),
         )
         # A stop's feed id (row element 5, kept by keep_stop_ids) and the
         # old-id aliases ("al") are what saved cards and realtime match on:

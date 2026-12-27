@@ -884,6 +884,21 @@ specifies for both `exact_times` values. Service more frequent than every
 the board shows that the lift runs and how long the ride takes, not every
 chair.
 
+A coach that waits at a stop arrives and leaves at two times, and a Volán
+station's stands are rows of their own in the feed: the coach sets down at
+one at 15:59 and takes on at another at 16:05. The index joins such rows to
+one call. Its minute is the departure of the last row that takes on, and a
+ride to it ends at the arrival of the first row that sets down. A stop where
+a trip only sets down (`pickup_type` 1) is not listed as a departure, one
+where it only takes on (`drop_off_type` 1) is no destination, and a trip's
+last stop is never a departure. Stops by arrangement (2 and 3) count as
+both. A trip row says what its minutes alone do not in an optional eighth
+element: `[[position, minutes, ...], [positions], [positions]]`, the calls
+reached that many minutes before their minute, those nobody boards at and
+those nobody alights at. The index keeps its `schema`: a version from before
+it reads the same index, with the right departure times, and still lists the
+stops where a trip only sets down.
+
 ## Keeping the GTFS indexes current
 
 HACS installs the indexes that were built when the GitHub release was cut,
