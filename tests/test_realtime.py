@@ -1606,3 +1606,66 @@ async def test_a_failed_alerts_feed_makes_the_answer_partial(hass, aioclient_moc
     resp = await _call(hass, SZFV_REQ)
     assert resp["trips"]["a"]["delay"] == 190
     assert resp["partial"] is True
+
+
+MOR_ALERTS = "https://helyi.morikozlekedes.hu/gtfs-rt/alerts.pb"
+MOR_REQ = {
+    "feed": "mor",
+    "trips": [
+        {"key": "a", "trip_id": "1_velegi_0750", "route": "1", "stops": ["M01", "M21"], "from": 0, "to": 1},
+        {"key": "b", "trip_id": "1A_0810", "route": "1A", "stops": ["M21", "M01"], "from": 0, "to": 1},
+    ],
+}
+
+
+def _mor_pb(*alerts: tuple[str, bytes], stamp: int) -> bytes:
+    """Mór's alerts.pb: a header stamped when the file was last written, and
+    per alert its id and its one informed entity."""
+    out = _ld(1, _ld(1, "2.0") + b"\x18" + _varint(stamp))
+    for name, informed in alerts:
+        alert = _ld(5, informed) + _ld(10, _ld(1, _ld(1, name) + _ld(2, "hu")))
+        out += _ld(2, _ld(1, name) + _ld(5, alert))
+    return out
+
+
+@pytest.mark.alerts_feeds
+async def test_mor_has_alerts_alone_written_days_ago(hass, aioclient_mock, freezer) -> None:
+    """No trip updates or positions, a header two days old, and a notice
+    about the whole network naming its agency alone."""
+    freezer.move_to(FROZEN)
+    await _setup(hass)
+    agency, line = ("network", _ld(1, "mhj")), ("line", _ld(1, "mhj") + _ld(2, "1A"))
+    aioclient_mock.get(MOR_ALERTS, content=_mor_pb(agency, line, ("else", _ld(1, "xyz")), stamp=NOW - 2 * 86400))
+    resp = await _call(hass, MOR_REQ)
+    assert {k: [a["id"] for a in v["alerts"]] for k, v in resp["trips"].items()} == {
+        "a": ["network"], "b": ["network", "line"],
+    }
+    assert all(v["alerts_only"] is True for v in resp["trips"].values())
+    assert "partial" not in resp and "error" not in resp
+
+
+@pytest.mark.alerts_feeds
+async def test_mor_without_an_alert_is_no_outage(hass, aioclient_mock, freezer) -> None:
+    freezer.move_to(FROZEN)
+    await _setup(hass)
+    aioclient_mock.get(MOR_ALERTS, content=_mor_pb(stamp=1))
+    resp = await _call(hass, MOR_REQ)
+    assert resp["trips"] == {} and "error" not in resp and "partial" not in resp
+
+
+@pytest.mark.alerts_feeds
+async def test_mors_failed_alerts_feed_is_an_outage(hass, aioclient_mock, freezer) -> None:
+    freezer.move_to(FROZEN)
+    await _setup(hass)
+    aioclient_mock.get(MOR_ALERTS, status=503)
+    assert (await _call(hass, MOR_REQ))["error"] == "rt_unavailable"
+
+
+def test_only_a_source_naming_its_agency_takes_alerts_about_it() -> None:
+    data = _mor_pb(("network", _ld(1, "mhj")), stamp=1)
+    assert realtime.decode_feed(data).alerts == []
+    (alert,) = realtime.decode_feed(data, "", "mhj").alerts
+    assert alert.concerns("any", "", [])
+    # The agency's vehicles of one route type are not all of it.
+    typed = _mor_pb(("typed", _ld(1, "mhj") + b"\x18\x03"), stamp=1)
+    assert realtime.decode_feed(typed, "", "mhj").alerts == []

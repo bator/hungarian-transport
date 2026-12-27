@@ -496,6 +496,12 @@ CITY_FEEDS = [
         "file": "oroshaza.zip",
     },
     {
+        "id": "mor",
+        "name": "Mór — helyi",
+        "url": "https://helyi.morikozlekedes.hu/letoltes/gtfs.zip",
+        "file": "mor.zip",
+    },
+    {
         "id": "urom",
         "name": "Üröm — helyi",
         "url": "https://gy-mate.hu/gtfs/gtfs_hu_urom.zip",

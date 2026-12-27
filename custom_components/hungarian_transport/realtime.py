@@ -620,7 +620,9 @@ def _translated(buf: bytes) -> dict[str, str]:
     return out
 
 
-def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
+def _alert(buf: bytes, alert_id: str, prefix: str, agency: str = "") -> Alert | None:
+    """agency: the one whose alerts about it as a whole are about every trip
+    of the feed (Source.alert_agency); any other's are left out."""
     periods: list[tuple[int, int]] = []
     selectors: dict[tuple[str, str, str], None] = {}
     header: dict[str, str] = {}
@@ -641,9 +643,14 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
             informed += 1
             if informed > MAX_INFORMED:
                 continue
-            trip = route = stop = ""
+            trip = route = stop = whole = ""
+            kind = False
             for enum, ewire, eval_ in _fields(val):
-                if enum == 2 and ewire == 2:
+                if enum == 1 and ewire == 2:
+                    whole = _strip(_text(eval_), prefix)
+                elif enum == 3 and ewire == 0:
+                    kind = True
+                elif enum == 2 and ewire == 2:
                     route = _strip(_text(eval_), prefix)
                 elif enum == 4 and ewire == 2:
                     desc = _trip_descriptor(eval_, prefix)
@@ -651,8 +658,9 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
                     route = route or desc["route_id"]
                 elif enum == 5 and ewire == 2:
                     stop = _strip(_text(eval_), prefix)
-            # One naming only an agency or a route type: no card asks.
-            if trip or route or stop:
+            # One naming only an agency or a route type: no card asks, but
+            # for a one-agency feed's own agency (("", "", "") is any trip).
+            if trip or route or stop or (agency and whole == agency and not kind):
                 selectors[(trip, route, stop)] = None
         elif num == 8 and wire == 2:
             link = next(iter(_translated(val).values()), "")
@@ -700,10 +708,11 @@ def trip_alerts(
     return out
 
 
-def decode_feed(data: bytes, prefix: str = "") -> Feed:
+def decode_feed(data: bytes, prefix: str = "", agency: str = "") -> Feed:
     """A FeedMessage's trip updates and vehicle positions, keyed by
-    trip id with the feed's own prefix (hkir:, 1:) taken off. Raises
-    RtDecodeError on anything that is not a well-formed message."""
+    trip id with the feed's own prefix (hkir:, 1:) taken off. agency: as
+    _alert's. Raises RtDecodeError on anything that is not a well-formed
+    message."""
     if not isinstance(data, (bytes, bytearray)):
         raise RtDecodeError("not bytes")
     feed = Feed()
@@ -741,7 +750,7 @@ def decode_feed(data: bytes, prefix: str = "") -> Feed:
                     if vp is not None:
                         feed.add_vehicle(vp)
                 elif enum == 5 and ewire == 2 and len(feed.alerts) < MAX_ALERTS:
-                    alert = _alert(eval_, entity_id, prefix)
+                    alert = _alert(eval_, entity_id, prefix, agency)
                     if alert is not None:
                         feed.alerts.append(alert)
     if not has_header:
@@ -947,6 +956,14 @@ class Source:
     # positions (jbb serves alerts.pb beside them): read even when the
     # planner answers the trips, its alerts added to the source's.
     alerts: str = ""
+    # That feed is written only when an alert changes, not every minute
+    # (Mór's: days apart), so its header's age is no sign of an outage; its
+    # alerts end by their own periods.
+    alerts_on_change: bool = False
+    # The agency whose alerts naming it alone are about every trip of the
+    # source (Mór's "mhj", its feed's only one). Elsewhere such an alert is
+    # left out: a feed of several networks would show it on all of them.
+    alert_agency: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -975,7 +992,8 @@ def parse_feed_table(doc: dict[str, Any]) -> dict[str, FeedConfig]:
             for src in raw.get("sources") or []:
                 tu, vp = _https(src.get("trip_updates")), _https(src.get("vehicle_positions"))
                 al = _https(src.get("alerts"))
-                if not tu and not vp:
+                # Alerts alone will do: Mór publishes nothing else live.
+                if not tu and not vp and not al:
                     raise ValueError("source without https URLs")
                 sources.append(
                     Source(
@@ -990,6 +1008,8 @@ def parse_feed_table(doc: dict[str, Any]) -> dict[str, FeedConfig]:
                             )
                         ),
                         al,
+                        src.get("alerts_on_change") is True,
+                        str(src.get("alert_agency") or ""),
                     )
                 )
             match = frozenset(str(m) for m in raw.get("match") or ()) & {"trip", "route_start", "route_name", "train"}
@@ -1522,11 +1542,11 @@ class RealtimeHub:
         self._schedule_drop()
         return data
 
-    async def _feed(self, url: str, prefix: str, interval: int) -> Feed | None:
+    async def _feed(self, url: str, prefix: str, interval: int, agency: str = "") -> Feed | None:
         if not url:
             return None
         return await self._cached(
-            url, interval, FAIL_BACKOFF, MAX_FEED_BYTES, lambda body: decode_feed(body, prefix), "Realtime feed"
+            url, interval, FAIL_BACKOFF, MAX_FEED_BYTES, lambda body: decode_feed(body, prefix, agency), "Realtime feed"
         )
 
     async def _alerts(self, src: Source, now: float) -> list[Alert] | None:
@@ -1537,12 +1557,14 @@ class RealtimeHub:
         # A slow or hanging alerts feed does not hold up the trips' answer
         # (the planner's, often ready at once): it is waited for ALERTS_WAIT
         # at most, the fetch left running so the next answer has it.
-        fetch = asyncio.ensure_future(self._feed(src.alerts, src.prefix, ALERTS_INTERVAL))
+        fetch = asyncio.ensure_future(self._feed(src.alerts, src.prefix, ALERTS_INTERVAL, src.alert_agency))
         fetch.add_done_callback(_consume)
         try:
-            feed = _fresh(await asyncio.wait_for(asyncio.shield(fetch), ALERTS_WAIT), now)
+            feed = await asyncio.wait_for(asyncio.shield(fetch), ALERTS_WAIT)
         except TimeoutError:
             return None
+        if not src.alerts_on_change:
+            feed = _fresh(feed, now)
         return None if feed is None else list(feed.alerts)
 
     async def _trains(self, src: Source) -> TrainMap | None:
@@ -1578,7 +1600,12 @@ class RealtimeHub:
         )
         # Every trip and position feed down: still an answer when an alerts
         # feed has some (alerts_only rows, partial), so a card shows them.
-        if all(tu is None and vp is None for _src, tu, vp, _tr in loaded) and not any(extra):
+        # A source with an alerts feed alone answers with it, no alert in it
+        # included.
+        if all(tu is None and vp is None for _src, tu, vp, _tr in loaded) and not any(
+            a or (a is not None and not src.trip_updates and not src.vehicle_positions)
+            for src, a in zip(cfg.sources, extra)
+        ):
             return error_answer({"feed": feed_id, "trips": {}}, RT_UNAVAILABLE)
         merged = _with_alerts(loaded, extra)
         out: dict[str, Any] = {}

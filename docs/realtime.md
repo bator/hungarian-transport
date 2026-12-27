@@ -495,7 +495,7 @@ networks (its feed `hkir`), MÁV and GYSEV (`1`), and the city networks of
 Pécs, Szeged, Szombathely, Debrecen, Miskolc (`mvkzrt`), Veszprém
 (`VBUSZ`), Paks, Kaposvár, Tatabánya, Kecskemét, the Bahart ferries and
 the Zugligeti Libegő (`BKK`). It lacks Dombóvár, Budaörs, Hódmezővásárhely,
-Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway,
+Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, the Kecskemét narrow-gauge railway,
 the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's
 tram pull-outs and pull-ins: those cards read only their GTFS index (the
 action answers `planner_no_feed`, and the card does not ask again for six
@@ -1135,7 +1135,7 @@ carries, under `alerts`, up to four alerts in force now that are about the
 trip, its route or one of the card's stops from the boarding one on (the
 earlier ones a request names are there for the delays). Each informed entity is matched
 whole: one about route R at stop S is shown on R's trips at S only. An alert
-about an agency or a route type alone is left out. A trip the feed has no
+about an agency or a route type alone is left out (but for Mór's, below). A trip the feed has no
 update or position for gets an answer with `alerts_only: true` and its
 alerts alone, so a card keeps the rest of what it knew. Its route
 alerts are matched on the feed's route id: the card's route with and
@@ -1168,8 +1168,14 @@ GTFS-Realtime feeds.
 Most sources also have a Service Alerts feed of their own, apart from the
 trip updates and positions: jbb serves `alerts.pb` beside them for MÁV,
 GYSEV, the Volán intercity coaches and every Volán town network, DKV, MVK,
-V-Busz and Paksbusz, Orosháza's publisher `service_alerts.pb` (the list is
-Transitous' `feeds/hu.json`). A source names it under `alerts` in
+V-Busz and Paksbusz, Orosháza's publisher `service_alerts.pb`, and Mór's
+`helyi.morikozlekedes.hu/gtfs-rt/alerts.pb` (the list is Transitous'
+`feeds/hu.json`). Mór publishes nothing else live, so its source has no
+trip updates or positions: its cards keep the timetable's times and get the
+alerts. That file is written only when an alert changes, days apart, so its
+age is no sign of an outage (`"alerts_on_change": true`; any other feed over
+15 minutes old counts as stale), and its notices about the whole network name
+the agency `mhj` alone, which is shown on every trip (`"alert_agency"`). A source names it under `alerts` in
 `realtime_feeds.json`. It is read at most every 5 minutes
 (`ALERTS_INTERVAL`), also when mavplusz.hu answers the trips, which carry
 no alerts of their own; its alerts join those of the trip updates (the same
