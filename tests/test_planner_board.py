@@ -101,7 +101,8 @@ async def _query(deps: pb.PlannerDepartures, name: str, **kwargs) -> dict:
     case = CASES[name]["case"]
     origin, dest = pb.endpoint(case["origin"]), pb.endpoint(case.get("dest"))
     kwargs.setdefault("limit", case.get("limit", pb.DEFAULT_LIMIT))
-    return await deps.query(case["feed"], origin, dest, case.get("minutes", 60), **kwargs)
+    minutes = kwargs.pop("minutes", case.get("minutes", 60))
+    return await deps.query(case["feed"], origin, dest, minutes, **kwargs)
 
 
 # Feeds and names
@@ -213,6 +214,53 @@ def test_stops_found_by_place_id_and_name() -> None:
         eps = [origin] + ([dest] if dest else [])
         assert pb.parse_resolve(case["resolve"], prefix, eps) == want
         assert [list(ids) for ids in want] == case["ids"]
+
+
+@pytest.mark.parametrize(("feed", "name", "around", "want"), [
+    # Real lookups of 2026-12-27 (metres on foot from each of the card's
+    # poles): the bus poles are named with a qualifier, one of them 98 m off.
+    ("debrecen", "Honvéd utca", [
+        [("ST1036", "Honvéd utca, busz", 33), ("ST1037", "Honvéd utca, busz", 129)],
+        [("ST1037", "Honvéd utca, busz", 98)],
+        [("ST1248", "Honvéd utca", 8), ("ST977", "Eötvös utca", 29)],
+    ], {"ST1248", "ST1036", "ST1037"}),
+    ("mvkzrt", "LÁEV (kisvasút)", [
+        [("SP209", "LÁEV (kisvasút)", 0), ("SP548", "LÁEV VP", 133), ("SP514", "LÁEV", 133)],
+        [("SP514", "LÁEV", 3), ("SP549", "LÁEV VP", 11), ("SP548", "LÁEV VP", 52), ("SP209", "LÁEV (kisvasút)", 136)],
+        [("SP513", "LÁEV", 3), ("SP548", "LÁEV VP", 50)],
+        [("SP548", "LÁEV VP", 1), ("SP514", "LÁEV", 48), ("SP209", "LÁEV (kisvasút)", 132)],
+    ], {"SP209", "SP513", "SP514", "SP548", "SP549"}),
+    ("debrecen", "Kálvin tér", [
+        [("ST973", "Kálvin tér", 40), ("ST827", "Kálvin tér, busz", 73), ("ST974", "Kálvin tér", 68)],
+        [("ST827", "Kálvin tér, busz", 1), ("ST973", "Kálvin tér", 95)],
+    ], {"ST973", "ST974", "ST827"}),
+    # Another stop near a pole the planner has elsewhere is not the card's.
+    ("debrecen", "Szalók utca", [[("ST1308", "Tizedes utca", 24), ("ST1309", "Szalók utca", 109)]], {"ST1309"}),
+    ("debrecen", "Vámospércsi út", [
+        [("ST901", "Vámospércsi út", 3), ("ST897", "Vámospércsi út, forduló", 51)],
+        [("ST901", "Vámospércsi út", 56), ("ST897", "Vámospércsi út, forduló", 58)],
+    ], {"ST901"}),
+    # No stop of the card's name or id at all: the planner lacks it.
+    ("debrecen", "Honvéd utca", [[("ST977", "Eötvös utca", 3)]], set()),
+    # A Volán stop's poles carry its id.
+    ("hkir", "Kecel, posta", [
+        [("hkir_1_1", "Kecel, posta", 0)], [("hkir_2_1", "Kecel, városháza", 5)],
+    ], {"hkir_1_1"}),
+])
+def test_the_poles_of_a_stop_the_planner_names_otherwise(feed, name, around, want) -> None:
+    town = {"debrecen": "Debrecen, ", "mvkzrt": "Miskolc, "}.get(feed, "")
+    doc = {"data": {
+        f"e0r{m}": {"edges": [
+            {"node": {"distance": distance, "stop": {"gtfsId": f"{feed}:{gid}", "name": town + stop, "parentStation": None}}}
+            for gid, stop, distance in stops
+        ]}
+        for m, stops in enumerate(around)
+    }}
+    ep = pb.Endpoint(("x:none",), tuple((47.0, 21.0 + m) for m in range(len(around))), name)
+    own: list[set[str]] = [set()]
+    assert set(pb.parse_resolve(doc, feed, [ep], own)[0]) == {f"{feed}:{gid}" for gid in want}
+    # They are the card's own: their departures are at its origin (query).
+    assert own[0] == {f"{feed}:{gid}" for gid in want}
 
 
 def test_mav_board_rows() -> None:
@@ -334,6 +382,65 @@ def test_a_cancelled_departure_and_a_duplicate_train_are_left_out() -> None:
     assert [r["train"].split(" ")[0] for r in rows] == ["746", "79", "3336", "568"]
 
 
+def test_an_international_trains_coach_groups_are_one_train() -> None:
+    """Budapest-Keleti 20:30 and Kelenföld 14:55 on 2026-12-27: each coach
+    group is a trip with a number of its own. ELVIRA lists 462 and 146."""
+    case = _case("mav")
+    one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
+
+    def trains(*names: str, platform: str | None = None) -> list[str]:
+        times = []
+        for n, name in enumerate(names):
+            st = copy.deepcopy(one)
+            st["trip"].update(gtfsId=f"1:{n}", tripShortName=name)
+            st["stop"]["gtfsId"] = f"1:005510017_{platform or n}"
+            times.append(st)
+        doc = {"data": {"o0": {"stoptimesWithoutPatterns": times}}}
+        return sorted(r["train"].split(" ")[0] for r in pb.parse_board(doc, ("1:005510017",), ()).rows)
+
+    kalman = ("40462 KÁLMÁN IMRE EuroNight", "462 KÁLMÁN IMRE EuroNight", "50462 KÁLMÁN IMRE EuroNight")
+    assert trains(*kalman, platform="7") == ["462"]
+    assert trains("687 SZAMOS EuroCity", "146 TISZA - SZAMOS EuroCity", platform="15") == ["146"]
+    # Other platforms, other names or none: trains of their own.
+    assert trains(*kalman) == ["40462", "462", "50462"]
+    assert trains("146 TISZA - SZAMOS EuroCity", "905 BAKONY gyorsvonat", platform="7") == ["146", "905"]
+    assert trains("3316 személyvonat", "3336 személyvonat", "79 railjet xpress", platform="7") == ["3316", "3336", "79"]
+
+
+def test_two_trains_of_one_name_without_a_platform() -> None:
+    """Zalaszentiván 16:00 on 2026-12-27 and Szolnok 13:08 the day after:
+    without a platform the planner's stop is the whole station, where the
+    GÖCSEJ trains of both directions meet. One headsign, or one arrival at
+    the destination, still tells a train's coach groups."""
+    case = _case("mav")
+    one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
+    leaves = one["scheduledDeparture"]
+
+    def trains(*groups: tuple[str, str, int], dest: bool = False) -> list[str]:
+        times, calls = [], []
+        for n, (name, headsign, ride) in enumerate(groups):
+            st = copy.deepcopy(one)
+            st["trip"].update(gtfsId=f"1:{n}", tripShortName=name, tripHeadsign=headsign)
+            st["headsign"] = headsign
+            st["stop"].update(gtfsId="1:005505371_0", platformCode=None)
+            times.append(st)
+            calls.append({"scheduledArrival": leaves + ride, "serviceDay": st["serviceDay"], "trip": st["trip"]})
+        data = {"o0": {"stoptimesWithoutPatterns": times}}
+        if dest:
+            data["d0"] = {"stoptimesWithoutPatterns": calls}
+        rows = pb.parse_board({"data": data}, ("1:005505371",), ("1:005501289",) if dest else ()).rows
+        return sorted(r["train"].split(" ")[0] for r in rows)
+
+    gocsej = ("964 GÖCSEJ InterCity", "Zalaegerszeg", 600), ("953 GÖCSEJ InterCity", "Budapest-Déli", 9000)
+    assert trains(*gocsej) == ["953", "964"]
+    szamos = ("687 SZAMOS EuroCity", "Wien Westbf", 5400), ("146 TISZA - SZAMOS EuroCity", "Wien Westbf", 5400)
+    assert trains(*szamos) == ["146"]
+    kalman = ("40462 KÁLMÁN IMRE EuroNight", "Zürich HB", 5400), ("462 KÁLMÁN IMRE EuroNight", "Salzburg Hbf", 5400)
+    assert trains(*kalman, dest=True) == ["462"]
+    # Nothing there says these are one train.
+    assert trains(*kalman) == ["40462", "462"]
+
+
 def test_two_trips_of_a_city_line_in_one_minute_are_both_listed() -> None:
     """Miskolc's tripShortName is the line's number, not the trip's: line 34
     both ways from Népkert's two poles in one minute is two departures."""
@@ -346,6 +453,39 @@ def test_two_trips_of_a_city_line_in_one_minute_are_both_listed() -> None:
     doc = {"data": {"o0": {"stoptimesWithoutPatterns": [one]}, "o1": {"stoptimesWithoutPatterns": [other]}}}
     rows = pb.parse_board(doc, case["ids"][0], ()).rows
     assert [(r["trip_id"], r["headsign"]) for r in rows] == [("mvkzrt:A", "Avas kilátó"), ("mvkzrt:B", "Bodótető")]
+
+
+def test_a_run_listed_three_times_is_one_departure() -> None:
+    """Miskolc's line 14 (2026-12-27): three trips a departure, alike but for
+    the id's suffix. The live one is the bus, wherever it is in the answer."""
+    case = _case("miskolc")
+    one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
+
+    def rows(*trips: tuple[str, int | None], reach: bool = False) -> list[tuple[str, int]]:
+        times, calls = [], []
+        for trip_id, delay in trips:
+            st = copy.deepcopy(one)
+            st["trip"]["gtfsId"] = trip_id
+            st.update(realtime=delay is not None, realtimeState="SCHEDULED" if delay is None else "UPDATED",
+                      realtimeDeparture=st["scheduledDeparture"] + (delay or 0))
+            times.append(st)
+            calls.append({"scheduledArrival": st["scheduledDeparture"] + 600, "serviceDay": st["serviceDay"],
+                          "trip": {"gtfsId": trip_id}})
+        doc = {"data": {"o0": {"stoptimesWithoutPatterns": times}, "d0": {"stoptimesWithoutPatterns": calls}}}
+        board = pb.parse_board(doc, ("mvkzrt:SP374",), ("mvkzrt:SP1",) if reach else ())
+        return [(r["trip_id"], r["delay"]) for r in board.rows]
+
+    awd, b2f, b9p = (f"mvkzrt:10949_644_115000_{suffix}" for suffix in ("AWD", "B2F", "B9P"))
+    for reach in (False, True):
+        assert rows((awd, None), (b2f, None), (b9p, None), reach=reach) == [(awd, 0)]
+        assert rows((awd, None), (b2f, None), (b9p, 62), reach=reach) == [(b9p, 62)]
+        assert rows((awd, 62), (b2f, None), (b9p, None), reach=reach) == [(awd, 62)]
+    # Two runs of the line in one minute, from one pole to one terminus, are
+    # two buses, and so are two live trips; ids of another form say nothing.
+    other = "mvkzrt:10949_645_115000_AWD"
+    assert rows((awd, None), (other, None)) == [(awd, 0), (other, 0)]
+    assert rows((awd, 62), (b2f, 0)) == [(b2f, 0), (awd, 62)]
+    assert len(rows(("hkir:hkir_H2611_1101-1", None), ("hkir:hkir_H2611_1103-1", None))) == 2
 
 
 def test_an_answer_of_the_wrong_shape_is_a_value_error() -> None:
@@ -497,6 +637,35 @@ async def test_a_line_whose_every_trip_rides_to_the_next_stop_within_a_minute(ma
     deps.close()
 
 
+async def test_a_loop_line_calling_at_the_next_stop_again_later(make_departures) -> None:
+    """Székesfehérvár's line 16 calls at the next stop in the minute it
+    leaves and 79 minutes later again: the ride is the short one. The other
+    way round, the destination called just before, it is the long one."""
+    deps, fake, clock = make_departures("pecs")
+    _next_stop(fake.case)
+    calls = fake.case["board"]["data"]["d0"]["stoptimesWithoutPatterns"]
+    for call in [c for c in calls if c["trip"]["gtfsId"] != "pecs:seven"]:
+        calls.append({**call, "scheduledArrival": call["scheduledArrival"] + 79 * 60})
+
+    async def rides() -> dict[str, set[int]]:
+        rows = (await _query(deps, "pecs"))["departures"]
+        assert all(r["arrival"] - r["sched"] == 60 * r["travel"] and "later" not in r for r in rows)
+        assert len(rows) == 13
+        return {way: {r["travel"] for r in rows if r["trip_id"].startswith(f"pecs:{way}")} for way in ("there", "back")}
+
+    # Until the planner told the order, the call that is surely after.
+    fake.order_down = True
+    assert await rides() == {"there": {79}, "back": {79}}
+    fake.order_down = False
+    clock.now += pb.REQUEST_FAIL_TTL
+    assert await rides() == {"there": {0}, "back": {79}}
+    asked = len(fake.asked)
+    clock.now += pb.BOARD_TTL + 1
+    assert await rides() == {"there": {0}, "back": {79}}
+    assert len(fake.asked) == asked + 1
+    deps.close()
+
+
 async def test_a_calling_order_without_an_answer_leaves_the_rest_of_the_board(make_departures) -> None:
     deps, fake, clock = make_departures("pecs")
     _next_stop(fake.case)
@@ -589,23 +758,29 @@ async def test_a_destination_the_planner_no_longer_has(make_departures) -> None:
     deps.close()
 
 
-@pytest.mark.parametrize(("alias", "which"), [("o0", "origin"), ("d0", "destination")])
-async def test_an_error_in_place_of_a_stop_is_not_a_missing_stop(make_departures, alias, which) -> None:
+@pytest.mark.parametrize(("name", "alias", "which"), [
+    ("volan", "o0", "origin"),
+    ("volan", "d0", "destination"),
+    # One of a stop's two poles: the other's departures are not the board.
+    ("miskolc", "o0", "origin"),
+    ("miskolc", "o1", "origin"),
+])
+async def test_an_error_in_place_of_a_stop_is_not_a_missing_stop(make_departures, name, alias, which) -> None:
     """The planner failed on the stop's part of the answer: unavailable for
     now (a sensor keeps its departures, a card asks at its next poll), and
     the stop is not looked up again."""
-    deps, fake, clock = make_departures("volan")
-    assert (await _query(deps, "volan"))["departures"]
+    deps, fake, clock = make_departures(name)
+    assert (await _query(deps, name))["departures"]
     board = fake.case["board"]
     fake.case["board"] = {"data": {**board["data"], alias: None}, "errors": [{"message": "timeout", "path": [alias]}]}
     clock.now += pb.BOARD_TTL + 1
-    answer = await _query(deps, "volan")
+    answer = await _query(deps, name)
     assert answer["error"] == PLANNER_UNAVAILABLE and which in answer["detail"]
     assert answer["departures"] == []
     fake.case["board"] = board
     clock.now += pb.BOARD_TTL + 1
     asked = len(fake.asked)
-    assert (await _query(deps, "volan"))["departures"]
+    assert (await _query(deps, name))["departures"]
     assert len(fake.asked) == asked + 1
     deps.close()
 
@@ -643,9 +818,42 @@ async def test_a_lookup_with_a_failed_alias_is_not_kept_for_hours(make_departure
     deps.close()
 
 
+async def test_a_caller_giving_up_leaves_the_others_their_lookup(make_departures) -> None:
+    """The first caller looks the stop up, the second waits for the same
+    lookup: a script restarted (mode: restart) is no answer to the sensor."""
+    deps, fake, _clock = make_departures("miskolc")
+    asked, answered = asyncio.Event(), asyncio.Event()
+    post = deps._post
+
+    async def slow(body, parse, scope, **kwargs):
+        if scope == "stop lookup":
+            asked.set()
+            await answered.wait()
+        return await post(body, parse, scope, **kwargs)
+
+    deps._post = slow
+    first = asyncio.ensure_future(_query(deps, "miskolc"))
+    await asked.wait()
+    second = asyncio.ensure_future(_query(deps, "miskolc", limit=10))
+    await asyncio.sleep(0)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    answered.set()
+    assert (await second)["departures"]
+    assert len(fake.asked) == 2  # one lookup, one board
+    # A lookup that fails tells every caller waiting for it.
+    fake.down = True
+    deps._resolved.clear()
+    answers = await asyncio.gather(_query(deps, "miskolc", limit=11), _query(deps, "miskolc", limit=12))
+    assert [answer["error"] for answer in answers] == [PLANNER_UNAVAILABLE] * 2
+    assert len(fake.asked) == 3 and not deps._resolving
+    deps.close()
+
+
 async def test_over_the_boards_share(make_departures) -> None:
     clock = FakeClock(stopped=True)
-    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.01, board_burst=2)
+    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.001, board_burst=2)
     deps, fake, _clock = make_departures("mav", clock=clock, limiter=limiter)
     assert "error" not in await _query(deps, "mav")
     assert "error" not in await _query(deps, "mav", limit=10)
@@ -654,6 +862,64 @@ async def test_over_the_boards_share(make_departures) -> None:
     assert len(fake.asked) == 2
     # The delays' share is untouched: the total still has tokens.
     assert limiter.available()
+    # A board answered before is told again for BOARD_STALE, and no longer.
+    clock.now += pb.BOARD_TTL + 1
+    first = await _query(deps, "mav")
+    assert first["departures"] and "error" not in first
+    clock.now += pb.BOARD_STALE - pb.BOARD_TTL
+    assert (await _query(deps, "mav"))["error"] == PLANNER_RATE_LIMITED
+    assert len(fake.asked) == 2
+    deps.close()
+
+
+@pytest.mark.parametrize(("boards", "every", "within"), [
+    (12, 60, 1),  # as many as the share carries: each at every round
+    (13, 60, 2),
+    (15, 45, 2),
+    (30, 60, 4),
+])
+async def test_boards_over_the_share_take_turns(make_departures, boards, every, within) -> None:
+    """Sensors (every 60 s) and cards (45 s) that ask in the same order each
+    round: none is refused every time, and no more requests go."""
+    deps, fake, clock = make_departures("mav")
+    start = clock.now
+    told: dict[int, list[int]] = {n: [] for n in range(boards)}
+    rounds = 40
+    for turn in range(rounds):
+        clock.now = start + turn * every
+        for n in range(boards):
+            asked = len(fake.asked)
+            answer = await _query(deps, "mav", minutes=60 + n)
+            if len(fake.asked) > asked:
+                told[n].append(turn)
+            elif boards <= 15 and turn >= 2:
+                # Not its turn: its last board, not a refusal.
+                assert answer["departures"] and "error" not in answer
+    for turns in told.values():
+        assert max(b - a for a, b in zip([0, *turns], [*turns, rounds])) <= within + 1
+        assert max(b - a for a, b in zip(turns, turns[1:])) <= within
+    assert len(fake.asked) <= mavplusz.BOARD_BURST + mavplusz.BOARD_RATE * rounds * every
+    deps.close()
+
+
+async def test_a_refused_board_nobody_asks_again_holds_no_other_back_for_long(make_departures) -> None:
+    clock = FakeClock(stopped=True)
+    limiter = mavplusz.PlannerLimiter(monotonic=clock.monotonic, board_rate=0.01, board_burst=2)
+    deps, fake, _clock = make_departures("mav", clock=clock, limiter=limiter)
+
+    async def asks(minutes: int) -> bool:
+        asked = len(fake.asked)
+        await _query(deps, "mav", minutes=minutes)
+        return len(fake.asked) > asked
+
+    assert [await asks(minutes) for minutes in (60, 61, 62)] == [True, True, False]
+    clock.now += 100
+    assert [await asks(minutes) for minutes in (60, 62)] == [True, False]
+    # The next token is the refused board's, for as long as it may come back.
+    clock.now += 100
+    assert not await asks(60)
+    clock.now += pb.BOARD_STALE - 100
+    assert await asks(60)
     deps.close()
 
 

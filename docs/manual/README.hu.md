@@ -285,7 +285,10 @@ következő öt.
 Percenként kérdezi a mavplusz.hu-t, a kártyákkal közös korláton át, és
 bekapcsolt **mavplusz.hu használata** beállítás kell hozzá. Amíg a
 mavplusz.hu foglalt vagy nem válaszol, legfeljebb 15 percig a már ismert
-indulásokat mutatja, utána a szenzor nem elérhető.
+indulásokat mutatja, utána a szenzor nem elérhető. A korlát percenként tizenkét
+különböző tábla: nagyjából tizenkét szenzor, vagy az alapértelmezett
+frissítéssel kilenc nyitott kártya. Ha ennél több van, felváltva kerülnek sorra,
+így mindegyik ritkábban frissül.
 
 **BKK (Budapest):** válaszd a **BKK (Budapest, FUTÁR)** szolgáltatót, és add
 meg a megállókat úgy, ahogy a FUTÁR (a BKK alkalmazás) nevezi őket:

@@ -268,7 +268,9 @@ service changes for the departure or the stop) and `departures`, the next
 five. It asks mavplusz.hu once a minute, through the same limit as the
 cards, and needs the **Ask mavplusz.hu** option on. While mavplusz.hu is busy
 or down, the departures already known stand in for up to 15 minutes; then the
-sensor is unavailable.
+sensor is unavailable. The limit is twelve different boards a minute, about
+twelve sensors, or nine open cards at the default refresh. With more of them
+they take turns, so each is refreshed less often.
 
 **BKK (Budapest):** pick **BKK (Budapest, FUTÁR)** and name the stops as
 FUTÁR (the BKK app) does, `Móricz Zsigmond körtér M`, `Széll Kálmán tér M`,

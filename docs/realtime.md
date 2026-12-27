@@ -505,7 +505,12 @@ index stops it boards at, at most eight: a city stop's same-named poles)
 is looked up once by where it is (`stopsByRadius`, 150 m around each of
 its coordinates; a Volán stop without coordinates by its own name), and
 the planner's stops of the card's feed kept that carry the index stop's id
-or its name; a pole of a station is asked as its station (every Volán pole
+or its name. A city's planner may name one pole of a stop otherwise (Debrecen's
+"Honvéd utca, busz" beside the tram's "Honvéd utca", Miskolc's "LÁEV" for
+"LÁEV (kisvasút)"): once a stop is found, at a point of the card's with
+none of its stops within 40 m, one within 15 m is kept whatever its name, and
+at a point with none within the 150 m also one of the name and a qualifier. A
+pole of a station is asked as its station (every Volán pole
 of a bus station answers the station's board). MÁV stations are the
 planner's `1:` and their nine-digit code. The lookup is kept 12 hours (one
 that found nothing 30 minutes, one the planner answered in part 10
@@ -528,11 +533,22 @@ are whole minutes) rides to the destination when another trip of its line,
 headsign and pole does so in a minute or two; else the calls of one such
 trip are asked for, and their order is kept 12 hours for the line, headsign
 and pole. Until the planner has answered that (asked again with the next
-board, or ten minutes after a failure), those trips are left out. Cancelled
-departures are left out, a train listed twice (a through coach's own trip)
-once. Over the row cap, the departures of a station's
+board, or ten minutes after a failure), those trips are left out; one of a
+loop line that calls at the destination again later is listed with the ride
+to that call, as it is when the first call turns out to be before the
+departure. Cancelled
+departures are left out, a train listed twice (a through coach's own trip,
+under the train's number or, as an international train's coach groups are,
+under one of its own: 462 KÁLMÁN IMRE, 40462 and 50462) once, by its lowest
+number (groups with numbers of their own are told by a name in common, the
+minute and the platform; where the planner gives no platform, by the minute
+they reach the destination, or without a destination by their headsign, as
+two trains of one name may leave a station both ways in one minute), and so is a city run listed several times under ids alike but for their
+last part (Miskolc's line 14): its live trip, else the first. Over the row cap, the departures of a station's
 poles that are not the card's stop (the card leaves them out) give way
-first. The answer is kept 30 seconds for every card asking the same.
+first. The answer is kept 30 seconds for every card asking the same, and
+stands in for up to three minutes when there are more boards than the rate
+limit carries (see [Polling](#polling)).
 
 **Precedence.** The planner's rows are the board: its list, times and
 delays (its live time is not replaced by the GTFS-Realtime feed; that
@@ -555,10 +571,11 @@ as without the planner when the action is not there (an older or unloaded
 integration), when it answers no departures, or answers `planner_off` (the
 option is off; not asked again for five minutes), `planner_no_feed`,
 `planner_no_stop` (not asked again for ten minutes), `planner_rate_limited`
-or `planner_unavailable` (mavplusz.hu down, backing off, Home Assistant
-starting), when the destination is more than eight stops or the stop not in
-the index, and when the call throws or takes over 20 seconds (three in a row
-pause it for two minutes). A Volán or city card also stays on its timetable
+or `planner_unavailable` (mavplusz.hu down, backing off or without an answer
+for one of the card's stops or poles, Home Assistant starting), when the
+destination is more than eight stops or the stop not in the index, and when
+the call throws or takes over 20 seconds (three in a row pause it for two
+minutes). A Volán or city card also stays on its timetable
 when the planner answered but none of its rows is a ride from the card's
 stop to its destination. The timetable's rows are painted while the planner
 answers.
@@ -888,7 +905,13 @@ Should either side object, removing the operator from `realtime_feeds.json`
   Volán and city timetables list every route at the stop too). No vehicle or position request: those
   stay the realtime hub's. These share the planner's rate limit, with a
   share of their own (12 in a burst and one every five seconds), so the
-  boards never take a token the delays need; a refused board leaves the
+  boards never take a token the delays need. That carries twelve different
+  boards a minute, the next departure sensors' (one a minute each) included:
+  some nine cards at the default refresh of 45 seconds. Over it they take
+  turns, the one longest without an answer first (a refused one keeps its
+  place three minutes, at most half a burst held for such), and a board
+  whose turn it is not is answered as it was last for up to three minutes;
+  one without such an answer is refused and leaves the
   card on its timetable. A board is asked at most every 30 seconds for the
   same stops, window and cap, whatever the number of cards; an 8-second
   timeout per request, 2 MB per answer at most.
@@ -1011,9 +1034,10 @@ cannot be given has no departures, an `error` and a `detail`:
 `planner_off` (the mavplusz.hu option is off), `planner_no_feed` (the
 operator is not in the planner), `planner_no_stop` (the origin or the
 destination is no planner stop), `planner_rate_limited` (over the boards'
-share of the rate limit) or `planner_unavailable` (mavplusz.hu down or
-backing off, an error in place of the stop's board, the same request
-failed for its own sake within 10 minutes, Home Assistant starting).
+share of the rate limit, and no answer of the last three minutes) or
+`planner_unavailable` (mavplusz.hu down or backing off, an error in place of
+a stop's board, the same request failed for its own sake within 10 minutes,
+Home Assistant starting).
 
 ## Privacy
 
