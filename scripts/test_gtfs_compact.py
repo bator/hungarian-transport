@@ -1412,6 +1412,12 @@ def early_start_checks() -> bool:
         got = gc.early_start([feed(workdays, weekend, *services)], old, "20261228")
         failed |= not check(f"{name} are not the begin of the timetable after them",
                             got == ("20270104", [d for d in until_begin if d not in full]), repr(got))
+    # A timetable of its own for the days between the holidays runs already:
+    # the holiday after it is no day before the next one's begin.
+    between = (95, "1111100", "20261228", "20261231", "", "")
+    got = gc.early_start([feed(workdays, weekend, between)], old, "20261228")
+    failed |= not check("the days after a short timetable that already runs are not bridged",
+                        got == ("", []), repr(got))
     # A timetable that begins on the workday before a holiday goes on after it.
     began = feed((95, "1111100", "20261224", "20271231", "", "20261225"), (45, "0000011", "20261224", "20271231", "", "20261226"))
     got = gc.early_start([began], old, "20261224")

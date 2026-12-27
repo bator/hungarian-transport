@@ -1918,21 +1918,26 @@ def service_days(part: dict, sv: int, first: date, days: int) -> set[int]:
     return (runs - column("r")) | column("a")
 
 
-# A service that runs on fewer days is that of a few special days, not of the
-# timetable; one of a single weekday has them in as many weeks.
+# A service of days listed one by one (calendar_dates.txt alone) that runs on
+# fewer is that of a few special days, not of the timetable. One of weekdays
+# from a day to another is the timetable's, however short (28 to 31 December),
+# and so is any of a feed without such ones; that of a single day never is.
 LASTING_DAYS = 5
 AHEAD_DAYS = 14
 
 
-def _day_trips(parts: list[dict], first: date, days: int, least: int = 1) -> list[int]:
-    """How many trips of parts run on each of the days days from first: those
-    of the services that run on at least least of them (or of the days of
-    AHEAD_DAYS after)."""
+def _day_trips(parts: list[dict], first: date, days: int, lasting: bool = False) -> list[int]:
+    """How many trips of parts run on each of the days days from first; with
+    lasting only those of the timetable's services (LASTING_DAYS, looked for
+    AHEAD_DAYS further)."""
     out = [0] * days
     for part in parts:
+        weekly = {sv for sv, (weekdays, *_range) in enumerate(part.get("c") or []) if "1" in weekdays}
         for sv, n in Counter(t[0] for t in part.get("t") or []).items():
-            runs = list(service_days(part, sv, first, days + (AHEAD_DAYS if least > 1 else 0)))
-            for day in runs if len(runs) >= least else ():
+            runs = list(service_days(part, sv, first, days + (AHEAD_DAYS if lasting else 0)))
+            if lasting and len(runs) < (LASTING_DAYS if weekly and sv not in weekly else 2):
+                continue
+            for day in runs:
                 if day < days:
                     out[day] += n
     return out
@@ -1972,7 +1977,7 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
     since = base - timedelta(days=EARLY_PAST)
     had = _day_trips([old], since, EARLY_PAST + span)
     has = _day_trips(new, since, EARLY_PAST + span)
-    lasting = _day_trips(new, since, EARLY_PAST + span, LASTING_DAYS)
+    lasting = _day_trips(new, since, EARLY_PAST + span, lasting=True)
     if sum(lasting) * 2 < sum(has):
         lasting = has
 
