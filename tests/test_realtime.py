@@ -317,6 +317,24 @@ def test_train_numbers_know_the_days_their_trips_run() -> None:
     assert trains.runs("nope", "20261118") is None and trains.runs("7", "2026-11-18") is None
 
 
+def test_train_numbers_know_the_hours_of_their_trips(monkeypatch) -> None:
+    """The first and last call of each trip of a train, the rows in any
+    order, a time missing or malformed left out."""
+    buf = io.BytesIO(_calendar_zip(None, None))
+    with zipfile.ZipFile(buf, "a") as zf:
+        zf.writestr(
+            "stop_times.txt",
+            "trip_id,arrival_time,departure_time,stop_sequence\n"
+            "1:7,25:10:00,,3\n1:7,,22:42:30,1\n1:7,23:59:00,24:01:00,2\n1:8,x,1:2,1\n1:55,08:00:00,08:00:00,1\n",
+        )
+    trains = realtime.train_numbers_from_static(buf.getvalue(), "1:")
+    assert trains.times == {"7": (22 * 3600 + 42 * 60 + 30, 25 * 3600 + 600)}
+    # Over MAX_STOP_TIMES_ROWS: the numbers alone.
+    monkeypatch.setattr(realtime, "MAX_STOP_TIMES_ROWS", 4)
+    trains = realtime.train_numbers_from_static(buf.getvalue(), "1:")
+    assert trains.times == {} and trains["4510"] == ["7", "8"]
+
+
 def test_a_date_outside_the_calendar_is_not_known() -> None:
     """A copy kept from an older download (its last day past) or a calendar
     that starts later says nothing of today: runs is None, so the train is

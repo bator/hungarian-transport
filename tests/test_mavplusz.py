@@ -1317,10 +1317,14 @@ REQ_3311 = {"key": "3311", "train": "3311", "stops": ["005513748", "005510017"],
 _ALIAS = re.compile(r"(t\d+): trip\(id: \$t\d+\) \{ gtfsId route \{ gtfsId \} stoptimesForDate\(serviceDate: \$(d\d+)\)")
 
 
-def _static(numbers: dict[str, list[str]], runs_on: dict[str, list[str]] | None = None) -> bytes:
+def _static(
+    numbers: dict[str, list[str]], runs_on: dict[str, list[str]] | None = None,
+    hours: dict[str, tuple[str, str]] | None = None,
+) -> bytes:
     """A static GTFS zip whose trips.txt gives each train number its trip
     ids; with runs_on (trip id -> its days) a service per trip and a
-    calendar_dates.txt of those days, else no calendar."""
+    calendar_dates.txt of those days, else no calendar; with hours (trip
+    id -> its first and last call) a stop_times.txt."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         rows = "".join(f"{tid},R,S{tid},{num} személyvonat\n" for num, ids in numbers.items() for tid in ids)
@@ -1328,6 +1332,9 @@ def _static(numbers: dict[str, list[str]], runs_on: dict[str, list[str]] | None 
         if runs_on is not None:
             days = "".join(f"S{tid},{d},1\n" for tid, ds in runs_on.items() for d in ds)
             zf.writestr("calendar_dates.txt", "service_id,date,exception_type\n" + days)
+        if hours is not None:
+            calls = "".join(f"{tid},{at},{at},{n}\n" for tid, ats in hours.items() for n, at in enumerate(ats))
+            zf.writestr("stop_times.txt", "trip_id,arrival_time,departure_time,stop_sequence\n" + calls)
     return buf.getvalue()
 
 
@@ -1405,15 +1412,16 @@ GYSEV_OTHER = {"9999": ["39999999"]}
 
 
 def _statics(
-    aioclient_mock, mav: dict | None, gysev: dict | None = GYSEV_OTHER, runs_on: dict[str, list[str]] | None = None
+    aioclient_mock, mav: dict | None, gysev: dict | None = GYSEV_OTHER, runs_on: dict[str, list[str]] | None = None,
+    hours: dict[str, tuple[str, str]] | None = None,
 ) -> None:
     """The two static feeds' train numbers (MÁV's with the runs_on
-    calendar); None is a static feed that fails."""
-    for src, numbers, days in ((MAV_SRC, mav, runs_on), (GYSEV_SRC, gysev, None)):
+    calendar and the hours); None is a static feed that fails."""
+    for src, numbers, days, times in ((MAV_SRC, mav, runs_on, hours), (GYSEV_SRC, gysev, None, None)):
         if numbers is None:
             aioclient_mock.get(src.static, status=503)
         else:
-            aioclient_mock.get(src.static, content=_static(numbers, days))
+            aioclient_mock.get(src.static, content=_static(numbers, days, times))
 
 
 def _feed_gets(aioclient_mock) -> list[str]:
@@ -1694,6 +1702,54 @@ async def test_a_train_without_live_data_gets_the_alerts_of_its_trips(aioclient_
     # Today's "does not run" is not tomorrow's train's.
     assert list(got.values()) == [["off", "no-diner"], ["off", "no-diner"], ["no-diner"], ["yesterdays-trip"], ["no-diner"]]
     assert unknown["trips"] == {}
+
+
+@pytest.mark.alerts_feeds
+@pytest.mark.parametrize("planner_up", [True, False], ids=["planner", "feeds"])
+async def test_a_night_trains_alerts_past_midnight_are_its_own_runs(aioclient_mock, planner_up) -> None:
+    """Two daily trains of no live data at 00:10: 3311 of last night, due
+    at its end at 01:15, and 3313 of 3:50. Tonight's 3311 "does not run",
+    the notice covering the whole new day: not last night's. A notice of
+    the small hours is about the run on its way, and one about its station
+    is any row's there."""
+    night, dawn = "36322788", "36322790"
+    midnight = TRAIN_DAY + 86400
+    planner = TrainPlanner({
+        ("1:" + night, "20260101"): _later(TRAINS["t2"], 19800), ("1:" + dawn, "20260101"): _later(TRAINS["t2"], -51600),
+    })
+    if planner_up:
+        aioclient_mock.post(mavplusz.URL, side_effect=planner)
+    else:
+        aioclient_mock.post(mavplusz.URL, status=503)
+    days = [YESTERDAY, TODAY, TOMORROW]
+    _statics(
+        aioclient_mock, {"3311": [night], "3313": [dawn]}, runs_on={night: days, dawn: days},
+        hours={night: ("23:30:00", "25:21:00"), dawn: ("03:40:00", "05:31:00")},
+    )
+    alerts = _alerts_pb(
+        ("off", _ld(4, _ld(1, "1:" + night)), midnight, midnight + 86340),
+        ("late", _ld(4, _ld(1, "1:" + night)), midnight + 300, midnight + 7200),
+        ("dawn-off", _ld(4, _ld(1, "1:" + dawn)), midnight, midnight + 86340),
+        ("station", _ld(5, "1:005510017_0"), midnight + 300, midnight + 7200),
+    )
+    for src in (MAV_SRC, GYSEV_SRC):
+        aioclient_mock.get(src.alerts, content=alerts)
+        for url in (src.trip_updates, src.vehicle_positions):
+            aioclient_mock.get(url, content=_ld(1, _ld(1, "2.0")))
+    hub, session, _clock = await _train_hub(aioclient_mock, wall=midnight + 600)
+
+    async def shown(train: str, **said) -> list[str]:
+        resp = await hub.query("mav", [{"key": "k", "train": train, "stops": ["005510017"], "from": 0, **said}])
+        return [a["id"] for a in resp["trips"]["k"]["alerts"]]
+
+    due = midnight + 4500
+    last_night = [await shown("3311", sched=due), await shown("3311", date=TODAY)]
+    tonight = [await shown("3311", sched=due + 86400 - 5400), await shown("3311", date=TOMORROW)]
+    morning = [await shown("3313", sched=midnight + 5 * 3600), await shown("3313", date=TOMORROW)]
+    await session.close()
+    assert last_night == [["late", "station"]] * 2
+    assert all("off" in ids for ids in tonight)
+    assert morning == [["dawn-off", "station"]] * 2
 
 
 @pytest.mark.parametrize("change", [lambda t: t, _all_canceled], ids=["late", "canceled"])

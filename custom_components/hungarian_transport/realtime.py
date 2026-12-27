@@ -184,6 +184,8 @@ MAX_ROUTE_KEYS = 20000
 # TrainMap.runs: MÁV's has 9,987 calendar_dates rows for 338 services
 # (2026-11-18). A feed with more is matched without its calendar.
 MAX_CALENDAR_ROWS = 100000
+# Rows of its stop_times.txt (MÁV's has 61,000).
+MAX_STOP_TIMES_ROWS = 400000
 # The planner's answer for a trip kept past its expiry, used only for a
 # trip the request cap left out this time (_mavplusz): every card's trips
 # get their turn, one poll in a few, and are answered from the planner in
@@ -374,8 +376,13 @@ class Alert:
         return any((not a or a <= now) and (not b or now <= b) for a, b in self.periods)
 
     def within(self, start: float, end: float) -> bool:
-        """In force at some time from start up to end (not at end itself)."""
-        return not self.periods or any((not a or a < end) and (not b or start <= b) for a, b in self.periods)
+        """In force at some time of the run from start (its service day's
+        midnight) up to end, past the next midnight for a night train. A
+        period that starts at a later midnight is a whole day's notice
+        ("A vonat nem közlekedik."): that day's run is meant."""
+        return not self.periods or any(
+            (not a or a <= start or (a < end and not _is_midnight(a))) and (not b or start <= b) for a, b in self.periods
+        )
 
     def concerns(self, trip_id: str, route_id: str | Iterable[str], stops: Iterable[str]) -> bool:
         """route_id: the trip's route, or every id it may have (the card's
@@ -657,8 +664,9 @@ def trip_alerts(
 ) -> list[dict[str, Any]]:
     """The alerts in force of the loaded feeds about this trip (any of
     its ids), its route (any of its ids) or the card's stops, as the
-    realtime service answers them. day: the run's service day (its start
-    and end), on which an alert must be in force too."""
+    realtime service answers them. day: the start of the run's service
+    day and the end of the run, between which an alert naming the trip must
+    be in force too (Alert.within)."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     route_id = route_id if isinstance(route_id, str) else tuple(dict.fromkeys(route_id))
@@ -670,12 +678,10 @@ def trip_alerts(
                 if not isinstance(alert, Alert):
                     continue
                 key = alert.alert_id or repr(sorted(alert.header.items()))
-                if (
-                    key in seen
-                    or not alert.active(now)
-                    or (day is not None and not alert.within(*day))
-                    or not any(alert.concerns(tid, route_id, stops) for tid in tids)
-                ):
+                if key in seen or not alert.active(now):
+                    continue
+                named = tids if day is None or alert.within(*day) else [""]
+                if not any(alert.concerns(tid, route_id, stops) for tid in named):
                     continue
                 seen.add(key)
                 out.append(alert.as_json(now))
@@ -734,9 +740,9 @@ def decode_feed(data: bytes, prefix: str = "") -> Feed:
 
 
 class TrainMap(dict):
-    """Train number -> trip ids (prefix taken off), and the days each of
-    those trips runs on by the static feed's calendar (runs). A dict, so
-    the matching reads it as a plain map."""
+    """Train number -> trip ids (prefix taken off), the days each of those
+    trips runs on by the static feed's calendar (runs), and its hours
+    (times). A dict, so the matching reads it as a plain map."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -753,6 +759,9 @@ class TrainMap(dict):
         # service's): a date outside is one it says nothing of.
         self.first: int | None = None
         self.last: int | None = None
+        # Trip id -> its first and last call, seconds from noon less 12
+        # hours of its service day (GTFS time, over 86400 past midnight).
+        self.times: dict[str, tuple[int, int]] = {}
 
     def runs(self, trip_id: str, date: str) -> bool | None:
         """Whether the trip runs on date (YYYYMMDD) by the calendar; None
@@ -833,11 +842,46 @@ def _read_calendar(zf: zipfile.ZipFile, trains: TrainMap) -> None:
     trains.calendar = True
 
 
+def _gtfs_seconds(value: str) -> int | None:
+    """HH:MM:SS (the hours may be 24 or more) in seconds."""
+    parts = value.split(":")
+    if len(parts) != 3 or not all(p.isdecimal() for p in parts):
+        return None
+    return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+
+
+def _read_times(zf: zipfile.ZipFile, trains: TrainMap, prefix: str) -> None:
+    """The first and last call of the trains' trips from stop_times.txt
+    (its rows in any order). None in the zip, over MAX_STATIC_MEMBER or
+    over MAX_STOP_TIMES_ROWS: no times."""
+    try:
+        real = gtfs_feed.member(zf, "stop_times.txt")
+    except FileNotFoundError:
+        return
+    if zf.getinfo(real).file_size > MAX_STATIC_MEMBER:
+        return
+    wanted = {tid for tids in trains.values() for tid in tids}
+    times: dict[str, tuple[int, int]] = {}
+    for n, row in enumerate(gtfs_feed.csv_rows(zf, real)):
+        if n >= MAX_STOP_TIMES_ROWS:
+            return
+        trip_id = _strip(row.get("trip_id") or "", prefix)
+        if trip_id not in wanted:
+            continue
+        arr = _gtfs_seconds(row.get("arrival_time") or "")
+        dep = _gtfs_seconds(row.get("departure_time") or "")
+        for t in (arr, dep):
+            if t is not None:
+                first, last = times.get(trip_id, (t, t))
+                times[trip_id] = (min(first, t), max(last, t))
+    trains.times = times
+
+
 def train_numbers_from_static(data: bytes, prefix: str = "") -> TrainMap:
     """Train number -> trip ids (prefix taken off) from a GTFS zip's
     trips.txt trip_short_name (SZ 4510, InterCity 181), read as every
     builder reads a feed (gtfs_feed), with the days they run on
-    (TrainMap.runs). A zip without trips.txt raises FileNotFoundError."""
+    (TrainMap.runs) and their hours (TrainMap.times). A zip without trips.txt raises FileNotFoundError."""
     out = TrainMap()
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
@@ -854,6 +898,7 @@ def train_numbers_from_static(data: bytes, prefix: str = "") -> TrainMap:
                 if row.get("service_id"):
                     out.service[trip_id] = row["service_id"]
             _read_calendar(zf, out)
+            _read_times(zf, out, prefix)
     # A member that is corrupt, encrypted or packed with a method zipfile
     # lacks, or a CSV line it can't read: an outage like a bad download.
     except (zlib.error, EOFError, RuntimeError, NotImplementedError, csv.Error) as err:
@@ -2506,6 +2551,12 @@ def _by_name(cfg: FeedConfig, req: dict[str, Any]) -> bool:
     )
 
 
+def _is_midnight(epoch: int) -> bool:
+    """The first second of a day in Budapest."""
+    at = datetime.fromtimestamp(epoch, mavplusz.BUDAPEST)
+    return not (at.hour or at.minute or at.second)
+
+
 def _train_number(train: str) -> str:
     """A card's train number as the static map keys it: leading zeros off."""
     return train.lstrip("0") or train
@@ -2982,25 +3033,39 @@ def _request_routes(cfg: FeedConfig, loaded, req: dict[str, Any]) -> list[str]:
 def _train_run(
     loaded, req: dict[str, Any], now: float
 ) -> tuple[list[str], tuple[float, float] | None]:
-    """(trip ids, start and end of the service day) of the run a train
+    """(trip ids, start of the service day and end) of the run a train
     request without live data means, for its alerts (MÁV's name trips
     only): the trips of its number the static calendar does not say are off
     that day. A number has several that run on one day (714 on 2026-12-27:
     an InterCity and a gyorsvonat trip of the same calls), all one train.
-    The days as in _find_trip, the later one any of them runs on. The day
-    keeps today's "does not run" off tomorrow's run of the same trip id."""
+    The days as in _find_trip, the later one any of them runs on, at the
+    row's sched when it has one: the static feed's hours tell last night's
+    run from tonight's without the planner. The end is the day's, or the
+    run's (its longest delay allowed for) when that is later. It keeps
+    today's "does not run" off tomorrow's run of the same trip id."""
     number = _train_number(req["train"])
     others = req.get(OTHER_RUNS) or ()
+    sched = None if req.get("date") else req.get("sched")
     for day in (req["date"],) if req.get("date") else _run_days(req, now):
         if not mavplusz.valid_date(day):
             continue
-        tids = dict.fromkeys(
-            tid for *_feeds, trains in loaded if trains for tid in trains.get(number, ())
-            if (tid, day) not in others and trains.runs(tid, day) is not False
-        )
+        start = datetime.strptime(day, "%Y%m%d").replace(tzinfo=mavplusz.BUDAPEST)
+        base = start.replace(hour=12).timestamp() - 12 * 3600
+        end = (start + timedelta(days=1)).timestamp()
+        tids: dict[str, None] = {}
+        for *_feeds, trains in loaded:
+            for tid in (trains or {}).get(number, ()):
+                if (tid, day) in others or trains.runs(tid, day) is False:
+                    continue
+                if tid in trains.times:
+                    first, last = (base + t for t in trains.times[tid])
+                    # A sched may be the predicted time (a row without one).
+                    if sched and not first + MIN_DELAY <= sched <= last + MAX_DELAY:
+                        continue
+                    end = max(end, last + MAX_DELAY)
+                tids[tid] = None
         if tids:
-            start = datetime.strptime(day, "%Y%m%d").replace(tzinfo=mavplusz.BUDAPEST)
-            return list(tids), (start.timestamp(), (start + timedelta(days=1)).timestamp())
+            return list(tids), (start.timestamp(), end)
     return [], None
 
 

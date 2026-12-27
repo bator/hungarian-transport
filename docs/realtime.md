@@ -1092,9 +1092,14 @@ only a live coach's route is known: the others get no route alerts.
 A train row names no trip, and MÁV's alerts name nothing else ("A vonat nem
 közlekedik."): they are matched on the trips of its number in the static
 GTFS that run on the row's service day by its calendar (often two: an
-InterCity and a gyorsvonat trip of the same train). The alert must be in
-force on that day too, so today's cancellation is not shown on tomorrow's
-run of the same trip id.
+InterCity and a gyorsvonat trip of the same train). For a row with a
+`sched` the first and last call of those trips (`stop_times.txt`, read with
+the numbers) tell last night's run from tonight's, with the planner down
+too. The alert must be in force on that day as well, so today's cancellation
+is not shown on tomorrow's run of the same trip id. A run past midnight also
+takes one that starts before it is over, but not one starting at midnight
+sharp: a whole day's notice about the next night's run. An alert that names
+a stop and no trip is shown whichever day's run the row is.
 While a feed of the answer failed or is stale the answer has
 `partial: true`: the cards then add its alerts to the realtime ones they
 have rather than replace them, since the failed feed's are missing, not
