@@ -4716,6 +4716,9 @@ const waitForPoll = async (hop, ms) => {
     if (attach) document.body.appendChild(c);
     c.hass = hass;
     await settle();
+    /* On a loaded machine the map's own setTimeout(0) can come after the
+       first wait: it measures the map again, which rounds its centre. */
+    await settle();
     return c;
   };
 
