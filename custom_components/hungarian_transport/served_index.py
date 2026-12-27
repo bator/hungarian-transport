@@ -22,11 +22,9 @@ Assistant, as it imports mav_index.
 """
 from __future__ import annotations
 
-import csv
 import gzip
 import json
 import re
-import zipfile
 import zlib
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -152,7 +150,8 @@ def source_info(src: Path) -> FeedInfo:
     """The feed_info.txt of the GTFS zip at src; an empty one when it does
     not read, also for an encrypted member (RuntimeError), a compression
     method zipfile lacks (NotImplementedError, one too) and a damaged
-    stream (zlib.error, EOFError)."""
+    stream (EOFError, or the decompressor's own error: zlib.error,
+    lzma.LZMAError)."""
     try:
         with gtfs_feed.Feed(src) as feed:
             for row in feed.rows("feed_info.txt"):
@@ -161,7 +160,7 @@ def source_info(src: Path) -> FeedInfo:
                     (row.get("feed_start_date") or "").strip(),
                     (row.get("feed_end_date") or "").strip(),
                 )
-    except (OSError, EOFError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error, csv.Error):
+    except Exception:  # noqa: BLE001 - the decompressors' errors share no other base
         pass
     return FeedInfo()
 

@@ -3,6 +3,7 @@ decision whether another replaces it. Files on tmp_path, no Home Assistant."""
 
 import gzip
 import json
+import lzma
 import os
 import random
 import zipfile
@@ -232,7 +233,8 @@ def test_source_info(tmp_path: Path) -> None:
 
 def _damaged_feed(src: Path, damage: str) -> None:
     """A feed whose members list, but whose feed_info.txt does not read."""
-    with zipfile.ZipFile(src, "w", zipfile.ZIP_DEFLATED) as z:
+    method = zipfile.ZIP_LZMA if damage == "lzma" else zipfile.ZIP_DEFLATED
+    with zipfile.ZipFile(src, "w", method) as z:
         z.writestr("feed_info.txt", "feed_version\n20261101.M2ChangeID\n")
     raw = bytearray(src.read_bytes())
     central = raw.index(b"PK\x01\x02")
@@ -241,19 +243,22 @@ def _damaged_feed(src: Path, damage: str) -> None:
         raw[central + 8] |= 1
     elif damage == "deflate64":
         raw[8] = raw[central + 10] = 9
+    elif damage == "lzma":
+        # The properties after the 4-byte header: no LZMA has 0xff there.
+        raw[30 + len("feed_info.txt") + 4] = 0xFF
     else:
         # The first block of the stream gets a type deflate does not have.
         raw[30 + len("feed_info.txt")] |= 0b110
     src.write_bytes(raw)
 
 
-@pytest.mark.parametrize("damage", ["encrypted", "deflate64", "stream"])
+@pytest.mark.parametrize("damage", ["encrypted", "deflate64", "stream", "lzma"])
 def test_source_info_of_a_zip_that_does_not_unpack(tmp_path: Path, damage) -> None:
     """Undated, not an exception: the build of the feed then fails and says
     so, and the daily index is not held back."""
     src = tmp_path / "mav-gtfs.zip"
     _damaged_feed(src, damage)
-    with zipfile.ZipFile(src) as z, pytest.raises((RuntimeError, zlib.error)):
+    with zipfile.ZipFile(src) as z, pytest.raises((RuntimeError, zlib.error, lzma.LZMAError)):
         z.read("feed_info.txt")
     assert served_index.source_info(src) == served_index.FeedInfo()
     out = tmp_path / "mav-index.json.gz"
