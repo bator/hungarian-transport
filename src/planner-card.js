@@ -896,7 +896,7 @@ export class BKKPlannerCard extends BKKHopCard {
       ]);
       overlay.innerHTML = `
         <style>${this._mapChromeCss()}</style>
-        <div class="ht-map-panel" role="dialog" aria-modal="true">
+        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(title)}">
           <div class="ht-map-head">
             <div class="meta">${BkkLib.esc(title)}</div>
             <button type="button" class="ht-map-close" aria-label="${BkkLib.esc(t(lang, 'mapClose'))}">\u00d7</button>
@@ -908,10 +908,7 @@ export class BKKPlannerCard extends BKKHopCard {
       (document.documentElement || document.body).appendChild(overlay);
       this._mapOverlay = overlay;
       this._openMapKey = 'journey';
-      this._onMapKey = (ev) => {
-        if (ev.key === 'Escape') this._closeVehicleMap();
-      };
-      document.addEventListener('keydown', this._onMapKey);
+      this._bindWindowKeys(overlay);
       const closeBtn = overlay.querySelector('.ht-map-close');
       closeBtn.addEventListener('click', () => this._closeVehicleMap());
       try { closeBtn.focus(); } catch (_e) { /* ignore */ }

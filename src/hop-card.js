@@ -1356,6 +1356,23 @@ ${this._stopPinCss()}
     return bits.join(' \u00b7 ') || t(lang, 'mapFootFallback');
   }
 
+  /* The keys of an open window (a map or a notice), which covers the page:
+     Escape closes it, and Tab goes round inside it instead of on to the
+     controls behind. */
+  _bindWindowKeys(overlay) {
+    this._onMapKey = (ev) => {
+      if (ev.key === 'Escape') { this._closeVehicleMap(); return; }
+      if (ev.key !== 'Tab') return;
+      const stops = [...overlay.querySelectorAll('button, a[href], [tabindex]')].filter((el) => el.tabIndex >= 0);
+      const at = stops.findIndex((el) => el.matches(':focus'));
+      const leaves = at < 0 || at === (ev.shiftKey ? 0 : stops.length - 1);
+      if (!leaves || !stops.length) return;
+      ev.preventDefault();
+      stops[ev.shiftKey ? stops.length - 1 : 0].focus();
+    };
+    document.addEventListener('keydown', this._onMapKey);
+  }
+
   _showMapNotice(message) {
     const back = this._mapReturnFocus || this._focusTarget();
     this._closeVehicleMap();
@@ -1368,7 +1385,7 @@ ${this._stopPinCss()}
         .ht-map-notice{background:${this._windowBg()};padding:16px 18px;border-radius:10px;max-width:360px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.3);color:var(--primary-text-color,#222)}
         .ht-map-notice button{margin-top:12px;border:0;background:var(--primary-color,#03a9f4);color:#fff;padding:8px 12px;border-radius:6px;cursor:pointer}
       </style>
-      <div class="ht-map-notice" role="dialog" aria-modal="true">${BkkLib.esc(message)}<br><button type="button">${BkkLib.esc(t(this._lang(), 'mapOk'))}</button></div>
+      <div class="ht-map-notice" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(message)}">${BkkLib.esc(message)}<br><button type="button">${BkkLib.esc(t(this._lang(), 'mapOk'))}</button></div>
     `;
     document.body.appendChild(overlay);
     this._mapOverlay = overlay;
@@ -1376,10 +1393,7 @@ ${this._stopPinCss()}
     const ok = overlay.querySelector('button');
     ok.addEventListener('click', close);
     overlay.addEventListener('click', (ev) => { if (ev.target === overlay) close(); });
-    this._onMapKey = (ev) => {
-      if (ev.key === 'Escape') close();
-    };
-    document.addEventListener('keydown', this._onMapKey);
+    this._bindWindowKeys(overlay);
     try { ok.focus(); } catch (_e) { /* ignore */ }
   }
 
@@ -1435,12 +1449,13 @@ ${this._stopPinCss()}
       overlay.className = 'ht-map-overlay';
       const sub = this._mapTypeLabel(row.vehicle || row.type, lang)
         + (row.model ? ' \u00b7 ' + row.model : '');
+      const title = `${row.label || ''} \u2192 ${row.headsign || ''}`;
       overlay.innerHTML = `
         <style>${this._mapChromeCss()}</style>
-        <div class="ht-map-panel" role="dialog" aria-modal="true">
+        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(title)}">
           <div class="ht-map-head">
             <div class="meta">
-              <div>${BkkLib.esc(this._mapGlyph(row.vehicle || row.type))} ${BkkLib.esc(row.label || '')} \u2192 ${BkkLib.esc(row.headsign || '')}</div>
+              <div>${BkkLib.esc(this._mapGlyph(row.vehicle || row.type))} ${BkkLib.esc(title)}</div>
               <div class="sub">${BkkLib.esc(sub)}</div>
             </div>
             <button type="button" class="ht-map-close" aria-label="${BkkLib.esc(t(lang, 'mapClose'))}">\u00d7</button>
@@ -1462,10 +1477,7 @@ ${this._stopPinCss()}
         hasBoard: false, hasAlight: false, hasPosition: hasGps,
       };
       this._mapState = st;
-      this._onMapKey = (ev) => {
-        if (ev.key === 'Escape') this._closeVehicleMap();
-      };
-      document.addEventListener('keydown', this._onMapKey);
+      this._bindWindowKeys(overlay);
       const closeBtn = overlay.querySelector('.ht-map-close');
       closeBtn.addEventListener('click', () => this._closeVehicleMap());
       overlay.addEventListener('click', (ev) => {

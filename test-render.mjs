@@ -6234,6 +6234,9 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
     made.length === 3 && big.opts.preferCanvas === false && big.opts.scrollWheelZoom === true
     && fits.length > 0 && /OpenStreetMap France/.test(tiles[tiles.length - 1].o.attribution),
     JSON.stringify(big.opts));
+  const bigPanel = pc._mapOverlay.querySelector('.ht-map-panel');
+  check('the full journey map is named by its title',
+    bigPanel.getAttribute('aria-label') === bigPanel.querySelector('.meta').textContent, String(bigPanel.getAttribute('aria-label')));
   pc._closeVehicleMap();
   const css = Array.from(pc.shadowRoot.querySelectorAll('style')).map((el) => el.textContent).join('\n');
   const el = document.createElement('style');
@@ -6600,6 +6603,22 @@ const settle = async (el) => {
   check('the map moves focus to its close button and back to the row\'s map button',
     hadFocus && focusedClose && backOnRow, JSON.stringify({ hadFocus, focusedClose, backOnRow }));
   await c._openVehicleMap(c._shownRows[0]);
+  /* The window covers the page: it has a name, and Tab goes round inside it
+     (the fake map's container and zoom link stand in for Leaflet's). */
+  const canvas = document.querySelector('.ht-map-overlay .ht-map-canvas');
+  canvas.tabIndex = 0;
+  canvas.innerHTML = '<a href="#">+</a>';
+  const tab = (shiftKey) => {
+    const ev = new dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true });
+    document.dispatchEvent(ev);
+    return (ev.defaultPrevented ? '' : 'native:') + document.activeElement.tagName;
+  };
+  const windowName = document.querySelector('.ht-map-panel').getAttribute('aria-label');
+  const mapTabs = [tab(true), tab(true), tab(false)];
+  document.querySelector('.ht-map-overlay .ht-map-close').blur();
+  mapTabs.push(tab(false));
+  check('the map window has a name and keeps Tab inside',
+    windowName === '7 → Zugló' && mapTabs.join() === 'A,native:A,BUTTON,BUTTON', JSON.stringify({ windowName, mapTabs }));
   c._closeVehicleMap();
   await wait(120);
   check('a map closed right after it opened is not fitted any more', removed && fitAfterRemove === 0,
@@ -6607,6 +6626,10 @@ const settle = async (el) => {
   c._showMapNotice('Nincs adat');
   const ok = document.querySelector('.ht-map-notice button');
   const okFocused = document.activeElement === ok;
+  const noticeTabs = [tab(false), tab(true)];
+  check('the map notice has a name and keeps Tab inside',
+    document.querySelector('.ht-map-notice').getAttribute('aria-label') === 'Nincs adat' && noticeTabs.join() === 'BUTTON,BUTTON',
+    JSON.stringify(noticeTabs));
   document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
   check('the map notice takes focus and closes on Escape',
     okFocused && !document.querySelector('.ht-map-overlay'), JSON.stringify({ okFocused }));
