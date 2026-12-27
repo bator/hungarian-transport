@@ -4811,6 +4811,20 @@ const waitForPoll = async (hop, ms) => {
   check('a Bubi map made lower by the list still opens on every station', low._map.getSize().y === 150 && inView(low) === 41,
     JSON.stringify([low._map.getSize().y, inView(low)]));
   low.remove();
+  size.h = 120;
+  const lowest = await bubiCard({ grid_options: { rows: 4 } });
+  const groupsOf = () => [...lowest.shadowRoot.querySelectorAll('.leaflet-marker-icon')].filter((el) => el.querySelector('.bubi-group'));
+  const middle = lowest._map.getCenter();
+  const opened = [];
+  lowest._map.setView(middle, 11, { animate: false });
+  for (const title of groupsOf().map((el) => el.title)) {
+    lowest._map.setView(middle, 11, { animate: false });
+    groupsOf().find((el) => el.title === title).click();
+    await settle();
+    opened.push(lowest._map.getZoom());
+  }
+  check('every group of a low Bubi map zooms in', opened.length > 0 && opened.every((z) => z > 11), opened.join());
+  lowest.remove();
   size.h = 420;
 
   /* From the keyboard. */

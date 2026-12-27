@@ -745,7 +745,11 @@ export class BubiMapCard extends HTMLElement {
       const key = `g:${g.items.map((st) => st.id).join()}`;
       keys.add(key);
       this._putMarker(key, [g.lat, g.lon], { icon, title: this._t('cluster')(g.items.length, bikes) }, () => {
-        map.fitBounds(L.latLngBounds(g.items.map((st) => [Number(st.lat), Number(st.lon)])), { padding: [30, 30], maxZoom: CLUSTER_UNTIL_ZOOM + 1 });
+        /* One level closer at least: on a low map (120 px) the fit with its
+           padding can be the zoom the map has already. */
+        const bounds = L.latLngBounds(g.items.map((st) => [Number(st.lat), Number(st.lon)]));
+        const fit = Math.max(map.getZoom() + 1, map.getBoundsZoom(bounds, false, [60, 60]));
+        map.setView(bounds.getCenter(), Math.min(fit, CLUSTER_UNTIL_ZOOM + 1));
       });
     }
     for (const st of single) {
