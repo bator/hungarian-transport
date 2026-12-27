@@ -147,6 +147,11 @@ MAX_ROUTES = 32
 START_BACK = 120
 MIN_MINUTES = 15
 MAX_MINUTES = 480
+# The city feeds' times are whole minutes: a ride to the very next stop may
+# arrive in the minute it leaves. Such a trip is taken for one riding there
+# (not one that called there just before) when another trip of its line and
+# headsign from its pole arrives within this long after leaving (_onward).
+NEXT_STOP_SEC = 120
 # An answer of the planner: a board stop time is some 450 bytes, a
 # destination's call some 150 (Székesfehérvár to Veszprém, both bus
 # stations, 90 minutes and 36 rows, 2026-12-06: some 80 kB).
@@ -646,6 +651,7 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
                     continue
                 trains.add((number, row["sched"]))
             rows.append(row)
+    rows = _onward(rows)
     rows.sort(key=lambda r: (r["dep"], r["sched"], r["trip_id"]))
     # Every row the answer holds (BOARD_MAX_BYTES bounds it): a route filter
     # and the card's cap come after (query), and a filtered line may leave
@@ -653,9 +659,25 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     return Board(tuple(rows), known, not dest or any(data.get(f"d{i}") is not None for i in range(len(dest))))
 
 
+def _onward(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """rows without those arriving at the destination in the very minute
+    they leave the origin, unless another trip of the same line, headsign
+    and pole shows the destination is the next stop on (NEXT_STOP_SEC): the
+    planner's times alone do not say which of the two calls is first."""
+
+    def way(row: dict[str, Any]) -> tuple[str, str, str]:
+        return row["route"], row["headsign"], row["stop"]
+
+    if all(row["arrival"] != row["sched"] for row in rows):
+        return rows
+    onward = {way(row) for row in rows if row["arrival"] and 0 < row["arrival"] - row["sched"] <= NEXT_STOP_SEC}
+    return [row for row in rows if row["arrival"] != row["sched"] or way(row) in onward]
+
+
 def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | None:
     """One departure of a board, None for one to leave out (with arrivals,
-    the destination's calls, one whose trip arrives there after it never)."""
+    the destination's calls, one whose trip never arrives there after it or,
+    for _onward to tell, in its very minute)."""
     if not isinstance(st, dict) or st.get("realtimeState") == "CANCELED":
         return None
     trip = st.get("trip")
@@ -669,7 +691,8 @@ def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | Non
     sched = day + sched_s
     arrival = travel = None
     if arrivals is not None:
-        arrival = next((t for t in arrivals.get(f"{tid}@{day}", ()) if t > sched), None)
+        calls = arrivals.get(f"{tid}@{day}", ())
+        arrival = next((t for t in calls if t > sched), sched if sched in calls else None)
         if arrival is None:
             return None
         travel = round((arrival - sched) / 60)

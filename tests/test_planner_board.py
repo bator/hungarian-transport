@@ -256,6 +256,32 @@ def test_a_trip_not_reaching_the_destination_is_left_out() -> None:
     assert len(rows) == 4
 
 
+def test_a_ride_to_the_next_stop_within_one_minute() -> None:
+    """Whole-minute times: 12:00 -> 12:00 is a ride when the line's other
+    trips from that pole arrive a minute later; with none that does, the
+    trip may have called at the destination first and is left out."""
+
+    def trip(tid: str, stop: str, headsign: str, dep: int, arr: int) -> tuple[dict, dict]:
+        ref = {"gtfsId": f"pecs:{tid}", "route": {"shortName": "2"}}
+        return (
+            {"scheduledDeparture": dep, "serviceDay": 1_796_511_600, "headsign": headsign,
+             "stop": {"gtfsId": stop}, "trip": ref},
+            {"scheduledArrival": arr, "serviceDay": 1_796_511_600, "trip": ref},
+        )
+
+    def rows(*trips: tuple[dict, dict]) -> list[tuple[str, int]]:
+        doc = {"data": {"o0": {"stoptimesWithoutPatterns": [t[0] for t in trips]},
+                        "d0": {"stoptimesWithoutPatterns": [t[1] for t in trips]}}}
+        return [(r["trip_id"], r["travel"]) for r in pb.parse_board(doc, ("pecs:1",), ("pecs:9",)).rows]
+
+    there = trip("there", "pecs:1", "Kertváros", 43200, 43200)
+    later = trip("later", "pecs:1", "Kertváros", 43800, 43860)
+    back = trip("back", "pecs:2", "Főpályaudvar", 43200, 43200)
+    round_trip = trip("round", "pecs:2", "Főpályaudvar", 44400, 46800)
+    assert rows(there, later, back, round_trip) == [("pecs:there", 0), ("pecs:later", 1), ("pecs:round", 40)]
+    assert rows(there, back) == []
+
+
 def test_a_cancelled_departure_and_a_duplicate_train_are_left_out() -> None:
     case = _case("mav")
     times = case["board"]["data"]["o0"]["stoptimesWithoutPatterns"]
