@@ -4788,7 +4788,67 @@ const waitForPoll = async (hop, ms) => {
   open.shadowRoot.querySelector('.bubi-pop button[data-add]').click();
   check('the Add button works after a refresh', added.join() === '1', added.join());
   open.remove();
+
+  /* From the keyboard. */
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const keyed = await bubiCard({ stations: ['s0', 's1', 's16'], show_others: true });
+  const act = () => keyed.shadowRoot.activeElement;
+  const pinOf = (name) => [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].find((el) => el.title === name);
+  const press = (el, key) => el.dispatchEvent(new dom.window.KeyboardEvent('keypress', { key, bubbles: true, cancelable: true }));
+  const pops = () => keyed.shadowRoot.querySelectorAll('.bubi-pop').length;
+  const tabStops = () => [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].filter((el) => el.tabIndex === 0);
+  keyed._map.setView([47.48, 19.04], 15, { animate: false });
+  const stops = tabStops();
+  const view = keyed._map.getBounds();
+  check('the Tab key stops at the Bubi pins in view only',
+    stops.length > 0 && stops.length < 41 && stops.every((el) => { const st = stations.find((x) => x.name === el.title); return st && view.contains([st.lat, st.lon]); }),
+    JSON.stringify(stops.map((el) => el.title)));
+  const still = keyed._map.getCenter();
+  pinOf('S0').focus();
+  await settle();
+  check('the focus does not move the Bubi map', keyed._map.getCenter().equals(still) && act() === pinOf('S0'), String(keyed._map.getCenter()));
+  pinOf('S16').focus();
+  const held = act();
+  stations[16].bikes = 1;
+  await keyed._refresh();
+  check('a refresh keeps the focus on the Bubi pin, with its new count',
+    !!held && act() === held && held.isConnected && held.textContent === '1' && held.title === 'S16', held && held.textContent);
+  const popsBefore = pops();
+  press(pinOf('S16'), 'Enter');
+  check('Enter opens the station of a Bubi pin', popsBefore === 0 && pops() === 1 && keyed._open.id === 's16', String(pops()));
+  check('and the focus stays on the pin', act() === pinOf('S16') && !!act());
+  const addBtn = () => keyed.shadowRoot.querySelector('.bubi-pop button[data-add]');
+  if (addBtn()) addBtn().focus();
+  stations[16].docks = 9;
+  await keyed._refresh();
+  check('a refresh keeps the focus on the popup’s Add button', !!act() && act() === addBtn());
+  if (addBtn()) addBtn().click();
+  await settle();
+  check('the Add button leaves its popup open, the focus on its close button',
+    pops() === 1 && !addBtn() && !!act() && act().className === 'leaflet-popup-close-button', JSON.stringify({ pops: pops(), at: act() && act().className }));
+  /* In a browser the closed popup fades out before it goes. */
+  keyed._map._fadeAnimated = true;
+  keyed._map.closePopup();
+  check('a closed Bubi popup gives the focus back to its pin', !!act() && act() === pinOf('S16'));
+  keyed._map.setZoom(11, { animate: false });
+  const group = [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].find((el) => el.querySelector('.bubi-group'));
+  group.focus();
+  press(group, ' ');
+  await settle();
+  check('Space opens a Bubi group, and the focus stays on the map',
+    keyed._map.getZoom() > 11 && !group.isConnected && act() === keyed.shadowRoot.querySelector('.bubi-map'), String(keyed._map.getZoom()));
+  const row = () => keyed.shadowRoot.querySelectorAll('.bubi-row')[1];
+  row().focus();
+  await keyed._refresh();
+  check('a Bubi list row is a button that keeps the focus over a refresh',
+    row().tagName === 'BUTTON' && act() === row() && row().getAttribute('data-id') === 's1', row().tagName);
+  row().click();
+  check('and opens its station', !!keyed._open && keyed._open.id === 's1');
+  keyed.remove();
   delete hass.user;
+  stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 5, docks: 2 }];
 
   const bubiEditor = async (config) => {
     const ed = document.createElement('hungarian-transport-bubi-card-editor');
