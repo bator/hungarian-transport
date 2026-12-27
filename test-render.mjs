@@ -202,6 +202,16 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
       && !tinyInner.some((r) => prop(r, 'display') === 'none'),
     tinyInner.map((r) => r.selectorText).join());
 
+  /* The map window: header, map and footer share a panel that never leaves
+     the screen, so the map has no height of its own to push the footer out. */
+  const mapRules = rulesOf(card._mapChromeCss());
+  const panel = ruleFor(mapRules, '.ht-map-panel');
+  const mapBox = ruleFor(mapRules, '.ht-map-canvas');
+  check('the map window keeps its footer on a low screen',
+    prop(panel, 'max-height') === '100%' && /^0(px)?$/.test(prop(mapBox, 'min-height')) && !prop(mapBox, 'height')
+      && !prop(ruleFor(mapRules, '.ht-map-canvas .leaflet-container'), 'min-height'),
+    `${panel ? panel.style.cssText : ''} | ${mapBox ? mapBox.style.cssText : ''}`);
+
   /* The planner shares the board; its own picker rules must not reach the
      departure cells (a bare .route / .when once turned td.route into a grid). */
   const pc = document.createElement('hungarian-transit-stop-card-plan');
