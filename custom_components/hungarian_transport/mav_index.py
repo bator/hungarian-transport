@@ -1,6 +1,6 @@
 """MÁV rail route index for the card (mav-index.json.gz, schema 2).
 
-The card draws a train by its number (or a suburban line code such as S30).
+The card draws a train by its number (or a line code such as S30 or IR87).
 One number can run different routes on different days (936 sometimes
 continues to Szombathely), so the index keeps every stop pattern of a number
 as its own variant, with its route and its stations. The card picks the
@@ -32,7 +32,7 @@ import time
 import unicodedata
 import zipfile
 import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -57,6 +57,8 @@ REQUIRED_FILES = ("routes.txt", "trips.txt", "stops.txt", "stop_times.txt")
 # passing the audit: the same guard as scripts/build_mav_index.py.
 MIN_TRAINS = 50
 MIN_OK = 0.99
+# Names of routes without a train number or line code kept in the statistics.
+MAX_UNKEYED_ROUTES = 20
 # write's temp file suffix when the caller names it (mkstemp's own is eight
 # characters of the same set, so one pattern finds both).
 TEMP_SUFFIX_RE = re.compile(r"[a-z0-9_]{8}")
@@ -177,8 +179,12 @@ class RouteGrid:
 # ---- build ----------------------------------------------------------------
 
 
-def _load(feed: gtfs_feed.Feed):
+def _load(feed: gtfs_feed.Feed, unkeyed: Counter[str] | None = None):
+    """(trips, stops, trip_stops) of the feed's trains. A rail route whose
+    name gives neither a train number nor a line code has no key for the card
+    to ask by: its trips are left out, and counted by route name in unkeyed."""
     routes: dict[str, tuple[str, str]] = {}
+    nameless: dict[str, str] = {}
     for row in feed.rows("routes.txt"):
         if (row.get("route_type") or "").strip() not in RAIL_ROUTE_TYPES:
             continue
@@ -190,11 +196,15 @@ def _load(feed: gtfs_feed.Feed):
             routes[row.get("route_id") or ""] = ("n", num)
         elif code:
             routes[row.get("route_id") or ""] = ("l", code)
+        else:
+            nameless[row.get("route_id") or ""] = f"{short} {long_name}".strip()
     trips: dict[str, tuple[tuple[str, str], str]] = {}
     for row in feed.rows("trips.txt"):
         key = routes.get(row.get("route_id") or "")
         if key and row.get("trip_id"):
             trips[row["trip_id"]] = (key, (row.get("shape_id") or "").strip())
+        elif unkeyed is not None and (row.get("route_id") or "") in nameless:
+            unkeyed[nameless[row.get("route_id") or ""]] += 1
     stops: dict[str, tuple[str, float, float]] = {}
     for row in feed.rows("stops.txt"):
         try:
@@ -247,9 +257,10 @@ def build(path: Path) -> dict[str, Any]:
     so the audit right after a build does not read stop_times.txt again.
     ``write`` drops every "_" key.
     """
+    unkeyed: Counter[str] = Counter()
     with gtfs_feed.Feed(path) as feed:
         version = gtfs_feed.feed_version(feed)
-        trips, stops, trip_stops = _load(feed)
+        trips, stops, trip_stops = _load(feed, unkeyed)
         # key -> stop pattern -> shape ids seen with it
         patterns: dict[tuple[str, str], dict[tuple[str, ...], list[str]]] = defaultdict(lambda: defaultdict(list))
         for tid, (key, sid) in trips.items():
@@ -317,6 +328,9 @@ def build(path: Path) -> dict[str, Any]:
             "fitted": fitted,
             "stop_lines": stop_lines,
             "shapes": len(polylines),
+            # Rail trips the audit cannot see: in the feed, not in the index.
+            "unkeyed_trips": unkeyed.total(),
+            "unkeyed_routes": [name for name, _n in unkeyed.most_common(MAX_UNKEYED_ROUTES)],
         },
     }
 

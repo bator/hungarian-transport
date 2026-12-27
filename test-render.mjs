@@ -1652,6 +1652,12 @@ check('mavShapeIndexKey prefers suburban line over colliding train numbers', (()
     && sz && sz.kind === 'n' && sz.key === '9068'
     && s40 && s40.kind === 'l' && s40.key === 'S40';
 })());
+check('mavShapeIndexKey reads a three-digit line whole (S210 is not S21)', (() => {
+  const idx = { n: { 62: 1, 210: 2 }, l: { S21: 10, S210: 11, IR87: 12 } };
+  const key = (label, trainNumber) => (Lib.mavShapeIndexKey({ label, trainNumber, vehicle: 'rail' }, idx) || {}).key;
+  return key('S210', '32110') === 'S210' && key('S210 32110', '32110') === 'S210'
+    && key('S21', '2110') === 'S21' && key('IR87', '5407') === 'IR87' && key('RJX', '62') === '62';
+})());
 {
   /* An empty or failed MÁV index is kept for a while: every train-row map
      open must not wait 45 s on a stalled server again. */

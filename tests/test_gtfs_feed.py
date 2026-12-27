@@ -44,7 +44,14 @@ class OpenOnly:
 
 @pytest.mark.parametrize(
     ("name", "number"),
-    [("IC 856 TÓPART", "856"), ("9400", "9400"), ("G43", ""), ("S 0712", "712"), ("", ""), ("12", "")],
+    [
+        ("IC 856 TÓPART", "856"), ("9400", "9400"), ("G43", ""), ("S 0712", "712"), ("", ""), ("12", ""),
+        # Lines of three digits and the InterRégió ones, not trains 150 and 87.
+        ("S150", ""), ("S440", ""), ("IR87", ""),
+        # One or two digits: after a category or before a name only.
+        ("rjx 62", "62"), ("73 TRAIANUS", "73"), ("8 RUTHENIA", "8"), ("74 CLAUDIOPOLIS - FOGARAS", "74"),
+        ("rjx 162", "162"), ("1", ""), ("1A", ""), ("AGRIA", ""), ("Szeged 1 út", ""),
+    ],
 )
 def test_train_number(name: str, number: str) -> None:
     assert gtfs_feed.train_number(name) == number
@@ -53,6 +60,8 @@ def test_train_number(name: str, number: str) -> None:
 def test_line_code() -> None:
     assert gtfs_feed.line_code("G43") == "G43"
     assert gtfs_feed.line_code("", "s40") == "S40"
+    assert [gtfs_feed.line_code(*n) for n in (("S150",), ("S440",), ("IR87", "AGRIA"))] == ["S150", "S440", "IR87"]
+    assert gtfs_feed.line_code("1A") == gtfs_feed.line_code("S1500") == gtfs_feed.line_code("rjx 62") == ""
     assert gtfs_feed.line_code("IC 856", "Budapest - Szeged") == ""
 
 

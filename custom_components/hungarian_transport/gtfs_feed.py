@@ -27,26 +27,31 @@ import zipfile
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-LINE_CODE_RE = re.compile(r"^[GSZHM]\d{2}$", re.I)
+# G43, S30, S150, IR87.
+LINE_CODE_RE = re.compile(r"^(?:[GSZHM]|IR)\d{2,3}$", re.I)
+# A one- or two-digit train number counts only after a train category
+# ("rjx 62") or before a name ("73 TRAIANUS"): a bare "1" or "1A" is a line.
+SHORT_NUMBER_RE = re.compile(r"(?:(?:rjx?|EC|EN|IC)\s+(\d{1,2})(?!\w)|(\d{1,2})(?=\s+[^\W\d]))", re.I)
 
 
 # ---- MÁV route names -------------------------------------------------------
 
 
 def train_number(name: str) -> str:
-    """Train number from a MÁV name: 'IC 856 TÓPART' -> '856'. A suburban
-    code like 'G43' has none."""
+    """Train number from a MÁV name: 'IC 856 TÓPART' -> '856', 'rjx 62' ->
+    '62'. A line code like 'G43' or 'IR87' has none."""
     s = (name or "").strip()
     if not s or LINE_CODE_RE.fullmatch(s):
         return ""
-    m = re.search(r"(?<!\d)(\d{3,5})(?!\d)", s)
+    m = re.search(r"(?<!\d)(\d{3,5})(?!\d)", s) or SHORT_NUMBER_RE.match(s)
     if not m:
         return ""
-    return m.group(1).lstrip("0") or m.group(1)
+    number = m.group(m.lastindex)
+    return number.lstrip("0") or number
 
 
 def line_code(short: str, long_name: str = "") -> str:
-    """Suburban product code (G43, S30), not a train number."""
+    """Line code (G43, S30, S150, IR87), not a train number."""
     for raw in (short, long_name):
         s = (raw or "").strip().upper()
         if LINE_CODE_RE.fullmatch(s):

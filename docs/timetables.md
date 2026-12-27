@@ -53,7 +53,10 @@ The integration then builds `mav-index.json.gz` next to the card:
   lie within 300 m of the route. An index with fewer than 50 trains, or with
   fewer than 99% of them passing, is not written: the previous index stays in
   use and a notification says so. The result is in the action's response and
-  in the log.
+  in the log. A train is looked up by its number (`856`, `rjx 62`) or its line
+  (`S30`, `S150`, `IR87`); rail routes named otherwise (the Szeged tram-train's
+  `1` and `1A`) are left out, and the response counts and names them
+  (`unkeyed_trips`, `unkeyed_routes`).
 - **Rebuilt when needed.** A HACS update replaces the card's folder, so the
   index is rebuilt at startup whenever it is missing or was built from another
   feed (by the feed's `feed_version`). A feed whose build failed is not built
