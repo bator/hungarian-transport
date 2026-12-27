@@ -859,7 +859,7 @@ register({
      where the planner gave none, its booking, pass and bike flags, and
      whether it is cancelled (the planner may list such a train as running).
      No row is added or removed. */
-  enrichPlannerFromElvira(rows, elviraRows) {
+  enrichPlannerFromElvira(rows, elviraRows, canceledOnly) {
     const byNum = new Map();
     (elviraRows || []).forEach((e) => {
       const num = String((e && e.trainNumber) || '').replace(/^0+/, '');
@@ -880,6 +880,7 @@ register({
         }
       });
       if (!best) return row;
+      if (canceledOnly) return best.canceled ? Object.assign({}, row, { canceled: true }) : row;
       const out = Object.assign({}, row);
       const lab = String(best.label || '').trim();
       if (lab && !/^\d+$/.test(lab) && lab !== out.label) {

@@ -629,9 +629,10 @@ async function runBoard(poll, src, knownElvira) {
       clearTimeout(timer);
       if (!live()) return;
       const enrich = (answer) => {
-        if (answer.error) return;
-        BkkLib.rememberTrainLines(answer.rows);
-        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+        /* Of a partial answer (one of the pair's boards did not arrive) only
+           what it says for sure: a train that does not run. */
+        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows, !!answer.error);
+        if (!answer.error) BkkLib.rememberTrainLines(answer.rows);
       };
       if (early) {
         enrich(early);

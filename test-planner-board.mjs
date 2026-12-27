@@ -874,6 +874,17 @@ test('a MÁV board opened again paints a train with the line ELVIRA named before
   assert.deepEqual(first.rows.map((r) => [r.label, r.color.toUpperCase()]), [['S30', '#00AFF0'], ['Sz', '#5C6B7A']]);
 });
 
+test('a train a partial ELVIRA answer says does not run is cancelled on the planner’s board, the others are left as they are', async () => {
+  const elvira = { rows: [
+    elviraTrain('a', '746', 'BÉKÉS', 10, { canceled: true }), elviraTrain('b', '3316', 'S50', 15, { platform: '9', canceled: false }),
+  ], error: 'elvira_partial', detail: '1 of 2 boards failed' };
+  const card = mavScreen({ planner: async () => BkkLib.plannerMavRows(PLANNED, T0, 40), elvira: async () => elvira });
+  await card.poll();
+  assert.deepEqual(card.board.rows.map((r) => [r.trainNumber, r.platform, !!r.canceled]), [
+    ['746', '3', true], ['3316', '', false],
+  ]);
+});
+
 test('a MÁV board is ELVIRA’s as today when the planner has nothing, and without the planner service', async () => {
   const elvira = { rows: [elviraTrain('x', '746', 'BÉKÉS', 10), elviraTrain('z', '3316', '3316', 15, { railKind: 'Sz' })],
     error: '', detail: '' };
