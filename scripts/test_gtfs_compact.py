@@ -1344,6 +1344,14 @@ def call_checks() -> bool:
     failed |= not check("a frequencies.txt copy keeps the waits",
                         [t[3] for t in copies] == [[480, 489, 500], [510, 519, 530]]
                         and all(t[7] == [[1, 4]] for t in copies), str(copies))
+    # start_time is the first departure, though the first call's minute is
+    # the later stand's.
+    waits["stop_times.txt"] = head + ("T1,06:00:00,06:00:00,1_1,1,,\nT1,06:04:00,06:04:00,1_2,2,,\n"
+                                      "T1,06:30:00,06:30:00,3,3,,\n")
+    copies = sorted(_parts_of(waits)[0]["t"], key=lambda t: t[3])
+    failed |= not check("a frequencies.txt copy whose first call is at two stands starts at the first one",
+                        [t[3] for t in copies] == [[484, 510], [514, 540]]
+                        and all(t[7] == [[0, 4]] for t in copies), str(copies))
     return failed
 
 

@@ -1110,7 +1110,10 @@ def _expand_frequencies(
         for start, end, headway in freqs[tid]:
             step = max(headway, FREQUENCY_MIN_HEADWAY_S)
             starts.update(t // 60 for t in range(start, end, step))
-        base = pts[0][1]
+        # The first departure: a first call from two stands has the later one's
+        # minute, and its wait.
+        waits = notes[tid][0] if tid in notes else []
+        base = pts[0][1] - (waits[1] if waits[:1] == [0] else 0)
         for minute in sorted(starts):
             new = f"{tid}@{minute:04d}"
             seqs[new] = [(p, minute + m - base) for p, m in pts]
