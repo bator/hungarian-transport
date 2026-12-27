@@ -2271,6 +2271,14 @@ with tempfile.TemporaryDirectory() as tmp:
         info, idx = build(bridge=prev_dir / out.name)
         check("a day off of a timetable that already runs is not bridged",
               info["bridged"] == {} and runs_on(idx, "v", "20261130") == 0, repr(info["bridged"]))
+        # The same on the first Saturday after its start_date: no earlier
+        # Saturday shows that it runs, the workdays before do.
+        gtfs_zip(base / "v.zip", mixed_feed("20261123", "20261128", "20261123"))
+        out.write_bytes(previous_bytes)
+        info, idx = build(bridge=prev_dir / out.name)
+        check("a holiday on the first Saturday of a timetable that already runs is not bridged",
+              info["bridged"] == {} and [runs_on(idx, "v", d) for d in mixed_days] == [92, 0, 32, 92, 92, 32],
+              repr((info["bridged"], [runs_on(idx, "v", d) for d in mixed_days])))
         # A seasonal feed between seasons (Kecskemét's narrow gauge from
         # April): the previous index starts in the future as well.
         gtfs_zip(base / "v.zip", dated_feed("20270410", "20271031", extra="20270411"))

@@ -1881,10 +1881,10 @@ def calendar_start(part: dict, today: str | None = None) -> str:
 # A zip put up before it begins is told from a cut by its trips per day
 # (early_start): on a day before it begins it runs less than EARLY_THIN of
 # the previous index's trips, and within EARLY_DAYS days, once it has begun,
-# at least EARLY_FULL of them. A holiday or Sunday timetable is well above
-# EARLY_THIN, so a publisher's own reduced days are not taken for it, nor
-# are they when the new zip ran in full in the EARLY_PAST days before. A zip
-# none of which runs yet is early however far off it begins.
+# at least EARLY_FULL of them. A holiday can be as thin (small towns have no
+# service at Christmas): it is not taken for such a day when the new zip ran
+# in full in the EARLY_PAST days before. A zip none of which runs yet is
+# early however far off it begins.
 EARLY_THIN = 0.25
 EARLY_FULL = 0.5
 EARLY_DAYS = 35
@@ -1939,7 +1939,11 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
     look current. Each day is compared with the same kind of day (workday,
     Saturday, Sunday): a day new hardly runs (EARLY_THIN) is before its
     begin when it did not run in full on such a day until then and does on
-    a later one. Without a later one it is a cut, for the guards to judge."""
+    a later one. Without a later one it is a cut, for the guards to judge.
+    A Saturday or Sunday is not before the begin either once new ran in full
+    on a workday: with a start_date a few days back it is the first of its
+    kind, and a holiday. (Not the other way round: a weekend service valid
+    already says nothing of the workdays.)"""
     base = _date(today)
     if base is None:
         return "", []
@@ -1947,22 +1951,31 @@ def early_start(new: list[dict], old: dict, today: str) -> tuple[str, list[str]]
     begins = _date(start)
     wait = (begins - base).days if begins is not None else 0
     span = max(EARLY_DAYS + 1, wait)
-    had = _day_trips([old], base, span)
-    has = _day_trips(new, base - timedelta(days=EARLY_PAST), EARLY_PAST + span)
 
     def kind(n: int) -> int:
         return max(4, (base + timedelta(days=n)).weekday())
 
+    # Both lists begin EARLY_PAST days before today.
+    since = base - timedelta(days=EARLY_PAST)
+    had = _day_trips([old], since, EARLY_PAST + span)
+    has = _day_trips(new, since, EARLY_PAST + span)
+    # The first workday new ran in full: with EARLY_FULL of the previous
+    # index's fullest one, not of a day between holidays.
+    workdays = [m for m in range(-EARLY_PAST, EARLY_DAYS + 1) if kind(m) == 4]
+    most = max(had[EARLY_PAST + m] for m in workdays)
+    ran = next((m for m in workdays if most and has[EARLY_PAST + m] >= most * EARLY_FULL), span)
+
     early = []
     for n in range(span):
-        if not had[n]:
+        runs = had[EARLY_PAST + n]
+        if not runs:
             continue
-        full = had[n] * EARLY_FULL
+        full = runs * EARLY_FULL
         if n >= wait:
-            if has[EARLY_PAST + n] >= had[n] * EARLY_THIN:
+            if has[EARLY_PAST + n] >= runs * EARLY_THIN:
                 continue
             alike = [m for m in range(-EARLY_PAST, EARLY_DAYS + 1) if kind(m) == kind(n)]
-            if any(has[EARLY_PAST + m] >= full for m in alike if m < n) \
+            if (kind(n) > 4 and ran < n) or any(has[EARLY_PAST + m] >= full for m in alike if m < n) \
                     or not any(has[EARLY_PAST + m] >= full for m in alike if m > n):
                 continue
         early.append(n)
