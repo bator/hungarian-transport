@@ -625,9 +625,37 @@ with tempfile.TemporaryDirectory() as tmp:
             err = raises(lambda: release_build(carry=carry))
     finally:
         bci.MAX_CARRIED = real_max
-    check("more failed downloads than MAX_CARRIED: none is carried, the guard refuses them by name",
+    seen: dict = {}
+    check("more failed hosts than MAX_CARRIED: none is carried, the guard refuses them by name",
           isinstance(err, IndexGuardError) and "b missing" in str(err) and "c missing" in str(err)
           and "City feed carried over" not in buf.getvalue(), repr((err, buf.getvalue())))
+
+    # What counts are hosts, and feeds that have something to carry: eight
+    # feeds are on gtfs.menetbrand.com, and Bahart's zip has no trips all
+    # winter while the index in place has none of it either.
+    real_max, bci.MAX_CARRIED = bci.MAX_CARRIED, 1
+    was_feeds = bci.CITY_FEEDS
+    bci.CITY_FEEDS = [dict(f, url=f"https://proxy.example/{f['id']}.zip") if f["id"] in ("b", "c") else f
+                      for f in was_feeds]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            err = raises(lambda: seen.update(release_build(carry=carry)))
+        check("more failed feeds than MAX_CARRIED, but of one host: each is carried",
+              err is None and set(seen.get("carried") or {}) == {"b", "c"} and out.read_bytes() == previous_bytes,
+              repr((err, seen)))
+        bci.CITY_FEEDS = [*was_feeds, {"id": "off", "name": "OFF", "url": "https://off.example/off.zip",
+                                       "file": "off.zip"}]
+        down.clear()
+        down |= {"b", "off"}
+        seen.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            err = raises(lambda: seen.update(release_build(carry=carry)))
+        check("a failed feed with nothing to carry (out of season) does not count towards MAX_CARRIED",
+              err is None and set(seen.get("carried") or {}) == {"b"} and seen["skipped"] == ["off", "volan-local"],
+              repr((err, seen)))
+    finally:
+        bci.MAX_CARRIED = real_max
+        bci.CITY_FEEDS = was_feeds
 
     down.clear()
     down |= {"b"}

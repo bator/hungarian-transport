@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 from build_volan_index import download_volan, is_helykozi
 from gtfs_compact import (
@@ -68,8 +69,10 @@ CARRY_ENV = "HUNGARIAN_TRANSPORT_CARRY_INDEX"
 # begins (bridge_parts). That index is the one given here
 # (its shapes folder next to it), else CARRY_ENV's, else the one in place.
 BRIDGE_ENV = "HUNGARIAN_TRANSPORT_BRIDGE_INDEX"
-# More feeds failing at once is the network or the runner, not a publisher:
-# none is carried, and the guard decides as without CARRY_ENV.
+# Feeds of more hosts failing at once are the network or the runner, not a
+# publisher: none is carried, and the guard decides as without CARRY_ENV. By
+# host, as gtfs.menetbrand.com and gy-mate.hu serve eight feeds each, and only
+# feeds with something to carry: Bahart's zip has no trips all winter.
 MAX_CARRIED = 3
 # A feed_version naming a date more than this many days after the build is
 # a publisher's mistake (feed_end_date written as the version, a typo in the
@@ -690,7 +693,8 @@ def collect_parts(
     carry: the previous release's city index (CARRY_ENV). A feed whose zip
     fails to download or load, or has no trips, takes its part from there, unless allow
     names it (it is meant to go), the index lacks it or its calendar ended
-    there too; with more than MAX_CARRIED such feeds, none is carried.
+    there too; with those feeds on more than MAX_CARRIED hosts, none is
+    carried.
 
     zips: feed id -> a newly downloaded zip to read instead of the one in
     base. One that fails to load or has no trips is rejected and the feed
@@ -824,20 +828,25 @@ def _carry(parts: list[dict], failed: list[str], unloaded: dict[str, tuple[str, 
     todo = {fid: v for fid, v in unloaded.items() if fid not in allow and "all" not in allow}
     if not todo:
         return {}
-    if len(todo) > MAX_CARRIED:
-        print(f"::warning title=City feeds not carried over::{len(todo)} city feeds failed to download"
-              f" ({', '.join(sorted(todo))}); more than {MAX_CARRIED} at once is not one publisher's outage,"
+    found: dict[str, list[dict]] = {}
+    for fid in todo:
+        old = index_parts(carry, {fid})
+        got, _end = _fresh(_with_trips([_without_replaced(p) for p in old or []]), fid, today)
+        if got:
+            found[fid] = got
+        else:
+            print(f"warn {fid}: {carry.name} has no running timetable of it either; nothing to carry over",
+                  file=sys.stderr)
+    hosts = {urlsplit(feed["url"]).hostname for feed in CITY_FEEDS if feed["id"] in found}
+    if len(hosts) > MAX_CARRIED:
+        print(f"::warning title=City feeds not carried over::{len(found)} city feeds failed to download"
+              f" ({', '.join(sorted(found))}); more than {MAX_CARRIED} hosts at once is not one publisher's outage,"
               " so none keeps the previous release's timetable.")
         return {}
     carried: dict[str, str] = {}
     # From the last place to the first, so the earlier places still hold.
-    for fid, (why, at) in reversed(list(todo.items())):
-        old = index_parts(carry, {fid})
-        got, _end = _fresh(_with_trips([_without_replaced(p) for p in old or []]), fid, today)
-        if not got:
-            print(f"warn {fid}: {carry.name} has no running timetable of it either; nothing to carry over",
-                  file=sys.stderr)
-            continue
+    for fid, got in reversed(list(found.items())):
+        why, at = todo[fid]
         parts[at:at] = got
         failed.remove(fid)
         carried[fid] = why
