@@ -11,7 +11,9 @@ name: PR-Agent
 # nothing (`.github/scripts/pr_agent_rounds.py`). Commands in a PR comment
 # always run: `/review`, `/ask <question>`, `/describe` (answers in a comment,
 # never rewrites the description). `/ask <question>` written as a reply to a
-# line comment answers about that line.
+# line comment answers about that line, except on a pull request from a fork:
+# GitHub gives a line comment's run no secrets there, only a normal PR comment
+# works.
 
 on:
   pull_request:
@@ -35,9 +37,10 @@ jobs:
   pr-agent:
     name: PR-Agent review
     # Pull requests from forks never start it automatically, and neither do
-    # outsiders' comments. On a fork PR a collaborator's `/` command runs on
-    # purpose: the PR's code is never checked out, only the diff goes to the
-    # model. Bot comments are ignored.
+    # outsiders' comments. On a fork PR a collaborator's `/` command in a
+    # normal comment runs on purpose: the PR's code is never checked out, only
+    # the diff goes to the model. In a line comment it only gets the notice
+    # below. Bot comments are ignored.
     if: >-
       github.event.sender.type != 'Bot' && (
         (github.event_name == 'pull_request' &&
@@ -62,8 +65,12 @@ jobs:
         id: key
         env:
           ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_KEY }}
+          FORK_LINE_COMMENT: ${{ github.event_name == 'pull_request_review_comment' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
-          if [ -z "$ANTHROPIC_KEY" ]; then
+          if [ -z "$ANTHROPIC_KEY" ] && [ "$FORK_LINE_COMMENT" = "true" ]; then
+            echo "::notice::GitHub passes no secrets to line comment commands on a pull request from a fork, PR-Agent does not run. Write the command as a normal comment on the pull request."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$ANTHROPIC_KEY" ]; then
             echo "::notice::No ANTHROPIC_KEY repository secret, PR-Agent does not run."
             echo "present=false" >> "$GITHUB_OUTPUT"
           else

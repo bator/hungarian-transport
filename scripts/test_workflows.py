@@ -11,6 +11,7 @@ import ast
 import importlib.util
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -166,6 +167,30 @@ check("pr-agent.yml reads the head right before the review and hands it to the s
       and pr_agent.index("- name: Head before the review") < pr_agent.index("- name: Run PR-Agent")
       and "HEAD_BEFORE: ${{ steps.head.outputs.sha || github.event.pull_request.head.sha }}"
       in step(pr_agent, "- name: Status comment"), head_step)
+
+key_step = step(pr_agent, "- name: Anthropic key present")
+
+
+def key_notice(key: str, fork_line_comment: str) -> tuple[str, str]:
+    """What the key step prints, and its present output."""
+    script = "\n".join(ln[10:] for ln in key_step.split("run: |\n", 1)[1].splitlines())
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "output"
+        out.touch()
+        proc = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, timeout=60, check=True, env={
+            "PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), "ANTHROPIC_KEY": key, "FORK_LINE_COMMENT": fork_line_comment})
+        return proc.stdout, out.read_text().strip()
+
+
+fork_said, fork_present = key_notice("", "true")
+none_said, none_present = key_notice("", "false")
+check("PR-Agent asked in a line comment of a fork's pull request (no secrets there) points to a normal comment,"
+      " and blames a missing secret only when that is the reason",
+      "normal comment" in fork_said and "No ANTHROPIC_KEY" not in fork_said and fork_present == "present=false"
+      and "No ANTHROPIC_KEY repository secret" in none_said and none_present == "present=false"
+      and key_notice("k", "false") == ("", "present=true")
+      and "FORK_LINE_COMMENT: ${{ github.event_name == 'pull_request_review_comment' &&"
+      " github.event.pull_request.head.repo.full_name != github.repository }}" in key_step, fork_said + none_said)
 
 integration = validate.split("\n  integration:\n", 1)[1].split("\n  integration-oldest:\n", 1)[0] \
     if "\n  integration:\n" in validate else ""
