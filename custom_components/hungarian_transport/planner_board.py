@@ -829,22 +829,28 @@ def _one_train(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     is the whole station, and the two directions of a clock-face line share
     a name and often a minute (953 GÖCSEJ to Budapest-Déli, 964 to
     Zalaegerszeg): there only those that also reach the destination in one
-    minute, or without a destination have one headsign, are one train."""
+    minute are one train, or without a destination those of one headsign or
+    of numbers both even or both odd (trains of one direction)."""
 
     def number(row: dict[str, Any]) -> int:
         first = row["train"].split(" ", 1)[0]
         return int(first) if first.isdecimal() else 10**9
 
     out: list[dict[str, Any]] = []
-    listed: dict[tuple[str, int, str | int], list[set[str]]] = {}
+    listed: dict[tuple[str, int, str | int], list[tuple[set[str], set[str], int]]] = {}
     for row in sorted(rows, key=number):
         names = _train_names(row)
         if names:
-            way = row["platform"] or row["arrival"] or row["headsign"]
+            way = row["platform"] or row["arrival"] or ""
             trains = listed.setdefault((row["stop"], row["sched"], way), [])
-            if any(names & train for train in trains):
-                continue
-            trains.append(names)
+            for theirs, headsigns, first in trains:
+                if names & theirs and (way or row["headsign"] in headsigns or (number(row) - first) % 2 == 0):
+                    headsigns.add(row["headsign"])
+                    break
+            else:
+                trains.append((names, {row["headsign"]}, number(row)))
+                out.append(row)
+            continue
         out.append(row)
     return out
 

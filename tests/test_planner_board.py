@@ -410,8 +410,8 @@ def test_an_international_trains_coach_groups_are_one_train() -> None:
 def test_two_trains_of_one_name_without_a_platform() -> None:
     """Zalaszentiván 16:00 on 2026-12-27 and Szolnok 13:08 the day after:
     without a platform the planner's stop is the whole station, where the
-    GÖCSEJ trains of both directions meet. One headsign, or one arrival at
-    the destination, still tells a train's coach groups."""
+    GÖCSEJ trains of both directions meet. One headsign, one arrival at the
+    destination or two even numbers still tell a train's coach groups."""
     case = _case("mav")
     one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
     leaves = one["scheduledDeparture"]
@@ -437,8 +437,12 @@ def test_two_trains_of_one_name_without_a_platform() -> None:
     assert trains(*szamos) == ["146"]
     kalman = ("40462 KÁLMÁN IMRE EuroNight", "Zürich HB", 5400), ("462 KÁLMÁN IMRE EuroNight", "Salzburg Hbf", 5400)
     assert trains(*kalman, dest=True) == ["462"]
-    # Nothing there says these are one train.
-    assert trains(*kalman) == ["40462", "462"]
+    assert trains(*kalman) == ["462"]
+    # Hatvan 07:10 on 2026-12-28, listed twice.
+    hernad = ("182 HERNÁD - ZEMPLÉN InterCity", "Kosice", 5400), ("520 HERNÁD - ZEMPLÉN InterCity", "Sátoraljaújhely", 5400)
+    assert trains(*hernad) == ["182"]
+    # The other direction's train beside both groups of this one.
+    assert trains(*hernad, ("529 ZEMPLÉN InterCity", "Budapest-Keleti", 5400)) == ["182", "529"]
 
 
 def test_two_trips_of_a_city_line_in_one_minute_are_both_listed() -> None:
