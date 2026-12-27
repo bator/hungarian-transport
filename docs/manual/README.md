@@ -216,7 +216,7 @@ You can try these under **Developer tools → Actions**.
 
 | Action | What it does |
 | --- | --- |
-| `hungarian_transport.elvira_between` | MÁV departures between two stations, with platforms and seat-reservation flags. Takes two nine-digit MÁV station codes and a look-ahead in minutes (15–480), optionally from a later start (`at`, Unix time) instead of now. |
+| `hungarian_transport.elvira_between` | MÁV departures between two stations, with platforms, seat-reservation flags and cancelled trains marked. Takes two nine-digit MÁV station codes and a look-ahead in minutes (15–480), optionally from a later start (`at`, Unix time) instead of now. |
 | `hungarian_transport.futar` | A BKK FUTÁR request with the integration's key. The cards use it; it exists only while a key is set. |
 | `hungarian_transport.rebuild_mav_index` | Builds the train route index from `/config/hungarian-transport/mav-gtfs.zip` and checks every trip against it. |
 | `hungarian_transport.planner_board` | **Get a departure board from mavplusz.hu**: the departures of a Volán, city or MÁV card's stop (to its destination) from MÁV's journey planner, with live times. The cards use it first; see [Departure boards from mavplusz.hu](../realtime.md#departure-boards-from-mavpluszhu). |

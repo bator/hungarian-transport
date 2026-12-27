@@ -1511,10 +1511,12 @@ register({
            one; one without a ride time only when there is no other, then
            the first to leave. */
         const arrives = (row) => (Number(row.travel) > 0 ? row.dep + Number(row.travel) * 60 : Number.MAX_SAFE_INTEGER);
-        /* The MÁV board's rule for a train that reaches the destination.
+        /* The MÁV board's rule for a train that reaches the destination;
+           one ELVIRA says does not run is no train to take.
            The leg keeps ELVIRA's own label (a number-only train shows its
            number, not its kind) and head (the terminus: no dest_name). */
-        const next = (rows || []).filter((row) => BkkLib.elviraReaches(row) && Number(row.dep) >= walkEnd - 30)
+        const next = (rows || []).filter((row) => BkkLib.elviraReaches(row) && !row.canceled
+          && Number(row.dep) >= walkEnd - 30)
           .sort((a, b) => arrives(a) - arrives(b) || (Number(a.travel) > 0 ? b.dep - a.dep : a.dep - b.dep))[0];
         if (next && next.dep) {
           const rideMin = Number(next.travel) > 0 ? Number(next.travel) : 0;

@@ -81,6 +81,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     if (prev.travel == null && row.travel != null) prev.travel = row.travel;
     if (row.wheelchair) prev.wheelchair = true;
     if (row.bikesAllowed) prev.bikesAllowed = true;
+    if (row.canceled != null) prev.canceled = !!row.canceled;
     if (Array.isArray(row.alerts) && row.alerts.length) {
       prev.alerts = BkkLib.mergeAlerts(prev.alerts, row.alerts);
     }
@@ -339,11 +340,12 @@ register({
     const gps = BkkLib.mapGpsLatLon(lat, lon);
     const hasGps = !!gps;
     const shape = Array.isArray(r.shape) ? r.shape : undefined;
-    /* The feed's answer on this row, else what it said about the trip on
-       an earlier poll (realtime.js). */
+    /* Cancelled by ELVIRA (`canceled`, which a feed that does not know it
+       leaves), or by the feed's answer on this row, else by what it said
+       about the trip on an earlier poll (realtime.js). */
     const known = r.rtCanceled == null && r.rtSkipped == null && typeof BkkLib.rtKnownFlags === 'function'
       ? BkkLib.rtKnownFlags(r, null, ctx) : null;
-    const canceled = r.rtCanceled != null ? !!r.rtCanceled : !!(known && known.canceled);
+    const canceled = !!r.canceled || (r.rtCanceled != null ? !!r.rtCanceled : !!(known && known.canceled));
     const skipped = !canceled && (r.rtSkipped != null ? !!r.rtSkipped : !!(known && known.skipped));
     return {
       type: type,

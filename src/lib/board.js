@@ -215,7 +215,8 @@ async function runBoard(poll, src, knownElvira) {
   };
   /* Every poll builds new row objects: a trip's ride time and coach GPS
      from the last list stay on it until this run fills them again, so
-     they do not blink out while ELVIRA or the GPS lookup answers. The
+     they do not blink out while ELVIRA or the GPS lookup answers; so does
+     ELVIRA's cancellation, until its answer says otherwise. The
      coach position is marked (gpsCarried) and keeps its fix time (gpsAt):
      the lookup replaces or drops it, a failing lookup drops it once the
      fix is two minutes old, and a sensor or EMMA position
@@ -233,6 +234,7 @@ async function runBoard(poll, src, knownElvira) {
       if (row.travel == null && old.travel != null) {
         row.travel = old.travelSched != null ? old.travelSched : old.travel;
       }
+      if (row.canceled == null && old.canceled) row.canceled = true;
       if (['gtfs', 'motis'].includes(BkkLib.rowRole(row)) && !BkkLib.mapGpsLatLon(row.lat, row.lon)) {
         const gps = BkkLib.mapGpsLatLon(old.lat, old.lon);
         if (gps) {

@@ -114,6 +114,14 @@ test('overlayRows drops an overlay row no host has, unless addUnmatched lists it
   assert.deepEqual(sameMinute.map((r) => [r.tripId, !!r.booking]), [['BKK_1', false]]);
 });
 
+test('ELVIRA’s cancellation goes onto the FUTÁR train it is about, and off it again', () => {
+  const host = rail({ tripId: 'BKK_966_313', source: 'futar', label: 'IC', trainNumber: '966' });
+  const elvira = (canceled) => rail({ tripId: 'elvira:1', source: 'elvira', label: 'GÖCSEJ', trainNumber: '966', canceled });
+  const painted = (overlay) => BkkLib.overlayRows([host], overlay, 12).map((r) => BkkLib.asRow(r, '', 'hu').canceled);
+  assert.deepEqual(painted([elvira(true)]), [true]);
+  assert.deepEqual(painted([elvira(false)]), [false]);
+});
+
 test('ELVIRA rows from any shape of the service answer carry their source', () => {
   const raw = { tripId: 'elvira:1', label: 'TOKAJ', destHit: true };
   for (const res of [[raw], { departures: [raw] }, { response: { departures: [raw] } }, { service_response: { departures: [raw] } }]) {

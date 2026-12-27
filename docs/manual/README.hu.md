@@ -227,7 +227,7 @@ Ezeket a **Fejlesztői eszközök → Műveletek** alatt próbálhatod ki.
 
 | Művelet | Mit csinál |
 | --- | --- |
-| `hungarian_transport.elvira_between` | **MÁV indulások lekérése** két állomás között, vágánnyal és helyjegyjelzéssel. Két kilencjegyű MÁV állomáskódot és egy előretekintést vár percben (15–480), igény szerint egy későbbi kezdőidőtől (`at`, Unix-idő) a mostani helyett. |
+| `hungarian_transport.elvira_between` | **MÁV indulások lekérése** két állomás között, vágánnyal és helyjegyjelzéssel, a törölt vonatokat megjelölve. Két kilencjegyű MÁV állomáskódot és egy előretekintést vár percben (15–480), igény szerint egy későbbi kezdőidőtől (`at`, Unix-idő) a mostani helyett. |
 | `hungarian_transport.futar` | **BKK FUTÁR lekérdezés** az integráció kulcsával. A kártyák használják; csak akkor létezik, ha van beállított kulcs. |
 | `hungarian_transport.rebuild_mav_index` | **MÁV útvonalindex újraépítése** a `/config/hungarian-transport/mav-gtfs.zip` fájlból, minden járat ellenőrzésével. |
 | `hungarian_transport.planner_board` | **Indulási tábla a mavplusz.hu-ról**: egy Volán-, helyi vagy MÁV-kártya megállójának indulásai (a céljáig) a MÁV útvonaltervezőjéből, élő időkkel. A kártyák elsőként ezt kérdezik; lásd: [Departure boards from mavplusz.hu](../realtime.md#departure-boards-from-mavpluszhu). |

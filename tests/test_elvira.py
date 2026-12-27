@@ -1181,6 +1181,34 @@ def test_destination_hit_fills_the_travel_time() -> None:
     assert (row["destHit"], row["travel"], row["booking"]) == (True, 62, True)
 
 
+@pytest.mark.parametrize(
+    ("infos", "canceled"),
+    [
+        # Train 3522 on Kelenföld's board of 2026-12-27.
+        ({"aktualisKeses": 0, "havariaInfo": ["Nem közlekedik."], "kesesInfo": ""}, True),
+        ({"havariaInfo": ["A vonat étkezőkocsi nélkül közlekedik. ", " NEM  közlekedik "]}, True),
+        ({"havariaInfo": ["A vonat nem közlekedik."]}, True),
+        # Notices of a train that runs, or runs on a part of its way.
+        ({"havariaInfo": ["A vonat 1-es számú 1. osztályú kocsi nélkül közlekedik. "]}, False),
+        ({"havariaInfo": ["A vonat utolsó négy kocsija csak Szombathelyig közlekedik. "]}, False),
+        ({"havariaInfo": ["Nem közlekedik Tárnok és Székesfehérvár között."]}, False),
+        ({"havariaInfo": ["Tárnok és Székesfehérvár között nem közlekedik."]}, False),
+        ({"havariaInfo": ["Tárnok és Székesfehérvár között pótlóbusz közlekedik."]}, False),
+        ({"havariaInfo": None, "kesesInfo": "3 perc késés: "}, False),
+        ({"havariaInfo": [None, 7, {"x": 1}]}, False),
+        ([], False),
+        (None, False),
+    ],
+)
+async def test_a_train_that_does_not_run_is_a_cancelled_row(infos, canceled) -> None:
+    """Also from the board as kept (_parse_board)."""
+    marked = dict(GOCSEJ, havarianInfok=infos)
+    odep, _ = await _fetched([_whole(marked)], [])
+    for departures in ([marked], odep):
+        (row,) = _rows(departures, GOCSEJ_ARR)
+        assert (row["trainNumber"], row["destHit"], row["canceled"]) == ("966", True, canceled)
+
+
 def test_a_train_under_way_stays_a_row_against_the_clock_not_before_a_later_start() -> None:
     gone = dict(GOCSEJ, start=(EVENING - timedelta(minutes=20)).strftime(FMT))
     gone["actualOrEstimatedStart"] = gone["start"]
