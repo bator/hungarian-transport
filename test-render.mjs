@@ -5291,6 +5291,26 @@ const deferred = () => {
     && !later.some((pt) => [0, 1, 2, 3].some((i) => same(pt, lasso[i]))),
     JSON.stringify(later));
   const keepShape = Lib.gtfsShape;
+  /* Out through a housing estate and back past the boarding stop, then on:
+     the leg's own stops in between say which pass the rider boards at. */
+  const estate = [[47.0, 19.0], [47.005, 19.0], [47.01, 19.001], [47.005, 19.0002], [47.0, 19.0002], [47.0, 19.01], [47.0, 19.02]];
+  const drawn = async (shape, stops, from, to) => {
+    Lib.gtfsShape = async () => shape;
+    const j = { legs: [{ walk: false, label: '5T', gtfs: { shape: { dir: 'x', id: 1 }, stops, from, to } }] };
+    await Lib.fillJourneyShapes(j);
+    return j.legs[0].shape;
+  };
+  const [stand, top, high, past, station, offLine] = [[47.0, 19.0001], [47.01, 19.001], [47.005, 19.0], [47.005, 19.0002], [47.0, 19.02], [47.05, 19.01]];
+  const inEstate = (shape) => shape.some((pt) => same(pt, estate[2]));
+  const detour = await drawn(estate, [stand, high, top, null, past, offLine, station], 0, 6);
+  const afterIt = await drawn(estate, [stand, top, stand, [47.0, 19.01], station], 2, 4);
+  const wrongOrder = await drawn(estate, [stand, top, [47.0, 19.01], high, station], 0, 4);
+  const overSeam = await drawn(loop, [loop[30], loop[33], loop[1], loop[5]], 0, 3);
+  const otherWay = await drawn(line, [line[3], line[2], line[1]], 0, 2);
+  check('a city ride through a detour is drawn past its stops there, one boarded after it is not',
+    inEstate(detour) && detour.length === estate.length && !inEstate(afterIt) && inEstate(wrongOrder)
+    && overSeam.length === 12 && otherWay.length === 3 && same(otherWay[0], line[3]),
+    JSON.stringify({ detour, afterIt, wrongOrder: wrongOrder.length, overSeam: overSeam.length, otherWay }));
   Lib.gtfsShape = async () => loop;
   const journey = { legs: [{ walk: false, label: '78', gtfs: { shape: { dir: 'x', id: 1 }, stops: [loop[30], loop[5]], from: 0, to: 1 } }] };
   await Lib.fillJourneyShapes(journey);

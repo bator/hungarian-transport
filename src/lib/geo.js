@@ -11,6 +11,10 @@ const SHAPE_PASS_M = 80;
 /* Metres of ride one metre of distance from a stop is worth: of two ways
    between the stops, a close fit beats a slightly shorter one. */
 const SHAPE_PASS_WEIGHT = 4;
+/* A stop between the two no farther than this from the shape says which
+   way the ride goes; one farther off is served by a road the shape does not
+   have. Also how far back along the shape the next stop may lie. */
+const SHAPE_VIA_M = 60;
 /* A stop this far from the shape is not on it: the timetable position is
    then taken on the straight line between the stops instead. */
 const SHAPE_STOP_OFF_M = 1500;
@@ -537,8 +541,11 @@ register({
      only the pair in the direction of travel is short. Two stops on one
      segment give that short piece, not the whole line. A closed loop
      (Szeged 78 starts past Mars tér) may run on over its end; a line whose
-     two ends only happen to meet is no loop. */
-  sliceShapeBetween(shape, from, to) {
+     two ends only happen to meet is no loop. `via`: the stops the ride
+     calls at in between, in order. The stretch then runs past them too: one
+     through a housing estate and back is not cut to the short way
+     (_shapeRun). */
+  sliceShapeBetween(shape, from, to, via) {
     const pts = BkkLib.validMapShape(shape);
     if (pts.length < 2) return pts;
     const a = BkkLib.finiteLatLon(from && from[0], from && from[1]);
@@ -564,7 +571,12 @@ register({
       const cost = span + SHAPE_PASS_WEIGHT * (pa.d + pb.d);
       if (!pick || cost < pick.cost) pick = { pa, pb, cost, wrap: pb.at < pa.at };
     };
-    boards.forEach((pa) => alights.forEach((pb) => consider(pa, pb)));
+    const mid = (via || []).map((p) => BkkLib.finiteLatLon(p && p[0], p && p[1])).filter(Boolean)
+      .map((p) => BkkLib._shapeFeet(xy, cum, p))
+      .filter((feet) => feet.some((f) => f.d <= SHAPE_VIA_M))
+      .map((feet) => BkkLib._shapePasses(feet));
+    if (mid.length) pick = BkkLib._shapeRun([boards, ...mid, alights], loop ? total : 0);
+    if (!pick) boards.forEach((pa) => alights.forEach((pb) => consider(pa, pb)));
     const foot = (f) => {
       const p = pts[f.seg];
       const q = pts[f.seg + 1];
@@ -597,6 +609,33 @@ register({
       sliced = between(nearest(alights), nearest(boards), false).reverse();
     }
     return sliced.length >= 2 ? sliced : [a, b];
+  },
+  /* The shortest run along a shape past every stop of `stages` in order
+     (each the passes of one stop, _shapePasses), close passes winning over
+     far ones: its first and last pass, or null when no run has them in
+     order. Two stops side by side may lie on the shape a few metres the
+     other way round, and a stop in between the shape has in another order
+     than the timetable is left out. `lap`: a closed loop's length, which
+     the run may go on over the end of once. */
+  _shapeRun(stages, lap) {
+    let runs = stages[0].map((f) => ({ pa: f, pb: f, at: f.at, cost: SHAPE_PASS_WEIGHT * f.d }));
+    stages.forEach((passes, n) => {
+      if (!n) return;
+      const next = [];
+      passes.forEach((f) => (lap ? [0, lap] : [0]).forEach((over) => {
+        const at = f.at + over;
+        let best = null;
+        runs.forEach((run) => {
+          if (at < run.at - SHAPE_VIA_M || (over && at - run.pa.at > lap)) return;
+          const cost = run.cost + at - run.at + SHAPE_PASS_WEIGHT * f.d;
+          if (!best || cost < best.cost) best = { pa: run.pa, pb: f, at, cost, wrap: over > 0 };
+        });
+        if (best) next.push(best);
+      }));
+      if (next.length || n === stages.length - 1) runs = next;
+    });
+    return runs.filter((run) => run.at >= run.pa.at)
+      .reduce((m, run) => (!m || run.cost < m.cost ? run : m), null);
   },
   /* A closed loop: ends this close, the line many times longer than the gap. */
   _shapeIsLoop(pts, total) {
@@ -797,7 +836,7 @@ register({
           shape = [];
           fail();
         }
-        if (shape.length >= 2 && a && b) shape = BkkLib.sliceShapeBetween(shape, a, b);
+        if (shape.length >= 2 && a && b) shape = BkkLib.sliceShapeBetween(shape, a, b, pts.slice(g.from + 1, g.to));
         if (shape.length < 2) shape = BkkLib.validMapShape(pts.slice(g.from, g.to + 1).filter(Boolean));
         if (shape.length >= 2) leg.shape = shape;
         return;
