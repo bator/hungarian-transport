@@ -104,6 +104,34 @@ test('a change of the card’s language plans again, once, and only what was pla
   assert.deepEqual(calls.slice(3).map((c) => [c.kind, c.args[0].lang]), [['at', 'hu'], ['at', 'en']]);
 });
 
+test('an answer in the old language after a language change is dropped', async () => {
+  const hu = { ...PAIR, lang: 'hu' };
+  const en = { ...PAIR, lang: 'en' };
+  for (const when of [null, DEPART]) {
+    const found = (j) => (when ? [j] : j);
+    /* The old one answers, or fails, before the new one or after it. */
+    for (const old of [found(ride('hu')), new Error('timeout')]) {
+      for (const order of [[0, 1], [1, 0]]) {
+        const { plan, answer, fail } = setup();
+        if (when) plan.setWhen(when);
+        plan.begin();
+        plan.consider(hu);
+        plan.relang(en);
+        const said = ride('en');
+        for (const i of order) {
+          if (i) await answer(1, found(said));
+          else if (old instanceof Error) await fail(0, old);
+          else await answer(0, old);
+          if (!i && order[0] === 0) {
+            assert.deepEqual([plan.shown, plan.loading, plan.failed], [null, true, false]);
+          }
+        }
+        assert.deepEqual([plan.shown, plan.loading, plan.failed], [said, false, false]);
+      }
+    }
+  }
+});
+
 test('now: a stop pair is required', () => {
   const { plan, calls } = setup();
   plan.consider({ origin: { id: '' }, dest: { id: 'B', name: 'Beta' }, horizon: 60 });

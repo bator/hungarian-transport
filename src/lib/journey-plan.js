@@ -181,9 +181,11 @@ export function journeyPlan(deps) {
     },
 
     /* The card's language may have changed: the plan's alerts are in the
-       one it was asked in, so a plan made or running is asked again. */
+       one it was asked in, so a plan made is asked again, and the answer of
+       one still running is not for this card any more. */
     relang(pair) {
       if (!key || (pair.lang || '') === lang) return;
+      runs.bump();
       key = '';
       this.consider(pair);
     },
