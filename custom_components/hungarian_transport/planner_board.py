@@ -39,7 +39,8 @@ departure is kept only when its trip (and service day) calls at the
 destination after it, and the ride time is the timetable's from one to the
 other. The times do not say which call is first when both are in one minute:
 that is asked once for a line, headsign and pole (build_order_query) and kept
-RESOLVE_TTL. The ids go in as variables, never into the query text. Rows past the
+RESOLVE_TTL; a loop line's trip that calls there again later rides to that
+call when the first is before its departure. The ids go in as variables, never into the query text. Rows past the
 card's cap, gone or not of its route filter are left out of the answer. The
 answer is kept BOARD_TTL for every card asking the same stops, destination,
 horizon and cap.
@@ -678,7 +679,8 @@ class Board(NamedTuple):
     """One planner answer: the departures (rows, in time order), whether
     the planner knew any of the origin's stops, whether any of the
     destination's (True without one), the departures whose times do not say
-    whether they ride to the destination or come from it (_onward), and the
+    whether they ride to the destination or come from it (_onward; "later"
+    in one: its trip's next call there after that minute), and the
     aliases (o0, d1) a GraphQL error left without an answer: such a stop is
     not known here, though the planner may well have it."""
 
@@ -850,7 +852,13 @@ def _onward(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict
     sure: list[dict[str, Any]] = []
     unsure: list[dict[str, Any]] = []
     for row in rows:
-        (sure if row["arrival"] != row["sched"] or _way(row) in onward else unsure).append(row)
+        if row["arrival"] != row["sched"]:
+            sure.append(row)
+        elif _way(row) in onward:
+            row.pop("later", None)
+            sure.append(row)
+        else:
+            unsure.append(row)
     return sure, unsure
 
 
@@ -869,20 +877,21 @@ def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | Non
     if not tid or day is None or sched_s is None:
         return None
     sched = day + sched_s
-    arrival = travel = None
+    arrival = later = travel = None
     if arrivals is not None:
         calls = arrivals.get(f"{tid}@{day}", ())
-        arrival = next((t for t in calls if t > sched), sched if sched in calls else None)
+        later = next((t for t in calls if t > sched), None)
+        arrival = sched if sched in calls else later
         if arrival is None:
             return None
-        travel = round((arrival - sched) / 60)
+        travel = _ride_min(sched, arrival)
     live = st.get("realtime") is True
     rt_s = mavplusz._seconds(st.get("realtimeDeparture")) if live else None
     dep_s = rt_s if rt_s is not None else sched_s
     stop = st.get("stop") if isinstance(st.get("stop"), dict) else {}
     route = trip.get("route") if isinstance(trip.get("route"), dict) else {}
     route_type = mavplusz._int(route.get("type"))
-    return {
+    row = {
         "trip_id": tid,
         "date": mavplusz_board._date(day),
         "route": route_name(route.get("shortName")),
@@ -901,6 +910,13 @@ def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | Non
         "arrival": arrival,
         "travel": travel,
     }
+    if later is not None and later != arrival:
+        row["later"] = later
+    return row
+
+
+def _ride_min(sched: int, arrival: int) -> int:
+    return round((arrival - sched) / 60)
 
 
 def _decode_parse(parse: Callable[[Any], Any], body: bytearray) -> Any:
@@ -1183,7 +1199,9 @@ class PlannerDepartures:
         destination: what one trip's calls show holds for its line, headsign
         and pole, and is kept RESOLVE_TTL. One not known is left out: asked
         again with the next board when no request went, after
-        REQUEST_FAIL_TTL when it failed or did not tell. Never raises for
+        REQUEST_FAIL_TTL when it failed or did not tell. One not riding
+        there in that minute, or not known to, whose trip calls there again
+        rides to that later call (a loop line). Never raises for
         the planner: the board has answered."""
         now = self._monotonic()
         ask: dict[tuple[tuple[str, ...], tuple[str, str, str]], dict[str, Any]] = {}
@@ -1210,7 +1228,15 @@ class PlannerDepartures:
                 self._orders[key] = (now + REQUEST_FAIL_TTL, last) if after is None else (now + RESOLVE_TTL, after)
             while len(self._orders) > MAX_ORDERS:
                 del self._orders[next(iter(self._orders))]
-        riding = [row for row in board.unsure if self._orders.get((dest, _way(row)), (0.0, False))[1]]
+        riding = []
+        for unsure in board.unsure:
+            row = dict(unsure)
+            later = row.pop("later", None)
+            if not self._orders.get((dest, _way(row)), (0.0, False))[1]:
+                if later is None:
+                    continue
+                row.update(arrival=later, travel=_ride_min(row["sched"], later))
+            riding.append(row)
         return board._replace(rows=tuple(sorted([*board.rows, *riding], key=_in_time)), unsure=())
 
     def _is_failing(self, key: Any) -> bool:

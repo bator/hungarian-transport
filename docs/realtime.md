@@ -526,7 +526,10 @@ are whole minutes) rides to the destination when another trip of its line,
 headsign and pole does so in a minute or two; else the calls of one such
 trip are asked for, and their order is kept 12 hours for the line, headsign
 and pole. Until the planner has answered that (asked again with the next
-board, or ten minutes after a failure), those trips are left out. Cancelled
+board, or ten minutes after a failure), those trips are left out; one of a
+loop line that calls at the destination again later is listed with the ride
+to that call, as it is when the first call turns out to be before the
+departure. Cancelled
 departures are left out, a train listed twice (a through coach's own trip,
 under the train's number or, as an international train's coach groups are,
 under one of its own: 462 KÁLMÁN IMRE, 40462 and 50462) once, by its lowest

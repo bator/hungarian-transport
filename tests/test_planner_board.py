@@ -602,6 +602,35 @@ async def test_a_line_whose_every_trip_rides_to_the_next_stop_within_a_minute(ma
     deps.close()
 
 
+async def test_a_loop_line_calling_at_the_next_stop_again_later(make_departures) -> None:
+    """Székesfehérvár's line 16 calls at the next stop in the minute it
+    leaves and 79 minutes later again: the ride is the short one. The other
+    way round, the destination called just before, it is the long one."""
+    deps, fake, clock = make_departures("pecs")
+    _next_stop(fake.case)
+    calls = fake.case["board"]["data"]["d0"]["stoptimesWithoutPatterns"]
+    for call in [c for c in calls if c["trip"]["gtfsId"] != "pecs:seven"]:
+        calls.append({**call, "scheduledArrival": call["scheduledArrival"] + 79 * 60})
+
+    async def rides() -> dict[str, set[int]]:
+        rows = (await _query(deps, "pecs"))["departures"]
+        assert all(r["arrival"] - r["sched"] == 60 * r["travel"] and "later" not in r for r in rows)
+        assert len(rows) == 13
+        return {way: {r["travel"] for r in rows if r["trip_id"].startswith(f"pecs:{way}")} for way in ("there", "back")}
+
+    # Until the planner told the order, the call that is surely after.
+    fake.order_down = True
+    assert await rides() == {"there": {79}, "back": {79}}
+    fake.order_down = False
+    clock.now += pb.REQUEST_FAIL_TTL
+    assert await rides() == {"there": {0}, "back": {79}}
+    asked = len(fake.asked)
+    clock.now += pb.BOARD_TTL + 1
+    assert await rides() == {"there": {0}, "back": {79}}
+    assert len(fake.asked) == asked + 1
+    deps.close()
+
+
 async def test_a_calling_order_without_an_answer_leaves_the_rest_of_the_board(make_departures) -> None:
     deps, fake, clock = make_departures("pecs")
     _next_stop(fake.case)
