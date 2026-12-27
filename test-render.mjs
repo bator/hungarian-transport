@@ -5311,6 +5311,17 @@ const deferred = () => {
     inEstate(detour) && detour.length === estate.length && !inEstate(afterIt) && inEstate(wrongOrder)
     && overSeam.length === 12 && otherWay.length === 3 && same(otherWay[0], line[3]),
     JSON.stringify({ detour, afterIt, wrongOrder: wrongOrder.length, overSeam: overSeam.length, otherWay }));
+  /* Out along a road and back: on the way back the shape has two of the
+     timetable's stops the other way round (Szeged 78A). The ride is not
+     drawn out to the far end and back for the one in between; a stop that
+     is itself at the far end still is on the way. */
+  const outBack = [[47.0, 19.0], [47.0, 19.08], [47.0002, 19.08], [47.0002, 19.0]];
+  const swapped = await drawn(outBack, [[47.0001, 19.03], [47.0001, 19.034], [47.0001, 19.025]], 0, 2);
+  const farEnd = await drawn(outBack, [[47.0001, 19.03], [47.0001, 19.079], [47.0001, 19.025]], 0, 2);
+  const east = (shape) => Math.max(...shape.map((pt) => pt[1]));
+  check('a stop in between that the shape has in another order draws no way round',
+    east(swapped) < 19.0301 && swapped.length === 2 && east(farEnd) === 19.08,
+    JSON.stringify({ swapped, farEnd }));
   Lib.gtfsShape = async () => loop;
   const journey = { legs: [{ walk: false, label: '78', gtfs: { shape: { dir: 'x', id: 1 }, stops: [loop[30], loop[5]], from: 0, to: 1 } }] };
   await Lib.fillJourneyShapes(journey);

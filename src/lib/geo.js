@@ -15,6 +15,10 @@ const SHAPE_PASS_WEIGHT = 4;
    way the ride goes; one farther off is served by a road the shape does not
    have. Also how far back along the shape the next stop may lie. */
 const SHAPE_VIA_M = 60;
+/* A way past a stop in between may be longer than one without it by this
+   many times the straight lines to and from that stop. More is no detour:
+   the shape has the stop in another order than the timetable (Szeged 78A). */
+const SHAPE_SKIP_RATIO = 4;
 /* A stop this far from the shape is not on it: the timetable position is
    then taken on the straight line between the stops instead. */
 const SHAPE_STOP_OFF_M = 1500;
@@ -572,10 +576,20 @@ register({
       if (!pick || cost < pick.cost) pick = { pa, pb, cost, wrap: pb.at < pa.at };
     };
     const mid = (via || []).map((p) => BkkLib.finiteLatLon(p && p[0], p && p[1])).filter(Boolean)
-      .map((p) => BkkLib._shapeFeet(xy, cum, p))
-      .filter((feet) => feet.some((f) => f.d <= SHAPE_VIA_M))
-      .map((feet) => BkkLib._shapePasses(feet));
-    if (mid.length) pick = BkkLib._shapeRun([boards, ...mid, alights], loop ? total : 0);
+      .map((p) => ({ at: xy(p), feet: BkkLib._shapeFeet(xy, cum, p) }))
+      .filter((stop) => stop.feet.some((f) => f.d <= SHAPE_VIA_M));
+    if (mid.length) {
+      const line = [xy(a), ...mid.map((stop) => stop.at), xy(b)];
+      const far = (i) => Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      pick = BkkLib._shapeRun([
+        { passes: boards },
+        ...mid.map((stop, i) => ({
+          passes: BkkLib._shapePasses(stop.feet),
+          skip: SHAPE_SKIP_RATIO * (far(i + 1) + far(i + 2)),
+        })),
+        { passes: alights },
+      ], loop ? total : 0);
+    }
     if (!pick) boards.forEach((pa) => alights.forEach((pb) => consider(pa, pb)));
     const foot = (f) => {
       const p = pts[f.seg];
@@ -611,15 +625,16 @@ register({
     return sliced.length >= 2 ? sliced : [a, b];
   },
   /* The shortest run along a shape past every stop of `stages` in order
-     (each the passes of one stop, _shapePasses), close passes winning over
+     (each the `passes` of one stop, _shapePasses), close passes winning over
      far ones: its first and last pass, or null when no run has them in
      order. Two stops side by side may lie on the shape a few metres the
      other way round, and a stop in between the shape has in another order
-     than the timetable is left out. `lap`: a closed loop's length, which
-     the run may go on over the end of once. */
+     than the timetable is left out: no run reaches it, or one only on a way
+     round longer than its `skip` (metres). `lap`: a closed loop's length,
+     which the run may go on over the end of once. */
   _shapeRun(stages, lap) {
-    let runs = stages[0].map((f) => ({ pa: f, pb: f, at: f.at, cost: SHAPE_PASS_WEIGHT * f.d }));
-    stages.forEach((passes, n) => {
+    let runs = stages[0].passes.map((f) => ({ pa: f, pb: f, at: f.at, cost: SHAPE_PASS_WEIGHT * f.d }));
+    stages.forEach(({ passes, skip }, n) => {
       if (!n) return;
       const next = [];
       passes.forEach((f) => (lap ? [0, lap] : [0]).forEach((over) => {
@@ -632,7 +647,8 @@ register({
         });
         if (best) next.push(best);
       }));
-      if (next.length || n === stages.length - 1) runs = next;
+      runs = n === stages.length - 1 ? next
+        : next.concat(runs.map((run) => ({ ...run, cost: run.cost + skip })));
     });
     return runs.filter((run) => run.at >= run.pa.at)
       .reduce((m, run) => (!m || run.cost < m.cost ? run : m), null);
