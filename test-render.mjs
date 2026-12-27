@@ -12708,7 +12708,7 @@ const review5Planner = async (now) => {
   /* The next poll's rows come from the timetable again: the known delay is on
      them at once, and a trip four minutes late stays after its timetable time. */
   const lateIdx = { ...volanIdx, t: [[0, '1000', [0, 1, 2], [nowMin - 2, nowMin + 43, nowMin + 48], 3, -1, 'hkir_1000_9-1']] };
-  const lateKey = 'gtfs:1000:' + day.ymd + ':' + (nowMin - 2) + ':0';
+  const lateKey = 'gtfs:1000:' + day.ymd + ':' + (nowMin - 2) + ':0:hkir_1000_9-1';
   const before = Lib.gtfsDepartures(lateIdx, 'hkir_1', { key: Lib.norm('Tata, autóbusz-állomás'), name: 'Tata' },
     'Budapest, Népliget', null, '', '', 'coach', 'COACH', 120);
   Lib._rtRemember(lateKey, 240);

@@ -1586,6 +1586,36 @@ test('a city stop and its "… vasútállomás" namesake are two stops, on the b
   });
 });
 
+/* Székesfehérvár, line 37 at 07:08: one bus is at the hospital in 12 minutes,
+   the other goes round first and takes 57. The board had the one the index
+   lists first. */
+test('two trips of one line in the same minute are two departures, one trip under two calendars is one', async () => {
+  const at = Math.max(0, BkkLib.volanDay(0).mins + 10);
+  const slow = [[0, 1, 2], [at, at + 20, at + 57]];
+  const raw = {
+    v: 29,
+    s: [['hkir_100001', 'Székesfehérvár, autóbusz-állomás', '100001'], ['hkir_100002', 'Székesfehérvár, Fő utca', '100002'],
+      ['hkir_100003', 'Székesfehérvár, Kórház', '100003']],
+    g: [4718000, 1841000, 4719000, 1842000, 4720000, 1843000],
+    c: [['1111111', '20200101', '20991231'], ['1111111', '20200101', '20991231']], a: [[], []], r: [[], []],
+    t: [[0, '37', ...slow, 3, -1, '669'], [1, '37', ...slow, 3, -1, '669b'], [0, '37', [0, 2], [at, at + 12], 3, -1, '737']],
+  };
+  await kaposvarBoard(raw, async (volan) => {
+    const ix = Object.assign({}, NO_INDEXES, { volan: async () => volan });
+    const dest = { key: 'székesfehérvár, kórház', name: 'Székesfehérvár, Kórház' };
+    const rows = await BkkLib.departures(ix, '', 'hkir_100001', [], dest,
+      { mode: 'volan', originName: 'Székesfehérvár, autóbusz-állomás', minutesAfter: 60, deferGps: true });
+    assert.deepEqual(rows.map((r) => [r.label, r.travel, r.rt.trip]), [['37', 57, '669'], ['37', 12, '737']]);
+    assert.equal(new Set(rows.map((r) => r.tripId)).size, 2);
+    /* mavplusz.hu's rows each join the timetable row of their own trip. */
+    const planned = ['737', '669'].map((id, i) => ({
+      trip_id: 'hkir:' + id, date: rows[0].rt.date, route: '37', sched: rows[0].sched, dep: rows[0].sched, travel: [12, 57][i],
+    }));
+    const joined = BkkLib.mergePlannerGtfs(planned, rows, { color: '', text: '', vehicle: 'coach', rawType: 'COACH' }, dest, 40);
+    assert.deepEqual(joined.map((r) => [r.travel, r.rt.trip]), [[12, '737'], [57, '669']]);
+  });
+});
+
 /* fold() drops a closing "vasútállomás": the station was "eger" to the
    search, behind every other stop of the town and the cut at 20. */
 test('the stop search finds a town’s railway station by its name and by a word of it', async () => {

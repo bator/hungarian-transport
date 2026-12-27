@@ -1189,6 +1189,8 @@ register({
     const horizon = clampMinutesAfter(minutesAfter);
     const rowCap = maxDepartureRows(horizon);
     const rows = [];
+    /* Each row's trip and the base of its service day (_sameRun). */
+    const runs = new Map();
     const trips = idx.t || [];
     const wanted = new Set(indexes);
     const hasDest = !!(destKey || destFold);
@@ -1257,7 +1259,7 @@ register({
           const at = ms[cands[c].visits[v][0]];
           if (at == null || at < earliest || at > latest) continue;
           const ts = day.base + at * 60;
-          const known = knownDelay('gtfs:' + route + ':' + day.ymd + ':' + at + ':' + origin.i);
+          const known = knownDelay(BkkLib.gtfsRowId(t, day.ymd, at, origin.i));
           if (!departureStillDue(ts + known)) continue;
           oidx = cands[c].visits[v][0];
           didx = cands[c].visits[v][1];
@@ -1274,10 +1276,10 @@ register({
         const boardStop = idx.stops[ps[oidx]];
         const op = opIx == null ? null : (idx.ops || [])[boardStop ? boardStop.op : -1];
         const feed = opIx == null ? 'volan' : (op && op.id) || '';
-        rows.push({
+        const row = {
           gtfs: BkkLib.gtfsTripGeo(idx, t, oidx, didx, day.base),
           rt: BkkLib.rtGtfsDescriptor(feed, idx, t, oidx, didx, day.ymd),
-          tripId: 'gtfs:' + route + ':' + day.ymd + ':' + depMin + ':' + origin.i,
+          tripId: BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i),
           source: 'gtfs',
           label: route,
           color: color,
@@ -1294,19 +1296,39 @@ register({
           bikesAllowed: false,
           trainNumber: '',
           travel,
-        });
+        };
+        rows.push(row);
+        runs.set(row, { t, base: day.base });
       }
     }
     rows.sort((a, b) => a.dep - b.dep);
+    /* Two trips of a line in one minute are two buses (the two ways round a
+       loop), unless every call of theirs is the same: one bus filed under
+       two calendars. */
     const uniq = [];
-    const seen = new Set();
+    const seen = new Map();
     rows.forEach((row) => {
       const k = row.label + '|' + row.sched;
-      if (seen.has(k)) return;
-      seen.add(k);
+      const same = seen.get(k) || [];
+      const run = runs.get(row);
+      if (same.some((other) => BkkLib._sameRun(run, other))) return;
+      seen.set(k, same.concat(run));
       uniq.push(row);
     });
     return uniq.slice(0, rowCap);
+  },
+  /* A timetable departure's row id: its line, service day, minute and stop,
+     and its trip, as two of a line can leave in one minute (an index
+     without trip ids: the trip's last minute). */
+  gtfsRowId(t, ymd, min, stop) {
+    const trip = typeof t[6] === 'string' && t[6] ? t[6] : (t[3] || [])[(t[3] || []).length - 1];
+    return 'gtfs:' + t[1] + ':' + ymd + ':' + min + ':' + stop + ':' + trip;
+  },
+  /* Whether two trips ({t, base}) call at the same stops at the same times. */
+  _sameRun(a, b) {
+    const [ps, qs, ms, ns] = [a.t[2] || [], b.t[2] || [], a.t[3] || [], b.t[3] || []];
+    return ps.length === qs.length
+      && ps.every((p, i) => p === qs[i] && a.base + ms[i] * 60 === b.base + ns[i] * 60);
   },
   mergeDestIndex(a, b) {
     const byKey = new Map();
