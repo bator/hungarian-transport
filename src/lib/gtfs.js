@@ -778,12 +778,19 @@ register({
     return Object.assign({}, ix, { city: () => (p = p || ix.city()) });
   },
   /* Where a card's stop is, for its coaches: the card's own coordinates, or a
-     city stop's from the city index. */
+     city stop's from the city index and a MÁV station's from the MÁV index
+     (its stations are listed by name). */
   async coachStopAt(ix, stop) {
     let at = stop;
-    if (!BkkLib.finiteLatLon(stop.lat, stop.lon) && BkkLib.stopIdFamily(stop) === 'city') {
-      try { at = BkkLib.gtfsStopById(await ix.city(), stop.id) || stop; } catch (_e) { /* it goes by its town then */ }
-    }
+    const family = BkkLib.finiteLatLon(stop.lat, stop.lon) ? '' : BkkLib.stopIdFamily(stop);
+    try {
+      if (family === 'city') at = BkkLib.gtfsStopById(await ix.city(), stop.id) || stop;
+      if (family === 'mav' && stop.name) {
+        const name = BkkLib.fold(stop.name);
+        const st = ((await ix.mav()).st || []).find((s) => BkkLib.fold(s[0]) === name);
+        if (st) at = { lat: st[1] / 1e5, lon: st[2] / 1e5 };
+      }
+    } catch (_e) { /* it goes by its town then */ }
     return { lat: at.lat, lon: at.lon };
   },
   /* The folded town of a stop's source: the town its feed's id starts with

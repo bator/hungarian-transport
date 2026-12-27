@@ -1803,6 +1803,40 @@ test('a city stop on a card of every operator keeps the coaches of a stop by its
   });
 });
 
+test('a destination FUTÁR lists has its place, so a swapped card keeps the coaches of a stop in the next town', async () => {
+  await coachIndexes(async (volan, ix) => {
+    const origin = { id: 'BKK_1', name: 'Újpest-Központ M' };
+    const stop = { id: 'BKK_2', name: 'Vörösmarty utca', lat: 47.6181, lon: 19.1892 };
+    const stops = { BKK_1: { name: origin.name, lat: 47.5610, lon: 19.0900 }, BKK_2: stop, BKK_3: { name: 'Hol?' } };
+    const times = [{ stopId: 'BKK_1', departureTime: 1000 }, { stopId: 'BKK_2', arrivalTime: 2000 }, { stopId: 'BKK_3', arrivalTime: 2100 }];
+    const keep = [BkkLib.loadRoutePattern, BkkLib.tripDetails];
+    BkkLib.loadRoutePattern = async () => ({ variants: [{ ids: ['BKK_1', 'BKK_2', 'BKK_3'] }], stops });
+    BkkLib.tripDetails = async () => ({ sts: times, stops });
+    try {
+      for (const list of [await BkkLib.remainingNames('', {}, origin, 'BKK_r'), await BkkLib.tripRemainingNames('', {}, 'BKK_t', origin)]) {
+        assert.deepEqual(list.map((d) => [d.id, d.lat, d.lon]), [['BKK_2', stop.lat, stop.lon], ['BKK_3', undefined, undefined]]);
+        const dest = BkkLib.destHitsForQuery(BkkLib.mergeDestIndex({ dests: list }, null).dests, 'Vörösmarty', [])[0];
+        const rows = await BkkLib.departures(ix, '', dest.id, [], null,
+          { mode: 'all', originName: dest.name, originLat: dest.lat, originLon: dest.lon, minutesAfter: 60, deferGps: true });
+        assert.deepEqual(rows.map((r) => r.label), ['805']);
+      }
+    } finally {
+      [BkkLib.loadRoutePattern, BkkLib.tripDetails] = keep;
+    }
+  });
+});
+
+test('a MÁV station saved without coordinates has its coaches by its place in the MÁV index', async () => {
+  await coachIndexes(async (volan, ix) => {
+    const board = async (mav) => (await BkkLib.departures(Object.assign({}, ix, { mav }), '', 'BKK_005510017', [], null,
+      { mode: 'all', originName: 'Vörösmarty utca', minutesAfter: 60, deferGps: true })).map((r) => r.label);
+    assert.deepEqual(await board(async () => ({ st: [['Máshol', 4700000, 1900000], ['Vörösmarty utca', 4761810, 1918920]] })), ['805']);
+    /* Not in the index, or none: no guess at a town. */
+    assert.deepEqual(await board(async () => ({ n: {}, l: {}, p: [] })), []);
+    assert.deepEqual(await board(async () => { throw new Error('no index'); }), []);
+  });
+});
+
 test('a board hands its stop’s saved coordinates to the timetables', async () => {
   let at = null;
   const { src } = sources({ timetables: async (_k, _s, _r, _d, o) => { at = [o.originLat, o.originLon]; return []; } });

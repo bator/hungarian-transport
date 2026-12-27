@@ -184,6 +184,14 @@ register({
     )));
     return cities.concat(others.filter((h) => kept.has(h)));
   },
+  /* A stop of FUTÁR's as a destination to choose: with its place, which the
+     card keeps (its map, and the coaches of a stop once the two ends are
+     swapped, coachStopAt). */
+  _destEntry(key, id, stop) {
+    const entry = { key, name: stop.name, id };
+    if (BkkLib.finiteLatLon(stop.lat, stop.lon)) Object.assign(entry, { lat: stop.lat, lon: stop.lon });
+    return entry;
+  },
   async remainingNames(apiKey, cache, stop, routeId) {
     const { variants, stops } = await BkkLib.loadRoutePattern(apiKey, cache, routeId);
     const names = [];
@@ -198,7 +206,7 @@ register({
         const n = BkkLib.placeNameKey({ name: raw }) || BkkLib.stationKey(raw) || BkkLib.norm(raw);
         if (!raw || !n || seen.has(n)) return;
         seen.add(n);
-        names.push({ key: n, name: raw, id });
+        names.push(BkkLib._destEntry(n, id, stops[id]));
       });
     });
     return names;
@@ -482,7 +490,7 @@ register({
       const n = BkkLib.placeNameKey({ name: raw }) || BkkLib.stationKey(raw) || BkkLib.norm(raw);
       if (!raw || !n || seen.has(n)) return;
       seen.add(n);
-      names.push({ key: n, name: raw, id: s.stopId });
+      names.push(BkkLib._destEntry(n, s.stopId, stops[s.stopId]));
     });
     return names;
   },
@@ -1028,7 +1036,9 @@ register({
       const cityIx = BkkLib.cityIndexOnce(ix);
       if (mode === 'volan' || mode === 'all') {
         try {
-          const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, { id: stopId, lat: opts.originLat, lon: opts.originLon }) : null;
+          const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, {
+            id: stopId, name: opts.originName, lat: opts.originLat, lon: opts.originLon,
+          }) : null;
           extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at);
           if (mode === 'all' && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has('gtfs:' + row.label));
