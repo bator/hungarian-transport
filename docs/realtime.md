@@ -478,13 +478,18 @@ first. The answer is kept 30 seconds for every card asking the same.
 
 **Precedence.** The planner's rows are the board: its list, times and
 delays (its live time is not replaced by the GTFS-Realtime feed; that
-still gives positions). A Volán or city row is joined to the timetable
+still gives positions). One exception: a Volán or city row joined to no
+timetable row is left out when the timetable shows its line calling at the
+card's stop but never going on to its destination (the planner answers both
+ends by their whole station, so it also lists a line of a sibling pole). A
+Volán or city row is joined to the timetable
 row of its trip (else of its line within a minute) and takes that row's
-trip id, map geometry and realtime descriptor; a MÁV row takes, by train
+trip id and realtime descriptor; its route on the map is the planner's own
+trip's (`planner_trip`), else the joined timetable row's. A MÁV row takes, by train
 number within five minutes, ELVIRA's line or name (painted in that line's
 colour), train kind, platform (where the planner gave none),
 seat-reservation, reservation-free section, pass, bike and wheelchair
-marks. The joins add and remove no row, and an ELVIRA failure is no banner
+marks. The joins themselves add and remove no row, and an ELVIRA failure is no banner
 over the planner's trains. Every planner row is `source: 'mavplusz'`.
 
 **Fallback.** The card reads its GTFS index (Volán, city) or ELVIRA (MÁV)

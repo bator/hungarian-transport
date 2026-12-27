@@ -20,7 +20,10 @@ mavplusz.hu (`planner_board`), asked before the GTFS indexes and ELVIRA and
 authoritative for the list, its times and delays; joined to the timetable
 row of its trip, else of its line within a minute (keeping that row's
 `gtfs:` trip id; an unjoined row has a `mavplusz:` one), or to ELVIRA's
-train of its number, which add data but no rows.
+train of its number, which add data but no rows. An unjoined row is left
+out when the timetable shows its line calling at the card's stop but never
+going on to its destination. Its route on the map is the planner's own trip's
+(`planner_trip`), else the joined timetable row's.
 
 **ELVIRA row**: a departure row built from MÁV's ELVIRA station boards by the
 integration. `destHit` says the destination's arrival board confirmed the
