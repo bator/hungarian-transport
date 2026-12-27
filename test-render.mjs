@@ -6834,6 +6834,41 @@ const settle = async (el) => {
   ed.remove();
 }
 
+/* The itineraries are drawn again on each fold: a keyboard user stays on
+   the row, or on the map button, and a repaint takes no focus from
+   elsewhere. */
+{
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  pc._reloadSafe = () => {};
+  document.body.appendChild(pc);
+  pc.setConfig({ language: 'hu', stopId: 'geo:47.19,18.41', stopName: 'A', destKey: 'b', destName: 'B' });
+  const journey = (min) => ({ durationMin: min, transfers: 0, walkMin: 0, waitMin: 0, legs: [{ walk: false, label: '7', color: '009EE3', minutes: min, from: 'A', to: 'B' }] });
+  pc._rows = [];
+  await showItineraries(pc, { mode: 'depart', at: Date.now() + 3600 * 1000 }, [journey(20), journey(25)]);
+  pc._paint();
+  const head = (i) => pc.shadowRoot.querySelectorAll('.itin-head')[i];
+  const focused = () => {
+    const el = pc.shadowRoot.activeElement;
+    return el ? `${el.id || el.className}:${el.getAttribute('data-i') || ''}` : 'none';
+  };
+  const repaint = () => { pc._journeySig = ''; pc._paintJourney(); return focused(); };
+  const seen = [];
+  head(1).focus();
+  for (let i = 0; i < 2; i++) {
+    head(1).click();
+    seen.push(focused(), head(1).getAttribute('aria-expanded'));
+  }
+  head(0).click();
+  const map = pc.shadowRoot.querySelector('#pmap');
+  if (map) map.focus();
+  seen.push(repaint());
+  if (pc.shadowRoot.activeElement) pc.shadowRoot.activeElement.blur();
+  seen.push(repaint());
+  check('folding an itinerary keeps the focus on its row, and a repaint on the map button',
+    seen.join() === 'itin-head:1,true,itin-head:1,false,pmap:,none', seen.join());
+  pc.remove();
+}
+
 /* Folding an itinerary, or opening another, right after its map was drawn
    must not leave Leaflet to throw from a removed map. The fake models
    Leaflet 1.9.4: an animated zoom ends on its own 250 ms timer, which reads

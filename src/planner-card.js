@@ -669,6 +669,12 @@ export class BKKPlannerCard extends BKKHopCard {
     this._journeySig = sig;
     this._journeySigOf = shown;
     this._teardownPlannerInlineMap();
+    /* The button in use (an itinerary's row, the map's) is drawn anew: a
+       keyboard user stays on it. */
+    const active = this.shadowRoot.activeElement;
+    const focus = !active || !host.contains(active) ? ''
+      : active.id === 'pmap' ? '#pmap'
+        : active.classList.contains('itin-head') ? `.itin-head[data-i="${active.getAttribute('data-i')}"]` : '';
     host.innerHTML = '';
     if (!view) return;
     const box = document.createElement('div');
@@ -676,6 +682,8 @@ export class BKKPlannerCard extends BKKHopCard {
     box.innerHTML = view.html;
     host.appendChild(box);
     this._bindJourneyBox(box, view.useBoard);
+    const again = focus && box.querySelector(focus);
+    if (again) again.focus({ preventScroll: true });
   }
 
   _bindJourneyBox(box, useBoard) {
