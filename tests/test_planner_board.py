@@ -381,6 +381,31 @@ def test_a_cancelled_departure_and_a_duplicate_train_are_left_out() -> None:
     assert [r["train"].split(" ")[0] for r in rows] == ["746", "79", "3336", "568"]
 
 
+def test_an_international_trains_coach_groups_are_one_train() -> None:
+    """Budapest-Keleti 20:30 and Kelenföld 14:55 on 2026-12-27: each coach
+    group is a trip with a number of its own. ELVIRA lists 462 and 146."""
+    case = _case("mav")
+    one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
+
+    def trains(*names: str, platform: str | None = None) -> list[str]:
+        times = []
+        for n, name in enumerate(names):
+            st = copy.deepcopy(one)
+            st["trip"].update(gtfsId=f"1:{n}", tripShortName=name)
+            st["stop"]["gtfsId"] = f"1:005510017_{platform or n}"
+            times.append(st)
+        doc = {"data": {"o0": {"stoptimesWithoutPatterns": times}}}
+        return sorted(r["train"].split(" ")[0] for r in pb.parse_board(doc, ("1:005510017",), ()).rows)
+
+    kalman = ("40462 KÁLMÁN IMRE EuroNight", "462 KÁLMÁN IMRE EuroNight", "50462 KÁLMÁN IMRE EuroNight")
+    assert trains(*kalman, platform="7") == ["462"]
+    assert trains("687 SZAMOS EuroCity", "146 TISZA - SZAMOS EuroCity", platform="15") == ["146"]
+    # Other platforms, other names or none: trains of their own.
+    assert trains(*kalman) == ["40462", "462", "50462"]
+    assert trains("146 TISZA - SZAMOS EuroCity", "905 BAKONY gyorsvonat", platform="7") == ["146", "905"]
+    assert trains("3316 személyvonat", "3336 személyvonat", "79 railjet xpress", platform="7") == ["3316", "3336", "79"]
+
+
 def test_two_trips_of_a_city_line_in_one_minute_are_both_listed() -> None:
     """Miskolc's tripShortName is the line's number, not the trip's: line 34
     both ways from Népkert's two poles in one minute is two departures."""

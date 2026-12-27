@@ -726,7 +726,8 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     """The rows of build_board_query(origin, dest, …)'s answer: one per
     departure (a trip at two of the origin's poles once), cancelled ones
     left out, a MÁV train listed twice (a through coach's own trip: one
-    number, one time) once, a city run listed twice (_one_run) too, and with a destination only the trips that call there
+    number, one time, or a number of its own, _one_train) once, a city run
+    listed twice (_one_run) too, and with a destination only the trips that call there
     after the origin, with the timetable's ride time (those that may do so
     or not are its unsure ones). A stop a GraphQL
     error names counts as unknown, and is among its failed ones; any other
@@ -769,7 +770,7 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
                     continue
                 trains.add((number, row["sched"]))
             rows.append(row)
-    rows, unsure = _onward(sorted(_one_run(rows), key=_in_time))
+    rows, unsure = _onward(sorted(_one_train(_one_run(rows)), key=_in_time))
     # Every row the answer holds (BOARD_MAX_BYTES bounds it): a route filter
     # and the card's cap come after (query), and a filtered line may leave
     # later than the stop's first hundreds of departures.
@@ -794,6 +795,40 @@ def _one_run(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if key in listed:
                 continue
             listed.add(key)
+        out.append(row)
+    return out
+
+
+def _train_names(row: dict[str, Any]) -> set[str]:
+    """The names of a MÁV row's train: "146 TISZA - SZAMOS EuroCity" is TISZA
+    and SZAMOS, "3316 személyvonat" none (the planner writes a name in
+    capitals, a kind not)."""
+    if not row["trip_id"].startswith(MAV + ":"):
+        return set()
+    words = [word for word in row["train"].split(" ")[1:] if word == word.upper()]
+    return {name for name in (part.strip() for part in " ".join(words).split(" - ")) if fold(name)}
+
+
+def _one_train(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """rows with an international train's coach groups once: each is a trip
+    with a number of its own (462 KÁLMÁN IMRE to Salzburg, 40462 to Zürich,
+    50462 to Stuttgart; 146 TISZA - SZAMOS and 687 SZAMOS), leaving one
+    platform in one minute with a name in common. The lowest number is the
+    train's, the one ELVIRA lists. Trains without a name are left alone."""
+
+    def number(row: dict[str, Any]) -> int:
+        first = row["train"].split(" ", 1)[0]
+        return int(first) if first.isdecimal() else 10**9
+
+    out: list[dict[str, Any]] = []
+    listed: dict[tuple[str, int], list[set[str]]] = {}
+    for row in sorted(rows, key=number):
+        names = _train_names(row)
+        if names:
+            trains = listed.setdefault((row["stop"], row["sched"]), [])
+            if any(names & train for train in trains):
+                continue
+            trains.append(names)
         out.append(row)
     return out
 

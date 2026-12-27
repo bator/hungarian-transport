@@ -527,8 +527,10 @@ headsign and pole does so in a minute or two; else the calls of one such
 trip are asked for, and their order is kept 12 hours for the line, headsign
 and pole. Until the planner has answered that (asked again with the next
 board, or ten minutes after a failure), those trips are left out. Cancelled
-departures are left out, a train listed twice (a through coach's own trip)
-once, and so is a city run listed several times under ids alike but for their
+departures are left out, a train listed twice (a through coach's own trip,
+under the train's number or, as an international train's coach groups are,
+under one of its own: 462 KÁLMÁN IMRE, 40462 and 50462) once, by its lowest
+number, and so is a city run listed several times under ids alike but for their
 last part (Miskolc's line 14): its live trip, else the first. Over the row cap, the departures of a station's
 poles that are not the card's stop (the card leaves them out) give way
 first. The answer is kept 30 seconds for every card asking the same.
