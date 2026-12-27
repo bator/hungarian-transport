@@ -407,6 +407,40 @@ def test_an_international_trains_coach_groups_are_one_train() -> None:
     assert trains("3316 személyvonat", "3336 személyvonat", "79 railjet xpress", platform="7") == ["3316", "3336", "79"]
 
 
+def test_two_trains_of_one_name_without_a_platform() -> None:
+    """Zalaszentiván 16:00 on 2026-12-27 and Szolnok 13:08 the day after:
+    without a platform the planner's stop is the whole station, where the
+    GÖCSEJ trains of both directions meet. One headsign, or one arrival at
+    the destination, still tells a train's coach groups."""
+    case = _case("mav")
+    one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
+    leaves = one["scheduledDeparture"]
+
+    def trains(*groups: tuple[str, str, int], dest: bool = False) -> list[str]:
+        times, calls = [], []
+        for n, (name, headsign, ride) in enumerate(groups):
+            st = copy.deepcopy(one)
+            st["trip"].update(gtfsId=f"1:{n}", tripShortName=name, tripHeadsign=headsign)
+            st["headsign"] = headsign
+            st["stop"].update(gtfsId="1:005505371_0", platformCode=None)
+            times.append(st)
+            calls.append({"scheduledArrival": leaves + ride, "serviceDay": st["serviceDay"], "trip": st["trip"]})
+        data = {"o0": {"stoptimesWithoutPatterns": times}}
+        if dest:
+            data["d0"] = {"stoptimesWithoutPatterns": calls}
+        rows = pb.parse_board({"data": data}, ("1:005505371",), ("1:005501289",) if dest else ()).rows
+        return sorted(r["train"].split(" ")[0] for r in rows)
+
+    gocsej = ("964 GÖCSEJ InterCity", "Zalaegerszeg", 600), ("953 GÖCSEJ InterCity", "Budapest-Déli", 9000)
+    assert trains(*gocsej) == ["953", "964"]
+    szamos = ("687 SZAMOS EuroCity", "Wien Westbf", 5400), ("146 TISZA - SZAMOS EuroCity", "Wien Westbf", 5400)
+    assert trains(*szamos) == ["146"]
+    kalman = ("40462 KÁLMÁN IMRE EuroNight", "Zürich HB", 5400), ("462 KÁLMÁN IMRE EuroNight", "Salzburg Hbf", 5400)
+    assert trains(*kalman, dest=True) == ["462"]
+    # Nothing there says these are one train.
+    assert trains(*kalman) == ["40462", "462"]
+
+
 def test_two_trips_of_a_city_line_in_one_minute_are_both_listed() -> None:
     """Miskolc's tripShortName is the line's number, not the trip's: line 34
     both ways from Népkert's two poles in one minute is two departures."""

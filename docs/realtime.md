@@ -533,7 +533,10 @@ departure. Cancelled
 departures are left out, a train listed twice (a through coach's own trip,
 under the train's number or, as an international train's coach groups are,
 under one of its own: 462 KÁLMÁN IMRE, 40462 and 50462) once, by its lowest
-number, and so is a city run listed several times under ids alike but for their
+number (groups with numbers of their own are told by a name in common, the
+minute and the platform; where the planner gives no platform, by the minute
+they reach the destination, or without a destination by their headsign, as
+two trains of one name may leave a station both ways in one minute), and so is a city run listed several times under ids alike but for their
 last part (Miskolc's line 14): its live trip, else the first. Over the row cap, the departures of a station's
 poles that are not the card's stop (the card leaves them out) give way
 first. The answer is kept 30 seconds for every card asking the same, and

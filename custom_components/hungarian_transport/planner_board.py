@@ -824,18 +824,24 @@ def _one_train(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     with a number of its own (462 KÁLMÁN IMRE to Salzburg, 40462 to Zürich,
     50462 to Stuttgart; 146 TISZA - SZAMOS and 687 SZAMOS), leaving one
     platform in one minute with a name in common. The lowest number is the
-    train's, the one ELVIRA lists. Trains without a name are left alone."""
+    train's, the one ELVIRA lists. Trains without a name are left alone.
+    Where the planner gives no platform (most stations' next day) the stop
+    is the whole station, and the two directions of a clock-face line share
+    a name and often a minute (953 GÖCSEJ to Budapest-Déli, 964 to
+    Zalaegerszeg): there only those that also reach the destination in one
+    minute, or without a destination have one headsign, are one train."""
 
     def number(row: dict[str, Any]) -> int:
         first = row["train"].split(" ", 1)[0]
         return int(first) if first.isdecimal() else 10**9
 
     out: list[dict[str, Any]] = []
-    listed: dict[tuple[str, int], list[set[str]]] = {}
+    listed: dict[tuple[str, int, str | int], list[set[str]]] = {}
     for row in sorted(rows, key=number):
         names = _train_names(row)
         if names:
-            trains = listed.setdefault((row["stop"], row["sched"]), [])
+            way = row["platform"] or row["arrival"] or row["headsign"]
+            trains = listed.setdefault((row["stop"], row["sched"], way), [])
             if any(names & train for train in trains):
                 continue
             trains.append(names)
