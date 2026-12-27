@@ -217,6 +217,11 @@ _TAG_WITH_TEXT = re.compile(r"<([a-zA-Z]+)\b[^>]*>[^<]*</\1\s*>")
 _TAG = re.compile(r"<[^>]*>")
 _HKIR_STOP = re.compile(r"^hkir_(\d+)$")
 _MAV_CODE = re.compile(r"^\d{9}$")
+# A trip id of Miskolc, Debrecen or Veszprém: its timetable, its run, its
+# start (HHMMSS) and a suffix ("mvkzrt:10949_731_122300_AWD"). The planner
+# may list one run two or three times, alike but for the suffix (Miskolc's
+# line 14, 2026-12-27: _AWD, _B2F and _B9P, only _AWD ever live).
+_RUN_ID = re.compile(r"^([^:]+:\d+_\d+_\d{6})_[^_]+$")
 # An alias of build_resolve_query: its endpoint's number.
 _RESOLVE_ALIAS = re.compile(r"^e(\d+)[rsn]")
 
@@ -721,7 +726,7 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     """The rows of build_board_query(origin, dest, …)'s answer: one per
     departure (a trip at two of the origin's poles once), cancelled ones
     left out, a MÁV train listed twice (a through coach's own trip: one
-    number, one time) once, and with a destination only the trips that call there
+    number, one time) once, a city run listed twice (_one_run) too, and with a destination only the trips that call there
     after the origin, with the timetable's ride time (those that may do so
     or not are its unsure ones). A stop a GraphQL
     error names counts as unknown, and is among its failed ones; any other
@@ -764,12 +769,33 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
                     continue
                 trains.add((number, row["sched"]))
             rows.append(row)
-    rows, unsure = _onward(sorted(rows, key=_in_time))
+    rows, unsure = _onward(sorted(_one_run(rows), key=_in_time))
     # Every row the answer holds (BOARD_MAX_BYTES bounds it): a route filter
     # and the card's cap come after (query), and a filtered line may leave
     # later than the stop's first hundreds of departures.
     dest_known = not dest or any(data.get(f"d{i}") is not None for i in range(len(dest)))
     return Board(tuple(rows), known, dest_known, tuple(unsure), failed)
+
+
+def _one_run(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """rows with a run the planner lists several times (_RUN_ID) once: its
+    live trip, else the first by id. Two live ones are two vehicles, and two
+    trips of a line in one minute with runs of their own two departures."""
+
+    def run(row: dict[str, Any]) -> tuple[str, int] | None:
+        match = _RUN_ID.match(row["trip_id"])
+        return (match.group(1), row["sched"]) if match else None
+
+    listed = {run(row) for row in rows if row["realtime"]}
+    out: list[dict[str, Any]] = []
+    for row in sorted(rows, key=lambda row: row["trip_id"]):
+        key = run(row)
+        if key is not None and not row["realtime"]:
+            if key in listed:
+                continue
+            listed.add(key)
+        out.append(row)
+    return out
 
 
 def _way(row: dict[str, Any]) -> tuple[str, str, str]:

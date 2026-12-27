@@ -395,6 +395,39 @@ def test_two_trips_of_a_city_line_in_one_minute_are_both_listed() -> None:
     assert [(r["trip_id"], r["headsign"]) for r in rows] == [("mvkzrt:A", "Avas kilátó"), ("mvkzrt:B", "Bodótető")]
 
 
+def test_a_run_listed_three_times_is_one_departure() -> None:
+    """Miskolc's line 14 (2026-12-27): three trips a departure, alike but for
+    the id's suffix. The live one is the bus, wherever it is in the answer."""
+    case = _case("miskolc")
+    one = copy.deepcopy(case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0])
+
+    def rows(*trips: tuple[str, int | None], reach: bool = False) -> list[tuple[str, int]]:
+        times, calls = [], []
+        for trip_id, delay in trips:
+            st = copy.deepcopy(one)
+            st["trip"]["gtfsId"] = trip_id
+            st.update(realtime=delay is not None, realtimeState="SCHEDULED" if delay is None else "UPDATED",
+                      realtimeDeparture=st["scheduledDeparture"] + (delay or 0))
+            times.append(st)
+            calls.append({"scheduledArrival": st["scheduledDeparture"] + 600, "serviceDay": st["serviceDay"],
+                          "trip": {"gtfsId": trip_id}})
+        doc = {"data": {"o0": {"stoptimesWithoutPatterns": times}, "d0": {"stoptimesWithoutPatterns": calls}}}
+        board = pb.parse_board(doc, ("mvkzrt:SP374",), ("mvkzrt:SP1",) if reach else ())
+        return [(r["trip_id"], r["delay"]) for r in board.rows]
+
+    awd, b2f, b9p = (f"mvkzrt:10949_644_115000_{suffix}" for suffix in ("AWD", "B2F", "B9P"))
+    for reach in (False, True):
+        assert rows((awd, None), (b2f, None), (b9p, None), reach=reach) == [(awd, 0)]
+        assert rows((awd, None), (b2f, None), (b9p, 62), reach=reach) == [(b9p, 62)]
+        assert rows((awd, 62), (b2f, None), (b9p, None), reach=reach) == [(awd, 62)]
+    # Two runs of the line in one minute, from one pole to one terminus, are
+    # two buses, and so are two live trips; ids of another form say nothing.
+    other = "mvkzrt:10949_645_115000_AWD"
+    assert rows((awd, None), (other, None)) == [(awd, 0), (other, 0)]
+    assert rows((awd, 62), (b2f, 0)) == [(b2f, 0), (awd, 62)]
+    assert len(rows(("hkir:hkir_H2611_1101-1", None), ("hkir:hkir_H2611_1103-1", None))) == 2
+
+
 def test_an_answer_of_the_wrong_shape_is_a_value_error() -> None:
     with pytest.raises(ValueError):
         pb.parse_board({"data": {"o0": []}}, ("x:1",), ())
