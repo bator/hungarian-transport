@@ -401,6 +401,24 @@ test('a train only ELVIRA added stays beside the other rows until ELVIRA answers
   assert.deepEqual([ids(mav.board.rows), mav.board.banner], ['BKK_849_1,elvira:u', '']);
 });
 
+test('a train only ELVIRA added stays while the timetables are painted before FUTÁR answers', async () => {
+  const coach = () => bus('gtfs:1', 35, { label: '8', source: 'gtfs' });
+  const { src } = sources({
+    timetables: async (_k, _s, _r, _d, o) => {
+      o.onPartial([coach()]);
+      return [bus('BKK_1', 30, { source: 'futar' }), coach()];
+    },
+    elvira: async () => ({ rows: [ic('t', '849', 'TÓPART', 20, { end: 'Tapolca' })], error: '', detail: '' }),
+  });
+  const card = screen(KELENFOLD, { mode: 'all', hass: ELVIRA_HASS, apiKey: 'k' });
+  await card.poll(src);
+  assert.equal(ids(card.board.rows), 'elvira:t,BKK_1,gtfs:1');
+  card.shown.length = 0;
+  await card.poll(src);
+  assert.equal(card.shown[0].phase, 'partial');
+  card.shown.forEach((b) => assert.equal(ids(b.rows), 'elvira:t,BKK_1,gtfs:1', b.phase));
+});
+
 test('a train kept from ELVIRA’s last answer pairs with FUTÁR’s line as ELVIRA’s own row does', async () => {
   const g43 = () => rail({
     tripId: 'BKK_1792439004037', source: 'futar', label: 'G43', head: 'Budapest-Déli', dep: T0 + 600, sched: T0 + 600,

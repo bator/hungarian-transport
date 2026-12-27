@@ -499,7 +499,8 @@ async function runBoard(poll, src, knownElvira) {
           const apart = standApart(kept, fresh);
           const beside = kept.filter((row) => !apart.includes(row));
           const own = keepLost((beside.length ? BkkLib.mergeRows(beside, fresh, cap) : fresh).concat(apart));
-          listed('partial', BkkLib.overlayRows(own, [], cap));
+          /* ELVIRA has not answered yet: the trains it added stay too. */
+          listed('partial', BkkLib.overlayRows(own, elviraPending ? keepAdded([]) : [], cap, addElvira));
         },
         /* departures() hands its through-check over instead of starting
            it: it runs once the first rows are painted (below). */
