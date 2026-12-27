@@ -94,6 +94,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: '"$RUNNER_TEMP/pr-agent/bin/python" -I .github/scripts/pr_agent_rounds.py'
+      # For the status comment: a push may land while the review runs.
+      - name: Head before the review
+        id: head
+        if: steps.key.outputs.present == 'true' && steps.rounds.outputs.run != 'false'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: '"$RUNNER_TEMP/pr-agent/bin/python" -I .github/scripts/pr_agent_rounds.py --head'
       - name: Run PR-Agent
         if: steps.key.outputs.present == 'true' && steps.rounds.outputs.run != 'false'
         env:
@@ -144,4 +152,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          HEAD_BEFORE: ${{ steps.head.outputs.sha || github.event.pull_request.head.sha }}
         run: '"$RUNNER_TEMP/pr-agent/bin/python" -I .github/scripts/pr_agent_rounds.py --status'
