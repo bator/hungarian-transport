@@ -498,8 +498,10 @@ option is off; not asked again for five minutes), `planner_no_feed`,
 or `planner_unavailable` (mavplusz.hu down, backing off, Home Assistant
 starting), when the destination is more than eight stops or the stop not in
 the index, and when the call throws or takes over 20 seconds (three in a row
-pause it for two minutes). The timetable's rows are painted while the
-planner answers.
+pause it for two minutes). A Volán or city card also stays on its timetable
+when the planner answered but none of its rows is a ride from the card's
+stop to its destination. The timetable's rows are painted while the planner
+answers.
 
 ## BKK boards when FUTÁR fails
 
