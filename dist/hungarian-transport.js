@@ -7367,7 +7367,9 @@ register({
     }
     const key = BkkLib.norm(stop.name || "");
     const named = key ? idx.byKey.get(op + ":" + key) : null;
-    if (named && (!coach || coach(named))) return named.whole === whole ? named : pool.find((s) => s.whole === whole) || named;
+    if (named && (!coach || coach(named))) {
+      return named.whole === whole ? named : pool.find((s) => s.whole === whole && (!coach || coach(s))) || named;
+    }
     const f = BkkLib.fold(stop.name || "");
     if (!f || f.length < 4) return null;
     const exact = pool.find((s) => s.fold === f && (!coach || coach(s)));
