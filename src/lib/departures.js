@@ -685,6 +685,11 @@ register({
     /* Each candidate's route and the pole it leaves from, for its pattern
        in the through-check. */
     const routeOfTrip = new Map();
+    /* Trips of a board the integration answered from mavplusz.hu (FUTÁR
+       failing, "source": "mavplusz"). trip-details has that fallback too,
+       route-details has none: it would go to the FUTÁR that just failed,
+       with the whole timeout before the rows are shown. */
+    const plannerTrips = new Set();
     /* A trip that calls at the stop twice (a loop) is a candidate from each
        call, as only one may be before the destination. It is listed once:
        from the first call the boards gave (the stop's own board first) that
@@ -701,9 +706,21 @@ register({
     try {
       let poles = [];
       const poleRoutes = Array.from(selected);
-      if (poleRoutes.length) {
+      /* A saved route's pattern not held yet is asked for once the stop's
+         own board (read with a destination in any case) is FUTÁR's: one
+         from mavplusz.hu would wait for each pattern in vain, on every
+         poll, and is read with the poles of the patterns held. */
+      const held = (rid) => (BkkLib._cached(cache, rid) || {}).variants || BkkLib.routePatterns.kept(rid);
+      let ownBoard = null;
+      let asked = poleRoutes;
+      if (destKey && !poleRoutes.every(held)) {
+        ownBoard = BkkLib.departureBoard(apiKey, stopId, horizon);
+        const own = await ownBoard.catch(() => null);
+        if (own && own.source === 'mavplusz') asked = poleRoutes.filter(held);
+      }
+      if (asked.length) {
         try {
-          poles = await BkkLib.originPoles(apiKey, cache, origin, poleRoutes, destKey || '');
+          poles = await BkkLib.originPoles(apiKey, cache, origin, asked, destKey || '');
         } catch (_e) {
           poles = [];
         }
@@ -732,7 +749,7 @@ register({
       const toldUntil = new Map();
       const loadBoards = (ids) => Promise.all(ids.map(async (pid) => {
         try {
-          const data = await BkkLib.departureBoard(apiKey, pid, horizon);
+          const data = await (pid === stopId && ownBoard ? ownBoard : BkkLib.departureBoard(apiKey, pid, horizon));
           const { count, spanMin } = BkkLib.boardSpanMin(data, now);
           toldUntil.set(pid, count >= BOARD_CAP_ROWS && spanMin + 2 < horizon ? now + spanMin * 60 : Infinity);
           return data;
@@ -763,10 +780,9 @@ register({
          route and board requests. A board under the row cap, or reaching
          the horizon's end, is complete: its last departure is just the last
          one before the horizon, and its child poles' rows are on it. A
-         board the integration answered from mavplusz.hu (FUTÁR failing,
-         "source": "mavplusz") sends none either: its route-details would
-         go to the FUTÁR that just failed, each with the whole timeout,
-         on every poll. */
+         board the integration answered from mavplusz.hu sends none
+         either: its route-details would go to the FUTÁR that just failed
+         (plannerTrips), on every poll. */
       const discover = usedParentOnly && !!payloads[0] && payloads[0].source !== 'mavplusz';
       const capped = discover && span.count >= BOARD_CAP_ROWS && span.spanMin + 2 < horizon;
       if (discover) {
@@ -842,6 +858,7 @@ register({
           if (dep && !departureStillDue(dep, now)) return;
           seenCall.add(call);
           if (rid) routeOfTrip.set(st.tripId, rid);
+          if (data.source === 'mavplusz') plannerTrips.add(st.tripId);
           const fallbackColor = mode === 'volan' ? 'F9AB13' : '4477aa';
           const fallbackText = mode === 'volan' ? '000000' : 'ffffff';
           const veh = st.vehicle || {};
@@ -939,11 +956,13 @@ register({
           /* One route-details per route, read again once it is a few hours
              old, stands in for a trip-details per departure of every route
              that never gets there; the rest are still checked trip by trip,
-             and so is every trip when its route's pattern could not be read. */
+             and so is every trip when its route's pattern could not be read,
+             or is not asked for (plannerTrips). */
           const unloaded = new Set();
           pool.forEach((row) => {
             const rid = routeOfTrip.get(row.tripId);
-            if (rid && !BkkLib.routePatterns.fresh(BkkLib._cached(cache, rid))) unloaded.add(rid);
+            if (rid && !plannerTrips.has(row.tripId)
+              && !BkkLib.routePatterns.fresh(BkkLib._cached(cache, rid))) unloaded.add(rid);
           });
           await Promise.all(Array.from(unloaded).map((rid) => (
             BkkLib.loadRoutePattern(apiKey, cache, rid, true, true).catch(() => null)

@@ -4109,6 +4109,66 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     JSON.stringify({ planner, futarOwn }));
 }
 {
+  /* The same outage with a FUTÁR that hangs: route-details, which only
+     FUTÁR answers, never settles here. A card on a board from mavplusz.hu
+     lists its rows without it: with saved routes (whose poles the patterns
+     name) and for a destination mid-route (the through-check). A pattern
+     held already still names its pole; FUTÁR's own board asks as before. */
+  const now = Math.floor(Date.now() / 1000);
+  const keep = { fetch: Lib.fetch, _mem: Lib._mem, _boards: Lib._boards, _inflight: Lib._inflight, kept: Lib.routePatterns.kept };
+  const stops = {
+    BKK_F1: { id: 'BKK_F1', name: 'Széll Kálmán tér M' }, BKK_F2: { id: 'BKK_F2', name: 'Erkel Ferenc utca' },
+    BKK_F3: { id: 'BKK_F3', name: 'Vége' }, BKK_F9: { id: 'BKK_F9', name: 'Széll Kálmán tér M' },
+  };
+  const dest = { key: 'erkel ferenc utca', name: 'Erkel Ferenc utca' };
+  const load = async (routeIds, source, mem) => {
+    const asked = [];
+    Lib._mem = mem || {};
+    Lib._boards = new Map();
+    Lib._inflight = {};
+    Lib.routePatterns.kept = () => null;
+    Lib.fetch = async (_key, path, params) => {
+      asked.push(`${path.split('.')[0]} ${params.stopId || params.tripId || params.routeId}`);
+      if (path === 'route-details.json') return source ? new Promise(() => {}) : { data: { entry: { variants: [] } } };
+      if (path === 'trip-details.json') {
+        return { source, data: { entry: { stopTimes: [
+          { stopId: params.tripId.slice(1), departureTime: now + 300 }, { stopId: 'BKK_F2', arrivalTime: now + 600 }, { stopId: 'BKK_F3', arrivalTime: now + 900 },
+        ] }, references: { stops } } };
+      }
+      return Object.assign({ data: {
+        entry: { stopId: params.stopId, routeIds: ['R1'], stopTimes: [{ tripId: 'T' + params.stopId, stopId: params.stopId, departureTime: now + 300 }] },
+        references: { trips: { ['T' + params.stopId]: { routeId: 'R1', tripHeadsign: 'Vége' } }, routes: { R1: { shortName: '128', type: 'BUS' } }, stops },
+      } }, source ? { source } : {});
+    };
+    const run = new Promise((resolve) => {
+      let through = null;
+      Lib.departures(IX, 'test-key', 'BKK_F1', routeIds, dest, {
+        mode: 'bkk', minutesAfter: 60, cache: {}, deferGps: true, originName: 'Széll Kálmán tér M',
+        armThroughCheck: (fn) => { through = fn; }, onFutarUpdate: resolve,
+      }).then((rows) => { if (through) through(); else resolve(rows); });
+    });
+    const rows = await Promise.race([run, new Promise((resolve) => { setTimeout(() => resolve(null), 200); })]);
+    return { rows: rows && rows.map((r) => r.tripId).join(), asked: asked.join() };
+  };
+  const plain = await load([], 'mavplusz');
+  const saved = await load(['R1', 'R2'], 'mavplusz');
+  const heldPole = await load(['R1', 'R2'], 'mavplusz', {
+    R1: { variants: [{ name: '', headsign: 'Vége', ids: ['BKK_F9', 'BKK_F2', 'BKK_F3'] }], stops },
+  });
+  const futarOwn = await load(['R1'], '');
+  Object.assign(Lib, { fetch: keep.fetch, _mem: keep._mem, _boards: keep._boards, _inflight: keep._inflight });
+  Lib.routePatterns.kept = keep.kept;
+  const board = 'arrivals-and-departures-for-stop';
+  check('a board from mavplusz.hu lists its rows without waiting for route-details of the hanging FUTÁR',
+    plain.rows === 'TBKK_F1' && plain.asked === `${board} BKK_F1,trip-details TBKK_F1`
+    && saved.rows === 'TBKK_F1' && saved.asked === `${board} BKK_F1,trip-details TBKK_F1`
+    && heldPole.rows === 'TBKK_F1,TBKK_F9'
+    && heldPole.asked === `${board} BKK_F1,${board} BKK_F9,trip-details TBKK_F1,trip-details TBKK_F9`
+    && futarOwn.rows === 'TBKK_F1' && futarOwn.asked.startsWith(`${board} BKK_F1,route-details R1,`)
+    && futarOwn.asked.split(board).length === 2,
+    JSON.stringify({ plain, saved, heldPole, futarOwn }));
+}
+{
   /* The MÁV hop card end to end: its rows are ELVIRA's departures, FUTÁR is
      not asked, and a train FUTÁR lacks (IC 849 TÓPART) is on the board. */
   const keep = { departures: Lib.departures, elviraBoard: Lib.elviraBoard };
