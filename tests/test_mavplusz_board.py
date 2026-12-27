@@ -19,7 +19,7 @@ import aiohttp
 import pytest
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
 
-from custom_components.hungarian_transport import futar, mavplusz, mavplusz_board as mb
+from custom_components.hungarian_transport import bkk_departure, futar, mavplusz, mavplusz_board as mb
 from custom_components.hungarian_transport.const import DOMAIN
 
 from .test_futar import _call, _inject, _reauth_flows, _setup
@@ -797,6 +797,32 @@ def test_the_keleti_preset_is_seeded_until_futar_names_its_own_poles() -> None:
     assert boards.can_answer(BOARD, {"stopId": "BKK_CSF01131"})
     boards.learn(BOARD, {"stopId": "BKK_CSF01131"}, {"data": {"entry": {"stopTimes": [{"stopId": "BKK_F01131"}]}}})
     assert boards._board_ids("BKK_CSF01131") == ("BKK:F01131",)
+
+
+async def test_a_trips_stops_name_the_stations_futar_names(make_planner) -> None:
+    """The planner's trip details carry FUTÁR's combined station of each pole
+    learnt or seeded, as FUTÁR's own do: a destination or an origin known by
+    that id is found on the trip."""
+    boards, fake, _clock = make_planner()
+    plain = await boards.answer(TRIP, {"tripId": FIRST_TRIP})
+    calls = [st["stopId"] for st in plain["data"]["entry"]["stopTimes"]]
+    dest, other, seeded = calls[-1], calls[-2], "BKK_F01131"
+    assert not bkk_departure.reach(plain, STOP, frozenset(), "BKK_CSF09999", frozenset({"BKK_CSF09999"}))[0]
+    boards.learn(BOARD, {"stopId": STOP}, {"data": {"references": {"stops": {
+        dest: {"id": dest, "parentStationId": "BKK_CSF09999"},
+    }}}})
+    # From the cache: the details are not asked again, nor changed there.
+    asked = len(fake.asked)
+    answer = await boards.answer(TRIP, {"tripId": FIRST_TRIP})
+    assert len(fake.asked) == asked
+    stops = answer["data"]["references"]["stops"]
+    assert stops[dest] == dict(plain["data"]["references"]["stops"][dest], parentStationId="BKK_CSF09999")
+    assert stops[other] == plain["data"]["references"]["stops"][other]
+    assert plain["data"]["references"]["stops"][dest].get("parentStationId") != "BKK_CSF09999"
+    assert bkk_departure.reach(answer, STOP, frozenset(), "BKK_CSF09999", frozenset({"BKK_CSF09999"}))[0]
+    doc = {"data": {"references": {"stops": {seeded: {"id": seeded}, "BKK_F1": {"id": "BKK_F1"}}}}}
+    stops = boards._in_stations(doc)["data"]["references"]["stops"]
+    assert stops == {seeded: {"id": seeded, "parentStationId": "BKK_CSF01131"}, "BKK_F1": {"id": "BKK_F1"}}
 
 
 async def test_seeded_poles_are_asked_as_the_stations_board(make_planner, aioclient_mock) -> None:
