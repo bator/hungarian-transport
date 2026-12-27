@@ -2,7 +2,7 @@
    any other custom element. */
 import { JSDOM } from 'jsdom';
 import { errText, t as i18nT } from './src/i18n.js';
-import { tzShiftYmd } from './src/config.js';
+import { tzEpochSec, tzShiftYmd } from './src/config.js';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost:8123/local/hungarian-transport/',
@@ -12020,6 +12020,13 @@ const review5Planner = async (now) => {
       JSON.stringify(got) === JSON.stringify([['822', '', 0], ['822', '', noon + 86400], ['822', '', noon - 86400],
         ['822', '20261206', 0], ['822', '', noon + 86400]]),
       JSON.stringify(got));
+    /* 00:51 and 05:59 today may be last night's run, 06:00 is today's. */
+    const small = [51, 359, 360].map((m) => ask('elvira:IC822', tzEpochSec(today.ymd, m)));
+    check('a train row leaving in the small hours says its scheduled time, today too',
+      JSON.stringify(small) === JSON.stringify([['822', '', tzEpochSec(today.ymd, 51)],
+        ['822', '', tzEpochSec(today.ymd, 359)], ['822', '', 0]])
+        && ask('mavplusz:1:36322592:20261206', tzEpochSec(today.ymd, 51))[2] === 0,
+      JSON.stringify(small));
 
     /* An older integration, or a feed, answering with another day's run. */
     const alerts = [{ id: 'a', header: { hu: 'Vágányzár' }, description: {}, url: '', start: 0, end: 0 }];
