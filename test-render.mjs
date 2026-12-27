@@ -5324,6 +5324,19 @@ const deferred = () => {
   }));
   check('Home Assistant layout keys alone do not reload', reloads === beforeLayout, String(reloads));
   pc.remove();
+  /* A row count from the Layout tab is a cell of that height: the card fills
+     it and scrolls. No count (or "auto") keeps the natural height. */
+  for (const tag of ['hungarian-transport-card', 'hungarian-transit-stop-card-plan']) {
+    const c = document.createElement(tag);
+    const fits = (layout) => { c.setConfig(Object.assign({ language: 'hu' }, layout)); return c.matches('[fit-rows]'); };
+    const seen = [{ grid_options: { rows: 3 } }, {}, { layout_options: { grid_rows: 4 } },
+      { grid_options: { rows: 'auto' } }, { grid_options: { columns: 6 }, layout_options: { grid_rows: 4 } }].map(fits);
+    const css = c.shadowRoot.querySelector('style').textContent;
+    check(`${tag}: a fixed row count fills its cell and scrolls inside`,
+      seen.join() === 'true,false,true,false,false'
+        && /:host\(\[fit-rows\]\) \{ height: 100%; \}/.test(css)
+        && /:host\(\[fit-rows\]\) ha-card \{ height: 100%;[^}]*overflow: hidden auto; \}/.test(css), seen.join());
+  }
 }
 
 /* Picks, clears and resets cancel the searches still typed or in flight. */

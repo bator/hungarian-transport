@@ -699,7 +699,8 @@ readable. The time columns stay aligned.
 ![The MÁV card at phone width](images/en/card-narrow.webp)
 
 In a **sections** dashboard the card can be resized freely; resizing does
-not reload its data.
+not reload its data. With fewer rows than the departures or the planner
+need, the card scrolls inside.
 
 ### 8.2 Language
 

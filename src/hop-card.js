@@ -301,6 +301,15 @@ export class BKKHopCard extends HTMLElement {
     return { columns: 12, min_columns: 6, rows: 'auto' };
   }
 
+  /* A row count set in the Layout tab makes the cell that high, whatever the
+     card holds: it fills the cell and scrolls inside. Without one the card
+     keeps its natural height. */
+  _applyHeight() {
+    const { grid_options: grid, layout_options: old } = this._config || {};
+    const rows = grid ? grid.rows : (old || {}).grid_rows;
+    this.toggleAttribute('fit-rows', typeof rows === 'number');
+  }
+
   /* Home Assistant re-parents cards while editing a dashboard, so the timers
      have to come back after a detach. */
   _holdGate() {
@@ -467,12 +476,15 @@ export class BKKHopCard extends HTMLElement {
     if (!this._tripCache) this._tripCache = {};
     const root = this.shadowRoot;
     if (!root) return;
+    this._applyHeight();
     if (this._painted) { this._applyTheme(); this._paint(); return; }
     while (root.firstChild) root.removeChild(root.firstChild);
     const style = document.createElement('style');
     style.textContent = `
       :host { display: block; pointer-events: auto; }
       ha-card { overflow: visible; pointer-events: auto; }
+      :host([fit-rows]) { height: 100%; }
+      :host([fit-rows]) ha-card { height: 100%; box-sizing: border-box; overflow: hidden auto; }
       .wrap { padding: 10px 12px 11px; }
       .head { font-weight: 700; margin-bottom: 7px; overflow: hidden;
         text-overflow: ellipsis; white-space: nowrap; }

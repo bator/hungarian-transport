@@ -735,7 +735,8 @@ Az időoszlopok egymás alatt maradnak.
 ![A MÁV kártya telefonszélességben](images/hu/card-narrow.webp)
 
 **Szekciós** (sections) dashboardon a kártya szabadon átméretezhető; az
-átméretezés nem tölti újra az adatokat.
+átméretezés nem tölti újra az adatokat. Ha kevesebb sort kap, mint amennyi
+az indulásoknak vagy a tervezőnek kell, a kártya belül görgethető.
 
 ### 8.2 Nyelv
 
