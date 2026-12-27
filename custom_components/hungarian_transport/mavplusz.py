@@ -107,7 +107,8 @@ VEHICLE_BURST = 6
 # (planner_board.py: their stop lookups and boards), asked first for those
 # cards, every card's board shared for its own TTL: one every five seconds
 # with a burst of 12. Refused, the card reads its board from the shipped
-# timetables or ELVIRA as before; never a token the delays need.
+# timetables or ELVIRA as before; never a token the delays need. Over it the
+# boards take turns (planner_board._Turns).
 BOARD_RATE = 0.2
 BOARD_BURST = 12
 # A trip whose first call is further ahead than this (seconds) has no
@@ -374,7 +375,13 @@ class PlannerLimiter:
         return not self.backing_off() and all(b.available() for b in self._buckets(fallback, vehicles, boards))
 
     def take(
-        self, *, fallback: bool = False, vehicles: bool = False, boards: bool = False, quiet: bool = False
+        self,
+        *,
+        fallback: bool = False,
+        vehicles: bool = False,
+        boards: bool = False,
+        quiet: bool = False,
+        ahead: int = 0,
     ) -> bool:
         """Whether a request may go now; it then has its token(s). False
         while backing off or turned off (not counted as refused) or over a
@@ -382,12 +389,15 @@ class PlannerLimiter:
         unless quiet: a token asked for ahead, PlannerClient.reserve). Every
         bucket is checked before any is taken from: a request one of them
         refuses spends no token of the others, nor of that one (refilled
-        since it was checked, it would hand one out to a request refused)."""
+        since it was checked, it would hand one out to a request refused).
+        ahead: so many requests refused before go first, and one that would
+        leave no token for them is refused; half a bucket is held for them
+        at most, as some may never be asked again."""
         if self.backing_off():
             return False
         buckets = self._buckets(fallback, vehicles, boards)
         for bucket in buckets:
-            if not bucket.available():
+            if not bucket.available() or (ahead and bucket.tokens() < 1 + min(ahead, bucket._burst // 2)):
                 if not quiet:
                     try:
                         bucket._refuse()  # counted and logged, no token taken
@@ -430,9 +440,10 @@ class PlannerClient:
         self._refused = refused
         self._shares = {"fallback": fallback, "vehicles": vehicles, "boards": boards}
 
-    def take(self) -> None:
-        """A token for one request now, or refused() at once."""
-        if not self.limiter.take(**self._shares):
+    def take(self, ahead: int = 0) -> None:
+        """A token for one request now, or refused() at once; ahead: the
+        requests to leave a token for (PlannerLimiter.take)."""
+        if not self.limiter.take(**self._shares, ahead=ahead):
             raise self._refused()
 
     def available(self) -> bool:

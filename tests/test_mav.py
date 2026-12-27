@@ -129,6 +129,27 @@ def test_index_keeps_every_stop_pattern_and_passes_its_audit(tmp_path: Path) -> 
     assert report["trips"] == 3 and report["trips_bad"] == 0 and report["ok_ratio"] == 1.0
 
 
+def test_index_names_lines_and_short_numbers_and_counts_what_has_neither(tmp_path: Path) -> None:
+    """MÁV names routes IR87 AGRIA, S150 and rjx 62 too: each gets the key
+    the card asks by. The Szeged tram-train's "1" has none, and is counted."""
+    with zipfile.ZipFile(io.BytesIO(_feed_zip())) as z:
+        files = {name: z.read(name) for name in z.namelist()}
+    files["routes.txt"] = (
+        "route_id,route_short_name,route_long_name,route_type\n"
+        "A,IR87,AGRIA,2\nB,S150,,2\nC,,rjx 62,2\nD,1,,2\nE,7,Bus,3\n"
+    ).encode()
+    files["trips.txt"] = (
+        "route_id,service_id,trip_id,shape_id\nA,S1,T1,long\nB,S2,T2,short\nC,S1,T3,chord\nD,S1,T4,\nD,S1,T5,\nE,S1,T6,\n"
+    ).encode()
+    feed = tmp_path / "mav.zip"
+    with zipfile.ZipFile(feed, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    index = mav_index.build(feed)
+    assert sorted(index["l"]) == ["IR87", "S150"] and sorted(index["n"]) == ["62"]
+    assert index["_stats"]["unkeyed_trips"] == 2 and index["_stats"]["unkeyed_routes"] == ["1"]
+
+
 def test_index_orders_stops_by_a_float_sequence_or_file_order(tmp_path: Path) -> None:
     """A feed writing stop_sequence as 10.0 (or leaving it out) must not fall
     back to the stop ids' alphabet: sequence order, else file order. Both trips

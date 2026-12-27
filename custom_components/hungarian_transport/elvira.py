@@ -357,6 +357,22 @@ def parse_elvira_services(row: dict) -> dict:
     return flags
 
 
+# The notice of a train that does not run at all, alone in its entry. The
+# others are of a train that does ("A vonat étkezőkocsi nélkül közlekedik."),
+# if only on a part of its way ("... csak Szombathelyig közlekedik").
+_NOT_RUNNING_RE = re.compile(r"(?:a vonat )?nem kozlekedik[.!]?")
+
+
+def _not_running(row: dict) -> bool:
+    """Whether one of the row's disruption notices says the train does not run."""
+    infos = row.get("havarianInfok")
+    notices = infos.get("havariaInfo") if isinstance(infos, dict) else None
+    return any(
+        isinstance(notice, str) and _NOT_RUNNING_RE.fullmatch(" ".join(_fold_hu(notice).split()))
+        for notice in (notices if isinstance(notices, list) else [notices])
+    )
+
+
 def track_from_elvira_row(row: dict) -> str:
     for key in ("startTrack", "endTrack"):
         raw = row.get(key)
@@ -446,6 +462,8 @@ async def fetch_station(
             json=payload,
             headers=ELVIRA_HEADERS,
             timeout=ELVIRA_TIMEOUT,
+            # Not sent on to another address (one in the local network).
+            allow_redirects=False,
         ) as resp:
             if resp.status // 100 != 2:
                 raise ElviraError(f"HTTP {resp.status}")
@@ -463,7 +481,9 @@ async def fetch_station(
     decoding = asyncio.ensure_future(_in_executor(executor, _parse_board, body))
     del body
     try:
-        return await asyncio.shield(decoding)
+        # Not shield(): the cache's reason (SharedTTLCache.get).
+        await asyncio.wait([decoding])
+        return decoding.result()
     except asyncio.CancelledError:
         while not decoding.done():
             with contextlib.suppress(asyncio.CancelledError):
@@ -481,7 +501,9 @@ _DEPARTURE_KEYS = (
 )
 _ARRIVAL_KEYS = ("actualOrEstimatedArrive", "arrive", "start", "trainId", "code")
 # A departure's objects, and the fields read of them.
-_DEPARTURE_PARTS = {"viszonylatiJel": ("jel",), "kind": ("sortName", "name"), "endStation": ("name",)}
+_DEPARTURE_PARTS = {
+    "viszonylatiJel": ("jel",), "kind": ("sortName", "name"), "endStation": ("name",), "havarianInfok": ("havariaInfo",),
+}
 _SERVICE_KEYS = ("description", "name", "shortName", "code", "key", "id")
 # Every key read at any depth of an answer, the answer's own included.
 _READ_KEYS = frozenset(
@@ -564,8 +586,9 @@ def _part(value: Any, keys: tuple[str, ...], shared: dict[Any, Any]) -> Any:
 def _departure_row(row: dict, shared: dict[Any, Any]) -> dict:
     out = {key: row[key] for key in _DEPARTURE_KEYS if key in row}
     for key, keys in _DEPARTURE_PARTS.items():
-        if key in row:
-            out[key] = _part(row[key], keys, shared)
+        # An object with none of them (most rows have no notice) is as good as none.
+        if part := _part(row.get(key), keys, shared):
+            out[key] = part
     services = row.get("services")
     if isinstance(services, list):
         parts = [_part(svc, _SERVICE_KEYS, shared) for svc in services]
@@ -657,7 +680,8 @@ def rows_from_stationinfo(odep, darr, tz, now, latest, dest_name="", later=False
     MOTIS rows (a failed dest board arrives here empty and must not drop their
     booking flags) and must not append origin-only trains (GEMENC Baja, …). Times
     are compared and subtracted in UTC (see _iso_dt). `head` is dest_name when
-    given, else the terminus; `end` is always the terminus.
+    given, else the terminus; `end` is always the terminus. A train that does
+    not run (_not_running) is a row too, `canceled`.
     """
     now = now.astimezone(UTC)
     latest = latest.astimezone(UTC)
@@ -715,6 +739,7 @@ def rows_from_stationinfo(odep, darr, tz, now, latest, dest_name="", later=False
             "color": "#4477aa",
             "text": "#ffffff",
             "delay": delay,
+            "canceled": _not_running(row),
         })
     out.sort(key=lambda item: item.get("dep") or 0)
     return out[:ELVIRA_ROW_CAP]

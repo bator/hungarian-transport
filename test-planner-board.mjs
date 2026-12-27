@@ -202,6 +202,207 @@ test('one call per request within the cache, none for an operator the planner la
   BkkLib._plannerReset();
 });
 
+test('the cards’ calls failing in one moment are one strike: only three rounds in a row pause the planner', async () => {
+  const keepNow = Date.now;
+  const warn = console.warn;
+  console.warn = () => {};
+  BkkLib._plannerReset();
+  let ms = keepNow();
+  Date.now = () => ms;
+  try {
+    let down = true;
+    const { hass, calls } = plannerHass(() => {
+      if (down) throw new Error('Connection lost');
+      return { feed: 'hkir', departures: [] };
+    });
+    const cards = [1, 2, 3, 4].map((n) => ({ feed: 'hkir', origin: { stops: [`hkir_${n}`] } }));
+    const round = () => Promise.all(cards.map((data) => BkkLib.plannerBoard(hass, data)));
+    await round();
+    assert.equal(calls.length, 4);
+    /* The connection is back: every card asks at its next poll. */
+    ms += 45000;
+    down = false;
+    assert.deepEqual(await round(), [[], [], [], []]);
+    assert.equal(calls.length, 8);
+    /* An answer ends the streak; three failed rounds pause it. */
+    down = true;
+    for (let i = 0; i < 3; i++) {
+      ms += 45000;
+      await round();
+    }
+    assert.equal(calls.length, 20);
+    ms += 45000;
+    await round();
+    assert.equal(calls.length, 20);
+    ms += 2 * 60000;
+    down = false;
+    await round();
+    assert.equal(calls.length, 24);
+  } finally {
+    Date.now = keepNow;
+    console.warn = warn;
+    BkkLib._plannerReset();
+  }
+});
+
+test('a Volán or city card keeps the planner’s late departure and delays through a short failure, not through a long one', async (t) => {
+  const warn = console.warn;
+  console.warn = () => {};
+  /* Noon, so no minute of the board is past midnight. */
+  const noon = new Date();
+  noon.setHours(12, 0, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: noon.getTime() });
+  const line = (at) => (b) => `${b.label}@${Math.round((b.sched - at) / 60)}+${Math.round((b.dep - b.sched) / 60)}`;
+  try {
+    for (const mode of ['volan', 'helyi']) {
+      for (const failure of ['throw', 'gone', 'planner_unavailable', 'planner_rate_limited', 'planner_off']) {
+        const what = `${mode} ${failure}`;
+        t.mock.timers.setTime(noon.getTime());
+        const day = BkkLib.volanDay(0);
+        const at = day.base + day.mins * 60;
+        const city = mode === 'helyi' ? 'volan-szekesfehervar' : '';
+        const id = (stop) => (city ? `${city}:${stop}` : stop);
+        const trip = (label, min, tid) => [0, label, [0, 1], [day.mins + min, day.mins + min + 9], 3, -1, tid];
+        const idx = {
+          v: 29, feed: 'test', sh: {}, o: city ? [[city, 'Székesfehérvár']] : [],
+          s: city
+            ? [[id('hkir_1'), 'Székesfehérvár, autóbusz-állomás', '1', 0], [id('hkir_2'), 'Székesfehérvár, Halász utca', '2', 0]]
+            : [['hkir_1', 'Székesfehérvár, autóbusz-állomás', 1], ['hkir_2', 'Székesfehérvár, Halász utca', 2]],
+          g: [4718854, 1840948, 4718700, 1841500],
+          c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+          t: [trip('31', -4, 'hkir_a'), trip('44', 12, 'hkir_b'), trip('44', 15, 'hkir_c')],
+        };
+        const told = (tid, route, min, delay) => ({ trip_id: `hkir:${tid}`, date: day.ymd, route, route_type: 3, headsign: 'Halász utca',
+          sched: at + min * 60, dep: at + (min + delay) * 60, delay: delay * 60, realtime: true, platform: '', travel: 9 });
+        /* The 31 left the timetable's list four minutes ago and is still to
+           come; the 45 is the planner's alone. */
+        let list = [told('hkir_a', '31', -4, 12), told('hkir_b', '44', 12, 5), told('hkir_c', '44', 15, 0), told('hkir_d', '45', 20, 2)];
+        const all = '31@-4+12 44@15+0 44@12+5 45@20+2';
+        const plain = '44@12+0 44@15+0';
+        let fail = '';
+        const { hass } = plannerHass(() => {
+          if (fail === 'throw') throw new Error('Connection lost');
+          return { feed: city || 'hkir', departures: fail ? [] : list, error: fail };
+        });
+        const services = hass.services;
+        await withIndex(idx, async () => {
+          const ix = BkkLib.indexResolver({ cityIndex: 'https://own.invalid/szfv-city.json.gz', volanIndex: 'https://own.invalid/volan.json.gz' });
+          const cfg = { stopId: id('hkir_1'), stopName: 'Székesfehérvár, autóbusz-állomás', destStopId: id('hkir_2'),
+            destKey: 'halász utca', destName: 'Székesfehérvár, Halász utca', routeIds: [], minutesAfter: 60, [mode]: true, city };
+          const ctx = BkkLib.cardContext({ cfg: () => cfg, hass: () => hass, apiKey: () => '', tripCache: () => ({}), indexes: () => ix });
+          const src = Object.assign({}, BkkLib.boardSources(ctx), { transitous: async () => [], coachGps: async (_h, rows) => rows });
+          const board = { rows: [], banner: '', loading: true, filled: false };
+          const state = { viaFutarUntil: 0 };
+          let shown = [];
+          const poll = async () => {
+            shown = [];
+            await BkkLib.nextBoard({ ctx, mode, state, board: () => board, current: () => true, sources: src, show: (b) => {
+              Object.assign(board, { rows: b.rows, banner: b.banner, loading: b.loading, filled: b.filled });
+              shown.push(b.rows.map(line(at)).join(' '));
+            } });
+            assert.ok(!board.banner, what);
+            return shown[shown.length - 1];
+          };
+          assert.equal(await poll(), all, what);
+          fail = failure === 'gone' ? '' : failure;
+          if (failure === 'gone') hass.services = { hungarian_transport: {} };
+          if (failure === 'planner_off') {
+            /* Not a failure: the owner's board is the timetable. */
+            t.mock.timers.setTime(noon.getTime() + 45000);
+            assert.equal(await poll(), plain, what);
+            return;
+          }
+          /* Three failed polls and the pause after them. */
+          for (let sec = 45; sec < 300; sec += 45) {
+            t.mock.timers.setTime(noon.getTime() + sec * 1000);
+            await poll();
+            assert.deepEqual([...new Set(shown)], [all], `${what} after ${sec} s`);
+          }
+          t.mock.timers.setTime(noon.getTime() + 315000);
+          assert.equal(await poll(), plain, what);
+          /* Its next answer is the board again, what it lacks is gone. */
+          fail = '';
+          hass.services = services;
+          BkkLib._plannerReset();
+          t.mock.timers.setTime(noon.getTime() + 360000);
+          assert.equal(await poll(), all, what);
+          list = list.slice(1);
+          t.mock.timers.setTime(noon.getTime() + 405000);
+          assert.equal(await poll(), all.split(' ').slice(1).join(' '), what);
+        });
+      }
+    }
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test('a timetable row the planner’s last answer left out does not come back while the planner fails', async (t) => {
+  const noon = new Date();
+  noon.setHours(12, 0, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: noon.getTime() });
+  for (const mode of ['volan', 'helyi']) {
+    BkkLib._plannerReset();
+    t.mock.timers.setTime(noon.getTime());
+    const day = BkkLib.volanDay(0);
+    const at = day.base + day.mins * 60;
+    const city = mode === 'helyi' ? 'volan-szekesfehervar' : '';
+    const id = (stop) => (city ? `${city}:${stop}` : stop);
+    const names = ['Székesfehérvár, autóbusz-állomás', 'Székesfehérvár, Halász utca'];
+    const trip = (label, min, tid) => [0, label, [0, 1], [day.mins + min, day.mins + min + 9], 3, -1, tid];
+    /* The planner's timetable is newer than the index: the 44s have other
+       ids and leave two or three minutes off, the 48 does not run. The 46
+       comes into the card's hour only while the planner fails. */
+    const idx = {
+      v: 29, feed: 'test', sh: {}, o: city ? [[city, 'Székesfehérvár']] : [],
+      s: names.map((name, i) => (city ? [id(`hkir_${i + 1}`), name, String(i + 1), 0] : [`hkir_${i + 1}`, name, i + 1])),
+      g: [4718854, 1840948, 4718700, 1841500],
+      c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+      t: [trip('44', 12, 'hkir_a'), trip('47', 25, 'hkir_b'), trip('48', 30, 'hkir_c'), trip('44', 43, 'hkir_d'), trip('46', 62, 'hkir_e')],
+    };
+    const told = (tid, route, min) => ({ trip_id: `hkir:${tid}`, date: day.ymd, route, route_type: 3, headsign: 'Halász utca',
+      sched: at + min * 60, dep: at + min * 60, delay: 0, realtime: true, platform: '', travel: 9 });
+    const known = '44@14 47@25 44@40';
+    let fail = '';
+    const { hass } = plannerHass(() => ({ feed: city || 'hkir', error: fail,
+      departures: fail ? [] : [told('hkir_a2', '44', 14), told('hkir_b', '47', 25), told('hkir_d2', '44', 40)] }));
+    await withIndex(idx, async () => {
+      const ix = BkkLib.indexResolver({ cityIndex: 'https://own.invalid/szfv-city.json.gz', volanIndex: 'https://own.invalid/volan.json.gz' });
+      const cfg = { stopId: id('hkir_1'), stopName: names[0], destStopId: id('hkir_2'), destKey: 'halász utca', destName: names[1],
+        routeIds: [], minutesAfter: 60, [mode]: true, city };
+      const ctx = BkkLib.cardContext({ cfg: () => cfg, hass: () => hass, apiKey: () => '', tripCache: () => ({}), indexes: () => ix });
+      const src = Object.assign({}, BkkLib.boardSources(ctx), { transitous: async () => [], coachGps: async (_h, rows) => rows });
+      const board = { rows: [], banner: '', loading: true, filled: false };
+      const state = { viaFutarUntil: 0 };
+      const poll = async (sec) => {
+        t.mock.timers.setTime(noon.getTime() + sec * 1000);
+        const shown = [];
+        await BkkLib.nextBoard({ ctx, mode, state, board: () => board, current: () => true, sources: src, show: (b) => {
+          Object.assign(board, { rows: b.rows, banner: b.banner, loading: b.loading, filled: b.filled });
+          shown.push(b.rows.map((r) => `${r.label}@${Math.round((r.sched - at) / 60)}`).join(' '));
+        } });
+        return shown;
+      };
+      assert.equal((await poll(0)).pop(), known, mode);
+      fail = 'planner_unavailable';
+      /* On no paint of the failed polls either. */
+      for (const sec of [45, 90]) assert.deepEqual([...new Set(await poll(sec))], [known], `${mode} after ${sec} s`);
+      for (const sec of [135, 180, 225, 270]) assert.equal((await poll(sec)).pop(), `${known} 46@62`, `${mode} after ${sec} s`);
+      assert.equal((await poll(315)).pop(), '44@12 47@25 48@30 44@43 46@62', mode);
+    });
+  }
+});
+
+test('a planner trip the timetable lacks does not take the row of another trip of the answer', () => {
+  const day = BkkLib.volanDay(0);
+  const base = day.base + 600 * 60;
+  const row = { tripId: 'gtfs:44:1', source: 'gtfs', label: '44', sched: base, dep: base, delay: 0,
+    rt: { trip: 'hkir_b', date: day.ymd } };
+  const told = (tid, sched) => ({ trip_id: `hkir:${tid}`, date: day.ymd, route: '44', route_type: 3, headsign: 'X', sched, dep: sched, delay: 0 });
+  const rows = BkkLib.mergePlannerGtfs([told('hkir_extra', base - 30), told('hkir_b', base)], [row], () => ({}), null, 20, base - 600);
+  assert.deepEqual(rows.map((r) => [r.tripId, r.sched - base]), [[`mavplusz:hkir:hkir_extra:${day.ymd}`, -30], ['gtfs:44:1', 0]]);
+});
+
 test('a destination of a whole town is not asked for: the card stays on its timetable', async () => {
   const { idx } = szfvIndex();
   await withIndex(idx, async (ix) => {
@@ -360,6 +561,38 @@ test('a city card asks the planner for the picked stop, not for every stop of it
     });
     assert.deepEqual(calls[0].service_data.dest.stops, ['kaposvar:3']);
     assert.deepEqual(rows.map((r) => [r.label, r.source]), [['70', 'mavplusz']]);
+  });
+});
+
+test('a card of a city the index lacks takes the planner’s rows of its own stop ids, and none of another town’s', async () => {
+  const { idx: raw, day, ts } = smallIndex([
+    ['pecs:38401', 'Autóbusz-állomás', 46.0600, 18.2300],
+    ['pecs:2', 'Kórház', 46.0400, 18.2100],
+  ], [['3', [0, 1], 10, 'p1']], 'pecs');
+  await withIndex(raw, async (ix) => {
+    let departures = [
+      { trip_id: 'kaposvar:2506631', date: day.ymd, route: '31', route_type: 3, headsign: 'Egyenesi út, forduló',
+        sched: ts(20), dep: ts(22), delay: 120, realtime: true, stop: 'kaposvar:720886', at_origin: true, travel: 9 },
+    ];
+    const { hass, calls } = plannerHass(() => ({ feed: 'kaposvar', departures }));
+    const board = (dest) => BkkLib.departures(Object.assign({}, ix, { volan: async () => null }), '', 'kaposvar:720886', [], dest, {
+      mode: 'helyi', city: 'kaposvar', originName: 'Autóbusz-állomás', minutesAfter: 90, hass, deferGps: true,
+    });
+    const rows = await board(null);
+    assert.deepEqual(calls[0].service_data, {
+      feed: 'kaposvar', origin: { stops: ['kaposvar:720886'], name: 'Autóbusz-állomás' },
+      minutes_after: 90, limit: maxDepartureRows(90),
+    });
+    assert.deepEqual(rows.map((r) => [r.label, r.source, r.dep, r.head]), [['31', 'mavplusz', ts(22), 'Egyenesi út, forduló']]);
+    await board({ key: 'kórház', name: 'Kórház', id: 'kaposvar:632229' });
+    assert.deepEqual(calls[1].service_data.dest, { stops: ['kaposvar:632229'], name: 'Kórház' });
+    /* A destination without an id of the city's cannot be asked for by its
+       name, and a planner with nothing leaves the board empty. */
+    assert.deepEqual(await board({ key: 'kórház', name: 'Kórház' }), []);
+    assert.equal(calls.length, 2);
+    departures = [];
+    BkkLib._plannerReset();
+    assert.deepEqual(await board(null), []);
   });
 });
 
@@ -530,6 +763,35 @@ test('a MÁV board lists the planner’s trains first, with ELVIRA’s data on t
   }
 });
 
+test('a train ELVIRA says does not run is cancelled, whatever mavplusz.hu says, on both MÁV boards', async () => {
+  const painted = (row) => BkkLib.asRow(Object.assign({}, row), '', 'hu').canceled;
+  const answer = (canceled) => ({ rows: [elviraTrain('x', '746', 'BÉKÉS', 10, { canceled }),
+    elviraTrain('y', '3316', 'S50', 15, { canceled: false })], error: '', detail: '' });
+  /* mavplusz.hu lists the train as running, and so says its realtime
+     answer (Kelenföld, 3522 on 2026-12-27). */
+  const realtime = async (_h, rows) => {
+    rows.forEach((row) => BkkLib.applyRealtimeRow(row, { canceled: false, delay: 0 }, T0));
+    return true;
+  };
+  for (const planner of [async () => BkkLib.plannerMavRows(PLANNED, T0, 40), async () => null]) {
+    let elvira = async () => answer(true);
+    const card = mavScreen({ planner, elvira: () => elvira(), realtime });
+    await card.poll();
+    assert.ok(card.count('realtime') > 0);
+    assert.deepEqual(card.board.rows.map(painted), [true, false]);
+    /* The next poll's rows have it from their first paint, and keep it
+       when ELVIRA does not answer. */
+    const before = card.shown.length;
+    elvira = async () => ({ rows: [], error: 'elvira_unavailable', detail: 'down' });
+    await card.poll();
+    card.shown.slice(before).forEach((b) => assert.deepEqual(b.rows.map(painted), [true, false], b.phase));
+    /* Withdrawn by ELVIRA: running again. */
+    elvira = async () => answer(false);
+    await card.poll();
+    assert.deepEqual(card.board.rows.map(painted), [false, false]);
+  }
+});
+
 test('a planner train ELVIRA names a line (G43, Z30, S30) takes that line’s colour, not the Sz grey it was first painted', async () => {
   /* The planner gives only the kind ("személyvonat"): the row is listed as
      Sz and painted Sz grey, then ELVIRA names its line. 1.10.28 kept the
@@ -610,6 +872,17 @@ test('a MÁV board opened again paints a train with the line ELVIRA named before
   const first = card.shown.find((b) => b.phase === 'board');
   assert.ok(first, 'painted before ELVIRA answers');
   assert.deepEqual(first.rows.map((r) => [r.label, r.color.toUpperCase()]), [['S30', '#00AFF0'], ['Sz', '#5C6B7A']]);
+});
+
+test('a train a partial ELVIRA answer says does not run is cancelled on the planner’s board, the others are left as they are', async () => {
+  const elvira = { rows: [
+    elviraTrain('a', '746', 'BÉKÉS', 10, { canceled: true }), elviraTrain('b', '3316', 'S50', 15, { platform: '9', canceled: false }),
+  ], error: 'elvira_partial', detail: '1 of 2 boards failed' };
+  const card = mavScreen({ planner: async () => BkkLib.plannerMavRows(PLANNED, T0, 40), elvira: async () => elvira });
+  await card.poll();
+  assert.deepEqual(card.board.rows.map((r) => [r.trainNumber, r.platform, !!r.canceled]), [
+    ['746', '3', true], ['3316', '', false],
+  ]);
 });
 
 test('a MÁV board is ELVIRA’s as today when the planner has nothing, and without the planner service', async () => {

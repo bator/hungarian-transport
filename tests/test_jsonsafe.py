@@ -183,3 +183,22 @@ def test_a_deep_answer_in_a_1_mib_thread_stack_is_an_error_not_a_dead_process() 
     )
     assert done.returncode == 0, f"exit {done.returncode}: {done.stderr[-500:]}"
     assert done.stdout.strip() == "elvira ElviraError,futar RecursionError,manifest DailyIndexError,index DailyIndexError"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"v":29,"feed":"a:1","s":[["a:1","Fő tér","1",0],["a:2","[\\"]","2",0]],"o":[],"t":[[0,"1",[0,1],[5,6]]]}',
+        ' { "a" : [ 1 , {"b": [2, []]} , null ] , "c" : { "d" : [ ] } ,\n"a":[3] } ',
+        "{}", "[1,2]", "7", "", "{", '{"a":[1,]}', '{"a":[1,2}', '{"a":[1 2]}', '{"a":1,}', '{"a":1} x', '{1:2}',
+        '{"a":[1', '{"a" [1]}', '{"a":[,1]}', "[" * 5,
+    ],
+)
+def test_by_row_reads_what_json_reads(text: str) -> None:
+    try:
+        want = json.loads(text)
+    except ValueError as err:
+        with pytest.raises(type(err)):
+            jsonsafe.loads_by_row(text)
+    else:
+        assert jsonsafe.loads_by_row(text) == want

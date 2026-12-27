@@ -114,6 +114,35 @@ test('overlayRows drops an overlay row no host has, unless addUnmatched lists it
   assert.deepEqual(sameMinute.map((r) => [r.tripId, !!r.booking]), [['BKK_1', false]]);
 });
 
+test('ELVIRA’s cancellation goes onto the FUTÁR train it is about, and off it again', () => {
+  const host = rail({ tripId: 'BKK_966_313', source: 'futar', label: 'IC', trainNumber: '966' });
+  const elvira = (canceled) => rail({ tripId: 'elvira:1', source: 'elvira', label: 'GÖCSEJ', trainNumber: '966', canceled });
+  const painted = (overlay) => BkkLib.overlayRows([host], overlay, 12).map((r) => BkkLib.asRow(r, '', 'hu').canceled);
+  assert.deepEqual(painted([elvira(true)]), [true]);
+  assert.deepEqual(painted([elvira(false)]), [false]);
+});
+
+test('a cancelled ELVIRA train does not cancel another train of its minute', () => {
+  /* An ad-hoc FUTÁR trip has no train number to tell the two apart by. */
+  const s36 = () => rail({ tripId: 'BKK_1798353900123', source: 'futar', label: 'S36', head: 'Székesfehérvár' });
+  const elvira = (extra) => rail(Object.assign({ tripId: 'elvira:4711', source: 'elvira', label: '4711', trainNumber: '4711', end: 'Budapest-Déli', canceled: true, destHit: false }, extra));
+  const painted = (hosts, rows) => BkkLib.overlayRows(hosts, rows, 12, addElvira)
+    .map((r) => [r.tripId, BkkLib.asRow(r, '', 'hu').canceled]);
+  const runs = ['BKK_1798353900123', false];
+  assert.deepEqual(painted([s36()], [elvira()]), [runs]);
+  /* Towards the card's destination it is a row of its own. */
+  assert.deepEqual(painted([s36()], [elvira({ destHit: true })]), [runs, ['elvira:4711', true]]);
+  /* Its number, taken from an answer in which it still ran, is no proof. */
+  const filled = BkkLib.overlayRows([s36()], [elvira({ canceled: false })], 12, addElvira);
+  assert.equal(filled[0].trainNumber, '4711');
+  assert.deepEqual(painted(filled, [elvira()]), [runs]);
+  /* The same terminus in the same minute is the same train; a train number
+     of FUTÁR's own is proof whatever the terminus is called. */
+  assert.deepEqual(painted([s36()], [elvira({ end: 'Székesfehérvár' })]), [['BKK_1798353900123', true]]);
+  const numbered = Object.assign(s36(), { tripId: 'BKK_4711_12' });
+  assert.deepEqual(painted([numbered], [elvira()]), [['BKK_4711_12', true]]);
+});
+
 test('ELVIRA rows from any shape of the service answer carry their source', () => {
   const raw = { tripId: 'elvira:1', label: 'TOKAJ', destHit: true };
   for (const res of [[raw], { departures: [raw] }, { response: { departures: [raw] } }, { service_response: { departures: [raw] } }]) {

@@ -14,6 +14,8 @@ from pathlib import Path
 import threading
 
 import aiohttp
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 import pytest
 import zoneinfo
 
@@ -45,6 +47,8 @@ from custom_components.hungarian_transport.elvira import (
     service_days,
     settle,
 )
+
+from .test_cache import loop_errors
 
 TZ = zoneinfo.ZoneInfo("Europe/Budapest")
 ORIGIN = "005510009"
@@ -809,7 +813,7 @@ class _Session:
         self.response = response
         self.posts: list[tuple[str, dict]] = []
 
-    def post(self, url, *, json, headers, timeout):
+    def post(self, url, *, json, headers, timeout, allow_redirects):
         self.posts.append((url, json))
         return self.response
 
@@ -938,6 +942,43 @@ async def test_fetch_station_failures_are_elvira_errors(response, detail) -> Non
     with pytest.raises(ElviraError) as err:
         await fetch_station(_Session(response), ORIGIN, date(2026, 10, 19))
     assert type(err.value) is ElviraError and str(err.value) == detail
+
+
+@pytest.mark.parametrize("status", [302, 307])
+async def test_a_redirect_is_a_failure_and_not_followed(socket_enabled, monkeypatch, status) -> None:
+    """A real session follows one by default, to any address (a device's in
+    the local network), after a 307 with the POST's body."""
+    asked: list[str] = []
+
+    async def handle(request: web.Request) -> web.Response:
+        asked.append(request.path)
+        if request.path == "/device":
+            return web.json_response({"stationSchedulerDetails": {}})
+        return web.Response(status=status, headers={"Location": "/device"})
+
+    app = web.Application()
+    app.router.add_route("*", "/{path:.*}", handle)
+    async with TestServer(app) as server, aiohttp.ClientSession() as session:
+        monkeypatch.setattr(elvira, "ELVIRA_URL", str(server.make_url("/api")))
+        with pytest.raises(ElviraError, match=f"HTTP {status}"):
+            await fetch_station(session, ORIGIN, date(2026, 10, 19))
+    assert asked == ["/api"]
+
+
+async def test_a_decoding_failing_after_its_timeout_is_not_logged(monkeypatch) -> None:
+    errors = loop_errors(monkeypatch)
+    decoding = asyncio.get_running_loop().create_future()
+    session = _Session(_Response(body={"stationSchedulerDetails": {}}))
+    task = asyncio.ensure_future(fetch_station(session, ORIGIN, date(2026, 10, 19), executor=lambda *_args: decoding))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    await asyncio.sleep(0.01)
+    # It holds its turn until the decoding ends.
+    assert not task.done()
+    decoding.set_exception(ElviraError("JSONDecodeError"))
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert errors == []
 
 
 async def test_an_oversized_board_is_an_elvira_error_and_not_read_whole(monkeypatch) -> None:
@@ -1179,6 +1220,34 @@ def test_a_non_string_start_is_skipped_not_a_type_error() -> None:
 def test_destination_hit_fills_the_travel_time() -> None:
     (row,) = _rows([GOCSEJ], GOCSEJ_ARR, dest_name="Kelenföld")
     assert (row["destHit"], row["travel"], row["booking"]) == (True, 62, True)
+
+
+@pytest.mark.parametrize(
+    ("infos", "canceled"),
+    [
+        # Train 3522 on Kelenföld's board of 2026-12-27.
+        ({"aktualisKeses": 0, "havariaInfo": ["Nem közlekedik."], "kesesInfo": ""}, True),
+        ({"havariaInfo": ["A vonat étkezőkocsi nélkül közlekedik. ", " NEM  közlekedik "]}, True),
+        ({"havariaInfo": ["A vonat nem közlekedik."]}, True),
+        # Notices of a train that runs, or runs on a part of its way.
+        ({"havariaInfo": ["A vonat 1-es számú 1. osztályú kocsi nélkül közlekedik. "]}, False),
+        ({"havariaInfo": ["A vonat utolsó négy kocsija csak Szombathelyig közlekedik. "]}, False),
+        ({"havariaInfo": ["Nem közlekedik Tárnok és Székesfehérvár között."]}, False),
+        ({"havariaInfo": ["Tárnok és Székesfehérvár között nem közlekedik."]}, False),
+        ({"havariaInfo": ["Tárnok és Székesfehérvár között pótlóbusz közlekedik."]}, False),
+        ({"havariaInfo": None, "kesesInfo": "3 perc késés: "}, False),
+        ({"havariaInfo": [None, 7, {"x": 1}]}, False),
+        ([], False),
+        (None, False),
+    ],
+)
+async def test_a_train_that_does_not_run_is_a_cancelled_row(infos, canceled) -> None:
+    """Also from the board as kept (_parse_board)."""
+    marked = dict(GOCSEJ, havarianInfok=infos)
+    odep, _ = await _fetched([_whole(marked)], [])
+    for departures in ([marked], odep):
+        (row,) = _rows(departures, GOCSEJ_ARR)
+        assert (row["trainNumber"], row["destHit"], row["canceled"]) == ("966", True, canceled)
 
 
 def test_a_train_under_way_stays_a_row_against_the_clock_not_before_a_later_start() -> None:

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BkkLib } from './src/lib/core.js';
 import './src/lib/futar.js';
+import './src/lib/services.js';
 import './src/lib/journey.js';
 import { generation } from './src/lib/generation.js';
 import { NOW_PLAN_STALE_MS, journeyPlan } from './src/lib/journey-plan.js';
@@ -74,6 +75,62 @@ test('now: a reload plans once per pair and horizon; the answer lands with its s
   /* Planned and on screen: nothing to ask until the next reload. */
   plan.consider(Object.assign({}, PAIR, { horizon: 240 }));
   assert.equal(calls.length, 2);
+});
+
+test('a change of the card’s language plans again, once, and only what was planned', async () => {
+  const { plan, calls, answer } = setup();
+  const hu = Object.assign({ lang: 'hu' }, PAIR);
+  const en = Object.assign({ lang: 'en' }, PAIR);
+  plan.relang(en);
+  assert.equal(calls.length, 0, 'nothing planned yet: the reload asks');
+  plan.begin();
+  plan.consider(hu);
+  await answer(0, null);
+  plan.relang(hu);
+  assert.equal(calls.length, 1, 'the same language');
+  plan.relang(en);
+  plan.relang(en);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].args, [en]);
+  const j = ride('7');
+  await answer(1, j);
+  plan.relang(hu);
+  assert.equal(plan.shown, j, 'the plan on screen stays until the new one lands');
+  /* A chosen time's itineraries too. */
+  plan.setWhen(DEPART);
+  plan.begin();
+  plan.consider(hu);
+  await answer(3, [j]);
+  plan.relang(en);
+  assert.deepEqual(calls.slice(3).map((c) => [c.kind, c.args[0].lang]), [['at', 'hu'], ['at', 'en']]);
+});
+
+test('an answer in the old language after a language change is dropped', async () => {
+  const hu = { ...PAIR, lang: 'hu' };
+  const en = { ...PAIR, lang: 'en' };
+  for (const when of [null, DEPART]) {
+    const found = (j) => (when ? [j] : j);
+    /* The old one answers, or fails, before the new one or after it. */
+    for (const old of [found(ride('hu')), new Error('timeout')]) {
+      for (const order of [[0, 1], [1, 0]]) {
+        const { plan, answer, fail } = setup();
+        if (when) plan.setWhen(when);
+        plan.begin();
+        plan.consider(hu);
+        plan.relang(en);
+        const said = ride('en');
+        for (const i of order) {
+          if (i) await answer(1, found(said));
+          else if (old instanceof Error) await fail(0, old);
+          else await answer(0, old);
+          if (!i && order[0] === 0) {
+            assert.deepEqual([plan.shown, plan.loading, plan.failed], [null, true, false]);
+          }
+        }
+        assert.deepEqual([plan.shown, plan.loading, plan.failed], [said, false, false]);
+      }
+    }
+  }
 });
 
 test('now: a stop pair is required', () => {
@@ -482,6 +539,47 @@ test('live refresh: a partial answer without a word of the ride leaves its mark,
       assert.deepEqual((await BkkLib.refreshLiveJourneys({}, [j])).broken, []);
       assert.equal(j.legs[3][key], false);
     });
+  }
+});
+
+test('live refresh: the same alert is no change, and one missing from partial answers goes after ten minutes', async () => {
+  const keep = { now: Date.now, has: BkkLib.hasRealtime, call: BkkLib.callServiceResponse };
+  let clock = T0 - 30 * MIN;
+  let alerts = [{ id: 'detour', header: 'Terelés' }];
+  let partial = false;
+  Date.now = () => clock;
+  BkkLib.hasRealtime = () => true;
+  BkkLib.callServiceResponse = async (_hass, _domain, _service, data) => ({ response: {
+    feed: data.feed, partial, trips: Object.fromEntries(data.trips.map((t) => [t.key, { alerts_only: true, alerts }])),
+  } });
+  const leg = { walk: false, startMs: T0 + 5 * MIN, endMs: T0 + 25 * MIN, minutes: 20, label: '5', live: {
+    tripId: 'A', alight: 1, sched: T0 / 1000 + 300, schedArr: T0 / 1000 + 1500,
+    rt: { feed: 'x', tripId: 'A', stops: ['a', 'b'], from: 0, to: 1 },
+  } };
+  const j = { startMs: leg.startMs, endMs: leg.endMs, durationMin: 20, legs: [leg] };
+  const poll = async (min) => {
+    clock += min * MIN;
+    const res = await BkkLib.refreshLiveJourneys({}, [j]);
+    return [res.changed.length, (leg.liveAlerts || []).map((a) => a.id).join('+')];
+  };
+  try {
+    assert.deepEqual(await poll(0), [1, 'detour']);
+    assert.deepEqual(await poll(1), [0, 'detour']);
+    /* Heard again after a while: the ten minutes count from then. */
+    assert.deepEqual(await poll(8), [0, 'detour']);
+    partial = true;
+    alerts = [];
+    assert.deepEqual(await poll(9), [0, 'detour']);
+    assert.deepEqual(await poll(2), [1, '']);
+    for (let i = 1; i <= 6; i++) {
+      alerts = [{ id: `a${i}`, header: `Késés oka ${i}` }];
+      await poll(1);
+    }
+    assert.deepEqual(await poll(1), [0, 'a6+a5+a4+a3']);
+  } finally {
+    Date.now = keep.now;
+    BkkLib.hasRealtime = keep.has;
+    BkkLib.callServiceResponse = keep.call;
   }
 });
 

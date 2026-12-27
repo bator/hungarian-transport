@@ -12,8 +12,8 @@ from pathlib import Path
 
 from gtfs_compact import (
     IndexGuardError,
-    calendar_start,
     download_feed,
+    early_start,
     load_env_files,
     load_parts,
     read_index,
@@ -49,17 +49,14 @@ def include_long(short: str, agency: str, _aid: str) -> bool:
 
 
 def _refuse_early(parts: list[dict], out: Path, today: str) -> None:
-    """Refuse a zip whose first service day is after today while the index
-    in place still has departures: the publisher put its next timetable up
-    early, and the new index would show none until it begins. The same zip is
-    taken from that day on (IndexGuardError.until)."""
-    starts = [day for day in (calendar_start(p, today) for p in parts) if day]
-    if not starts or min(starts) <= today:
+    """Refuse a zip put up before its timetable begins (early_start, also
+    when a few of its services run already) while the index in place still
+    has departures: the new index would show next to none until then. The
+    same zip is taken from its first day on (IndexGuardError.until)."""
+    begins, days = early_start(parts, read_index(out) or {}, today)
+    if not days:
         return
-    now = calendar_start(read_index(out) or {}, today)
-    if not now or now > today:
-        return
-    first = datetime.strptime(min(starts), "%Y%m%d").date()
+    first = datetime.strptime(begins, "%Y%m%d").date()
     raise IndexGuardError(
         f"refusing to replace {out.name}: the new timetable starts on {first}, the one in place still runs",
         until=(first - timedelta(days=1)).strftime("%Y%m%d"),

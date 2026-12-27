@@ -1,13 +1,15 @@
 """The next departure boards read from the city timetable index."""
 
+import asyncio
 from datetime import date, datetime
 import gzip
 import json
+from pathlib import Path
 
 import pytest
 
 from custom_components.hungarian_transport import timetable_departure as td
-from custom_components.hungarian_transport.responses import PLANNER_NO_FEED, PLANNER_NO_STOP
+from custom_components.hungarian_transport.responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE
 
 DAY = date(2026, 12, 14)  # a Monday
 YMD = DAY.strftime("%Y%m%d")
@@ -83,6 +85,48 @@ async def test_query_reads_the_index_once_per_change(tmp_path) -> None:
     assert (await boards.query("budaors", "Sehol", None, 180, limit=5))["error"] == PLANNER_NO_STOP
 
 
+async def test_queries_waiting_together_share_one_read(tmp_path, monkeypatch) -> None:
+    """Every sensor asks at a start: one read of the index for all, decoded
+    row by row (the decoder keeps the GIL). A broken index is asked again."""
+    path = tmp_path / td.INDEX_NAME
+    index = _index()
+    index["t"] = index["t"] * 200
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        json.dump(index, fh)
+    reads, spans = [], []
+    opened, decode = gzip.open, json.JSONDecoder.raw_decode
+    monkeypatch.setattr(gzip, "open", lambda *args, **kw: reads.append(args) or opened(*args, **kw))
+
+    def raw_decode(self, text, idx=0):
+        value, end = decode(self, text, idx)
+        spans.append(end - idx)
+        return value, end
+
+    monkeypatch.setattr(json.JSONDecoder, "raw_decode", raw_decode)
+
+    async def run(func, *args):
+        await asyncio.sleep(0)
+        return func(*args)
+
+    boards = td.TimetableDepartures(tmp_path, run, clock=lambda: BASE + 590 * 60)
+    ends = [("Városi uszoda", None), ("Városi uszoda", "Kálvária"), ("Kálvária", None), ("Sehol", None)]
+
+    async def ask():
+        return await asyncio.gather(*(boards.query("budaors", o, d, 180, limit=1) for o, d in ends))
+
+    answers = await ask()
+    assert [[r["headsign"] for r in a["departures"]] for a in answers] == [
+        ["Budaörsi lakótelep"], ["Budaörs, Kálvária"], ["Budaörsi lakótelep"], []
+    ]
+    assert answers[3]["error"] == PLANNER_NO_STOP
+    assert len(reads) == 1 and max(spans) < 200
+    assert boards._wanted == set()
+
+    path.write_bytes(b"no gzip")
+    assert {a["error"] for a in await ask()} == {PLANNER_UNAVAILABLE}
+    assert boards._wanted == set()
+
+
 def test_a_board_reads_the_waits_and_the_calls_that_only_set_down_or_take_on() -> None:
     index = _index()
     index["t"] = [
@@ -113,3 +157,60 @@ def test_a_minute_keeps_two_ends_and_a_loop_its_next_visit() -> None:
     assert [(r["route"], r["dep"]) for r in rows] == [("37", BASE + 665 * 60)]
     rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
     assert sorted(r["headsign"] for r in rows if r["route"] == "288") == ["Budaörs, Kálvária", "Budaörsi lakótelep"]
+
+
+def test_a_loop_trip_is_listed_at_each_of_its_departures() -> None:
+    """Asked before its first call, a loop's later one is on the board too;
+    one within LOOP_GAP (the other side of the street) is the same departure."""
+    index = _index()
+    loop = [0, "37", [0, 1, 0, 2, 0, 2, 1], [600, 604, 608, 630, 665, 670, 680]]
+    index["t"] = [loop, [1, *loop[1:]]]  # the same ride filed under two services
+    board, _ = td.extract(index, "budaors", "Városi uszoda", None)
+    rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
+    assert [r["dep"] for r in rows] == [BASE + 600 * 60, BASE + 665 * 60]
+    assert len({r["trip_id"] for r in rows}) == 2
+    # The first call gone, the one after it is the next departure.
+    rows = td.board_rows(board, BASE + 601 * 60, 180, 10)
+    assert [r["dep"] for r in rows] == [BASE + 608 * 60, BASE + 665 * 60]
+    # Each with its own ride to the destination, none that no longer gets there.
+    board, _ = td.extract(index, "budaors", "Városi uszoda", "Kálvária")
+    rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
+    assert [(r["dep"], r["travel"]) for r in rows] == [(BASE + 600 * 60, 4), (BASE + 665 * 60, 15)]
+    board, _ = td.extract(index, "budaors", "Kálvária", "Budaörsi lakótelep")
+    assert [r["travel"] for r in td.board_rows(board, BASE + 590 * 60, 180, 10)] == [26]
+
+
+# How the docs' coverage lists name the networks mavplusz.hu lacks (English, Hungarian).
+DOCUMENTED = {
+    "hodmezovasarhely": ("Hódmezővásárhely", "Hódmezővásárhely"),
+    "budaors": ("Budaörs", "Budaörs"),
+    "dombovar": ("Dombóvár", "Dombóvár"),
+    "kiskunhalas": ("Kiskunhalas", "Kiskunhalas"),
+    "varpalota": ("Várpalota", "Várpalota"),
+    "kecskemet-kisvasut": ("the Kecskemét narrow-gauge railway", "a kecskeméti kisvasút"),
+    "oroshaza": ("Orosháza", "Orosháza"),
+    "urom": ("Üröm", "Üröm"),
+    "budapest-siklo": ("the Sikló", "a Sikló"),
+    "dunakeszi-komp": ("the Dunakeszi", "a dunakeszi"),
+    "szentendre-rev": ("Szentendre", "a szentendrei"),
+    "balaton-komp": ("Szántód–Tihany ferries", "Szántód–Tihany komp"),
+    "budapest-villamos-kiallas": ("BKV's tram", "a BKV villamosok be- és kiállásai"),
+}
+
+
+@pytest.mark.parametrize(
+    ("doc", "start", "end", "lang"),
+    [
+        ("README.md", "| City networks |", "shipped with each release", 0),
+        ("docs/realtime.md", "It lacks Dombóvár", "`planner_no_feed`", 0),
+        ("docs/manual/README.md", "| City networks (", "| Stop search", 0),
+        ("docs/manual/README.hu.md", "| Helyi hálózatok (", "| Megállókeresés", 1),
+    ],
+)
+def test_the_docs_list_every_network_mavplusz_lacks(doc, start, end, lang) -> None:
+    """The lists left out the Szántód–Tihany ferry and the tram depot trips."""
+    assert set(DOCUMENTED) == set(td.FEEDS)
+    text = " ".join((Path(__file__).parents[1] / doc).read_text(encoding="utf-8").split())
+    at = text.index(start)
+    listed = text[at : text.index(end, at)]
+    assert [feed for feed, names in DOCUMENTED.items() if names[lang] not in listed] == []

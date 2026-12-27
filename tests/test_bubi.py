@@ -205,6 +205,56 @@ async def test_a_hanging_vehicle_types_does_not_delay_every_refresh(monkeypatch)
     assert await refreshes(2) == 2
 
 
+@pytest.mark.parametrize("failing", ["station_information.json", "gbfs.json"])
+async def test_a_failed_information_read_keeps_the_stations_known(monkeypatch, failing) -> None:
+    """The hourly re-read of the names and places failing made every
+    station sensor unavailable while station_status still answered."""
+    base = "https://gbfs.urbansharing.com/molbubi.hu/"
+    answers = {
+        bubi.DISCOVERY_URL: DISCOVERY,
+        base + "station_information.json": INFO,
+        base + "station_status.json": STATUS,
+        base + "vehicle_types.json": TYPES,
+    }
+    down = True
+    asked: list[str] = []
+    now = [1000.0]
+    client = bubi.GbfsClient(None, clock=lambda: now[0])  # type: ignore[arg-type]
+
+    async def get(url, _cap=0, read=None):
+        asked.append(url)
+        if down and url.endswith(failing):
+            raise bubi.GbfsError("HTTP 503")
+        return read(answers[url]) if read else answers[url]
+
+    monkeypatch.setattr(client, "_get", get)
+    # Nothing read yet: the failure is the answer.
+    with pytest.raises(bubi.GbfsError, match="HTTP 503"):
+        await client.station("101")
+    down = False
+    now[0] += bubi.FAIL_HOLD
+    assert (await client.station("101"))["name"] == "Széll Kálmán tér"
+    down = True
+    now[0] += bubi.INFO_TTL
+    asked.clear()
+    for _ in range(90):
+        got = await client.station("101")
+        assert (got["name"], got["bikes"], got["ebikes"]) == ("Széll Kálmán tér", 7, 2)
+        assert len(await client.all()) == 3
+        now[0] += bubi.SCAN_INTERVAL.total_seconds()
+    assert asked.count(base + "station_status.json") == 90
+    assert sum(url.endswith(failing) for url in asked) <= 8
+    # It answers again: the new names, and the next read an hour later.
+    down = False
+    answers[base + "station_information.json"] = {"data": {"stations": [{"station_id": "101", "name": "Új név"}]}}
+    now[0] += bubi.INFO_TTL
+    asked.clear()
+    assert (await client.station("101"))["name"] == "Új név"
+    now[0] += bubi.INFO_TTL - 1
+    await client.known()
+    assert asked.count(bubi.DISCOVERY_URL) == 1
+
+
 async def test_the_kinds_are_unknown_until_the_types_are_read(monkeypatch) -> None:
     base = "https://gbfs.urbansharing.com/molbubi.hu/"
     answers = {

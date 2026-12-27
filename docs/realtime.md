@@ -413,6 +413,13 @@ paint (a cancellation per trip, a skipped stop per trip and the card's
 boarding and destination stops, since another card's destination on the
 same departure is another answer), and an answer without it clears it.
 
+A train whose ELVIRA notice says it does not run ("Nem közlekedik.") is
+cancelled the same way, on ELVIRA's own rows and on the FUTÁR or planner row
+of the same train. That mark is ELVIRA's: an answer of the feed or the planner
+without one does not clear it (mavplusz.hu can list such a train as running),
+only ELVIRA's next answer does. Its other notices (a missing coach, a train
+that runs on a part of its way) are no cancellation.
+
 ### Precedence
 
 Live data the card already has stays: BKK FUTÁR's own predictions and
@@ -489,16 +496,22 @@ Pécs, Szeged, Szombathely, Debrecen, Miskolc (`mvkzrt`), Veszprém
 (`VBUSZ`), Paks, Kaposvár, Tatabánya, Kecskemét, the Bahart ferries and
 the Zugligeti Libegő (`BKK`). It lacks Dombóvár, Budaörs, Hódmezővásárhely,
 Kiskunhalas, Várpalota, Orosháza, Üröm, the Kecskemét narrow-gauge railway,
-the Sikló and the Dunakeszi and Szentendre ferries: those cards read only
-their GTFS index (the action answers `planner_no_feed`, and the card does
-not ask again for six hours).
+the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's
+tram pull-outs and pull-ins: those cards read only their GTFS index (the
+action answers `planner_no_feed`, and the card does not ask again for six
+hours).
 
 **Stops.** The planner's stop ids are not the index's. A card's stop (the
 index stops it boards at, at most eight: a city stop's same-named poles)
 is looked up once by where it is (`stopsByRadius`, 150 m around each of
 its coordinates; a Volán stop without coordinates by its own name), and
 the planner's stops of the card's feed kept that carry the index stop's id
-or its name; a pole of a station is asked as its station (every Volán pole
+or its name. A city's planner may name one pole of a stop otherwise (Debrecen's
+"Honvéd utca, busz" beside the tram's "Honvéd utca", Miskolc's "LÁEV" for
+"LÁEV (kisvasút)"): once a stop is found, at a point of the card's with
+none of its stops within 40 m, one within 15 m is kept whatever its name, and
+at a point with none within the 150 m also one of the name and a qualifier. A
+pole of a station is asked as its station (every Volán pole
 of a bus station answers the station's board). MÁV stations are the
 planner's `1:` and their nine-digit code. The lookup is kept 12 hours (one
 that found nothing 30 minutes, one the planner answered in part 10
@@ -521,11 +534,24 @@ are whole minutes) rides to the destination when another trip of its line,
 headsign and pole does so in a minute or two; else the calls of one such
 trip are asked for, and their order is kept 12 hours for the line, headsign
 and pole. Until the planner has answered that (asked again with the next
-board, or ten minutes after a failure), those trips are left out. Cancelled
-departures are left out, a train listed twice (a through coach's own trip)
-once. Over the row cap, the departures of a station's
+board, or ten minutes after a failure), those trips are left out; one of a
+loop line that calls at the destination again later is listed with the ride
+to that call, as it is when the first call turns out to be before the
+departure. Cancelled
+departures are left out, a train listed twice (a through coach's own trip,
+under the train's number or, as an international train's coach groups are,
+under one of its own: 462 KÁLMÁN IMRE, 40462 and 50462) once, by its lowest
+number (groups with numbers of their own are told by a name in common, the
+minute and the platform; where the planner gives no platform, by the minute
+they reach the destination, or without a destination by one headsign or
+numbers both even or both odd, as two trains of one name may leave a station
+both ways in one minute, and those have one of each), and so is a city run
+listed several times under ids alike but for their last part (Miskolc's line
+14): its live trip, else the first. Over the row cap, the departures of a station's
 poles that are not the card's stop (the card leaves them out) give way
-first. The answer is kept 30 seconds for every card asking the same.
+first. The answer is kept 30 seconds for every card asking the same, and
+stands in for up to three minutes when there are more boards than the rate
+limit carries (see [Polling](#polling)).
 
 **Precedence.** The planner's rows are the board: its list, times and
 delays (its live time is not replaced by the GTFS-Realtime feed; that
@@ -548,13 +574,25 @@ as without the planner when the action is not there (an older or unloaded
 integration), when it answers no departures, or answers `planner_off` (the
 option is off; not asked again for five minutes), `planner_no_feed`,
 `planner_no_stop` (not asked again for ten minutes), `planner_rate_limited`
-or `planner_unavailable` (mavplusz.hu down, backing off, Home Assistant
-starting), when the destination is more than eight stops or the stop not in
-the index, and when the call throws or takes over 20 seconds (three in a row
-pause it for two minutes). A Volán or city card also stays on its timetable
+or `planner_unavailable` (mavplusz.hu down, backing off or without an answer
+for one of the card's stops or poles, Home Assistant starting), when the
+destination is more than eight stops or the stop not in the index, and when
+the call throws or takes over 20 seconds (three failed rounds in a row pause
+it for two minutes; the calls of several cards failing in the same moment are
+one round). A Volán or city card also stays on its timetable
 when the planner answered but none of its rows is a ride from the card's
 stop to its destination. The timetable's rows are painted while the planner
-answers.
+answers. When the planner did not answer (`planner_rate_limited`,
+`planner_unavailable`, a call that threw, the pause, or the action gone
+while Home Assistant restarts), a Volán or city card keeps what it last
+told for five minutes: the late departures whose time in the timetable has
+passed, the trips the timetable lacks, and the delays of the others (the
+realtime feed may replace those). A timetable trip that the last answer
+left out though it covered its time (cancelled, or with another id and time
+in a timetable newer than the index) does not come back beside them; one
+that enters the card's window meanwhile is listed. After that, and once no
+departure of the last answer is left, the board is the plain timetable, as
+it is at once for `planner_off`, `planner_no_feed` and `planner_no_stop`.
 
 ## BKK boards when FUTÁR fails
 
@@ -801,8 +839,11 @@ before, and the card fills the board from Transitous.
   Volán, city and MÁV cards shown, for their stops (looked up once per
   12 hours) and departure boards (once per 30 s per stop set); for the
   route of a Volán or city trip whose map is opened (once per trip per six
-  hours); and, only while BKK FUTÁR fails, for the departure boards of the Budapest stops
-  the cards show (once per stop per 35 s) and their trips' details (once
+  hours); for each next departure sensor of an operator it carries, with or
+  without a card shown, for its stops (looked up by name, once per 12 hours)
+  and their departure board (once a minute); and, only while BKK FUTÁR
+  fails, for the departure boards of the Budapest stops the cards and the
+  BKK sensors show (once per stop per 35 s) and their trips' details (once
   a minute per trip). All of it counts against one limit of one request
   every two seconds with a burst of 30 per Home Assistant, of which the
   BKK boards may use 15 and one every four seconds, the Volán, city and
@@ -832,7 +873,9 @@ Should either side object, removing the operator from `realtime_feeds.json`
 
 ## Polling
 
-- **On demand only.** Nothing is fetched in the background. A card calls the
+- **On demand.** Without a card open, only the next departure sensors ask for
+  anything (their boards, see **Departure boards** below); the feeds and the
+  planner's live delays are fetched only for a card. A card calls the
   `hungarian_transport.realtime` action as part of its normal refresh (every
   45 seconds by default), only while it is shown (a hidden browser tab
   stops polling), and only for the operator of its own rows.
@@ -870,9 +913,11 @@ Should either side object, removing the operator from `realtime_feeds.json`
   the delays) and the vehicle requests of realtime-pattern trips 6 and one
   every ten seconds. A request one of these refuses spends no token of the
   others (every one is checked before any is taken from).
-- **Departure boards.** Only what a card shows is asked, and only while a
-  card polls (no prefetch, nothing in the background, no request when no
-  card asks): its own stops and destination, never a feed, a route list or
+- **Departure boards.** Only what a card or a next departure sensor shows is
+  asked, and only when it polls (no prefetch): a card while it is shown, a
+  sensor of an operator the planner carries once a minute for as long as it
+  exists, with or without a card open (and a `get_departures` call once).
+  Each asks for its own stops and destination, never a feed, a route list or
   a stop list; a stop lookup only for those stops (`stopsByRadius` around
   each, or one name), kept 12 hours; a board for the card's look-ahead
   (`timeRange`) and its row cap (`numberOfDepartures`), with only the
@@ -881,7 +926,13 @@ Should either side object, removing the operator from `realtime_feeds.json`
   Volán and city timetables list every route at the stop too). No vehicle or position request: those
   stay the realtime hub's. These share the planner's rate limit, with a
   share of their own (12 in a burst and one every five seconds), so the
-  boards never take a token the delays need; a refused board leaves the
+  boards never take a token the delays need. That carries twelve different
+  boards a minute, the next departure sensors' (one a minute each) included:
+  some nine cards at the default refresh of 45 seconds. Over it they take
+  turns, the one longest without an answer first (a refused one keeps its
+  place three minutes, at most half a burst held for such), and a board
+  whose turn it is not is answered as it was last for up to three minutes;
+  one without such an answer is refused and leaves the
   card on its timetable. A board is asked at most every 30 seconds for the
   same stops, window and cap, whatever the number of cards; an 8-second
   timeout per request, 2 MB per answer at most.
@@ -941,7 +992,8 @@ trips:
     vehicle: {lat: 47.19302, lon: 18.403648, bearing: 327.0, speed: 1.9, timestamp: 1793605748, stop_id: hkir_665955_2, status: 1}
 ```
 
-A stop without an update of its own takes the nearest earlier stop's delay.
+A stop without an update of its own takes the nearest earlier stop's delay,
+the one the vehicle left it with.
 A stop the feed marks SKIPPED has no delay (`skipped`), and one marked
 NO_DATA (or after a NO_DATA stop) has none either, not even the approximate
 one. A stop a loop trip calls at twice (listed in `repeat`) takes its first
@@ -951,7 +1003,9 @@ once sets the order. Of the updates a station's stands have in a row,
 `stops[from]` takes the last and `stops[to]` the first; a stand that is the
 next of `stops` itself (a far platform the index lists apart) is not one of
 them, so the card names it even without a destination. A stop with a predicted time but no delay answers
-with `time` and a null `delay`. A feed whose
+with `time` and a null `delay` (`dest_time` and `dest_delay` for the
+destination): the card counts the departure and the ride time from the
+times then. A feed whose
 header timestamp is more than 15 minutes old is a stalled publisher, not live
 data: it answers as unavailable.
 
@@ -959,8 +1013,10 @@ A trip may also be asked by `route` and `start` (minutes after the service
 day's midnight, up to 2880) or by `train` (digits). A `train` without a
 `date` may carry `sched`, its scheduled departure at `stops[from]` as an
 epoch: the run of that day, or of the night before, is meant instead of
-today's. The card sends it for a row that does not leave today, and for one
-leaving before 6:00, which may be last night's run. An integration updated
+today's. The card sends it for every such row: a night train is still on its
+way in the morning. For a row leaving today from 6:00 on it only picks the
+run whose alerts are shown; the live data is today's run's, if it has any. An
+integration updated
 but not restarted yet refuses `sched`, `first` and `calls`: the card then
 repeats the call without them, so until the restart such a row may get
 another night's run, and a Debrecen row the vehicle's current delay. A
@@ -1004,15 +1060,18 @@ cannot be given has no departures, an `error` and a `detail`:
 `planner_off` (the mavplusz.hu option is off), `planner_no_feed` (the
 operator is not in the planner), `planner_no_stop` (the origin or the
 destination is no planner stop), `planner_rate_limited` (over the boards'
-share of the rate limit) or `planner_unavailable` (mavplusz.hu down or
-backing off, an error in place of the stop's board, the same request
-failed for its own sake within 10 minutes, Home Assistant starting).
+share of the rate limit, and no answer of the last three minutes) or
+`planner_unavailable` (mavplusz.hu down or backing off, an error in place of
+a stop's board, the same request failed for its own sake within 10 minutes,
+Home Assistant starting).
 
 ## Privacy
 
 The requests carry no personal data: the User-Agent names the project, not
 the installation. A feed is asked for as a whole, not for the trips a card
-shows. The planner is asked for what the cards show, and nothing else:
+shows. The planner is asked for what the cards and the next departure
+sensors show, and nothing else:
+the stops of their departure boards (ids, coordinates, names),
 trip ids with their service dates (a row's own trip, the resolved trips of
 a route + start row, and every trip of a train's number for the row's
 service date, or for today and yesterday, so last night's runs too, or for
@@ -1021,7 +1080,7 @@ lists of route + start rows, agency ids and route ids with a date for
 the rows of an index without trip ids (route name), and route ids for the vehicles of live
 realtime-pattern trips (and while BKK FUTÁR fails, the BKK ids below).
 So mavplusz.hu can tell
-which timetable rows some Home Assistant displays, as it can for anyone
+which stops and timetable rows some Home Assistant displays, as it can for anyone
 using its own site. The vehicles' plate numbers in the feeds are not
 passed on to the cards, and are not asked of the planner.
 
@@ -1073,7 +1132,8 @@ take about 0.3 s on a laptop.
 A feed's Alert entities are kept with its trip updates (at most 500 a feed,
 200 informed entities and 400 active periods each). The `realtime` service's answer for a trip
 carries, under `alerts`, up to four alerts in force now that are about the
-trip, its route or one of the card's stops. Each informed entity is matched
+trip, its route or one of the card's stops from the boarding one on (the
+earlier ones a request names are there for the delays). Each informed entity is matched
 whole: one about route R at stop S is shown on R's trips at S only. An alert
 about an agency or a route type alone is left out. A trip the feed has no
 update or position for gets an answer with `alerts_only: true` and its
@@ -1081,10 +1141,26 @@ alerts alone, so a card keeps the rest of what it knew. Its route
 alerts are matched on the feed's route id: the card's route with and
 without the source's prefix, or for a route_name request (whose route is a
 short name) the route ids the planner found it on, none without them.
+The Volán index has the line's number for a route too (`1131` for
+`hkir_V-O-200-1131`), so a row with a trip id is also matched on the route
+the planner gives for the trip, live or not. With the planner off or down
+only a live coach's route is known: the others get no route alerts.
+A train row names no trip, and MÁV's alerts name nothing else ("A vonat nem
+közlekedik."): they are matched on the trips of its number in the static
+GTFS that run on the row's service day by its calendar (often two: an
+InterCity and a gyorsvonat trip of the same train). For a row with a
+`sched` the first and last call of those trips (`stop_times.txt`, read with
+the numbers) tell last night's run from tonight's, with the planner down
+too. The alert must be in force on that day as well, so today's cancellation
+is not shown on tomorrow's run of the same trip id. A run past midnight also
+takes one that starts before it is over, but not one starting at midnight
+sharp: a whole day's notice about the next night's run. An alert that names
+a stop and no trip is shown whichever day's run the row is.
 While a feed of the answer failed or is stale the answer has
 `partial: true`: the cards then add its alerts to the realtime ones they
 have rather than replace them, since the failed feed's are missing, not
-withdrawn. Each alert has `id`, `header` and `description` by language,
+withdrawn. One no answer had for ten minutes goes all the same, and a
+departure or a ride keeps at most four of them. Each alert has `id`, `header` and `description` by language,
 `url` (https only), `start` and `end`. The departure card shows them with
 FUTÁR's and Transitous' (src/lib/alerts.js). Alerts come only with the
 GTFS-Realtime feeds.

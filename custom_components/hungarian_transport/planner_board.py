@@ -19,7 +19,8 @@ Veszprém's veszprem:SP1638 is VBUSZ:SP1638, but Miskolc's Népkert
 card's stop is looked up by where it is (stopsByRadius around the index
 stop's coordinates), the planner's stops of the card's feed kept that carry
 the index stop's id (as above) or its name ("Pécs, Árkád" for the city
-index's "Árkád"), and the answer kept for RESOLVE_TTL. A MÁV station is
+index's "Árkád"), a city stop's poles the planner names otherwise too
+(COVERED_M), and the answer kept for RESOLVE_TTL. A MÁV station is
 "1:" and its nine-digit code, a station to the planner whose board holds its
 platforms' departures. No lookup of a card's stop without coordinates but by
 id: the name alone names a stop in eleven towns. A next departure sensor's
@@ -38,21 +39,25 @@ departure is kept only when its trip (and service day) calls at the
 destination after it, and the ride time is the timetable's from one to the
 other. The times do not say which call is first when both are in one minute:
 that is asked once for a line, headsign and pole (build_order_query) and kept
-RESOLVE_TTL. The ids go in as variables, never into the query text. Rows past the
+RESOLVE_TTL; a loop line's trip that calls there again later rides to that
+call when the first is before its departure. The ids go in as variables, never into the query text. Rows past the
 card's cap, gone or not of its route filter are left out of the answer. The
 answer is kept BOARD_TTL for every card asking the same stops, destination,
 horizon and cap.
 
 The planner is asked through the integration's one limiter
-(mavplusz.PlannerLimiter, the boards' share of it, BOARD_RATE) and only
-while the "Ask mavplusz.hu" option is on. Every reason it cannot answer is
-a code (responses.py PLANNER_*), never an exception. No Home Assistant
-imports: tests/test_planner_board.py runs it bare.
+(mavplusz.PlannerLimiter, the boards' share of it, BOARD_RATE; over it the
+boards take turns, _Turns, and a board's last answer stands in for
+BOARD_STALE) and only while the "Ask mavplusz.hu" option is on. Every
+reason it cannot answer is a code (responses.py PLANNER_*), never an
+exception. No Home Assistant imports: tests/test_planner_board.py runs it
+bare.
 """
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Sequence
+from functools import partial
 from html import unescape
 import json
 import logging
@@ -65,7 +70,7 @@ import unicodedata
 import aiohttp
 
 from . import futar, mavplusz, mavplusz_board, upstream
-from .cache import CallLater, SharedTTLCache, TaskFactory
+from .cache import CallLater, SharedTTLCache, TaskFactory, wait_shared
 from .responses import (
     PLANNER_NO_FEED,
     PLANNER_NO_STOP,
@@ -115,6 +120,17 @@ MAX_CARD_STOPS = 8
 RESOLVE_RADIUS = 150
 RESOLVE_FIRST = 100
 MAX_PLANNER_STOPS = 24
+# A city's planner may name one pole of a stop otherwise ("Debrecen, Honvéd
+# utca, busz" beside the tram's "Debrecen, Honvéd utca", "Miskolc, LÁEV"
+# for the index's "LÁEV (kisvasút)") under an id that is not the index's.
+# So at a card's point with none of the stops found within COVERED_M metres
+# a stop within SAME_SPOT_M is the card's whatever its name, and at one with
+# none within RESOLVE_RADIUS also a stop of its name and a qualifier. No more:
+# 24 m from Debrecen's Szalók utca is Tizedes utca, the other direction's
+# stop, and "Vámospércsi út, forduló" is not the Vámospércsi út beside it
+# (the distances are the planner's, on foot; looked up on 2026-12-27).
+COVERED_M = 40
+SAME_SPOT_M = 15
 # A lookup is kept this long (stops move with the timetable only); one that
 # found nothing this long, so a stop the planner lacks is not asked about
 # on every poll.
@@ -126,6 +142,11 @@ MAX_RESOLVED = 1024
 # by default, 20 s at the earliest (src/config.js).
 BOARD_TTL = 30
 MAX_BOARDS = 256
+# Over the boards' share of the rate limit a board's last answer of so long
+# ago stands in, as FUTÁR's does in a browser (src/lib/futar.js), and for so
+# long a refused request keeps its place before those answered since (_Turns).
+BOARD_STALE = 180
+MAX_TURNS = 1024
 # The card's row cap (src/config.js maxDepartureRows: 12 to 40, 80 over
 # eight hours) is the departures asked per pattern (OTP counts them per
 # pattern and per stop): one line alone may fill the card, more than that
@@ -205,6 +226,11 @@ _TAG_WITH_TEXT = re.compile(r"<([a-zA-Z]+)\b[^>]*>[^<]*</\1\s*>")
 _TAG = re.compile(r"<[^>]*>")
 _HKIR_STOP = re.compile(r"^hkir_(\d+)$")
 _MAV_CODE = re.compile(r"^\d{9}$")
+# A trip id of Miskolc, Debrecen or Veszprém: its timetable, its run, its
+# start (HHMMSS) and a suffix ("mvkzrt:10949_731_122300_AWD"). The planner
+# may list one run two or three times, alike but for the suffix (Miskolc's
+# line 14, 2026-12-27: _AWD, _B2F and _B9P, only _AWD ever live).
+_RUN_ID = re.compile(r"^([^:]+:\d+_\d+_\d{6})_[^_]+$")
 # An alias of build_resolve_query: its endpoint's number.
 _RESOLVE_ALIAS = re.compile(r"^e(\d+)[rsn]")
 
@@ -278,6 +304,13 @@ def _tail(name: str) -> str:
     """The name without its town ("Pécs, Árkád" -> "Árkád")."""
     head, sep, tail = name.partition(", ")
     return tail if sep and head else name
+
+
+def _unqualified(name: Any) -> str:
+    """The name without its last part ("Debrecen, Honvéd utca, busz" ->
+    "Debrecen, Honvéd utca"), the whole of one of a single part."""
+    text = str(name or "")
+    return text.rpartition(", ")[0] or text
 
 
 def same_name(planner_name: Any, card_name: Any) -> bool:
@@ -383,7 +416,9 @@ def parse_resolve(
     """Per endpoint of build_resolve_query(prefix, endpoints): the planner
     stops of the card's feed that are its stop, nearest first, a pole of a
     station as its station. Near one of its points: one carrying the index
-    stop's id (candidates) or its name (same_name). Asked by id, one of
+    stop's id (candidates) or its name (same_name), and of a city stop with
+    one found so, at its points without one, the poles of another name
+    (COVERED_M). Asked by id, one of
     that name; by name, a Volán pole of the stop. A GraphQL error naming an alias leaves that alias out; any
     other error or an answer of the wrong shape is a ValueError. own, a set
     per endpoint, gets the stops found themselves: of a station its poles
@@ -400,20 +435,21 @@ def parse_resolve(
             distance: float,
             by_id: bool,
             by_name: bool,
+            by_place: bool = False,
             found: dict[str, float] = found,
             direct: frozenset[str] = direct,
             poles: tuple[str, ...] = poles,
             ep: Endpoint = ep,
             n: int = n,
-        ) -> None:
+        ) -> bool:
             if not isinstance(stop, dict):
-                return
+                return False
             gid = mavplusz._str(stop.get("gtfsId"))
             if not gid.startswith(feed):
-                return
+                return False
             hit = (by_id and _id_hit(gid, direct, poles)) or (by_name and same_name(stop.get("name"), ep.name))
-            if not hit:
-                return
+            if not hit and not by_place:
+                return False
             if own is not None:
                 own[n].add(gid)
             # A pole's board is its station's (every Volán pole of a bus
@@ -425,19 +461,37 @@ def parse_resolve(
                 gid = station
             if distance < found.get(gid, math.inf):
                 found[gid] = distance
+            return True
 
         if ep.points:
+            # Per point its stops, and how near the nearest of the card's is.
+            around: list[tuple[list[tuple[Any, float]], float]] = []
             for m in range(len(ep.points)):
                 node = data.get(f"e{n}r{m}")
                 edges = node.get("edges") if isinstance(node, dict) else None
                 if node is not None and not isinstance(edges, list):
                     raise ValueError(f"e{n}r{m} is not a stop list")
+                near: list[tuple[Any, float]] = []
+                nearest = math.inf
                 for edge in edges or ():
                     inner = edge.get("node") if isinstance(edge, dict) else None
                     if not isinstance(inner, dict):
                         continue
                     distance = _num(inner.get("distance"))
-                    keep(inner.get("stop"), distance if distance is not None else RESOLVE_RADIUS, True, True)
+                    if distance is None:
+                        distance = RESOLVE_RADIUS
+                    if keep(inner.get("stop"), distance, True, True):
+                        nearest = min(nearest, distance)
+                    near.append((inner.get("stop"), distance))
+                around.append((near, nearest))
+            # A Volán stop's poles carry its id: none is named otherwise.
+            for near, nearest in around if found and prefix != HKIR else ():
+                for stop, distance in near:
+                    name = stop.get("name") if isinstance(stop, dict) else None
+                    if (nearest > COVERED_M and distance <= SAME_SPOT_M) or (
+                        nearest == math.inf and same_name(_unqualified(name), ep.name)
+                    ):
+                        keep(stop, distance, False, False, True)
         elif ep.name and (poles or ep.named):
             stops = data.get(f"e{n}n")
             if stops is not None and not isinstance(stops, list):
@@ -633,7 +687,8 @@ class Board(NamedTuple):
     """One planner answer: the departures (rows, in time order), whether
     the planner knew any of the origin's stops, whether any of the
     destination's (True without one), the departures whose times do not say
-    whether they ride to the destination or come from it (_onward), and the
+    whether they ride to the destination or come from it (_onward; "later"
+    in one: its trip's next call there after that minute), and the
     aliases (o0, d1) a GraphQL error left without an answer: such a stop is
     not known here, though the planner may well have it."""
 
@@ -681,7 +736,8 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     """The rows of build_board_query(origin, dest, …)'s answer: one per
     departure (a trip at two of the origin's poles once), cancelled ones
     left out, a MÁV train listed twice (a through coach's own trip: one
-    number, one time) once, and with a destination only the trips that call there
+    number, one time, or a number of its own, _one_train) once, a city run
+    listed twice (_one_run) too, and with a destination only the trips that call there
     after the origin, with the timetable's ride time (those that may do so
     or not are its unsure ones). A stop a GraphQL
     error names counts as unknown, and is among its failed ones; any other
@@ -724,12 +780,79 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
                     continue
                 trains.add((number, row["sched"]))
             rows.append(row)
-    rows, unsure = _onward(sorted(rows, key=_in_time))
+    rows, unsure = _onward(sorted(_one_train(_one_run(rows)), key=_in_time))
     # Every row the answer holds (BOARD_MAX_BYTES bounds it): a route filter
     # and the card's cap come after (query), and a filtered line may leave
     # later than the stop's first hundreds of departures.
     dest_known = not dest or any(data.get(f"d{i}") is not None for i in range(len(dest)))
     return Board(tuple(rows), known, dest_known, tuple(unsure), failed)
+
+
+def _one_run(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """rows with a run the planner lists several times (_RUN_ID) once: its
+    live trip, else the first by id. Two live ones are two vehicles, and two
+    trips of a line in one minute with runs of their own two departures."""
+
+    def run(row: dict[str, Any]) -> tuple[str, int] | None:
+        match = _RUN_ID.match(row["trip_id"])
+        return (match.group(1), row["sched"]) if match else None
+
+    listed = {run(row) for row in rows if row["realtime"]}
+    out: list[dict[str, Any]] = []
+    for row in sorted(rows, key=lambda row: row["trip_id"]):
+        key = run(row)
+        if key is not None and not row["realtime"]:
+            if key in listed:
+                continue
+            listed.add(key)
+        out.append(row)
+    return out
+
+
+def _train_names(row: dict[str, Any]) -> set[str]:
+    """The names of a MÁV row's train: "146 TISZA - SZAMOS EuroCity" is TISZA
+    and SZAMOS, "3316 személyvonat" none (the planner writes a name in
+    capitals, a kind not)."""
+    if not row["trip_id"].startswith(MAV + ":"):
+        return set()
+    words = [word for word in row["train"].split(" ")[1:] if word == word.upper()]
+    return {name for name in (part.strip() for part in " ".join(words).split(" - ")) if fold(name)}
+
+
+def _one_train(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """rows with an international train's coach groups once: each is a trip
+    with a number of its own (462 KÁLMÁN IMRE to Salzburg, 40462 to Zürich,
+    50462 to Stuttgart; 146 TISZA - SZAMOS and 687 SZAMOS), leaving one
+    platform in one minute with a name in common. The lowest number is the
+    train's, the one ELVIRA lists. Trains without a name are left alone.
+    Where the planner gives no platform (most stations' next day) the stop
+    is the whole station, and the two directions of a clock-face line share
+    a name and often a minute (953 GÖCSEJ to Budapest-Déli, 964 to
+    Zalaegerszeg): there only those that also reach the destination in one
+    minute are one train, or without a destination those of one headsign or
+    of numbers both even or both odd (trains of one direction)."""
+
+    def number(row: dict[str, Any]) -> int:
+        first = row["train"].split(" ", 1)[0]
+        return int(first) if first.isdecimal() else 10**9
+
+    out: list[dict[str, Any]] = []
+    listed: dict[tuple[str, int, str | int], list[tuple[set[str], set[str], int]]] = {}
+    for row in sorted(rows, key=number):
+        names = _train_names(row)
+        if names:
+            way = row["platform"] or row["arrival"] or ""
+            trains = listed.setdefault((row["stop"], row["sched"], way), [])
+            for theirs, headsigns, first in trains:
+                if names & theirs and (way or row["headsign"] in headsigns or (number(row) - first) % 2 == 0):
+                    headsigns.add(row["headsign"])
+                    break
+            else:
+                trains.append((names, {row["headsign"]}, number(row)))
+                out.append(row)
+            continue
+        out.append(row)
+    return out
 
 
 def _way(row: dict[str, Any]) -> tuple[str, str, str]:
@@ -749,7 +872,13 @@ def _onward(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict
     sure: list[dict[str, Any]] = []
     unsure: list[dict[str, Any]] = []
     for row in rows:
-        (sure if row["arrival"] != row["sched"] or _way(row) in onward else unsure).append(row)
+        if row["arrival"] != row["sched"]:
+            sure.append(row)
+        elif _way(row) in onward:
+            row.pop("later", None)
+            sure.append(row)
+        else:
+            unsure.append(row)
     return sure, unsure
 
 
@@ -768,20 +897,21 @@ def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | Non
     if not tid or day is None or sched_s is None:
         return None
     sched = day + sched_s
-    arrival = travel = None
+    arrival = later = travel = None
     if arrivals is not None:
         calls = arrivals.get(f"{tid}@{day}", ())
-        arrival = next((t for t in calls if t > sched), sched if sched in calls else None)
+        later = next((t for t in calls if t > sched), None)
+        arrival = sched if sched in calls else later
         if arrival is None:
             return None
-        travel = round((arrival - sched) / 60)
+        travel = _ride_min(sched, arrival)
     live = st.get("realtime") is True
     rt_s = mavplusz._seconds(st.get("realtimeDeparture")) if live else None
     dep_s = rt_s if rt_s is not None else sched_s
     stop = st.get("stop") if isinstance(st.get("stop"), dict) else {}
     route = trip.get("route") if isinstance(trip.get("route"), dict) else {}
     route_type = mavplusz._int(route.get("type"))
-    return {
+    row = {
         "trip_id": tid,
         "date": mavplusz_board._date(day),
         "route": route_name(route.get("shortName")),
@@ -800,6 +930,13 @@ def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | Non
         "arrival": arrival,
         "travel": travel,
     }
+    if later is not None and later != arrival:
+        row["later"] = later
+    return row
+
+
+def _ride_min(sched: int, arrival: int) -> int:
+    return round((arrival - sched) / 60)
 
 
 def _decode_parse(parse: Callable[[Any], Any], body: bytearray) -> Any:
@@ -807,6 +944,38 @@ def _decode_parse(parse: Callable[[Any], Any], body: bytearray) -> Any:
         return mavplusz_board._decode_parse(parse, body)
     except mavplusz_board._Unparsed as err:
         raise _RequestFailed(str(err)) from None
+
+
+class _Turns:
+    """Whose turn a token of the boards' share is. Cards and sensors ask
+    again on a clock and in the same order each time, so first come, first
+    served would refuse the same ones every time. Here the request that has
+    waited longest since its last token (or since it was first asked) goes
+    first: one answered since leaves the tokens for those refused."""
+
+    def __init__(self) -> None:
+        # A request's key -> when it last got a token, or was first asked.
+        self._since: dict[Any, float] = {}
+        # A refused request's key -> until when its place is kept.
+        self._waiting: dict[Any, float] = {}
+
+    def ahead(self, key: Any, now: float) -> int:
+        """How many refused requests have waited longer than key's."""
+        since = self._since.setdefault(key, now)
+        while len(self._since) > MAX_TURNS:
+            self._waiting.pop(next(iter(self._since)), None)
+            del self._since[next(iter(self._since))]
+        for gone in [k for k, until in self._waiting.items() if until <= now]:
+            del self._waiting[gone]
+        return sum(self._since[k] < since for k in self._waiting if k != key)
+
+    def refused(self, key: Any, now: float) -> None:
+        self._waiting[key] = now + BOARD_STALE
+
+    def answered(self, key: Any, now: float) -> None:
+        self._waiting.pop(key, None)
+        self._since.pop(key, None)
+        self._since[key] = now
 
 
 class PlannerDepartures:
@@ -841,12 +1010,17 @@ class PlannerDepartures:
         self._rate = (limiter or mavplusz.PlannerLimiter(monotonic=monotonic)).client(
             lambda: _NotSent("over the boards' share of the rate limit"), boards=True
         )
-        self._boards = SharedTTLCache(BOARD_TTL, MAX_BOARDS, task_factory, call_later, monotonic)
+        self._turns = _Turns()
+        self._boards = SharedTTLCache(
+            BOARD_TTL, MAX_BOARDS, task_factory, call_later, monotonic, keep=BOARD_STALE - BOARD_TTL
+        )
         self._shapes = SharedTTLCache(TRIP_SHAPE_TTL, MAX_TRIP_SHAPES, task_factory, call_later, monotonic)
         # (feed, Endpoint) -> (monotonic expiry, the planner's stop ids to
         # ask, the stops found themselves: parse_resolve's own).
         self._resolved: dict[tuple[str, Endpoint], tuple[float, tuple[str, ...], frozenset[str]]] = {}
-        self._resolving: dict[tuple[str, Endpoint], asyncio.Future[tuple[str, ...]]] = {}
+        # (feed, Endpoint) -> the lookup under way that it is part of
+        # (_resolve): its task, for every caller that needs the stop.
+        self._resolving: dict[tuple[str, Endpoint], asyncio.Future[dict[Endpoint, tuple[str, ...]]]] = {}
         # (the destination's planner stops, a departure's _way) -> (monotonic
         # expiry, whether a trip leaving in the minute it calls at the
         # destination rides there: _ordered).
@@ -863,10 +1037,6 @@ class PlannerDepartures:
         self._closed = True
         self._boards.close()
         self._shapes.close()
-        for fut in self._resolving.values():
-            if not fut.done():
-                fut.cancel()
-        self._resolving.clear()
 
     async def query(
         self,
@@ -902,7 +1072,17 @@ class PlannerDepartures:
             key = (origin_ids, dest_ids, minutes, limit, when)
             if self._is_failing(key):
                 return error_answer(empty, PLANNER_UNAVAILABLE, "the last such request failed")
-            board = await self._boards.get(key, lambda: self._fetch_board(key, origin_ids, dest_ids, start, minutes, limit))
+            try:
+                board = await self._boards.get(
+                    key, lambda: self._fetch_board(key, origin_ids, dest_ids, start, minutes, limit)
+                )
+            except _Backoff:
+                raise
+            except _NotSent:
+                # Not its turn (_Turns): what it was told last.
+                board = self._boards.last(key)
+                if board is None:
+                    raise
         except _Backoff as err:
             return error_answer(empty, PLANNER_UNAVAILABLE, str(err))
         except _NotSent as err:
@@ -910,11 +1090,13 @@ class PlannerDepartures:
         except _Failed as err:
             return error_answer(empty, PLANNER_UNAVAILABLE, str(err) or type(err).__name__)
         for which, ep, known in (("origin", origin, board.known), ("destination", dest, board.dest_known)):
+            if any(alias.startswith(which[0]) for alias in board.failed):
+                # An error in place of a stop, not that there is none; of one
+                # pole of several too: the next departure may be that one's,
+                # and the card would take the rest for the whole board.
+                return error_answer(empty, PLANNER_UNAVAILABLE, f"no answer for a stop of the {which}")
             if known:
                 continue
-            if any(alias.startswith(which[0]) for alias in board.failed):
-                # An error in place of the stop: not that there is none.
-                return error_answer(empty, PLANNER_UNAVAILABLE, f"no answer for the {which}")
             # The planner no longer has the stops looked up: looked up again.
             self._forget(prefix, ep)
             return error_answer(empty, PLANNER_NO_STOP, f"the {which} is not a stop of mavplusz.hu")
@@ -987,7 +1169,7 @@ class PlannerDepartures:
         now = self._monotonic()
         found: dict[Endpoint, tuple[str, ...]] = {}
         ask: list[Endpoint] = []
-        waits: dict[Endpoint, asyncio.Future[tuple[str, ...]]] = {}
+        waits: dict[Endpoint, asyncio.Future[dict[Endpoint, tuple[str, ...]]]] = {}
         for ep in wanted:
             if prefix == MAV and not ep.named:
                 # A MÁV station by its code; one by name alone (a departure
@@ -1002,64 +1184,56 @@ class PlannerDepartures:
             elif ep not in ask:
                 ask.append(ep)
         if ask:
-            await self._resolve(prefix, ask)
+            # A task of its own, as a board's (SharedTTLCache): the caller
+            # that needed the stops first giving up must not cancel the
+            # lookup the others are waiting for.
+            task = self._task_factory(self._resolve(prefix, ask))
             for ep in ask:
-                found[ep] = self._resolved[(prefix, ep)][1]
-        for ep, fut in waits.items():
-            found[ep] = await asyncio.shield(fut)
+                self._resolving[(prefix, ep)] = waits[ep] = task
+            task.add_done_callback(partial(self._resolve_done, prefix, ask))
+        for ep, task in waits.items():
+            found[ep] = (await wait_shared(task))[ep]
         return found[origin], found[dest] if dest is not None else ()
 
-    async def _resolve(self, prefix: str, endpoints: list[Endpoint]) -> None:
+    def _resolve_done(self, prefix: str, endpoints: list[Endpoint], task: asyncio.Future[Any]) -> None:
+        for ep in endpoints:
+            self._resolving.pop((prefix, ep), None)
+        # Retrieved here: a lookup whose callers all gave up is no
+        # "exception never retrieved".
+        if not task.cancelled():
+            task.exception()
+
+    async def _resolve(self, prefix: str, endpoints: list[Endpoint]) -> dict[Endpoint, tuple[str, ...]]:
         """Looks the endpoints up in one request, into _resolved."""
-        loop = asyncio.get_running_loop()
-        futures = {ep: loop.create_future() for ep in endpoints}
-        for ep, fut in futures.items():
-            self._resolving[(prefix, ep)] = fut
-        try:
-            body = build_resolve_query(prefix, endpoints)
-            fail_key = ("resolve", prefix, tuple(endpoints))
-            own: list[set[str]] = [set() for _ep in endpoints]
-            if body is None:
-                results: list[tuple[str, ...]] = [() for _ep in endpoints]
-                partial: frozenset[int] = frozenset()
-            elif self._is_failing(fail_key):
-                raise _Failed("the last such lookup failed")
-            else:
-                try:
-                    results, partial = await self._post(
-                        body, lambda doc: (parse_resolve(doc, prefix, endpoints, own), failed_lookups(doc)), "stop lookup"
-                    )
-                except _RequestFailed:
-                    self._fail(fail_key)
-                    raise
-            now = self._monotonic()
-            for n, (ep, ids) in enumerate(zip(endpoints, results)):
-                ttl = RESOLVE_TTL if ids else UNRESOLVED_TTL
-                if n in partial:
-                    # The failure is no fact about the stop: asked again as
-                    # soon as a request that failed is.
-                    ttl = REQUEST_FAIL_TTL
-                self._resolved.pop((prefix, ep), None)
-                self._resolved[(prefix, ep)] = (now + ttl, ids, frozenset(own[n]))
-                futures[ep].set_result(ids)
-            while len(self._resolved) > MAX_RESOLVED:
-                del self._resolved[next(iter(self._resolved))]
-        except BaseException as err:
-            for fut in futures.values():
-                if not fut.done():
-                    if isinstance(err, Exception):
-                        fut.set_exception(err)
-                    else:
-                        fut.cancel()
-                # Retrieved here: a lookup nobody else waited for is no
-                # "exception never retrieved".
-                if fut.done() and not fut.cancelled():
-                    fut.exception()
-            raise
-        finally:
-            for ep in endpoints:
-                if self._resolving.get((prefix, ep)) is futures[ep]:
-                    del self._resolving[(prefix, ep)]
+        body = build_resolve_query(prefix, endpoints)
+        fail_key = ("resolve", prefix, tuple(endpoints))
+        own: list[set[str]] = [set() for _ep in endpoints]
+        if body is None:
+            results: list[tuple[str, ...]] = [() for _ep in endpoints]
+            in_part: frozenset[int] = frozenset()
+        elif self._is_failing(fail_key):
+            raise _Failed("the last such lookup failed")
+        else:
+            try:
+                results, in_part = await self._post(
+                    body, lambda doc: (parse_resolve(doc, prefix, endpoints, own), failed_lookups(doc)), "stop lookup",
+                    turn=fail_key,
+                )
+            except _RequestFailed:
+                self._fail(fail_key)
+                raise
+        now = self._monotonic()
+        for n, (ep, ids) in enumerate(zip(endpoints, results)):
+            ttl = RESOLVE_TTL if ids else UNRESOLVED_TTL
+            if n in in_part:
+                # The failure is no fact about the stop: asked again as
+                # soon as a request that failed is.
+                ttl = REQUEST_FAIL_TTL
+            self._resolved.pop((prefix, ep), None)
+            self._resolved[(prefix, ep)] = (now + ttl, ids, frozenset(own[n]))
+        while len(self._resolved) > MAX_RESOLVED:
+            del self._resolved[next(iter(self._resolved))]
+        return dict(zip(endpoints, results))
 
     def _forget(self, prefix: str, ep: Endpoint) -> None:
         self._resolved.pop((prefix, ep), None)
@@ -1071,7 +1245,7 @@ class PlannerDepartures:
     ) -> Board:
         body = build_board_query(origin, dest, start, minutes, limit)
         try:
-            board = await self._post(body, lambda doc: parse_board(doc, origin, dest), "board")
+            board = await self._post(body, lambda doc: parse_board(doc, origin, dest), "board", turn=key)
         except _RequestFailed:
             self._fail(key)
             raise
@@ -1082,7 +1256,9 @@ class PlannerDepartures:
         destination: what one trip's calls show holds for its line, headsign
         and pole, and is kept RESOLVE_TTL. One not known is left out: asked
         again with the next board when no request went, after
-        REQUEST_FAIL_TTL when it failed or did not tell. Never raises for
+        REQUEST_FAIL_TTL when it failed or did not tell. One not riding
+        there in that minute, or not known to, whose trip calls there again
+        rides to that later call (a loop line). Never raises for
         the planner: the board has answered."""
         now = self._monotonic()
         ask: dict[tuple[tuple[str, ...], tuple[str, str, str]], dict[str, Any]] = {}
@@ -1096,7 +1272,7 @@ class PlannerDepartures:
             try:
                 found = await self._post(
                     body, lambda doc: parse_order(doc, poles, dest), "calling order",
-                    shared=False, timeout=ORDER_TIMEOUT,
+                    turn=("order", dest), shared=False, timeout=ORDER_TIMEOUT,
                 )
             except _NotSent:
                 found = []
@@ -1109,7 +1285,15 @@ class PlannerDepartures:
                 self._orders[key] = (now + REQUEST_FAIL_TTL, last) if after is None else (now + RESOLVE_TTL, after)
             while len(self._orders) > MAX_ORDERS:
                 del self._orders[next(iter(self._orders))]
-        riding = [row for row in board.unsure if self._orders.get((dest, _way(row)), (0.0, False))[1]]
+        riding = []
+        for unsure in board.unsure:
+            row = dict(unsure)
+            later = row.pop("later", None)
+            if not self._orders.get((dest, _way(row)), (0.0, False))[1]:
+                if later is None:
+                    continue
+                row.update(arrival=later, travel=_ride_min(row["sched"], later))
+            riding.append(row)
         return board._replace(rows=tuple(sorted([*board.rows, *riding], key=_in_time)), unsure=())
 
     def _is_failing(self, key: Any) -> bool:
@@ -1133,6 +1317,7 @@ class PlannerDepartures:
         parse: Callable[[Any], Any],
         scope: str,
         *,
+        turn: Any = None,
         shared: bool = True,
         timeout: aiohttp.ClientTimeout = PLANNER_TIMEOUT,
     ) -> Any:
@@ -1145,6 +1330,8 @@ class PlannerDepartures:
         the cap, another HTTP status, one parse cannot read, a bug of the
         reading code: warned about once an hour) is _RequestFailed, with
         no backoff; one not decoded in time is _Failed, with none either.
+        turn is the request's key in _Turns, None for one asked once (a
+        map's trip route), which waits for nobody.
         shared=False (a map's trip route, a board's calling order): the
         planner failing fails this request alone (_RequestFailed), so an
         optional lookup never backs the departure boards off."""
@@ -1152,7 +1339,16 @@ class PlannerDepartures:
             raise _Backoff("closed")
         if self._rate.backing_off():
             raise _Backoff("mavplusz.hu is not asked now (it failed just now, or the option is off)")
-        self._rate.take()
+        if turn is None:
+            self._rate.take()
+        else:
+            now = self._monotonic()
+            try:
+                self._rate.take(self._turns.ahead(turn, now))
+            except _NotSent:
+                self._turns.refused(turn, now)
+                raise
+            self._turns.answered(turn, now)
 
         async def decode(data: bytearray) -> Any:
             if len(data) < EXECUTOR_BYTES:

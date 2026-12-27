@@ -13,8 +13,23 @@ import { BkkLib, register } from '../lib/core.js';
 const MAX_ROW_ALERTS = 4;
 const MAX_TEXT = 600;
 
+/* Some feeds write HTML (BKK's descriptions, by way of Transitous): its
+   text. A block's tag parts words, an inline one does not; the entities
+   come after the tags, so an escaped "<" stays a character. */
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…' };
+const MARKS = { acute: '\u0301', uml: '\u0308' };
+const plain = (s) => String(s == null ? '' : s)
+  .replace(/<\/?(?:p|br|div|li|ul|ol|h[1-6]|t[dhr]|table)\b[^<>]*>/gi, ' ')
+  .replace(/<\/?[a-z][^<>]*>/gi, '')
+  .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z])(acute|uml)|([a-z]+));/gi, (all, dec, hex, letter, mark, name) => {
+    if (letter) return (letter + MARKS[mark.toLowerCase()]).normalize('NFC');
+    if (name) return ENTITIES[name.toLowerCase()] || all;
+    const code = dec ? Number(dec) : parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
+
 const clip = (s) => {
-  const text = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const text = plain(s).replace(/\s+/g, ' ').trim();
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
 };
 
@@ -22,8 +37,8 @@ const clip = (s) => {
    an already mapped object. */
 const translations = (value) => {
   if (value == null) return {};
-  if (typeof value === 'string') return value.trim() ? { '': clip(value) } : {};
-  const src = (value && typeof value.translations === 'object' && value.translations) || value;
+  const src = typeof value === 'string' ? { '': value }
+    : (typeof value.translations === 'object' && value.translations) || value;
   const out = {};
   Object.keys(src || {}).forEach((lang) => {
     const text = clip(src[lang]);
@@ -64,11 +79,12 @@ register({
       ...(raw.trip === true ? { trip: true } : {}),
     };
   },
-  /* An alert in force at `nowSec` (no period: always). */
-  alertActive(alert, nowSec) {
+  /* An alert in force at `nowSec`, or at some moment from then until
+     `untilSec` (a ride's length); no period: always. */
+  alertActive(alert, nowSec, untilSec) {
     if (!alert) return false;
     const now = Number(nowSec) || Math.floor(Date.now() / 1000);
-    if (alert.start && now < alert.start) return false;
+    if (alert.start && Math.max(now, Number(untilSec) || 0) < alert.start) return false;
     if (alert.end && now > alert.end) return false;
     return true;
   },
@@ -123,9 +139,12 @@ register({
   },
   /* MOTIS alerts (a leg's or a stop's Alert): headerText,
      descriptionText, url, impactPeriod / communicationPeriod
-     [{ start, end }] as ISO times; no id or language of their own. */
-  motisAlerts(list, nowSec) {
+     [{ start, end }] as ISO times; no id or language of their own. Those
+     in force now, or from `nowSec` until `untilSec` (a ride planned for
+     another time is asked about its own). */
+  motisAlerts(list, nowSec, untilSec) {
     const now = nowSec == null ? Date.now() / 1000 : Number(nowSec);
+    const until = Math.max(now, Number(untilSec) || 0);
     const when = (iso) => {
       const ms = iso ? Date.parse(iso) : NaN;
       return Number.isFinite(ms) ? ms / 1000 : 0;
@@ -139,7 +158,7 @@ register({
       const periods = (comm || (Array.isArray(a.impactPeriod) ? a.impactPeriod : []))
         .filter((p) => p && typeof p === 'object')
         .map((p) => ({ start: when(p.start), end: when(p.end) }));
-      const found = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end))
+      const found = periods.find((p) => (!p.start || p.start <= until) && (!p.end || now <= p.end))
         || (periods.length ? null : { start: 0, end: 0 });
       if (!found) return null;
       /* The stretch in force: later intervals that touch or overlap it carry
@@ -158,7 +177,7 @@ register({
         start: period.start,
         end: period.end,
       });
-    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+    }).filter((a) => a && BkkLib.alertActive(a, now, until)).slice(0, MAX_ROW_ALERTS);
   },
   /* The distinct alerts of the rows shown (a card's banner). */
   rowsAlerts(rows) {

@@ -24,7 +24,16 @@
           "code": "3880",
           "description": "Helyjegy váltása kötelező"
         }
-      ]
+      ],
+      "havarianInfok": {
+        "aktualisKeses": 0,
+        "kesesiOk": null,
+        "havariaInfo": [
+          "A vonat étkezőkocsi nélkül közlekedik. "
+        ],
+        "uzletiInfo": null,
+        "kesesInfo": ""
+      }
     },
     {
       "trainId": "1",
@@ -43,7 +52,14 @@
         {
           "code": "3880"
         }
-      ]
+      ],
+      "havarianInfok": {
+        "aktualisKeses": 0,
+        "kesesiOk": null,
+        "havariaInfo": null,
+        "uzletiInfo": null,
+        "kesesInfo": ""
+      }
     },
     {
       "trainId": "3",
@@ -62,7 +78,16 @@
           "code": "3857",
           "description": "Kerékpár szállítható"
         }
-      ]
+      ],
+      "havarianInfok": {
+        "aktualisKeses": 0,
+        "kesesiOk": null,
+        "havariaInfo": [
+          "Nem közlekedik."
+        ],
+        "uzletiInfo": null,
+        "kesesInfo": ""
+      }
     }
   ],
   "dest_arrivals": [
@@ -99,7 +124,8 @@
       "reservationFreeSection": false,
       "color": "#4477aa",
       "text": "#ffffff",
-      "delay": 0
+      "delay": 0,
+      "canceled": false
     },
     {
       "tripId": "elvira:1",
@@ -122,7 +148,8 @@
       "reservationFreeSection": false,
       "color": "#4477aa",
       "text": "#ffffff",
-      "delay": 0
+      "delay": 0,
+      "canceled": false
     },
     {
       "tripId": "elvira:3",
@@ -145,7 +172,8 @@
       "reservationFreeSection": false,
       "color": "#4477aa",
       "text": "#ffffff",
-      "delay": 180
+      "delay": 180,
+      "canceled": true
     }
   ],
   "board_rows": [
@@ -171,6 +199,7 @@
       "color": "#4477aa",
       "text": "#ffffff",
       "delay": 0,
+      "canceled": false,
       "source": "elvira"
     },
     {
@@ -195,6 +224,7 @@
       "color": "#4477aa",
       "text": "#ffffff",
       "delay": 180,
+      "canceled": true,
       "source": "elvira"
     }
   ]

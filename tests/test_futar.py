@@ -9,6 +9,9 @@ from pathlib import Path
 import logging
 import threading
 
+import aiohttp
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 import voluptuous as vol
@@ -759,6 +762,27 @@ async def test_a_large_answer_is_decoded_off_the_event_loop_with_the_same_result
     proxy = futar.FutarProxy(session, "secret-key", executor=executor)
     assert await proxy.get("search.json", {"query": "Large"}) == json.loads(large)
     assert used == ["_decode"]
+
+
+@pytest.mark.parametrize("status", [302, 307])
+async def test_a_redirect_is_a_failure_and_not_followed(socket_enabled, monkeypatch, status) -> None:
+    """A real session follows one by default, to any address: a device's in
+    the local network answered as FUTÁR."""
+    asked: list[str] = []
+
+    async def handle(request: web.Request) -> web.Response:
+        asked.append(request.path)
+        if request.path == "/device":
+            return web.json_response({"wifi": "home"})
+        return web.Response(status=status, headers={"Location": "/device"})
+
+    app = web.Application()
+    app.router.add_get("/{path:.*}", handle)
+    async with TestServer(app) as server, aiohttp.ClientSession() as session:
+        monkeypatch.setattr(futar, "BKK_API", str(server.make_url("/api")))
+        with pytest.raises(futar.FutarError, match=f"HTTP {status}"):
+            await futar.futar_get(session, "secret-key", "search.json", {"query": "a"})
+    assert asked == ["/api/search.json"]
 
 
 async def test_a_large_answer_reaches_the_decoder_as_its_one_buffer_emptied_once_decoded(hass, aioclient_mock) -> None:

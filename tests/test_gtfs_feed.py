@@ -44,7 +44,14 @@ class OpenOnly:
 
 @pytest.mark.parametrize(
     ("name", "number"),
-    [("IC 856 TÓPART", "856"), ("9400", "9400"), ("G43", ""), ("S 0712", "712"), ("", ""), ("12", "")],
+    [
+        ("IC 856 TÓPART", "856"), ("9400", "9400"), ("G43", ""), ("S 0712", "712"), ("", ""), ("12", ""),
+        # Lines of three digits and the InterRégió ones, not trains 150 and 87.
+        ("S150", ""), ("S440", ""), ("IR87", ""),
+        # One or two digits: after a category or before a name only.
+        ("rjx 62", "62"), ("73 TRAIANUS", "73"), ("8 RUTHENIA", "8"), ("74 CLAUDIOPOLIS - FOGARAS", "74"),
+        ("rjx 162", "162"), ("1", ""), ("1A", ""), ("AGRIA", ""), ("Szeged 1 út", ""),
+    ],
 )
 def test_train_number(name: str, number: str) -> None:
     assert gtfs_feed.train_number(name) == number
@@ -53,6 +60,8 @@ def test_train_number(name: str, number: str) -> None:
 def test_line_code() -> None:
     assert gtfs_feed.line_code("G43") == "G43"
     assert gtfs_feed.line_code("", "s40") == "S40"
+    assert [gtfs_feed.line_code(*n) for n in (("S150",), ("S440",), ("IR87", "AGRIA"))] == ["S150", "S440", "IR87"]
+    assert gtfs_feed.line_code("1A") == gtfs_feed.line_code("S1500") == gtfs_feed.line_code("rjx 62") == ""
     assert gtfs_feed.line_code("IC 856", "Budapest - Szeged") == ""
 
 
@@ -96,6 +105,66 @@ def test_rows_strip_headers_and_values() -> None:
         {"route_id": "R2", "trip_id": "T2", "service_id": ""},
         {"route_id": "R3", "trip_id": "T3", "service_id": "S3"},
     ]
+
+
+def test_a_member_of_too_many_columns_is_refused() -> None:
+    """Every row costs the header's width: a 30 kB zip of a million columns
+    and rows kept a thread of Home Assistant busy for days."""
+    ok = "trip_id" + "," * (gtfs_feed.MAX_COLUMNS - 1)
+    src = OpenOnly({
+        "ok.txt": f"{ok}\nT1\n".encode(),
+        "header.txt": f"{ok},\nT1\n".encode(),
+        "row.txt": f"trip_id\nT1\nT2{',' * gtfs_feed.MAX_COLUMNS}\n".encode(),
+    })
+    assert [r["trip_id"] for r in gtfs_feed.open_csv(src, "ok.txt")] == ["T1"]
+    with pytest.raises(ValueError, match="columns"):
+        next(gtfs_feed.open_csv(src, "header.txt"))
+    rows = gtfs_feed.open_csv(src, "row.txt")
+    assert next(rows)["trip_id"] == "T1"
+    with pytest.raises(ValueError, match="columns"):
+        next(rows)
+
+
+def test_a_file_of_one_line_is_not_split_whole() -> None:
+    """The refusal comes after one piece of the line, not after a list of
+    millions of fields."""
+    src = OpenOnly({"wide.txt": b"," * 8_000_000, "columns.txt": b"," * 200_000})
+    for name, why in (("wide.txt", "characters"), ("columns.txt", "columns")):
+        tracemalloc.start()
+        try:
+            with pytest.raises(ValueError, match=why):
+                next(gtfs_feed.open_csv(src, name))
+            _cur, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert peak < 12_000_000, name
+
+
+def test_a_row_of_many_lines_is_bounded_while_it_is_read() -> None:
+    """Quoted fields may hold line breaks: a 17 kB zip of one such row took
+    105 MB before its columns were counted."""
+    quoted = b'trip_id,note\nT1,"two\nlines"\n'
+    endless = b"trip_id,note\n" + b'"\nxy",' * 2_000_000 + b"\n"
+    src = OpenOnly({"ok.txt": quoted, "endless.txt": endless})
+    assert list(gtfs_feed.open_csv(src, "ok.txt")) == [{"trip_id": "T1", "note": "two\nlines"}]
+    tracemalloc.start()
+    with pytest.raises(ValueError, match="characters"):
+        list(gtfs_feed.open_csv(src, "endless.txt"))
+    _cur, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak < 12_000_000
+    # One long line without a line break in quotes: refused, not cut in two.
+    long = b"a,b,c\n" + b",".join([b"x" * 90_000] * 3) + b"\n1,2,3\n"
+    with pytest.raises(ValueError, match="characters"):
+        list(gtfs_feed.open_csv(OpenOnly({"long.txt": long}), "long.txt"))
+    # One of just the limit, its line break included, is a row.
+    last = gtfs_feed.MAX_LINE - 2 * 90_001 - 1
+    fits = b"a,b,c\n" + b",".join([b"x" * 90_000, b"x" * 90_000, b"x" * last]) + b"\n1,2,3\n"
+    rows = gtfs_feed.open_csv(OpenOnly({"fits.txt": fits}), "fits.txt")
+    assert [[len(v) for v in row.values()] for row in rows] == [[90_000, 90_000, last], [1, 1, 1]]
+    # The limit is a row's, not the file's.
+    many = b"trip_id\n" + b"T1234567\n" * (gtfs_feed.MAX_LINE // 8)
+    assert sum(1 for _ in gtfs_feed.open_csv(OpenOnly({"many.txt": many}), "many.txt")) == gtfs_feed.MAX_LINE // 8
 
 
 def test_rows_read_cp1250() -> None:

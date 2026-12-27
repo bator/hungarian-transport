@@ -14,6 +14,10 @@ let leafletPromise = null;
    to the two-line phone layout. A 500 px desktop section column stays above it. */
 export const NARROW_ROWS_PX = 440;
 
+/* Board width of a half-width card (half a section, a two-column grid card):
+   the time columns leave the headsign no room, so it takes a line of its own. */
+export const TINY_ROWS_PX = 235;
+
 /* A sibling card's key that was not found is looked for again after a
    minute (apiKeyFromDashboard keeps a miss that long), then less often. */
 const KEY_RETRY_MS = 60 * 1000;
@@ -295,10 +299,19 @@ export class BKKHopCard extends HTMLElement {
     return Math.max(1, Math.round((44 + rows * 30) / 50));
   }
 
-  /* Sections view: a departure board needs half a 12-column row at least to
-     keep the headsign readable; its height follows the rows. */
+  /* Sections view: a departure board needs half a 12-column row at least
+     (TINY_ROWS_PX is its layout there); its height follows the rows. */
   getGridOptions() {
     return { columns: 12, min_columns: 6, rows: 'auto' };
+  }
+
+  /* A row count set in the Layout tab makes the cell that high, whatever the
+     card holds: it fills the cell and scrolls inside. Without one the card
+     keeps its natural height. */
+  _applyHeight() {
+    const { grid_options: grid, layout_options: old } = this._config || {};
+    const rows = grid ? grid.rows : (old || {}).grid_rows;
+    this.toggleAttribute('fit-rows', typeof rows === 'number');
   }
 
   /* Home Assistant re-parents cards while editing a dashboard, so the timers
@@ -467,12 +480,15 @@ export class BKKHopCard extends HTMLElement {
     if (!this._tripCache) this._tripCache = {};
     const root = this.shadowRoot;
     if (!root) return;
+    this._applyHeight();
     if (this._painted) { this._applyTheme(); this._paint(); return; }
     while (root.firstChild) root.removeChild(root.firstChild);
     const style = document.createElement('style');
     style.textContent = `
       :host { display: block; pointer-events: auto; }
       ha-card { overflow: visible; pointer-events: auto; }
+      :host([fit-rows]) { position: relative; height: 100%; }
+      :host([fit-rows]) ha-card { height: 100%; box-sizing: border-box; overflow: hidden auto; }
       .wrap { padding: 10px 12px 11px; }
       .head { font-weight: 700; margin-bottom: 7px; overflow: hidden;
         text-overflow: ellipsis; white-space: nowrap; }
@@ -484,7 +500,7 @@ export class BKKHopCard extends HTMLElement {
         box-shadow: inset 0 0 0 1px var(--divider-color, rgba(127, 127, 127, 0.5)); }
       .err { font-size: 12px; color: var(--error-color, #e66); margin-bottom: 6px; }
       .msg { font-size: 12px; color: var(--secondary-text-color); }
-      .body { pointer-events: auto; container: ht-deps / inline-size; }
+      .body { pointer-events: auto; position: relative; container: ht-deps / inline-size; }
       table { width: 100%; border-collapse: collapse; font-size: 13px; pointer-events: auto; }
       tbody tr, tr.row-clickable { cursor: pointer; }
       tr.row-clickable:hover td { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
@@ -580,23 +596,41 @@ export class BKKHopCard extends HTMLElement {
         background: none; color: var(--secondary-text-color); font-weight: 600;
         box-shadow: inset 0 0 0 1px var(--divider-color, rgba(127, 127, 127, 0.5));
       }
+      /* An alert's tooltip is its whole text, so it wraps. A bubble that is
+         only invisible would still widen the page: it is not there at all
+         until it is asked for. */
       .picto::after {
         content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 7px);
         transform: translateX(-50%); background: var(--primary-text-color, #222);
-        color: var(--card-background-color, #fff); padding: 4px 7px; border-radius: 6px;
-        font-size: 11px; font-weight: 500; white-space: nowrap; pointer-events: none;
-        opacity: 0; visibility: hidden; transition: opacity 0.12s; z-index: 30;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+        color: var(--primary-background-color, #fff); padding: 4px 7px; border-radius: 6px;
+        font-size: 11px; font-weight: 500; letter-spacing: normal; line-height: 1.35;
+        white-space: normal; overflow-wrap: anywhere; box-sizing: border-box;
+        width: max-content; max-width: 280px; pointer-events: none;
+        display: none; z-index: 30; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
       }
       .picto::before {
         content: ''; position: absolute; left: 50%; top: calc(100% + 2px);
         transform: translateX(-50%); border: 5px solid transparent;
         border-bottom-color: var(--primary-text-color, #222); pointer-events: none;
-        opacity: 0; visibility: hidden; transition: opacity 0.12s; z-index: 30;
+        display: none; z-index: 30;
       }
       .picto:hover::after, .picto:hover::before,
-      .picto:focus-visible::after, .picto:focus-visible::before {
-        opacity: 1; visibility: visible;
+      .picto:focus-visible::after, .picto:focus-visible::before { display: block; }
+      /* A card of a fixed height is a scroll box: a bubble in it would be cut
+         at its edge, or make it scroll. There the one bubble lies over the
+         card, where _placeTip puts it. */
+      :host([fit-rows]) .picto::after, :host([fit-rows]) .picto::before { display: none; }
+      .tip { display: none; }
+      :host([fit-rows]) .tip:not([hidden]) {
+        display: block; position: absolute; z-index: 30; pointer-events: none;
+        background: var(--primary-text-color, #222); color: var(--primary-background-color, #fff);
+        padding: 4px 7px; border-radius: 6px; font-size: 11px; font-weight: 500; line-height: 1.35;
+        overflow-wrap: anywhere; box-sizing: border-box; width: max-content; max-width: min(280px, 100% - 24px);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      }
+      .tip::before {
+        content: ''; position: absolute; left: var(--at); bottom: 100%; transform: translateX(-50%);
+        border: 5px solid transparent; border-bottom-color: var(--primary-text-color, #222);
       }
       /* On a phone the fixed columns (badge, pictograms, map pin, time,
          countdown) left the headsign a letter or two. Below ${NARROW_ROWS_PX}px each
@@ -633,10 +667,32 @@ export class BKKHopCard extends HTMLElement {
         .num { white-space: nowrap; }
         td.flags { grid-area: 2 / 2; min-width: 0; white-space: normal; }
         .pictos { flex-wrap: wrap; }
+        /* Centred on its icon a bubble would leave the card: it keeps the
+           icon's height, but is placed across the board. */
+        .picto { position: static; display: flex; }
+        .picto::after {
+          left: 0; right: 0; top: auto; transform: none;
+          width: fit-content; max-width: min(320px, 100%); margin: 21px auto 0;
+        }
+        .picto::before { left: auto; top: auto; transform: none; margin: 16px 0 0 1px; }
         td.mapbtn { grid-area: 2 / 3; }
         td.when { grid-area: 1 / 4 / 3 / 5; align-self: start; }
         td.in { grid-area: 1 / 5 / 3 / 6; align-self: start; }
         .sched { display: block; margin-left: 0; }
+      }
+      /* Half a section on a phone: badge, time and countdown on the first
+         line (the countdown wraps rather than leaving the card), the headsign
+         across the second, the icon, the pictograms and the map pin under it. */
+      @container ht-deps (max-width: ${TINY_ROWS_PX}px) {
+        tbody { display: block; }
+        tr { display: flex; flex-wrap: wrap; gap: 3px 8px; }
+        td.route { order: 1; }
+        td.when { order: 2; align-self: center; text-align: left; }
+        td.in { order: 3; align-self: center; margin-left: auto; }
+        td.dest { order: 4; flex: 0 0 100%; }
+        td.icon { order: 5; }
+        td.flags { order: 6; flex: 1 1 0; }
+        td.mapbtn { order: 7; }
       }
     ` + THEME_CSS;
     const card = document.createElement('ha-card');
@@ -654,8 +710,17 @@ export class BKKHopCard extends HTMLElement {
     wrap.appendChild(this._elErr);
     wrap.appendChild(this._elBody);
     card.appendChild(wrap);
+    this._elTip = document.createElement('div');
+    this._elTip.className = 'tip';
+    this._elTip.hidden = true;
+    this._elTip.setAttribute('aria-hidden', 'true');
+    ['mouseover', 'mouseout', 'focusin', 'focusout'].forEach((type) => {
+      this._elBody.addEventListener(type, () => this._placeTip());
+    });
+    card.addEventListener('scroll', () => this._placeTip(), { passive: true });
     root.appendChild(style);
     root.appendChild(card);
+    root.appendChild(this._elTip);
     this._painted = true;
     this._applyTheme();
     this._bindMapClicks();
@@ -684,18 +749,45 @@ export class BKKHopCard extends HTMLElement {
       this._paint();
       return;
     }
+    this._paintCountdowns();
+  }
+
+  _paintCountdowns() {
     const lang = this._lang();
     this._elBody.querySelectorAll('tr[data-row-index]').forEach((tr) => {
-      const row = shown[Number(tr.getAttribute('data-row-index'))];
+      const row = (this._shownRows || [])[Number(tr.getAttribute('data-row-index'))];
       const cell = tr.querySelector('.cd');
       if (!row || !cell) return;
       const text = this._countdown(row.depTs, lang);
-      if (cell.textContent !== text) {
-        cell.textContent = text;
-        /* The body is no longer what _paint last wrote. */
-        this._bodyHtml = null;
-      }
+      if (cell.textContent !== text) cell.textContent = text;
     });
+  }
+
+  /* The focused control of the board (a row's map pin or pictogram, the
+     alerts' line or a link in it), as what finds it again in a new table. */
+  _bodyFocus(rows) {
+    const el = this.shadowRoot.activeElement;
+    if (!el || !this._elBody.contains(el)) return null;
+    const tr = el.closest('tr[data-row-index]');
+    return {
+      ref: tr ? this._mapRefOf((rows || [])[Number(tr.getAttribute('data-row-index'))]) : null,
+      tag: el.localName, cls: el.className, tip: el.getAttribute('data-tip'), href: el.getAttribute('href'),
+    };
+  }
+
+  /* Only the same control of the same departure gets the focus back: with
+     that gone, another row's button must not wait under the Enter key. */
+  _refocusBody(was) {
+    let within = this._elBody.querySelector('.alerts');
+    if (was.ref) {
+      const rows = this._shownRows || [];
+      const idx = rows.indexOf(this._findMapRow(was.ref, rows));
+      within = this._elBody.querySelector(`tr[data-row-index="${idx}"]`);
+    }
+    const like = within ? [...within.querySelectorAll(was.tag)].filter((el) => el.className === was.cls) : [];
+    const el = like.find((e) => e.getAttribute('data-tip') === was.tip && e.getAttribute('href') === was.href)
+      || (like.length === 1 ? like[0] : null);
+    if (el) el.focus({ preventScroll: true });
   }
 
   _paint() {
@@ -711,6 +803,7 @@ export class BKKHopCard extends HTMLElement {
     const rows = allRows.filter((r) => departureStillDue(r.depTs, nowSec));
     /* data-row-index points into this list, not into _rows: departed rows
        are filtered out, so the two indexes differ once a bus has left. */
+    const before = this._shownRows;
     this._shownRows = rows;
     let html;
     if (rows.length) {
@@ -722,10 +815,38 @@ export class BKKHopCard extends HTMLElement {
       html = msg ? `<div class="msg">${BkkLib.esc(msg)}</div>` : '';
     }
     /* A poll sends several snapshots of the same rows: the same table is
-       not written again, which would drop hover and keyboard focus. */
-    if (html === this._bodyHtml) return;
-    this._bodyHtml = html;
+       not written again, which would drop hover and keyboard focus. The
+       countdowns move on between two polls: they are left out of the
+       comparison and written in place. */
+    const key = html.replace(/(<span class="cd">)[^<]*/g, '$1');
+    if (key === this._bodyHtml) { this._paintCountdowns(); return; }
+    this._bodyHtml = key;
+    const focused = this._bodyFocus(before);
     this._elBody.innerHTML = html;
+    if (focused) this._refocusBody(focused);
+    this._placeTip();
+  }
+
+  /* The bubble of a card of a fixed height (fit-rows): under the pictogram
+     that has the pointer or the keyboard focus, as wide as the board at most
+     (12px: .wrap's padding). It goes with its pictogram, also when that is
+     scrolled out of the card. */
+  _placeTip() {
+    const tip = this._elTip;
+    tip.hidden = true;
+    if (!this.hasAttribute('fit-rows')) return;
+    const el = this._elBody.querySelector('.picto:hover') || this._elBody.querySelector('.picto:focus-visible');
+    if (!el) return;
+    const at = el.getBoundingClientRect();
+    const box = this.getBoundingClientRect();
+    if (at.bottom <= box.top || at.top >= box.bottom) return;
+    tip.textContent = el.getAttribute('data-tip');
+    tip.hidden = false;
+    const mid = at.left + at.width / 2 - box.left;
+    const left = Math.max(12, Math.min(mid - tip.offsetWidth / 2, box.width - 12 - tip.offsetWidth));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${at.bottom + 7 - box.top}px`;
+    tip.style.setProperty('--at', `${mid - left}px`);
   }
 
   /* With `headerBadges` the title shares its line with the lines on the
@@ -1141,11 +1262,33 @@ export class BKKHopCard extends HTMLElement {
     try { el.focus(); } catch (_e) { /* ignore */ }
   }
 
+  /* The side of the pin its name goes on: towards the middle of the map, or
+     the names of a ride from east to west leave it on both sides. Of two
+     stops next to each other (a transfer between platforms) the western
+     one's goes left and the eastern one's right, so both show. */
+  _pinSides(pins, points) {
+    const all = pins.map((p) => p.pt).concat(points || []);
+    if (pins.length < 2) return pins;
+    const lats = all.map((pt) => pt[0]);
+    const lons = all.map((pt) => pt[1]);
+    const [south, north] = [Math.min(...lats), Math.max(...lats)];
+    const [west, east] = [Math.min(...lons), Math.max(...lons)];
+    const squeeze = Math.cos((south + north) / 2 * Math.PI / 180);
+    const near = 0.15 * Math.max((east - west) * squeeze, north - south);
+    pins.forEach((p) => { p.left = p.pt[1] > (west + east) / 2; });
+    pins.forEach((p, i) => {
+      const next = pins[i + 1];
+      if (!next || p.kind === 'start' || next.kind === 'end' || p.left !== next.left) return;
+      if (Math.hypot((p.pt[1] - next.pt[1]) * squeeze, p.pt[0] - next.pt[0]) >= near) return;
+      p.left = p.pt[1] <= next.pt[1];
+      next.left = !p.left;
+    });
+    return pins;
+  }
+
   /* Stops in the style of a metro map: boarding is a dot in the line's colour,
      alighting a ring, a transfer a neutral ring; the journey's start is a
-     blue dot and its end a target. Boarding names sit right of the pin with
-     the line's badge, alighting names left, so a transfer between two nearby
-     stops shows both. */
+     blue dot and its end a target. */
   _stopPinIcon(L, pin, lang, withLabel) {
     const esc = BkkLib.esc;
     const word = {
@@ -1158,7 +1301,7 @@ export class BKKHopCard extends HTMLElement {
     const badge = pin.label && pin.kind !== 'alight'
       ? `<b class="ht-stop-line">${esc(pin.label)}</b>` : '';
     const label = withLabel && pin.name
-      ? `<span class="ht-stop-lbl">${badge}<span class="ht-stop-name">${esc(pin.name)}</span></span>` : '';
+      ? `<span class="ht-stop-lbl${pin.left ? ' ht-lbl-left' : ''}">${badge}<span class="ht-stop-name">${esc(pin.name)}</span></span>` : '';
     return L.divIcon({
       className: 'ht-stop-pin-wrap',
       html: `<div class="ht-stop-pin ht-stop-${esc(pin.kind)}" style="--line:${esc(line)};--ink:${esc(ink)}"`
@@ -1180,7 +1323,7 @@ export class BKKHopCard extends HTMLElement {
         .ht-stop-end .ht-stop-mark{width:18px;height:18px;background:#1a1a1a;border:3px solid #fff;box-shadow:0 0 0 2px #1a1a1a,0 1px 5px rgba(0,0,0,.45)}
         .ht-stop-lbl{position:absolute;left:19px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:5px;white-space:nowrap;max-width:220px;padding:3px 9px 3px 4px;border-radius:999px;background:#fff;color:#1f1f1f;font:600 12px/1.2 system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:none}
         .ht-stop-lbl:not(:has(.ht-stop-line)){padding-left:9px}
-        .ht-stop-alight .ht-stop-lbl,.ht-stop-end .ht-stop-lbl{left:auto;right:19px}
+        .ht-stop-lbl.ht-lbl-left{left:auto;right:19px}
         .ht-stop-name{overflow:hidden;text-overflow:ellipsis}
         .ht-stop-line{flex:none;min-width:14px;padding:1px 6px;border-radius:999px;background:var(--line,#1a1a1a);color:var(--ink,#fff);font:800 11px/1.25 system-ui,sans-serif;text-align:center}
     `;
@@ -1199,17 +1342,26 @@ export class BKKHopCard extends HTMLElement {
       + `<span class="ht-veh-dot-core"><ha-icon icon="${esc(icon)}"></ha-icon></span></div>`;
   }
 
+  /* The card's colour for a window over the page. A theme's may be
+     translucent, so it is laid over the opaque page colour. */
+  _windowBg() {
+    const card = 'var(--card-background-color,#fff)';
+    return `linear-gradient(${card},${card}),var(--primary-background-color,#fff)`;
+  }
+
   _mapChromeCss() {
     /* Leaflet CSS (shipped next to the card) can still fail to apply. Without pane
        positioning the SVG route is laid out below the tiles and clipped. */
+    /* The panel leaves the map 420 px where the screen has them; on a lower one
+       the map gives way, never the header or the footer. */
     return `
         .ht-map-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
-        .ht-map-panel{width:min(720px,100%);height:min(70vh,560px);background:var(--card-background-color,#fff);border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.35);color:var(--primary-text-color,#222)}
+        .ht-map-panel{width:min(720px,100%);height:clamp(516px,70vh,560px);max-height:100%;background:${this._windowBg()};border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.35);color:var(--primary-text-color,#222)}
         .ht-map-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--divider-color,rgba(0,0,0,.08));font:600 14px/1.3 system-ui,sans-serif}
         .ht-map-head .meta{flex:1;min-width:0}
         .ht-map-head .sub{font-weight:400;font-size:12px;opacity:.75;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .ht-map-close{border:0;background:transparent;font-size:22px;line-height:1;cursor:pointer;padding:4px 8px;opacity:.7;color:inherit}
-        .ht-map-canvas{flex:1;height:420px;min-height:420px;position:relative}
+        .ht-map-canvas{flex:1;min-height:0;position:relative}
         .ht-map-foot{padding:8px 12px;font:12px/1.35 system-ui,sans-serif;opacity:.85;border-top:1px solid var(--divider-color,rgba(0,0,0,.08))}
         .ht-veh-dot{width:32px;height:32px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
         .ht-veh-dot-core{width:26px;height:26px;border-radius:50%;background:var(--bg,#2E5EA8);color:var(--ink,#fff);border:2.5px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center}
@@ -1217,7 +1369,7 @@ export class BKKHopCard extends HTMLElement {
         .ht-veh-dot-live .ht-veh-dot-core{box-shadow:0 0 0 4px color-mix(in srgb, var(--bg,#2E5EA8) 35%, transparent)}
         .ht-veh-dot-est .ht-veh-dot-core{border-style:dashed;opacity:.95}
 ${this._stopPinCss()}
-        .ht-map-canvas .leaflet-container{width:100%;height:100%;min-height:420px;overflow:hidden}
+        .ht-map-canvas .leaflet-container{width:100%;height:100%;overflow:hidden}
         .ht-map-canvas .leaflet-pane,.ht-map-canvas .leaflet-tile,.ht-map-canvas .leaflet-marker-icon,.ht-map-canvas .leaflet-marker-shadow,.ht-map-canvas .leaflet-tile-container,.ht-map-canvas .leaflet-zoom-box,.ht-map-canvas .leaflet-image-layer,.ht-map-canvas .leaflet-layer{position:absolute;left:0;top:0}
         .ht-map-canvas .leaflet-pane>svg,.ht-map-canvas .leaflet-pane>canvas{position:absolute}
         .ht-map-canvas .leaflet-container svg{max-width:none!important;max-height:none!important}
@@ -1285,6 +1437,23 @@ ${this._stopPinCss()}
     return bits.join(' \u00b7 ') || t(lang, 'mapFootFallback');
   }
 
+  /* The keys of an open window (a map or a notice), which covers the page:
+     Escape closes it, and Tab goes round inside it instead of on to the
+     controls behind. */
+  _bindWindowKeys(overlay) {
+    this._onMapKey = (ev) => {
+      if (ev.key === 'Escape') { this._closeVehicleMap(); return; }
+      if (ev.key !== 'Tab') return;
+      const stops = [...overlay.querySelectorAll('button, a[href], [tabindex]')].filter((el) => el.tabIndex >= 0);
+      const at = stops.findIndex((el) => el.matches(':focus'));
+      const leaves = at < 0 || at === (ev.shiftKey ? 0 : stops.length - 1);
+      if (!leaves || !stops.length) return;
+      ev.preventDefault();
+      stops[ev.shiftKey ? stops.length - 1 : 0].focus();
+    };
+    document.addEventListener('keydown', this._onMapKey);
+  }
+
   _showMapNotice(message) {
     const back = this._mapReturnFocus || this._focusTarget();
     this._closeVehicleMap();
@@ -1294,10 +1463,10 @@ ${this._stopPinCss()}
     overlay.innerHTML = `
       <style>
         .ht-map-overlay{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
-        .ht-map-notice{background:var(--card-background-color,#fff);padding:16px 18px;border-radius:10px;max-width:360px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.3);color:var(--primary-text-color,#222)}
+        .ht-map-notice{background:${this._windowBg()};padding:16px 18px;border-radius:10px;max-width:360px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.3);color:var(--primary-text-color,#222)}
         .ht-map-notice button{margin-top:12px;border:0;background:var(--primary-color,#03a9f4);color:#fff;padding:8px 12px;border-radius:6px;cursor:pointer}
       </style>
-      <div class="ht-map-notice" role="dialog" aria-modal="true">${BkkLib.esc(message)}<br><button type="button">${BkkLib.esc(t(this._lang(), 'mapOk'))}</button></div>
+      <div class="ht-map-notice" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(message)}">${BkkLib.esc(message)}<br><button type="button">${BkkLib.esc(t(this._lang(), 'mapOk'))}</button></div>
     `;
     document.body.appendChild(overlay);
     this._mapOverlay = overlay;
@@ -1305,10 +1474,7 @@ ${this._stopPinCss()}
     const ok = overlay.querySelector('button');
     ok.addEventListener('click', close);
     overlay.addEventListener('click', (ev) => { if (ev.target === overlay) close(); });
-    this._onMapKey = (ev) => {
-      if (ev.key === 'Escape') close();
-    };
-    document.addEventListener('keydown', this._onMapKey);
+    this._bindWindowKeys(overlay);
     try { ok.focus(); } catch (_e) { /* ignore */ }
   }
 
@@ -1364,12 +1530,13 @@ ${this._stopPinCss()}
       overlay.className = 'ht-map-overlay';
       const sub = this._mapTypeLabel(row.vehicle || row.type, lang)
         + (row.model ? ' \u00b7 ' + row.model : '');
+      const title = `${row.label || ''} \u2192 ${row.headsign || ''}`;
       overlay.innerHTML = `
         <style>${this._mapChromeCss()}</style>
-        <div class="ht-map-panel" role="dialog" aria-modal="true">
+        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(title)}">
           <div class="ht-map-head">
             <div class="meta">
-              <div>${BkkLib.esc(this._mapGlyph(row.vehicle || row.type))} ${BkkLib.esc(row.label || '')} \u2192 ${BkkLib.esc(row.headsign || '')}</div>
+              <div>${BkkLib.esc(this._mapGlyph(row.vehicle || row.type))} ${BkkLib.esc(title)}</div>
               <div class="sub">${BkkLib.esc(sub)}</div>
             </div>
             <button type="button" class="ht-map-close" aria-label="${BkkLib.esc(t(lang, 'mapClose'))}">\u00d7</button>
@@ -1391,10 +1558,7 @@ ${this._stopPinCss()}
         hasBoard: false, hasAlight: false, hasPosition: hasGps,
       };
       this._mapState = st;
-      this._onMapKey = (ev) => {
-        if (ev.key === 'Escape') this._closeVehicleMap();
-      };
-      document.addEventListener('keydown', this._onMapKey);
+      this._bindWindowKeys(overlay);
       const closeBtn = overlay.querySelector('.ht-map-close');
       closeBtn.addEventListener('click', () => this._closeVehicleMap());
       overlay.addEventListener('click', (ev) => {
@@ -1545,10 +1709,11 @@ ${this._stopPinCss()}
         icon: this._stopPinIcon(L, pin, lang, true), zIndexOffset: 500, keyboard: false,
       }).addTo(map);
       const line = { color: routeColor, label: row.label || '', text: row.textcolor || '' };
-      if (alight) {
-        this._mapAlightMarker = stopPin({ kind: 'alight', pt: alight, name: alightName || cfg.destName || '', color: routeColor });
-      }
-      if (board) this._mapBoardMarker = stopPin(Object.assign({ kind: 'board', pt: board, name: boardName || cfg.stopName || '' }, line));
+      const boardPin = board && Object.assign({ kind: 'board', pt: board, name: boardName || cfg.stopName || '' }, line);
+      const alightPin = alight && { kind: 'alight', pt: alight, name: alightName || cfg.destName || '', color: routeColor, left: true };
+      this._pinSides([boardPin, alightPin].filter(Boolean), hasShape ? shape : []);
+      if (alightPin) this._mapAlightMarker = stopPin(alightPin);
+      if (boardPin) this._mapBoardMarker = stopPin(boardPin);
       if (hasPosition && !this._mapMarker) drawMarker();
       applyView();
       Object.assign(st, {

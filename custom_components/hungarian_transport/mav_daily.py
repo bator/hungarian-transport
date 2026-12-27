@@ -229,6 +229,9 @@ class DailyRound:
     lines: int | None = None
     # Why it FAILED, was UNSUPPORTED or SETTLING (reason_of).
     reason: str | None = None
+    # INSTALLED again what the last install already was (a HACS update put
+    # the release's older index back in between): no news.
+    again: bool = False
 
 
 class DailyIndexError(Exception):
@@ -738,7 +741,7 @@ async def _install(
     """The rest of a round, once the manifest checked out."""
     feed = man["feed"]
 
-    def done(result: str, error: str | None = None, reason: str | None = None, **installed: int) -> DailyRound:
+    def done(result: str, error: str | None = None, reason: str | None = None, **installed: Any) -> DailyRound:
         return DailyRound(result, feed, built, error, reason=reason, **installed)
 
     decision = await hass.async_add_executor_job(
@@ -749,6 +752,9 @@ async def _install(
         _matched(hass, _INDEX)
         _LOGGER.debug("Daily MÁV route index of feed %s: %s", feed, decision)
         return done(decision)
+    # The last install: read here, as nothing may be awaited between the last
+    # look at a pending build and the lock, nor between the write and its record.
+    last = (await storage.async_load(hass)).get(storage.MAV_INSTALL)
     if mav.build_pending(hass):
         _LOGGER.debug("Daily MÁV route index of feed %s: a local build runs; trying again later", feed)
         return done(BUSY)
@@ -822,6 +828,9 @@ async def _install(
     if cancelled:
         raise asyncio.CancelledError
     _clear_failure(hass)
+    again = isinstance(last, dict) and (last.get("source"), last.get("feed"), last.get("size")) == (
+        storage.SOURCE_DAILY, feed, len(raw)
+    )
     _LOGGER.info(
         "Installed the daily MÁV route index of feed %s (%s trains and lines, built %s, audit %s/%s trains)",
         feed, count, man.get("built_at"), audit.get("trains_ok"), audit.get("trains"),
@@ -831,6 +840,7 @@ async def _install(
         INSTALLED,
         trains=man["trains"] if isinstance(man.get("trains"), int) else count,
         lines=man["lines"] if isinstance(man.get("lines"), int) else 0,
+        again=again,
     )
 
 

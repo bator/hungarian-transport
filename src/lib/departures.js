@@ -94,7 +94,7 @@ register({
       try {
         (await BkkLib.citySearchStops(ix, q, city, limit)).forEach((s) => byId.set(s.id, s));
       } catch (_e) { /* GTFS index optional */ }
-      const grouped = BkkLib.groupStops(Array.from(byId.values()));
+      const grouped = BkkLib.groupStops(Array.from(byId.values()), true);
       if (!q) grouped.sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, 'hu'));
       return grouped.slice(0, limit);
     }
@@ -161,16 +161,36 @@ register({
       return Object.assign({}, h, { label: label });
     });
     const foldedQ = BkkLib.fold(q);
+    /* Before the cut: a "…, vasútállomás" typed in full comes first, and what
+       only the geocoder or FUTÁR takes for the text comes last. */
+    const rank = BkkLib.nameSearch(q);
+    const asTyped = (h) => { const r = rank(h.name); return r < 0 ? 3 : r; };
     hits.sort((a, b) => {
       const as = (foldedQ.includes('arpad hid') && BkkLib.fold(a.name).includes('goncz arpad')) ? 0 : 1;
       const bs = (foldedQ.includes('arpad hid') && BkkLib.fold(b.name).includes('goncz arpad')) ? 0 : 1;
       if (as !== bs) return as - bs;
+      const typed = asTyped(a) - asTyped(b);
+      if (typed) return typed;
       return (a.label || a.name).localeCompare(b.label || b.name, 'hu');
     });
     if (mode === 'all') hits = BkkLib.collapseSameNameStops(hits);
     const cities = hits.filter((h) => h.city).slice(0, 40);
-    const other = hits.filter((h) => !h.city).slice(0, 20);
-    return cities.concat(other);
+    /* The planner's search caps the Volán index's stops on their own: a
+       common word's ("Abaújkér, Petőfi utca") come first by label, and
+       would push out the BKK and MÁV stops FUTÁR found. */
+    const others = hits.filter((h) => !h.city);
+    const kept = new Set([true, false].flatMap((volan) => (
+      others.filter((h) => (mode === 'all' && BkkLib.isVolanStop(h)) === volan).slice(0, 20)
+    )));
+    return cities.concat(others.filter((h) => kept.has(h)));
+  },
+  /* A stop of FUTÁR's as a destination to choose: with its place, which the
+     card keeps (its map, and the coaches of a stop once the two ends are
+     swapped, coachStopAt). */
+  _destEntry(key, id, stop) {
+    const entry = { key, name: stop.name, id };
+    if (BkkLib.finiteLatLon(stop.lat, stop.lon)) Object.assign(entry, { lat: stop.lat, lon: stop.lon });
+    return entry;
   },
   async remainingNames(apiKey, cache, stop, routeId) {
     const { variants, stops } = await BkkLib.loadRoutePattern(apiKey, cache, routeId);
@@ -186,7 +206,7 @@ register({
         const n = BkkLib.placeNameKey({ name: raw }) || BkkLib.stationKey(raw) || BkkLib.norm(raw);
         if (!raw || !n || seen.has(n)) return;
         seen.add(n);
-        names.push({ key: n, name: raw, id });
+        names.push(BkkLib._destEntry(n, id, stops[id]));
       });
     });
     return names;
@@ -470,7 +490,7 @@ register({
       const n = BkkLib.placeNameKey({ name: raw }) || BkkLib.stationKey(raw) || BkkLib.norm(raw);
       if (!raw || !n || seen.has(n)) return;
       seen.add(n);
-      names.push({ key: n, name: raw, id: s.stopId });
+      names.push(BkkLib._destEntry(n, s.stopId, stops[s.stopId]));
     });
     return names;
   },
@@ -567,14 +587,16 @@ register({
         futarFailed = !FUTAR_LASTING_ERRORS.has(code);
       }
     }
+    const cityIx = BkkLib.cityIndexOnce(ix);
     if (gtfsModes) {
       try {
-        out = BkkLib.mergeDestIndex(await BkkLib.volanReachableDests(ix, stop), out);
+        const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, stop) : null;
+        out = BkkLib.mergeDestIndex(await BkkLib.volanReachableDests(ix, Object.assign({}, stop, at)), out);
       } catch (_e) { /* GTFS index optional */ }
     }
     if (mode === 'all') {
       try {
-        const idx = await ix.city();
+        const idx = await cityIx.city();
         const cityId = BkkLib.cityOpId(idx, stop);
         if (cityId) out = BkkLib.mergeDestIndex(await BkkLib.cityReachableDests(ix, stop, cityId), out);
       } catch (_e) { /* city index optional */ }
@@ -619,6 +641,16 @@ register({
     opts = opts || {};
     const mode = opts.mode || (opts.mav ? 'mav' : 'bkk');
     const horizon = clampMinutesAfter(opts.minutesAfter);
+    /* mavplusz.hu did not answer for a Volán or city board this time (its
+       action is gone for a moment too while Home Assistant restarts): the
+       timetable knows neither the delays nor a late departure whose time
+       has passed, so those of the last board stay for a while. No banner. */
+    const plannerFailed = () => {
+      const at = Math.floor(Date.now() / 1000);
+      if (typeof opts.onSourceError === 'function') {
+        opts.onSourceError(null, 'mavplusz', (row) => BkkLib.plannerStillKnown(row, at));
+      }
+    };
     if (mode === 'helyi') {
       /* An empty city board is filled from Transitous by the departure
          board (board.js), as every other board is: there a failed fill
@@ -630,7 +662,7 @@ register({
       if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
         if (cityRows.length && typeof opts.onPartial === 'function') opts.onPartial(cityRows);
         const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.city(), cityRows, {
-          stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon,
+          stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon, onFailed: plannerFailed,
         }).catch(() => null);
         if (planned) {
           /* Coaches the city's own timetable lacks: their Volán trip's map,
@@ -645,6 +677,8 @@ register({
             Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] }));
           if (kept.length) cityRows = kept;
         }
+      } else {
+        plannerFailed();
       }
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
@@ -661,7 +695,7 @@ register({
        departure board's own steps (board.js), not this one's; so is the
        order of the callbacks (onPartial, armThroughCheck, onFutarUpdate).
        onSourceError(err, source) comes before the rows it is about: this
-       source ("futar", "gtfs") could not answer, or not for all of them,
+       source ("futar", "gtfs", "mavplusz") could not answer, or not for all of them,
        so what it lacks is unknown, not gone. err is null for a source the
        board does without (optional): nothing to tell the user. With
        unknown(row) only the last board's rows it is true for are: the
@@ -679,6 +713,11 @@ register({
     /* Each candidate's route and the pole it leaves from, for its pattern
        in the through-check. */
     const routeOfTrip = new Map();
+    /* Trips of a board the integration answered from mavplusz.hu (FUTÁR
+       failing, "source": "mavplusz"). trip-details has that fallback too,
+       route-details has none: it would go to the FUTÁR that just failed,
+       with the whole timeout before the rows are shown. */
+    const plannerTrips = new Set();
     /* A trip that calls at the stop twice (a loop) is a candidate from each
        call, as only one may be before the destination. It is listed once:
        from the first call the boards gave (the stop's own board first) that
@@ -695,9 +734,21 @@ register({
     try {
       let poles = [];
       const poleRoutes = Array.from(selected);
-      if (poleRoutes.length) {
+      /* A saved route's pattern not held yet is asked for once the stop's
+         own board (read with a destination in any case) is FUTÁR's: one
+         from mavplusz.hu would wait for each pattern in vain, on every
+         poll, and is read with the poles of the patterns held. */
+      const held = (rid) => (BkkLib._cached(cache, rid) || {}).variants || BkkLib.routePatterns.kept(rid);
+      let ownBoard = null;
+      let asked = poleRoutes;
+      if (destKey && !poleRoutes.every(held)) {
+        ownBoard = BkkLib.departureBoard(apiKey, stopId, horizon);
+        const own = await ownBoard.catch(() => null);
+        if (own && own.source === 'mavplusz') asked = poleRoutes.filter(held);
+      }
+      if (asked.length) {
         try {
-          poles = await BkkLib.originPoles(apiKey, cache, origin, poleRoutes, destKey || '');
+          poles = await BkkLib.originPoles(apiKey, cache, origin, asked, destKey || '');
         } catch (_e) {
           poles = [];
         }
@@ -726,7 +777,7 @@ register({
       const toldUntil = new Map();
       const loadBoards = (ids) => Promise.all(ids.map(async (pid) => {
         try {
-          const data = await BkkLib.departureBoard(apiKey, pid, horizon);
+          const data = await (pid === stopId && ownBoard ? ownBoard : BkkLib.departureBoard(apiKey, pid, horizon));
           const { count, spanMin } = BkkLib.boardSpanMin(data, now);
           toldUntil.set(pid, count >= BOARD_CAP_ROWS && spanMin + 2 < horizon ? now + spanMin * 60 : Infinity);
           return data;
@@ -757,10 +808,9 @@ register({
          route and board requests. A board under the row cap, or reaching
          the horizon's end, is complete: its last departure is just the last
          one before the horizon, and its child poles' rows are on it. A
-         board the integration answered from mavplusz.hu (FUTÁR failing,
-         "source": "mavplusz") sends none either: its route-details would
-         go to the FUTÁR that just failed, each with the whole timeout,
-         on every poll. */
+         board the integration answered from mavplusz.hu sends none
+         either: its route-details would go to the FUTÁR that just failed
+         (plannerTrips), on every poll. */
       const discover = usedParentOnly && !!payloads[0] && payloads[0].source !== 'mavplusz';
       const capped = discover && span.count >= BOARD_CAP_ROWS && span.spanMin + 2 < horizon;
       if (discover) {
@@ -836,6 +886,7 @@ register({
           if (dep && !departureStillDue(dep, now)) return;
           seenCall.add(call);
           if (rid) routeOfTrip.set(st.tripId, rid);
+          if (data.source === 'mavplusz') plannerTrips.add(st.tripId);
           const fallbackColor = mode === 'volan' ? 'F9AB13' : '4477aa';
           const fallbackText = mode === 'volan' ? '000000' : 'ffffff';
           const veh = st.vehicle || {};
@@ -933,11 +984,13 @@ register({
           /* One route-details per route, read again once it is a few hours
              old, stands in for a trip-details per departure of every route
              that never gets there; the rest are still checked trip by trip,
-             and so is every trip when its route's pattern could not be read. */
+             and so is every trip when its route's pattern could not be read,
+             or is not asked for (plannerTrips). */
           const unloaded = new Set();
           pool.forEach((row) => {
             const rid = routeOfTrip.get(row.tripId);
-            if (rid && !BkkLib.routePatterns.fresh(BkkLib._cached(cache, rid))) unloaded.add(rid);
+            if (rid && !plannerTrips.has(row.tripId)
+              && !BkkLib.routePatterns.fresh(BkkLib._cached(cache, rid))) unloaded.add(rid);
           });
           await Promise.all(Array.from(unloaded).map((rid) => (
             BkkLib.loadRoutePattern(apiKey, cache, rid, true, true).catch(() => null)
@@ -980,9 +1033,13 @@ register({
     const gtfsTask = (async () => {
       let extraVolan = [];
       let extraCity = [];
+      const cityIx = BkkLib.cityIndexOnce(ix);
       if (mode === 'volan' || mode === 'all') {
         try {
-          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon);
+          const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, {
+            id: stopId, name: opts.originName, lat: opts.originLat, lon: opts.originLon,
+          }) : null;
+          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at);
           if (mode === 'all' && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has('gtfs:' + row.label));
           }
@@ -994,12 +1051,14 @@ register({
               opts.onPartial(BkkLib.mergeRows(rows, extraVolan, maxRows));
             }
             const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.volan(), extraVolan, {
-              stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon,
+              stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon, onFailed: plannerFailed,
             }).catch(() => null);
             if (planned) {
               const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
               if (kept.length) extraVolan = kept;
             }
+          } else if (mode === 'volan') {
+            plannerFailed();
           }
         } catch (err) {
           if (mode !== 'all') throw err;
@@ -1010,7 +1069,7 @@ register({
       }
       if (mode === 'all') {
         try {
-          const idx = await ix.city();
+          const idx = await cityIx.city();
           const cityId = BkkLib.cityOpId(idx, { id: stopId, name: opts.originName || '' });
           if (cityId) {
             extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon);

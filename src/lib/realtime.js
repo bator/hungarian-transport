@@ -1,5 +1,5 @@
 import './alerts.js';
-import { tzDow, tzParts } from '../config.js';
+import { tzDow } from '../config.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* GTFS-Realtime delays and vehicle positions from the integration's
@@ -21,9 +21,6 @@ const RT_ROUTE_MAX = 32;
 const RT_START_MAX = 2880;
 const RT_SCHED_MAX = 4102444800;
 const RT_STOP_ID_MAX = 64;
-/* Minutes after midnight until which a train leaving today may be last
-   night's run. */
-const RT_NIGHT_END_MIN = 6 * 60;
 const RT_CALLS_MAX = 1000;
 /* Feeds whose live stop ids are not the index's while the trip ids are: the
    request says where in the trip its stops are (first, calls), and the
@@ -52,6 +49,11 @@ const RT_RETRY_MS = 5 * 60000;
    time, and is shown from the first paint of the next poll on, until the
    feed has not confirmed it for this long. */
 const RT_KNOWN_MS = 3 * 60000;
+/* Seconds an alert missing from partial answers stays on its row: longer
+   than a feed's hiccup, not a withdrawn one's until the departure leaves. */
+const RT_ALERT_KEPT_S = 10 * 60;
+/* A reworded alert without an id is another one: no more than an answer's. */
+const RT_MAX_ALERTS = 4;
 const RT_LATE_MAX_MIN = 60;
 /* The service's plausible delay range (realtime.py MIN_DELAY, MAX_DELAY). */
 const RT_EARLY_MAX_S = -20 * 60;
@@ -87,6 +89,11 @@ register({
       return 0;
     }
     return hit.delay;
+  },
+  /* When the feed gave that delay (ms), 0 without one. */
+  rtKnownAt(tripId) {
+    const hit = BkkLib._rtKnown.get(String(tripId || ''));
+    return hit ? hit.at : 0;
   },
   /* How many minutes past their timetable time gtfsDepartures still looks
      at trips: the largest delay a feed reported lately. */
@@ -213,18 +220,13 @@ register({
     if (!/^\d{1,6}$/.test(num)) return null;
     const req = { key: ('t:' + num + ':' + String(row.tripId)).slice(0, RT_KEY_MAX), train: num };
     /* Which day's run of the number: the planner's rows name their service
-       date. Another source's train is today's run, which the integration
-       takes first without a word; one leaving on another day (a board past
-       midnight, or a night train of yesterday running late) says when, and
-       so does one leaving in the small hours: it may be last night's run,
-       while the next night's already has a prediction or is cancelled. */
+       date. Another source's train says when it leaves: it may be last
+       night's run, still on its way in the morning, while the next night's
+       already has a prediction or is cancelled. */
     const day = /^mavplusz:.*:(\d{8})$/.exec(String(row.tripId));
     const sched = Math.round(Number(row.sched || row.dep || 0));
     if (day) req.date = day[1];
-    else if (sched > 0 && sched <= RT_SCHED_MAX) {
-      const at = tzParts(new Date(sched * 1000));
-      if (at.mins < RT_NIGHT_END_MIN || at.ymd !== tzParts(new Date()).ymd) req.sched = sched;
-    }
+    else if (sched > 0 && sched <= RT_SCHED_MAX) req.sched = sched;
     const from = BkkLib.elviraStationCode(ctx.stopId);
     const to = BkkLib.elviraStationCode(ctx.destStopId);
     if (from) {
@@ -370,27 +372,34 @@ register({
     const skipped = !canceled && BkkLib._rtFlagGet(keys.skip, now);
     return canceled || skipped ? { canceled, skipped } : null;
   },
-  /* Copy one answer onto its row. True when something changed. */
+  /* The realtime alerts after a partial answer (a failed feed's are missing
+     from it, not withdrawn): the answer's, with those there were behind
+     them (a reworded one is the answer's), for RT_ALERT_KEPT_S after an
+     answer last had them (heardAt). An ended one goes. */
+  rtAlertsBeside(fresh, before, now) {
+    return BkkLib.mergeAlerts(fresh, (Array.isArray(before) ? before : []).filter((a) => a && a.src === 'rt'
+      && BkkLib.alertActive(a, now) && now - Number(a.heardAt || now) <= RT_ALERT_KEPT_S)).slice(0, RT_MAX_ALERTS);
+  },
+  /* A list of alerts as one string: whether a row's or a ride's changed (one
+     reworded under its id too, not when it was last heard). */
+  alertsText(list) {
+    return JSON.stringify(Array.isArray(list) ? list : [], (key, value) => (key === 'heardAt' ? undefined : value));
+  },
   /* A row's alerts from the realtime feeds (src 'rt') replaced by this
      answer's, none too: a withdrawn or reworded one does not stay. The
      other sources' are kept, and the row's own realtime ones too after a
-     partial answer (row.rtPartial: a failed feed's alerts are missing
-     from it, not withdrawn). True when they changed. */
+     partial answer (row.rtPartial, rtAlertsBeside). True when they changed. */
   _rtSetAlerts(row, list, now) {
     const before = Array.isArray(row.alerts) ? row.alerts : [];
     const kept = before.filter((a) => a && a.src !== 'rt');
     const fresh = BkkLib.rtAlerts(list, now);
-    /* After a partial answer the row's realtime ones stay behind the
-       answer's (a reworded one is the answer's). */
-    /* An ended one goes, partial or not. */
-    const next = row.rtPartial
-      ? BkkLib.mergeAlerts(kept, fresh, before.filter((a) => a && a.src === 'rt' && BkkLib.alertActive(a, now)))
-      : BkkLib.mergeAlerts(kept, fresh);
+    fresh.forEach((a) => { a.heardAt = now; });
+    const next = BkkLib.mergeAlerts(kept, row.rtPartial ? BkkLib.rtAlertsBeside(fresh, before, now) : fresh);
     if (!next.length && !before.length) return false;
-    if (JSON.stringify(next) === JSON.stringify(before)) return false;
     row.alerts = next;
-    return true;
+    return BkkLib.alertsText(next) !== BkkLib.alertsText(before);
   },
+  /* Copy one answer onto its row. True when something changed. */
   applyRealtimeRow(row, hit, nowSec, ctx) {
     if (!row || !hit || typeof hit !== 'object') return false;
     let changed = false;
@@ -435,15 +444,22 @@ register({
       }
       row.rtDelay = true;
       BkkLib._rtRemember(row.tripId, row.delay, now * 1000);
-      const destDelay = Number(hit.dest_delay);
-      if (row.travel != null && hit.dest_delay != null && Number.isFinite(destDelay) && !hit.approx) {
-        /* From the timetable's ride time, so a row answered twice in one
-           poll (or carried to the next) is not shifted twice. */
-        if (row.travelSched == null) row.travelSched = Number(row.travel);
+      /* From the timetable's ride time, so a row answered twice in one
+         poll (or carried to the next) is not shifted twice. */
+      const rideSched = Number(row.travelSched == null ? row.travel : row.travelSched);
+      let destDelay = hit.dest_delay == null ? NaN : Number(hit.dest_delay);
+      /* A feed without delays (the BKV depot trams) gives the arrival's
+         time, plausible or not as the departure's. */
+      if (hit.dest_delay == null && sched > 0 && Number(hit.dest_time) > 0) {
+        const late = Number(hit.dest_time) - sched - rideSched * 60;
+        if (late >= RT_EARLY_MAX_S && late <= RT_LATE_MAX_S) destDelay = late;
+      }
+      if (row.travel != null && Number.isFinite(destDelay) && !hit.approx) {
+        row.travelSched = rideSched;
         /* Against the departure the row shows (the feed's time, when it
            gave one), not the delay field beside it. */
         const boardDelay = sched > 0 ? row.delay : delay;
-        const travel = Math.round(row.travelSched + (destDelay - boardDelay) / 60);
+        const travel = Math.round(rideSched + (destDelay - boardDelay) / 60);
         if (travel > 0) row.travel = travel;
       }
       changed = true;

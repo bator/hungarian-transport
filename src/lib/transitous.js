@@ -217,23 +217,29 @@ register({
       .filter((s) => s && s.id)
       .slice(0, 20);
   },
+  /* The first n of the planner's hits, in turn from each source: Transitous
+     (its hits have a kind), FUTÁR, the Volán and the city index. None fills
+     the list alone: a street name is in every town's index. */
   capPlannerHits(hits, n) {
     const limit = n || 24;
+    const motis = [];
+    const futar = [];
     const volan = [];
-    const rest = [];
+    const city = [];
     (hits || []).forEach((s) => {
       if (!s || !s.id) return;
       if (/^(?:volan_|hkir_|AREA_CS)/i.test(String(s.id))) volan.push(s);
-      else rest.push(s);
+      else if (s.city) city.push(s);
+      else if (s.kind) motis.push(s);
+      else futar.push(s);
     });
+    const lists = [motis, futar, volan, city];
     const out = [];
-    const max = Math.max(volan.length, rest.length);
-    for (let i = 0; i < max && out.length < limit; i++) {
-      if (i < rest.length) out.push(rest[i]);
-      if (out.length >= limit) break;
-      if (i < volan.length) out.push(volan[i]);
+    const max = Math.max(...lists.map((list) => list.length));
+    for (let i = 0; i < max; i++) {
+      lists.forEach((list) => { if (i < list.length) out.push(list[i]); });
     }
-    return out;
+    return out.slice(0, limit);
   },
   /* The stops nearest to a place (the planner's "near me", a person's or a
      tracker's coordinates): BKK and MÁV stops from Transitous' reverse
@@ -404,7 +410,9 @@ register({
        only when that answer has nothing in the town. A town query that
        failed is no answer: if the bare name has nothing in the town
        either, the plan says "try again", not a stop in another town. An
-       area that is no town asks the bare name only. */
+       area that is no town asks the bare name only. A stop to be found in
+       its town or not at all (townOnly: a city board's own stop) is no
+       other town's. */
     const area = BkkLib.transitousTown(stop);
     const foldedArea = BkkLib.fold(area);
     const inArea = (hit) => ((hit && hit.areas) || []).some((a) => BkkLib.fold(a && a.name) === foldedArea);
@@ -421,6 +429,7 @@ register({
     }
     const hits = await BkkLib.transitousGeocode(name);
     if (townFailed && !(hits || []).some(inArea)) throw townFailed;
+    if (stop.townOnly && !(foldedArea && (hits || []).some(inArea))) return '';
     return BkkLib.transitousCoord(BkkLib.pickTransitousHit(hits, stop, kind));
   },
   async transitousStopRef(stop, kind) {
@@ -1132,8 +1141,11 @@ register({
       let minutes = fromSec <= 0 ? 0 : Math.max(1, Math.round(fromSec / 60));
       let meters = Math.max(0, Math.round(Number(leg.distance || 0)));
       if (!meters && walk) meters = minutes * 80;
+      /* A one-stop ride of a minute-precision timetable can leave and
+         arrive in the same minute: still a ride. Only a walk of a few
+         steps is left out. */
       if (minutes <= 0) {
-        if (!walk || meters < 25) return;
+        if (walk && meters < 25) return;
         minutes = 1;
       }
       let waitMin = 0;
@@ -1149,6 +1161,9 @@ register({
       const fromLon = Number(from.lon);
       const toLat = Number(to.lat);
       const toLon = Number(to.lon);
+      /* The ride's alerts and those of its stops (MOTIS API v6), in force
+         while it runs: a plan for tomorrow is not about this minute. */
+      const alerts = (list) => BkkLib.motisAlerts(list, startMs ? startMs / 1000 : undefined, endMs / 1000);
       const row = {
         walk,
         startMs: startMs || undefined,
@@ -1168,9 +1183,7 @@ register({
         fromLon: Number.isFinite(fromLon) ? fromLon : undefined,
         toLat: Number.isFinite(toLat) ? toLat : undefined,
         toLon: Number.isFinite(toLon) ? toLon : undefined,
-        /* The ride's alerts and those of its stops (MOTIS API v6). */
-        alerts: walk ? [] : BkkLib.mergeAlerts(BkkLib.motisAlerts(leg.alerts),
-          BkkLib.motisAlerts(from.alerts), BkkLib.motisAlerts(to.alerts)),
+        alerts: walk ? [] : BkkLib.mergeAlerts(alerts(leg.alerts), alerts(from.alerts), alerts(to.alerts)),
       };
       if (!walk) {
         /* The rail default stands in for a missing colour on trains only; a
@@ -1199,7 +1212,9 @@ register({
     };
   },
   /* MOTIS plan between two places. opts.time (epoch ms) plans for that
-     moment instead of now; opts.arriveBy makes it the arrival time. */
+     moment instead of now; opts.arriveBy makes it the arrival time.
+     opts.lang ('hu' unless 'en') is the language of its alerts: without
+     one Transitous answers in English. */
   async transitousPlan(origin, dest, opts) {
     opts = opts || {};
     const places = await Promise.all([
@@ -1214,6 +1229,7 @@ register({
       toPlace,
       numItineraries: String(opts.numItineraries || 12),
       searchWindow: String(clampMinutesAfter(opts.minutesAfter) * 60),
+      language: opts.lang === 'en' ? 'en' : 'hu',
     };
     if (Number(opts.time) > 0) planParams.time = new Date(Number(opts.time)).toISOString();
     if (opts.arriveBy) planParams.arriveBy = 'true';

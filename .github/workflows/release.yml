@@ -463,7 +463,7 @@ jobs:
           # load keeps (build_city_index.py, CARRY_ENV): a publisher's broken
           # zip (menetbrand's empty Debrecen zip of 2 December 2026) ships
           # the previous release's timetable again with a warning instead of
-          # failing the release, at most three feeds at once.
+          # failing the release, for the feeds of at most three hosts at once.
           if [ -f .baseline/city/city-index.json.gz ] && compgen -G '.baseline/city/city-shapes-*/' > /dev/null; then
             echo "HUNGARIAN_TRANSPORT_BRIDGE_INDEX=.baseline/city/city-index.json.gz" >> "$GITHUB_ENV"
             echo "HUNGARIAN_TRANSPORT_CARRY_INDEX=.baseline/city/city-index.json.gz" >> "$GITHUB_ENV"

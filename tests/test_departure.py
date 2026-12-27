@@ -2,6 +2,7 @@
 (planner_board.by_name), the subentry flow and the sensor."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -113,11 +114,11 @@ async def test_a_mav_station_by_name_is_looked_up() -> None:
             self._resolved = {}
             self._resolving = {}
             self._monotonic = lambda: 0.0
+            self._task_factory = asyncio.ensure_future
 
         async def _resolve(self, prefix, endpoints):
             self.resolved.append((prefix, list(endpoints)))
-            for ep in endpoints:
-                self._resolved[(prefix, ep)] = (1e9, ("1:005510017",))
+            return {ep: ("1:005510017",) for ep in endpoints}
 
     deps = Deps()
     by_code = pb.Endpoint(code="005513748")

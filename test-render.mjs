@@ -171,6 +171,60 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('wide headsign keeps the one-line ellipsis table cell',
     prop(wideDest, 'max-width') === '0' && prop(wideDest, 'white-space') === 'nowrap'
       && prop(wideDest, 'text-overflow') === 'ellipsis');
+  /* An alert's tooltip holds its whole text: it wraps, takes no room (the
+     page scrolled sideways) until it is shown, and stays inside a narrow card. */
+  const bubble = ruleFor(hopRules, '.picto::after');
+  const shownTip = hopRules.find((r) => /\.picto:hover::after/.test(r.selectorText || ''));
+  check('a pictogram tooltip wraps and takes no room until it is shown',
+    prop(bubble, 'white-space') === 'normal' && /^\d+px$/.test(prop(bubble, 'max-width'))
+      && prop(bubble, 'display') === 'none' && prop(shownTip, 'display') === 'block'
+      && /\.picto:focus-visible::after/.test(shownTip.selectorText),
+    bubble ? bubble.style.cssText : 'no .picto::after rule');
+  check('a pictogram tooltip on a narrow card is placed on the board, not on the icon',
+    prop(ruleFor(hopRules, '.body'), 'position') === 'relative' && prop(ruleFor(inner, '.picto'), 'position') === 'static'
+      && ['left', 'right'].every((p) => /^0(px)?$/.test(prop(ruleFor(inner, '.picto::after'), p)))
+      && /100%/.test(prop(ruleFor(inner, '.picto::after'), 'max-width')),
+    (ruleFor(inner, '.picto::after') || { cssText: 'no narrow .picto::after rule' }).cssText);
+
+  /* Half a section on a phone (a 144-230 px card): the time columns alone are
+     wider than what the badge leaves, so the row wraps onto lines of its own. */
+  const tiny = hopRules.find((r) => /^ht-deps\s*\(max-width:/.test(r.containerText || '') && r !== narrow);
+  const tinyInner = tiny ? [...tiny.cssRules] : [];
+  const order = (sel) => Number(prop(ruleFor(tinyInner, sel), 'order')) || 0;
+  check('a half-width card wraps its rows and gives the headsign a line of its own',
+    Number(/(\d+)px/.exec(tiny ? tiny.containerText : '0px')[1]) >= 206
+      && hopRules.indexOf(tiny) > hopRules.indexOf(narrow)
+      && prop(ruleFor(tinyInner, 'tr'), 'display') === 'flex' && prop(ruleFor(tinyInner, 'tr'), 'flex-wrap') === 'wrap'
+      && /100%$/.test(prop(ruleFor(tinyInner, 'td.dest'), 'flex')),
+    tiny ? tiny.cssText.slice(0, 200) : 'no second @container ht-deps rule');
+  check('a half-width card keeps every cell of a row',
+    ['td.route', 'td.when', 'td.in', 'td.dest', 'td.icon', 'td.flags', 'td.mapbtn'].map(order).join() === '1,2,3,4,5,6,7'
+      && !tinyInner.some((r) => prop(r, 'display') === 'none'),
+    tinyInner.map((r) => r.selectorText).join());
+
+  /* The map window: header, map and footer share a panel that never leaves
+     the screen, so the map has no height of its own to push the footer out. */
+  const mapRules = rulesOf(card._mapChromeCss());
+  const panel = ruleFor(mapRules, '.ht-map-panel');
+  const mapBox = ruleFor(mapRules, '.ht-map-canvas');
+  check('the map window keeps its footer on a low screen',
+    prop(panel, 'max-height') === '100%' && /^0(px)?$/.test(prop(mapBox, 'min-height')) && !prop(mapBox, 'height')
+      && !prop(ruleFor(mapRules, '.ht-map-canvas .leaflet-container'), 'min-height'),
+    `${panel ? panel.style.cssText : ''} | ${mapBox ? mapBox.style.cssText : ''}`);
+
+  /* A theme's card colour may be translucent: never the only background of a
+     window over the page, nor a text colour. */
+  card._showMapNotice('x');
+  const noticeCss = document.querySelector('.ht-map-overlay style').textContent;
+  card._closeVehicleMap();
+  const backgrounds = [card._mapChromeCss(), noticeCss].map((css) =>
+    /\.ht-map-(?:panel|notice)\{[^}]*?background:(.*?);/.exec(css)[1]);
+  check('the map windows stay opaque with a translucent card colour',
+    backgrounds.every((bg) => /^linear-gradient\(.*--card-background-color.*\),var\(--primary-background-color,#fff\)$/.test(bg)),
+    backgrounds.join(' | '));
+  check('the card colour is not used as a text colour',
+    !/[^-]color:\s*var\(--card-background-color/.test(src) && /--primary-background-color/.test(prop(bubble, 'color')),
+    prop(bubble, 'color'));
 
   /* The planner shares the board; its own picker rules must not reach the
      departure cells (a bare .route / .when once turned td.route into a grid). */
@@ -193,6 +247,12 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('planner drops its roomy cell padding on the narrow board',
     ['0', '0px'].includes(plannerCellPad),
     plannerNarrow ? plannerNarrow.cssText.slice(0, 160) : 'no matching planner @container rule');
+  const planTiny = plannerRules.filter((r) => /^ht-plan\s*\(max-width:/.test(r.containerText || ''))[1];
+  const planInner = planTiny ? [...planTiny.cssRules] : [];
+  check('a half-width planner puts the rides under the times',
+    prop(ruleFor(planInner, '.itin-legs'), 'grid-row').startsWith('2')
+      && prop(ruleFor(planInner, '.itin-cols, .itin-head'), 'grid-template-columns').split(/\s+(?![^(]*\))/).length === 3,
+    planTiny ? planTiny.cssText.slice(0, 200) : 'no second @container ht-plan rule');
   pc.remove();
 }
 
@@ -710,6 +770,44 @@ check('planner search skips a second Transitous volan geocode',
   seenStopOpts && seenStopOpts.skipTransitousVolan === true,
   JSON.stringify(seenStopOpts));
 Lib.searchStops = origSearchStops;
+{
+  /* A common street name: the Volán index has it in every town and the
+     cities' indexes too, all before Budapest by label or by group. The BKK
+     stop FUTÁR found is still among the planner's hits. */
+  const keep = {
+    volanSearchStops: Lib.volanSearchStops, citySearchAll: Lib.citySearchAll, cityOpId: Lib.cityOpId,
+    withGtfsCoords: Lib.withGtfsCoords, fetch: Lib.fetch, transitousGeocode: Lib.transitousGeocode,
+  };
+  const names = Array.from({ length: 30 }, (_, i) => String.fromCharCode(65 + (i % 26)) + (i > 25 ? 'b' : 'a') + 'falva');
+  Lib.volanSearchStops = async () => names.map((n, i) => ({
+    id: 'volan_' + (700000 + i), name: n + ', Pet\u0151fi utca', lat: 46 + i / 20, lon: 18 + i / 20,
+  }));
+  Lib.citySearchAll = () => names.map((n, i) => ({ id: 'c' + i + ':1', name: 'Pet\u0151fi utca ' + n, lat: 46 + i / 20, lon: 20 + i / 20 }));
+  Lib.cityOpId = (_idx, stop) => String(stop.id).split(':')[0];
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.fetch = async () => ({ data: { references: { stops: {
+    BKK_F1: { id: 'BKK_F1', name: 'Pet\u0151fi h\u00edd, budai h\u00eddf\u0151', lat: 47.4777, lon: 19.0617, type: 'BUS' },
+  } } } });
+  const ix = indexes();
+  ix.city = async () => ({ ops: names.map((n, i) => ({ id: 'c' + i, name: n })) });
+  Lib.transitousGeocode = async () => [];
+  const all = await Lib.searchStops(ix, 'k', 'Pet\u0151fi', 'all', '', { skipTransitousVolan: true });
+  const down = await Lib.searchPlannerStops(ix, 'k', 'Pet\u0151fi');
+  /* Transitous answering with a full list that lacks the stop. */
+  Lib.transitousGeocode = async () => Array.from({ length: 20 }, (_, i) => ({
+    id: 'hu-x_' + i, name: 'Pet\u0151fi t\u00e9r ' + i, lat: 46 + i / 20, lon: 22, areas: [{ name: 'Magyarorsz\u00e1g' }],
+  }));
+  const up = await Lib.searchPlannerStops(ix, 'k', 'Pet\u0151fi');
+  Object.assign(Lib, keep);
+  const has = (hits) => hits.some((h) => h.id === 'BKK_F1');
+  const count = (hits, re) => hits.filter((h) => re.test(h.id)).length;
+  check('a common name\u2019s Vol\u00e1n and city stops leave room for the BKK stop FUT\u00c1R found',
+    has(all) && has(down) && has(up)
+    && count(all, /^volan_/) === 20 && count(all, /^c\d/) === 30
+    && down.length === 24 && count(down, /^volan_/) > 5 && count(down, /^c\d/) > 5
+    && up.length === 24 && up[0].id === 'hu-x_0' && count(up, /^hu-x_/) > 5,
+    JSON.stringify({ all: all.length, down: down.map((h) => h.id), up: up.map((h) => h.id) }));
+}
 Lib.transitousGeocode = origGeo;
 check('dest extras keep Transitous coordinates', (() => {
   const rows = Lib.destHitsForQuery([], 'kelen', [{
@@ -1652,6 +1750,12 @@ check('mavShapeIndexKey prefers suburban line over colliding train numbers', (()
     && sz && sz.kind === 'n' && sz.key === '9068'
     && s40 && s40.kind === 'l' && s40.key === 'S40';
 })());
+check('mavShapeIndexKey reads a three-digit line whole (S210 is not S21)', (() => {
+  const idx = { n: { 62: 1, 210: 2 }, l: { S21: 10, S210: 11, IR87: 12 } };
+  const key = (label, trainNumber) => (Lib.mavShapeIndexKey({ label, trainNumber, vehicle: 'rail' }, idx) || {}).key;
+  return key('S210', '32110') === 'S210' && key('S210 32110', '32110') === 'S210'
+    && key('S21', '2110') === 'S21' && key('IR87', '5407') === 'IR87' && key('RJX', '62') === '62';
+})());
 {
   /* An empty or failed MÁV index is kept for a while: every train-row map
      open must not wait 45 s on a stalled server again. */
@@ -2526,7 +2630,10 @@ check('railAfterCity picks Tiszai not G\u00f6m\u00f6ri',
   const later = await picked([tr('IC', 25, 120), tr('EX', 35, 110), tr('S', 10, 200)]);
   const timed = await picked([tr('S', 10, 0), tr('IC', 25, 120)]);
   const only = await picked([tr('S', 10, 0), tr('Z', 20, 0)]);
+  const runs = await picked([Object.assign(tr('IC', 25, 120), { canceled: true }), tr('S', 10, 200)]);
+  const none = await picked([Object.assign(tr('IC', 25, 120), { canceled: true })]);
   Lib.elviraBetween = prevBetween;
+  check('railAfterCity takes no train ELVIRA says does not run', runs === 'S' && none == null, JSON.stringify({ runs, none }));
   check('railAfterCity takes the train that arrives first',
     ic === 'IC' && later === 'EX' && timed === 'IC' && only === 'S', JSON.stringify({ ic, later, timed, only }));
 }
@@ -3217,6 +3324,25 @@ check('mavRouteForRow G43 uses the line code',
   ], { interactive: false });
   check('the small journey preview has pins without labels',
     made.length === 2 && !made.some((m) => m.html.includes('ht-stop-lbl')));
+
+  /* A name opens towards the middle of the map, whichever way the ride goes;
+     two platforms of a transfer keep their names apart. */
+  const byKind = /\.ht-stop-alight \.ht-stop-lbl/.test(plan._stopPinCss());
+  const sides = (stops) => {
+    made.length = 0;
+    plan._drawJourneyPolylines(fakeL, fakeMap, stops.slice(1).map((s, i) => (
+      { walk: !!s[3], color: '#005CA5', shape: [stops[i].slice(0, 2), s.slice(0, 2)], from: stops[i][2], to: s[2] })), { labels: true });
+    return made.map((m) => (m.html.includes('ht-lbl-left') || (byKind && /ht-stop-(alight|end)/.test(m.html)) ? '<' : '>')).join('');
+  };
+  const got = {
+    westToEast: sides([[47.5, 19.0, 'A'], [47.52, 19.1, 'B']]),
+    eastToWest: sides([[47.5, 19.1, 'A'], [47.52, 19.0, 'B']]),
+    transferEast: sides([[47.5, 19.0, 'A'], [47.51, 19.07, 'B'], [47.51, 19.0715, 'C', true], [47.52, 19.1, 'D']]),
+    transferWest: sides([[47.5, 19.1, 'A'], [47.51, 19.0715, 'B'], [47.51, 19.07, 'C', true], [47.52, 19.0, 'D']]),
+  };
+  check('stop names point into the map in both directions and a transfer shows both of its names',
+    got.westToEast === '><' && got.eastToWest === '<>' && got.transferEast === '><><' && got.transferWest === '<><>',
+    JSON.stringify(got));
   window.L = prevL;
   globalThis.requestAnimationFrame = prevRaf;
 }
@@ -4071,6 +4197,66 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     JSON.stringify({ planner, futarOwn }));
 }
 {
+  /* The same outage with a FUTÁR that hangs: route-details, which only
+     FUTÁR answers, never settles here. A card on a board from mavplusz.hu
+     lists its rows without it: with saved routes (whose poles the patterns
+     name) and for a destination mid-route (the through-check). A pattern
+     held already still names its pole; FUTÁR's own board asks as before. */
+  const now = Math.floor(Date.now() / 1000);
+  const keep = { fetch: Lib.fetch, _mem: Lib._mem, _boards: Lib._boards, _inflight: Lib._inflight, kept: Lib.routePatterns.kept };
+  const stops = {
+    BKK_F1: { id: 'BKK_F1', name: 'Széll Kálmán tér M' }, BKK_F2: { id: 'BKK_F2', name: 'Erkel Ferenc utca' },
+    BKK_F3: { id: 'BKK_F3', name: 'Vége' }, BKK_F9: { id: 'BKK_F9', name: 'Széll Kálmán tér M' },
+  };
+  const dest = { key: 'erkel ferenc utca', name: 'Erkel Ferenc utca' };
+  const load = async (routeIds, source, mem) => {
+    const asked = [];
+    Lib._mem = mem || {};
+    Lib._boards = new Map();
+    Lib._inflight = {};
+    Lib.routePatterns.kept = () => null;
+    Lib.fetch = async (_key, path, params) => {
+      asked.push(`${path.split('.')[0]} ${params.stopId || params.tripId || params.routeId}`);
+      if (path === 'route-details.json') return source ? new Promise(() => {}) : { data: { entry: { variants: [] } } };
+      if (path === 'trip-details.json') {
+        return { source, data: { entry: { stopTimes: [
+          { stopId: params.tripId.slice(1), departureTime: now + 300 }, { stopId: 'BKK_F2', arrivalTime: now + 600 }, { stopId: 'BKK_F3', arrivalTime: now + 900 },
+        ] }, references: { stops } } };
+      }
+      return Object.assign({ data: {
+        entry: { stopId: params.stopId, routeIds: ['R1'], stopTimes: [{ tripId: 'T' + params.stopId, stopId: params.stopId, departureTime: now + 300 }] },
+        references: { trips: { ['T' + params.stopId]: { routeId: 'R1', tripHeadsign: 'Vége' } }, routes: { R1: { shortName: '128', type: 'BUS' } }, stops },
+      } }, source ? { source } : {});
+    };
+    const run = new Promise((resolve) => {
+      let through = null;
+      Lib.departures(IX, 'test-key', 'BKK_F1', routeIds, dest, {
+        mode: 'bkk', minutesAfter: 60, cache: {}, deferGps: true, originName: 'Széll Kálmán tér M',
+        armThroughCheck: (fn) => { through = fn; }, onFutarUpdate: resolve,
+      }).then((rows) => { if (through) through(); else resolve(rows); });
+    });
+    const rows = await Promise.race([run, new Promise((resolve) => { setTimeout(() => resolve(null), 200); })]);
+    return { rows: rows && rows.map((r) => r.tripId).join(), asked: asked.join() };
+  };
+  const plain = await load([], 'mavplusz');
+  const saved = await load(['R1', 'R2'], 'mavplusz');
+  const heldPole = await load(['R1', 'R2'], 'mavplusz', {
+    R1: { variants: [{ name: '', headsign: 'Vége', ids: ['BKK_F9', 'BKK_F2', 'BKK_F3'] }], stops },
+  });
+  const futarOwn = await load(['R1'], '');
+  Object.assign(Lib, { fetch: keep.fetch, _mem: keep._mem, _boards: keep._boards, _inflight: keep._inflight });
+  Lib.routePatterns.kept = keep.kept;
+  const board = 'arrivals-and-departures-for-stop';
+  check('a board from mavplusz.hu lists its rows without waiting for route-details of the hanging FUTÁR',
+    plain.rows === 'TBKK_F1' && plain.asked === `${board} BKK_F1,trip-details TBKK_F1`
+    && saved.rows === 'TBKK_F1' && saved.asked === `${board} BKK_F1,trip-details TBKK_F1`
+    && heldPole.rows === 'TBKK_F1,TBKK_F9'
+    && heldPole.asked === `${board} BKK_F1,${board} BKK_F9,trip-details TBKK_F1,trip-details TBKK_F9`
+    && futarOwn.rows === 'TBKK_F1' && futarOwn.asked.startsWith(`${board} BKK_F1,route-details R1,`)
+    && futarOwn.asked.split(board).length === 2,
+    JSON.stringify({ plain, saved, heldPole, futarOwn }));
+}
+{
   /* The MÁV hop card end to end: its rows are ELVIRA's departures, FUTÁR is
      not asked, and a train FUTÁR lacks (IC 849 TÓPART) is on the board. */
   const keep = { departures: Lib.departures, elviraBoard: Lib.elviraBoard };
@@ -4716,6 +4902,9 @@ const waitForPoll = async (hop, ms) => {
     if (attach) document.body.appendChild(c);
     c.hass = hass;
     await settle();
+    /* On a loaded machine the map's own setTimeout(0) can come after the
+       first wait: it measures the map again, which rounds its centre. */
+    await settle();
     return c;
   };
 
@@ -4752,10 +4941,17 @@ const waitForPoll = async (hop, ms) => {
     const b = c._map.getBounds();
     return stations.filter((st) => b.contains([st.lat, st.lon])).length;
   };
+  const onWindow = new Set();
+  const { addEventListener: addL, removeEventListener: removeL } = window;
+  window.addEventListener = function add(type, fn, ...rest) { if (type === 'resize') onWindow.add(fn); return addL.call(this, type, fn, ...rest); };
+  window.removeEventListener = function remove(type, fn, ...rest) { onWindow.delete(fn); return removeL.call(this, type, fn, ...rest); };
   const seen = await bubiCard({});
   const zoom = seen._map.getZoom();
   check('the Bubi map opens on every station', inView(seen) === 41, String(inView(seen)));
   seen.remove();
+  window.addEventListener = addL;
+  window.removeEventListener = removeL;
+  check('a Bubi card taken off leaves no listener on the window', onWindow.size === 0, String(onWindow.size));
   Object.assign(size, { w: 0, h: 0 });
   const later = await bubiCard({});
   Object.assign(size, { w: 400, h: 420 });
@@ -4788,7 +4984,110 @@ const waitForPoll = async (hop, ms) => {
   open.shadowRoot.querySelector('.bubi-pop button[data-add]').click();
   check('the Add button works after a refresh', added.join() === '1', added.join());
   open.remove();
+
+  /* In a cell of a set height the list, in with the first answer, takes its
+     room from the map. */
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const answer = hass.connection.sendMessagePromise;
+  hass.connection.sendMessagePromise = (...args) => { size.h = 150; return answer(...args); };
+  const low = await bubiCard({ grid_options: { rows: 6 } });
+  hass.connection.sendMessagePromise = answer;
+  check('a Bubi map made lower by the list still opens on every station', low._map.getSize().y === 150 && inView(low) === 41,
+    JSON.stringify([low._map.getSize().y, inView(low)]));
+  low.remove();
+  size.h = 120;
+  const lowest = await bubiCard({ grid_options: { rows: 4 } });
+  const groupsOf = () => [...lowest.shadowRoot.querySelectorAll('.leaflet-marker-icon')].filter((el) => el.querySelector('.bubi-group'));
+  const middle = lowest._map.getCenter();
+  const opened = [];
+  lowest._map.setView(middle, 11, { animate: false });
+  for (const title of groupsOf().map((el) => el.title)) {
+    lowest._map.setView(middle, 11, { animate: false });
+    groupsOf().find((el) => el.title === title).click();
+    await settle();
+    opened.push(lowest._map.getZoom());
+  }
+  check('every group of a low Bubi map zooms in', opened.length > 0 && opened.every((z) => z > 11), opened.join());
+  lowest.remove();
+  size.h = 420;
+
+  /* From the keyboard. */
+  stations = Array.from({ length: 41 }, (_x, i) => ({
+    id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
+  }));
+  const keyed = await bubiCard({ stations: ['s0', 's1', 's16'], show_others: true });
+  const act = () => keyed.shadowRoot.activeElement;
+  const pinOf = (name) => [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].find((el) => el.title === name);
+  const press = (el, key) => el.dispatchEvent(new dom.window.KeyboardEvent('keypress', { key, bubbles: true, cancelable: true }));
+  const pops = () => keyed.shadowRoot.querySelectorAll('.bubi-pop').length;
+  const tabStops = () => [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].filter((el) => el.tabIndex === 0);
+  keyed._map.setView([47.48, 19.04], 15, { animate: false });
+  const stops = tabStops();
+  const view = keyed._map.getBounds();
+  check('the Tab key stops at the Bubi pins in view only',
+    stops.length > 0 && stops.length < 41 && stops.every((el) => { const st = stations.find((x) => x.name === el.title); return st && view.contains([st.lat, st.lon]); }),
+    JSON.stringify(stops.map((el) => el.title)));
+  const still = keyed._map.getCenter();
+  pinOf('S0').focus();
+  await settle();
+  check('the focus does not move the Bubi map', keyed._map.getCenter().equals(still) && act() === pinOf('S0'), String(keyed._map.getCenter()));
+  pinOf('S16').focus();
+  const held = act();
+  stations[16].bikes = 1;
+  await keyed._refresh();
+  check('a refresh keeps the focus on the Bubi pin, with its new count',
+    !!held && act() === held && held.isConnected && held.textContent === '1' && held.title === 'S16', held && held.textContent);
+  const popsBefore = pops();
+  press(pinOf('S16'), 'Enter');
+  check('Enter opens the station of a Bubi pin', popsBefore === 0 && pops() === 1 && keyed._open.id === 's16', String(pops()));
+  check('and the focus stays on the pin', act() === pinOf('S16') && !!act());
+  const addBtn = () => keyed.shadowRoot.querySelector('.bubi-pop button[data-add]');
+  if (addBtn()) addBtn().focus();
+  stations[16].docks = 9;
+  await keyed._refresh();
+  check('a refresh keeps the focus on the popup’s Add button', !!act() && act() === addBtn());
+  if (addBtn()) addBtn().click();
+  await settle();
+  check('the Add button leaves its popup open, the focus on its close button',
+    pops() === 1 && !addBtn() && !!act() && act().className === 'leaflet-popup-close-button', JSON.stringify({ pops: pops(), at: act() && act().className }));
+  /* In a browser the closed popup fades out before it goes. */
+  keyed._map._fadeAnimated = true;
+  keyed._map.closePopup();
+  check('a closed Bubi popup gives the focus back to its pin', !!act() && act() === pinOf('S16'));
+  keyed._map.setZoom(11, { animate: false });
+  const group = [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].find((el) => el.querySelector('.bubi-group'));
+  group.focus();
+  press(group, ' ');
+  await settle();
+  check('Space opens a Bubi group, and the focus stays on the map',
+    keyed._map.getZoom() > 11 && !group.isConnected && act() === keyed.shadowRoot.querySelector('.bubi-map'), String(keyed._map.getZoom()));
+  const row = () => keyed.shadowRoot.querySelectorAll('.bubi-row')[1];
+  row().focus();
+  await keyed._refresh();
+  check('a Bubi list row is a button that keeps the focus over a refresh',
+    row().tagName === 'BUTTON' && act() === row() && row().getAttribute('data-id') === 's1', row().tagName);
+  row().click();
+  check('and opens its station', !!keyed._open && keyed._open.id === 's1');
+  keyed.remove();
   delete hass.user;
+
+  /* Half a phone's width. */
+  size.w = 162;
+  const narrow = await bubiCard({ stations: ['s0', 's1'] });
+  narrow._focus('s0');
+  check('a Bubi popup is no wider than its map',
+    narrow._open.popup.options.maxWidth + 54 <= 162 && narrow._open.popup.options.minWidth <= narrow._open.popup.options.maxWidth,
+    JSON.stringify([narrow._open.popup.options.maxWidth, narrow._open.popup.options.minWidth]));
+  const texts = [...narrow.shadowRoot.querySelectorAll('.bubi-row-text')];
+  check('on a narrow Bubi card the counts go under the station’s name',
+    texts.length === 2 && texts.every((el) => el.querySelector('.bubi-row-name') && el.querySelector('.bubi-row-num'))
+    && /\.bubi-row-text\{[^}]*flex-wrap:wrap/.test(narrow.shadowRoot.querySelector('style').textContent), String(texts.length));
+  check('and the sections view keeps it at half a section', narrow.getGridOptions().min_columns === 6, String(narrow.getGridOptions().min_columns));
+  narrow.remove();
+  size.w = 400;
+  stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 5, docks: 2 }];
 
   const bubiEditor = async (config) => {
     const ed = document.createElement('hungarian-transport-bubi-card-editor');
@@ -4799,6 +5098,19 @@ const waitForPoll = async (hop, ms) => {
     await settle();
     return ed;
   };
+  const sized = document.createElement('hungarian-transport-bubi-card');
+  sized.setConfig({ stations: ['1', '2', '3'] });
+  check('the Bubi card takes its own height in the sections view', sized.getGridOptions().rows === 'auto', JSON.stringify(sized.getGridOptions()));
+  const fits = [{ rows: 5 }, { rows: 'auto' }, undefined].map((grid) => {
+    sized.setConfig({ stations: ['1'], ...(grid ? { grid_options: grid } : {}) });
+    return sized.matches('[fit-rows]');
+  });
+  sized.setConfig({ layout_options: { grid_rows: 4 } });
+  check('the Bubi card fills a cell of a set row count, and only that',
+    fits.join() === 'true,false,false' && sized.matches('[fit-rows]')
+    && /:host\(\[fit-rows\]\) \.bubi-map\{height:auto;flex:1 1 420px/.test(sized.shadowRoot.querySelector('style').textContent), fits.join());
+  check('and has room for a map in the least rows', sized.getGridOptions().min_rows === 4, String(sized.getGridOptions().min_rows));
+
   const typed = await bubiEditor({ height: 500, refresh: 90 });
   const type = (key, value) => {
     const form = typed.querySelector('ha-form');
@@ -5134,7 +5446,7 @@ const deferred = () => {
   Lib.transitousFetch = async (path, params) => {
     if (/geocode/.test(path)) {
       asked.geocode += 1;
-      return [{ id: 'hu-szeged_' + params.text, name: params.text, lat: 46.25, lon: 20.15 }];
+      return [{ id: 'hu-szeged_' + params.text, name: params.text, lat: 46.25, lon: 20.15, areas: [{ name: 'Szeged' }] }];
     }
     if (/plan/.test(path)) asked.plan += 1;
     return { itineraries: [] };
@@ -5291,6 +5603,37 @@ const deferred = () => {
     && !later.some((pt) => [0, 1, 2, 3].some((i) => same(pt, lasso[i]))),
     JSON.stringify(later));
   const keepShape = Lib.gtfsShape;
+  /* Out through a housing estate and back past the boarding stop, then on:
+     the leg's own stops in between say which pass the rider boards at. */
+  const estate = [[47.0, 19.0], [47.005, 19.0], [47.01, 19.001], [47.005, 19.0002], [47.0, 19.0002], [47.0, 19.01], [47.0, 19.02]];
+  const drawn = async (shape, stops, from, to) => {
+    Lib.gtfsShape = async () => shape;
+    const j = { legs: [{ walk: false, label: '5T', gtfs: { shape: { dir: 'x', id: 1 }, stops, from, to } }] };
+    await Lib.fillJourneyShapes(j);
+    return j.legs[0].shape;
+  };
+  const [stand, top, high, past, station, offLine] = [[47.0, 19.0001], [47.01, 19.001], [47.005, 19.0], [47.005, 19.0002], [47.0, 19.02], [47.05, 19.01]];
+  const inEstate = (shape) => shape.some((pt) => same(pt, estate[2]));
+  const detour = await drawn(estate, [stand, high, top, null, past, offLine, station], 0, 6);
+  const afterIt = await drawn(estate, [stand, top, stand, [47.0, 19.01], station], 2, 4);
+  const wrongOrder = await drawn(estate, [stand, top, [47.0, 19.01], high, station], 0, 4);
+  const overSeam = await drawn(loop, [loop[30], loop[33], loop[1], loop[5]], 0, 3);
+  const otherWay = await drawn(line, [line[3], line[2], line[1]], 0, 2);
+  check('a city ride through a detour is drawn past its stops there, one boarded after it is not',
+    inEstate(detour) && detour.length === estate.length && !inEstate(afterIt) && inEstate(wrongOrder)
+    && overSeam.length === 12 && otherWay.length === 3 && same(otherWay[0], line[3]),
+    JSON.stringify({ detour, afterIt, wrongOrder: wrongOrder.length, overSeam: overSeam.length, otherWay }));
+  /* Out along a road and back: on the way back the shape has two of the
+     timetable's stops the other way round (Szeged 78A). The ride is not
+     drawn out to the far end and back for the one in between; a stop that
+     is itself at the far end still is on the way. */
+  const outBack = [[47.0, 19.0], [47.0, 19.08], [47.0002, 19.08], [47.0002, 19.0]];
+  const swapped = await drawn(outBack, [[47.0001, 19.03], [47.0001, 19.034], [47.0001, 19.025]], 0, 2);
+  const farEnd = await drawn(outBack, [[47.0001, 19.03], [47.0001, 19.079], [47.0001, 19.025]], 0, 2);
+  const east = (shape) => Math.max(...shape.map((pt) => pt[1]));
+  check('a stop in between that the shape has in another order draws no way round',
+    east(swapped) < 19.0301 && swapped.length === 2 && east(farEnd) === 19.08,
+    JSON.stringify({ swapped, farEnd }));
   Lib.gtfsShape = async () => loop;
   const journey = { legs: [{ walk: false, label: '78', gtfs: { shape: { dir: 'x', id: 1 }, stops: [loop[30], loop[5]], from: 0, to: 1 } }] };
   await Lib.fillJourneyShapes(journey);
@@ -5324,6 +5667,19 @@ const deferred = () => {
   }));
   check('Home Assistant layout keys alone do not reload', reloads === beforeLayout, String(reloads));
   pc.remove();
+  /* A row count from the Layout tab is a cell of that height: the card fills
+     it and scrolls. No count (or "auto") keeps the natural height. */
+  for (const tag of ['hungarian-transport-card', 'hungarian-transit-stop-card-plan']) {
+    const c = document.createElement(tag);
+    const fits = (layout) => { c.setConfig(Object.assign({ language: 'hu' }, layout)); return c.matches('[fit-rows]'); };
+    const seen = [{ grid_options: { rows: 3 } }, {}, { layout_options: { grid_rows: 4 } },
+      { grid_options: { rows: 'auto' } }, { grid_options: { columns: 6 }, layout_options: { grid_rows: 4 } }].map(fits);
+    const css = c.shadowRoot.querySelector('style').textContent;
+    check(`${tag}: a fixed row count fills its cell and scrolls inside`,
+      seen.join() === 'true,false,true,false,false'
+        && /:host\(\[fit-rows\]\) \{ position: relative; height: 100%; \}/.test(css)
+        && /:host\(\[fit-rows\]\) ha-card \{ height: 100%;[^}]*overflow: hidden auto; \}/.test(css), seen.join());
+  }
 }
 
 /* Picks, clears and resets cancel the searches still typed or in flight. */
@@ -6142,6 +6498,9 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
     made.length === 3 && big.opts.preferCanvas === false && big.opts.scrollWheelZoom === true
     && fits.length > 0 && /OpenStreetMap France/.test(tiles[tiles.length - 1].o.attribution),
     JSON.stringify(big.opts));
+  const bigPanel = pc._mapOverlay.querySelector('.ht-map-panel');
+  check('the full journey map is named by its title',
+    bigPanel.getAttribute('aria-label') === bigPanel.querySelector('.meta').textContent, String(bigPanel.getAttribute('aria-label')));
   pc._closeVehicleMap();
   const css = Array.from(pc.shadowRoot.querySelectorAll('style')).map((el) => el.textContent).join('\n');
   const el = document.createElement('style');
@@ -6508,6 +6867,22 @@ const settle = async (el) => {
   check('the map moves focus to its close button and back to the row\'s map button',
     hadFocus && focusedClose && backOnRow, JSON.stringify({ hadFocus, focusedClose, backOnRow }));
   await c._openVehicleMap(c._shownRows[0]);
+  /* The window covers the page: it has a name, and Tab goes round inside it
+     (the fake map's container and zoom link stand in for Leaflet's). */
+  const canvas = document.querySelector('.ht-map-overlay .ht-map-canvas');
+  canvas.tabIndex = 0;
+  canvas.innerHTML = '<a href="#">+</a>';
+  const tab = (shiftKey) => {
+    const ev = new dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true });
+    document.dispatchEvent(ev);
+    return (ev.defaultPrevented ? '' : 'native:') + document.activeElement.tagName;
+  };
+  const windowName = document.querySelector('.ht-map-panel').getAttribute('aria-label');
+  const mapTabs = [tab(true), tab(true), tab(false)];
+  document.querySelector('.ht-map-overlay .ht-map-close').blur();
+  mapTabs.push(tab(false));
+  check('the map window has a name and keeps Tab inside',
+    windowName === '7 → Zugló' && mapTabs.join() === 'A,native:A,BUTTON,BUTTON', JSON.stringify({ windowName, mapTabs }));
   c._closeVehicleMap();
   await wait(120);
   check('a map closed right after it opened is not fitted any more', removed && fitAfterRemove === 0,
@@ -6515,6 +6890,10 @@ const settle = async (el) => {
   c._showMapNotice('Nincs adat');
   const ok = document.querySelector('.ht-map-notice button');
   const okFocused = document.activeElement === ok;
+  const noticeTabs = [tab(false), tab(true)];
+  check('the map notice has a name and keeps Tab inside',
+    document.querySelector('.ht-map-notice').getAttribute('aria-label') === 'Nincs adat' && noticeTabs.join() === 'BUTTON,BUTTON',
+    JSON.stringify(noticeTabs));
   document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
   check('the map notice takes focus and closes on Escape',
     okFocused && !document.querySelector('.ht-map-overlay'), JSON.stringify({ okFocused }));
@@ -7027,6 +7406,31 @@ const settle = async (el) => {
     loadingShown && !ed._destsLoading && JSON.stringify(names) === '["Pápa","Tata"]'
     && !box.textContent.includes('betöltése'),
     JSON.stringify({ loadingShown, names, box: box && box.textContent }));
+  Lib.reachableDests = keepReach;
+  ed.remove();
+}
+
+/* fold() drops a closing "vasútállomás", so the editor's destination list
+   had the station for no word of it, and past its 50 rows for its name. */
+{
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  ed.hass = { states: {}, language: 'hu' };
+  ed._probeKey = () => {};
+  const keepReach = Lib.reachableDests;
+  const dests = Array.from({ length: 60 }, (_x, i) => ({ key: `eger, ${i}. utca`, name: `Eger, ${10 + i}. utca` }))
+    .concat({ key: 'eger', name: 'Eger, vasútállomás' });
+  Lib.reachableDests = async () => ({ dests, destRoutes: {} });
+  ed.setConfig({ volan: true, language: 'hu', stopId: 'volan_1', stopName: 'Eger, autóbusz-állomás' });
+  await settleTicks();
+  const listed = (q) => {
+    ed._paintDestHits(q);
+    return [...ed.querySelectorAll('#destHits button.hit')].map((b) => b.textContent);
+  };
+  const got = ['Eger, vasútállomás', 'Eger, vasút', 'vasútállomás'].map((q) => listed(q)[0]);
+  check('the editor destination list finds a town\u2019s railway station by its name and by a word of it',
+    got.every((n) => n === 'Eger, vasútállomás') && listed('Eger')[0] === 'Eger, 10. utca',
+    JSON.stringify(got));
   Lib.reachableDests = keepReach;
   ed.remove();
 }
@@ -7546,6 +7950,32 @@ const settle = async (el) => {
   check('the plan made after a poll found its ride cancelled does not take that ride again',
     refreshed.broken.length === 1 && calledOff.endsWith(' cancelled') && feedCalls.length <= 5
     && nextPlan.startMs > onlyUnasked.startMs, JSON.stringify({ calledOff, next: say(nextPlan), calls: feedCalls.length }));
+  /* The feed (or the call) fails just then: the cancellation is still
+     known, for the whole trip (not only to the stop it was asked for), and
+     no further call goes to a feed that said nothing. With no other bus the
+     plan shows the cancelled one as cancelled. */
+  const callOff = async (trips, fail, oneDay) => {
+    useFeed(() => 0);
+    const planned = await planLive(three, trips, 8, 17, oneDay);
+    useFeed((id) => (id === 'A@08:20' ? 'x' : 0));
+    Date.now = () => at(8, 18);
+    try { await Lib.refreshLiveJourneys(liveHass, [planned]); } finally { Date.now = realNow; }
+    const polled = say(planned);
+    let calls = 0;
+    const warn = console.warn;
+    console.warn = () => {};
+    Lib.callServiceResponse = async () => { calls += 1; return fail(); };
+    try { return [polled, say(await planLive(three, trips, 8, 19, oneDay)), calls]; } finally { console.warn = warn; }
+  };
+  const viaVamos = [trip('A', [0, 2, 1], [hm(8, 20), hm(8, 30), hm(8, 40)]), trip('A', [0, 2, 1], [hm(9, 0), hm(9, 10), hm(9, 20)]),
+    trip('C', [2, 1], [hm(8, 45), hm(8, 55)])];
+  const rtDown = async () => ({ response: { trips: {}, error: 'rt_unavailable' } });
+  const calledOffDown = [await callOff(viaVamos, rtDown), await callOff(viaVamos, async () => { throw new Error('timeout'); }),
+    await callOff(viaVamos.slice(0, 1), rtDown, true)];
+  check('nor does it when the feed fails for that plan, to or from another stop of the trip either',
+    JSON.stringify(calledOffDown) === JSON.stringify([
+      ['A 08:20-08:40 cancelled', 'A 09:00-09:20', 1], ['A 08:20-08:40 cancelled', 'A 09:00-09:20', 1],
+      ['A 08:20-08:40 cancelled', 'A 08:20-08:40 cancelled', 1]]), JSON.stringify(calledOffDown));
   /* The same buses to Tiszai, one on time to Gömöri; both have a train. */
   trainFrom = (_hub, ready) => ({ dep: ready + 600, arr: ready + 4200 });
   useFeed((id) => (id[0] === 'A' ? 'x' : 0));
@@ -11048,6 +11478,129 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     JSON.stringify(j && j.legs.map((l) => l.color)));
 }
 
+/* Transitous passes BKK's HTML alert descriptions on: the card gets their
+   text (blocks apart, inline tags not splitting a word, entities read),
+   and a "<" of a plain text stays. */
+{
+  const said = (headerText, descriptionText) => {
+    const a = Lib.motisAlerts([{ headerText, descriptionText }])[0];
+    return [Lib.alertText(a, 'hu'), Lib.alertText(a, 'hu', 'desc')];
+  };
+  const got = [
+    said('M4 &amp; 7-es', '<p><strong>Buses</strong> <strong>7,</strong> run <em>M</em>4&#39;s line.</p><ul><li>one&nbsp;two</li><li>&#x151;r &ouml;t &lt;b&gt;</li></ul>line<br/>end'),
+    said('5 < 6 & 7 > 6', 'a &foo; b'),
+  ];
+  check('an alert written in HTML is shown as plain text',
+    JSON.stringify(got) === JSON.stringify([['M4 & 7-es', "Buses 7, run M4's line. one two őr öt <b> line end"],
+      ['5 < 6 & 7 > 6', 'a &foo; b']]), JSON.stringify(got));
+  const blank = Lib.motisAlerts([
+    { headerText: '', descriptionText: '<p>&nbsp;</p>' },
+    { headerText: '<p></p>', descriptionText: '<b>text</b>' },
+  ]);
+  check('an alert of markup alone is none, a header of it gives way to the text',
+    blank.length === 1 && Lib.alertText(blank[0], 'hu') === 'text', JSON.stringify(blank));
+}
+
+/* A ride's alerts are those in force while it runs, not at the moment the
+   plan is made: one that starts during the ride counts, one over before it
+   does not. One already over is dropped from an itinerary kept on screen. */
+{
+  const realNow = Date.now;
+  const day = Date.parse('2026-12-31T00:00:00Z');
+  const iso = (h) => new Date(day + h * 3600000).toISOString();
+  const alert = (headerText, from, to) => ({ headerText, communicationPeriod: [{ start: iso(from), end: iso(to) }] });
+  const alerts = [alert('today', 8, 12), alert('night', 22.5, 27.5), alert('during', 23.2, 24), alert('later', 25, 26)];
+  const planned = (from, to) => Lib.motisJourney({ startTime: iso(from), legs: [
+    { mode: 'SUBWAY', routeShortName: 'M4', from: { name: 'A', alerts: [alert('stop', 22.9, 23.1)] }, to: { name: 'B' },
+      startTime: iso(from), endTime: iso(to), duration: (to - from) * 3600, alerts },
+  ] });
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  const shown = (j) => Array.from(pc._legAlertsHtml(j.legs[0], 'hu').matchAll(/<span>([^<]*)/g), (m) => m[1]);
+  const got = {};
+  try {
+    Date.now = () => day + 10 * 3600000;
+    const ahead = planned(23, 23.5);
+    const soon = planned(10.1, 10.5);
+    got.leg = ahead.legs[0].alerts.map((a) => Object.values(a.header)[0]);
+    got.ahead = shown(ahead);
+    got.soon = shown(soon);
+    got.board = Lib.motisAlerts(alerts).map((a) => Object.values(a.header)[0]);
+    pc._alertEdge = 0;
+    Date.now = () => day + 23.3 * 3600000;
+    got.riding = shown(ahead);
+    got.edge = (pc._alertEdge * 1000 - day) / 3600000;
+  } finally {
+    Date.now = realNow;
+  }
+  check('a ride planned for another time has the alerts in force while it runs',
+    JSON.stringify(got) === JSON.stringify({ leg: ['night', 'during', 'stop'], ahead: ['night', 'during', 'stop'],
+      soon: ['today'], board: ['today'], riding: ['night', 'during'], edge: 24 }), JSON.stringify(got));
+}
+
+/* The planner asks Transitous for the alerts of a plan in the card's
+   language (without one they came in English), again when it changes. */
+{
+  const keep = { transitousFetch: Lib.transitousFetch, withGtfsCoords: Lib.withGtfsCoords,
+    futarPlanTrip: Lib.futarPlanTrip, cityRailJourney: Lib.cityRailJourney };
+  const asked = [];
+  const leg = { mode: 'BUS', routeShortName: '7', from: { name: 'A' }, to: { name: 'B' },
+    startTime: new Date(Date.now() + 600000).toISOString(), endTime: new Date(Date.now() + 1200000).toISOString(), duration: 600 };
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.futarPlanTrip = async () => null;
+  Lib.cityRailJourney = async () => null;
+  Lib.transitousFetch = async (_path, params) => {
+    if (!params || !params.searchWindow || params.timetableView) return null;
+    asked.push(`${params.time ? 'at' : 'now'} ${params.language}`);
+    return { itineraries: [{ startTime: leg.startTime, endTime: leg.endTime, duration: 600, legs: [leg] }] };
+  };
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  document.body.appendChild(pc);
+  const cfg = { language: 'auto', stopId: 'X_1', stopName: 'A', stopLat: 47.5, stopLon: 19, destStopId: 'X_2',
+    destName: 'B', destKey: 'b', destLat: 47.6, destLon: 19.1 };
+  const settled = async () => { for (let i = 0; i < 100 && (pc._plan.loading || pc._reloadActive); i++) await new Promise((r) => setTimeout(r, 10)); };
+  try {
+    pc.hass = { states: {}, language: 'hu', services: {} };
+    pc.setConfig(cfg);
+    await new Promise((r) => setTimeout(r, 30));
+    await settled();
+    pc.hass = { states: {}, language: 'en', services: {} };
+    await settled();
+    pc.hass = { states: { a: {} }, language: 'en', services: {} };
+    pc.setConfig(Object.assign({}, cfg, { name: 'Title' }));
+    await settled();
+    pc.setConfig(Object.assign({}, cfg, { language: 'hu' }));
+    await settled();
+    await Lib.planJourneys(IX, '', { name: 'A', lat: 47.5, lon: 19 }, { name: 'B', lat: 47.6, lon: 19.1 }, null,
+      { time: Date.now() + 300000, lang: 'en' });
+  } finally {
+    pc.remove();
+    Object.assign(Lib, keep);
+  }
+  check('the planner’s alerts are asked for in the card’s language, once per language',
+    asked.join(',') === 'now hu,now en,now hu,at en', asked.join(','));
+}
+
+/* A one-stop ride whose stops share a timetable minute has no duration: it
+   stays in the itinerary (a dropped ride read as a bare walk), a walk of a
+   few steps does not. Both planners. */
+{
+  const at = Date.parse('2026-10-19T06:00:00Z');
+  const iso = (min) => new Date(at + min * 60000).toISOString();
+  const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((name) => ({ name }));
+  const motis = Lib.motisJourney({ startTime: iso(0), endTime: iso(10), duration: 600, legs: [
+    { mode: 'WALK', from: A, to: B, startTime: iso(0), endTime: iso(0), duration: 0, distance: 10 },
+    { mode: 'BUS', routeShortName: '7', from: B, to: C, startTime: iso(2), endTime: iso(9), duration: 420 },
+    { mode: 'BUS', routeShortName: '8', from: C, to: D, startTime: iso(10), endTime: iso(10), duration: 0 },
+  ] });
+  const futar = Lib.futarJourney({ startTime: at, endTime: at + 600000, duration: 600, legs: [
+    { mode: 'WALK', from: A, to: B, startTime: at, endTime: at, duration: 0, distance: 10 },
+    { mode: 'BUS', routeShortName: '8', from: C, to: D, startTime: at + 600000, endTime: at + 600000, duration: 0, distance: 300 },
+  ] });
+  const said = [motis, futar].map((j) => j && j.legs.map((l) => `${l.walk ? 'walk' : l.label} ${l.minutes} w${l.waitMin}`));
+  check('a ride within one timetable minute stays in the itinerary, a walk of a few steps does not',
+    JSON.stringify(said) === JSON.stringify([['7 7 w2', '8 1 w1'], ['8 1 w10']]), JSON.stringify(said));
+}
+
 /* The timetable position: between the last stop left and the next, along
    the shape; standing at a stop while dwelling; none before the first
    departure or from the last arrival on. */
@@ -12031,6 +12584,133 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       && Array.isArray(downDepart5) && downDepart5[1] === at5(14, 10),
     JSON.stringify({ depart5, arrive5, downDepart5 }));
 
+  /* A line that runs on tomorrow's service day only (weekday buses, asked
+     on Sunday) is the next ride: the city paths look a day ahead, as the
+     ride's own time does. An extra line of today's stays the earlier one. */
+  const weekday = Object.assign({}, city5, {
+    t: [[0, 'M', [0, 1], [320, 330], 3], [0, 'M', [0, 1], [900, 910], 3], [1, 'S', [0, 1], [840, 855], 3]],
+    c: [['1111100', '20200101', '20991231'], ['0000001', '20200101', '20991231']],
+  });
+  const sunday = {};
+  IX.city = async () => weekday;
+  try {
+    for (const [name, at] of [['morning', Date.UTC(2026, 9, 18, 8)], ['afternoon', Date.UTC(2026, 9, 18, 13)], ['night', Date.UTC(2026, 9, 18, 20, 50)]]) {
+      Date.now = () => at;
+      const j = await Lib.cityRailJourney(IX, '', null, { id: 'miskolc:0', name: 'Búza tér' }, { id: '', name: 'Tiszai pályaudvar' });
+      const leg = j && j.legs[0];
+      sunday[name] = leg ? `${leg.label} ${new Date(leg.startMs).toISOString().slice(5, 16)}` : 'none';
+    }
+  } finally {
+    Date.now = realNow5;
+    IX.city = async () => city5;
+  }
+  check('a city ride that runs only tomorrow is found today',
+    JSON.stringify(sunday) === JSON.stringify({ morning: 'S 10-18T12:00', afternoon: 'M 10-19T03:20', night: 'M 10-19T03:20' }),
+    JSON.stringify(sunday));
+
+  /* A city stop to a station elsewhere: Transitous has nothing and the
+     trains could not be asked for. That is "try again", not "no route",
+     now and for a chosen time; ELVIRA's empty answer is no route. */
+  const keepRail = { transitousJourneysResult: Lib.transitousJourneysResult, transitousJourney: Lib.transitousJourney,
+    withGtfsCoords: Lib.withGtfsCoords, railStationAtHub: Lib.railStationAtHub, searchStops: Lib.searchStops };
+  const warnRail = console.warn;
+  const railSaid = {};
+  let railAsked = 0;
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.transitousJourneysResult = async () => ({ list: [], failed: false, answered: true });
+  Lib.transitousJourney = async (_o, _d, _opts, asked) => { asked.answered = true; return null; };
+  Lib.railStationAtHub = async () => ({ id: 'BKK_005510009', name: 'Miskolc-Tiszai' });
+  console.warn = () => {};
+  Date.now = () => at5(8, 17);
+  try {
+    const answers = {
+      rejected: async () => { throw new Error('socket'); },
+      down: async () => ({ response: { departures: [], error: 'elvira_unavailable' } }),
+      none: async () => ({ response: { departures: [] } }),
+    };
+    for (const [name, answer] of Object.entries(answers)) {
+      const hass = { states: {}, services: { hungarian_transport: { elvira_between: {} } },
+        callService: async () => { railAsked += 1; return answer(); } };
+      const o = { id: 'miskolc:0', name: 'Búza tér' };
+      const d = { id: 'BKK_005501024', name: 'Budapest-Keleti' };
+      const said = (plan) => plan.then((j) => (j && j.length !== 0 ? 'found' : 'no route'), (err) => err.message);
+      railSaid[name] = [
+        await said(Lib.planJourney(IX, '', o, d, hass, {})),
+        await said(Lib.planJourneys(IX, '', o, d, hass, { time: at5(9, 0) })),
+        await said(Lib.planJourneys(IX, '', o, d, hass, { time: at5(12, 0), arriveBy: true })),
+      ];
+    }
+    /* Nor is a failed search for the station itself "no station": the one
+       at the city's hub, and the one by a stop of another town's. */
+    Lib.railStationAtHub = keepRail.railStationAtHub;
+    const far = { ...cityStops[1], i: 2, id: 'szeged:2', name: 'Vasútállomás', op: 1, key: Lib.norm('Vasútállomás'), fold: Lib.fold('Vasútállomás'), lat: 46.24, lon: 20.14 };
+    const stops = [...cityStops, far];
+    IX.city = async () => ({ ...city5, stops, byId: new Map(stops.map((st) => [st.id, st])),
+      ops: [...city5.ops, { i: 1, id: 'szeged', name: 'Szeged — helyi' }] });
+    const hassRail = { states: {}, services: { hungarian_transport: { elvira_between: {} } }, callService: answers.none };
+    for (const [name, search] of [['stationDown', async () => { throw new Error('FUTÁR timeout'); }], ['noStation', async () => []]]) {
+      Lib.searchStops = search;
+      railSaid[name] = [];
+      for (const d of [{ id: 'BKK_005501024', name: 'Budapest-Keleti' }, { id: far.id, name: far.name }]) {
+        for (const plan of [(...of) => Lib.planJourney(...of, {}), (...of) => Lib.planJourneys(...of, { time: at5(9, 0) })]) {
+          railSaid[name].push(await plan(IX, '', { id: 'miskolc:0', name: 'Búza tér' }, d, hassRail)
+            .then((j) => (j && j.length !== 0 ? 'found' : 'no route'), (err) => err.message));
+        }
+      }
+    }
+  } finally {
+    Date.now = realNow5;
+    IX.city = async () => city5;
+    console.warn = warnRail;
+    Object.assign(Lib, keepRail);
+  }
+  const outageRail = Array(3).fill('route search unavailable');
+  check('a city stop’s train that could not be looked up is a failed search, not "no route"',
+    railAsked >= 9 && JSON.stringify([railSaid.rejected, railSaid.down, railSaid.none]) === JSON.stringify([outageRail, outageRail, Array(3).fill('no route')]),
+    JSON.stringify({ railAsked, railSaid }));
+  check('a failed search for the station of a city stop is a failed search too, a place without one is not',
+    JSON.stringify([railSaid.stationDown, railSaid.noStation]) === JSON.stringify([Array(4).fill('route search unavailable'), Array(4).fill('no route')]),
+    JSON.stringify(railSaid));
+
+  /* An arrive-by search goes back in time until it has enough itineraries
+     (Transitous): the ones that have left are not listed for a moment still
+     ahead, and nothing else means no route. A past moment lists them. */
+  const keepBy = { transitousJourneysResult: Lib.transitousJourneysResult, withGtfsCoords: Lib.withGtfsCoords,
+    timedCityRailJourney: Lib.timedCityRailJourney, futarPlanTrip: Lib.futarPlanTrip, journeysFromPlan: Lib.journeysFromPlan };
+  let leaving = [[7, 30, 9, 40], [8, 16, 9, 50], [8, 17, 9, 55], [6, 0, 8, 0], [8, 40, 10, 0]];
+  const by = {};
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.timedCityRailJourney = async () => null;
+  Lib.transitousJourneysResult = async () => ({ failed: false, answered: true, list: leaving.map(([h, m, h2, m2]) => ({
+    startMs: at5(h, m), endMs: at5(h2, m2), transfers: 0, legs: [{ walk: false, label: 'X' }] })) });
+  Date.now = () => at5(8, 17) + 20000;
+  try {
+    const starts = async (o) => (await Lib.planJourneys(IX, '', {}, {}, null, o)).map((j) => Lib.hm(j.startMs / 1000));
+    by.ahead = await starts({ time: at5(10, 0), arriveBy: true });
+    by.past = await starts({ time: at5(8, 0), arriveBy: true });
+    by.depart = await starts({ time: at5(6, 0) });
+    leaving = leaving.slice(0, 2);
+    by.none = await starts({ time: at5(10, 0), arriveBy: true });
+    /* The next sources are asked for one to catch: the city ride and the
+       train, before it FUTÁR (whose own that has left is none either). */
+    const ride = (h, m, h2, m2) => ({ startMs: at5(h, m), endMs: at5(h2, m2), transfers: 0, legs: [{ walk: false, label: 'X' }] });
+    Lib.timedCityRailJourney = async () => ride(8, 45, 9, 58);
+    by.next = await starts({ time: at5(10, 0), arriveBy: true });
+    Lib.futarPlanTrip = async () => ({});
+    Lib.journeysFromPlan = () => [ride(8, 10, 9, 30)];
+    by.futarLeft = await starts({ time: at5(10, 0), arriveBy: true });
+    Lib.journeysFromPlan = () => [ride(8, 10, 9, 30), ride(8, 25, 9, 45)];
+    by.futar = await starts({ time: at5(10, 0), arriveBy: true });
+  } finally {
+    Date.now = realNow5;
+    Object.assign(Lib, keepBy);
+  }
+  check('arrive by a moment still ahead lists no itinerary that has left, and asks the next source for one to catch',
+    JSON.stringify(by) === JSON.stringify({ ahead: ['08:40', '08:17'],
+      past: ['08:40', '08:17', '08:16', '07:30', '06:00'], depart: ['06:00', '07:30', '08:16', '08:17', '08:40'], none: [],
+      next: ['08:45'], futarLeft: ['08:45'], futar: ['08:25'] }),
+    JSON.stringify(by));
+
   /* 6. More cards raise the FUTÁR gate's limit: the waiters it now has
      room for start at once. */
   const keep6 = { active: Lib._gateActive, cards: Lib._gateCards, bg: Lib._gateWaiters, fg: Lib._gateFgWaiters };
@@ -12470,6 +13150,29 @@ const review5Planner = async (now) => {
       JSON.stringify({ dep: row.dep - s0, delay: row.delay, travel: row.travel }));
   }
 
+  /* The BKV depot trams' feed gives times and no delays: the arrival is the
+     feed's too, not the departure's with the timetable's ride time. */
+  {
+    const s0 = 1793605800;
+    const row = { tripId: 'gtfs:rt-times', sched: s0, dep: s0, delay: 0, travel: 30 };
+    const said = (time, destTime) => Lib.applyRealtimeRow(row,
+      { delay: null, time, dest_delay: null, dest_time: destTime, approx: false }, s0);
+    said(s0 + 60, s0 + 1620);
+    const early = row.travel;
+    said(s0 + 60, s0 + 1620);
+    const twice = row.travel;
+    said(s0 + 60, s0 + 2040);
+    check('the ride time follows the feed’s arrival time when it gives no delays',
+      row.dep === s0 + 60 && early === 26 && twice === 26 && row.travel === 33 && row.travelSched === 30,
+      JSON.stringify({ dep: row.dep - s0, early, twice, travel: row.travel, travelSched: row.travelSched }));
+    /* Another run's arrival, or one before the departure, says nothing. */
+    const kept = { tripId: 'gtfs:rt-times2', sched: s0, dep: s0, delay: 0, travel: 5 };
+    [s0 + 86400, s0 + 30].forEach((destTime) => Lib.applyRealtimeRow(kept,
+      { delay: null, time: s0 + 60, dest_delay: null, dest_time: destTime, approx: false }, s0));
+    check('an arrival time the ride cannot have leaves the timetable’s ride time',
+      kept.travel === 5 && kept.dep === s0 + 60, JSON.stringify(kept));
+  }
+
   /* A station the coach reaches at one stand and leaves from another six
      minutes later: the integration answers for the boarding stand, the row
      keeps the later departure and the ride its length. */
@@ -12683,7 +13386,7 @@ const review5Planner = async (now) => {
   /* The next poll's rows come from the timetable again: the known delay is on
      them at once, and a trip four minutes late stays after its timetable time. */
   const lateIdx = { ...volanIdx, t: [[0, '1000', [0, 1, 2], [nowMin - 2, nowMin + 43, nowMin + 48], 3, -1, 'hkir_1000_9-1']] };
-  const lateKey = 'gtfs:1000:' + day.ymd + ':' + (nowMin - 2) + ':0';
+  const lateKey = 'gtfs:1000:' + day.ymd + ':' + (nowMin - 2) + ':0:hkir_1000_9-1';
   const before = Lib.gtfsDepartures(lateIdx, 'hkir_1', { key: Lib.norm('Tata, autóbusz-állomás'), name: 'Tata' },
     'Budapest, Népliget', null, '', '', 'coach', 'COACH', 120);
   Lib._rtRemember(lateKey, 240);
@@ -12722,15 +13425,15 @@ const review5Planner = async (now) => {
     };
     const got = [ask('elvira:IC822', noon), ask('elvira:IC822', noon + 86400), ask('elvira:IC822', noon - 86400),
       ask('mavplusz:1:36322592:20261206', noon + 86400), ask('mavplusz:1:36322592:', noon + 86400)];
-    check('a train row says its service date when it knows it, else its scheduled time when that is not today',
-      JSON.stringify(got) === JSON.stringify([['822', '', 0], ['822', '', noon + 86400], ['822', '', noon - 86400],
+    check('a train row says its service date when it knows it, else its scheduled time',
+      JSON.stringify(got) === JSON.stringify([['822', '', noon], ['822', '', noon + 86400], ['822', '', noon - 86400],
         ['822', '20261206', 0], ['822', '', noon + 86400]]),
       JSON.stringify(got));
-    /* 00:51 and 05:59 today may be last night's run, 06:00 is today's. */
-    const small = [51, 359, 360].map((m) => ask('elvira:IC822', tzEpochSec(today.ymd, m)));
-    check('a train row leaving in the small hours says its scheduled time, today too',
+    /* 00:51 today may be last night's run, and so may 07:56. */
+    const small = [51, 476].map((m) => ask('elvira:IC822', tzEpochSec(today.ymd, m)));
+    check('a train row leaving at night or in the morning says its scheduled time, today too',
       JSON.stringify(small) === JSON.stringify([['822', '', tzEpochSec(today.ymd, 51)],
-        ['822', '', tzEpochSec(today.ymd, 359)], ['822', '', 0]])
+        ['822', '', tzEpochSec(today.ymd, 476)]])
         && ask('mavplusz:1:36322592:20261206', tzEpochSec(today.ymd, 51))[2] === 0,
       JSON.stringify(small));
 
@@ -13181,6 +13884,196 @@ const review5Planner = async (now) => {
     ed.remove();
     Object.assign(Lib, keep);
     Lib._hass = null;
+  }
+}
+
+/* A keyboard user on the board: a poll that only moved the countdowns on
+   leaves the table alone, one that changed a row gives the same control of
+   the same departure the focus back, and nothing else ever takes it. */
+{
+  const realNow = Date.now;
+  const t0 = Math.floor(realNow() / 1000);
+  const c = document.createElement('hungarian-transport-card');
+  c._reloadSafe = () => {};
+  document.body.appendChild(c);
+  try {
+    c.setConfig({ language: 'hu', stopId: 'BKK_F1', stopName: 'A', destKey: 'b', destName: 'B' });
+    const row = (n, more) => Object.assign({
+      label: String(n), headsign: 'B', tripId: 'BKK_' + n, depTs: t0 + n * 300, schedTs: t0 + n * 300,
+      attime: '10:0' + n, predicted_attime: '10:0' + n, wheelchair: true, bikesAllowed: true, delay: 0,
+    }, more);
+    const q = (sel) => c.shadowRoot.querySelector(sel);
+    const on = () => {
+      const el = c.shadowRoot.activeElement;
+      return el ? `${el.closest('tr').querySelector('.badge').textContent}:${el.dataset.tip || el.className}` : 'none';
+    };
+    const poll = (rows) => { c._rows = rows; c._paint(); };
+    poll([row(1), row(2), row(3)]);
+    const table = q('table');
+    q('tr[data-row-index="1"] .map-open').focus();
+    /* The tick moved a countdown, then the poll brings the same rows. */
+    Date.now = () => (t0 + 70) * 1000;
+    c._tickPaint();
+    poll([row(1), row(2), row(3)]);
+    const same = q('table') === table && on();
+    /* The countdown moves on with no tick between two polls. */
+    Date.now = () => (t0 + 140) * 1000;
+    poll([row(1), row(2), row(3)]);
+    const cds = [...c.shadowRoot.querySelectorAll('.cd')].map((el) => el.textContent).join();
+    check('a poll that only moves the countdowns on keeps the table and the focus',
+      same === '2:map-open' && q('table') === table && on() === '2:map-open' && cds === '3 perc,8 perc,13 perc',
+      JSON.stringify({ same, now: on(), cds, table: q('table') === table }));
+    /* A delay, and the first departure leaves: the row has a new index. */
+    poll([row(2, { delay: 120, predicted_attime: '10:04' }), row(3)]);
+    const delayed = on();
+    q('tr[data-row-index="1"] .picto[data-tip="Kerékpár szállítható"]').focus();
+    poll([row(2), row(3, { platform: '5' })]);
+    const picto = on();
+    check('a poll that changes the rows gives the focus back to the same control of the same departure',
+      delayed === '2:map-open' && picto === '3:Kerékpár szállítható', JSON.stringify({ delayed, picto }));
+    poll([row(2)]);
+    const gone = on();
+    q('.map-open').blur();
+    poll([row(2, { delay: 60 }), row(4)]);
+    check('a repaint takes no focus: not when the departure is gone, nor when the focus was elsewhere',
+      gone === 'none' && on() === 'none', JSON.stringify({ gone, now: on() }));
+  } finally {
+    Date.now = realNow;
+    c.remove();
+  }
+}
+
+/* A card of a fixed height is a scroll box: a pictogram's bubble lies over
+   the card, not in it, under its icon and inside the card's width. */
+{
+  const at = Math.floor(Date.now() / 1000) + 600;
+  const c = document.createElement('hungarian-transport-card');
+  c._reloadSafe = () => {};
+  document.body.appendChild(c);
+  try {
+    const cfg = { language: 'hu', stopId: 'BKK_F1', stopName: 'A', destKey: 'b', destName: 'B' };
+    const box = (left, top, width, height) => () => ({ left, top, width, height, right: left + width, bottom: top + height });
+    const paint = (more) => {
+      c._rows = [Object.assign({ label: '9', headsign: 'B', tripId: 'BKK_9', depTs: at, attime: '10:00', wheelchair: true }, more)];
+      c._paint();
+      c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 170, 16, 16);
+    };
+    const tip = () => c.shadowRoot.querySelector('.tip');
+    c.getBoundingClientRect = box(20, 10, 320, 184);
+    c.setConfig(Object.assign({}, cfg, { grid_options: { rows: 3 } }));
+    Object.defineProperty(tip() || {}, 'offsetWidth', { value: 200 });
+    /* jsdom matches no :focus-visible in a shadow tree. */
+    const body = c.shadowRoot.querySelector('.body');
+    const find = body.querySelector.bind(body);
+    body.querySelector = (sel) => (sel === '.picto:focus-visible'
+      ? find('.picto') === c.shadowRoot.activeElement && find('.picto') : find(sel));
+    paint();
+    const idle = !tip() || tip().hidden;
+    c.shadowRoot.querySelector('.picto').focus();
+    const on = tip() && [tip().hidden, tip().textContent, tip().style.left, tip().style.top, tip().style.getPropertyValue('--at')].join();
+    check('the tooltip of a card with a fixed row count lies over the card, not in its scroll box',
+      idle && on === 'false,Akadálymentes, alacsonypadlós jármű,108px,183px,180px' && !c.shadowRoot.querySelector('ha-card').contains(tip()),
+      JSON.stringify({ idle, on }));
+    /* The icon scrolled out of the card, the focus gone, and no row count. */
+    const hidden = () => !tip() || tip().hidden;
+    c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 200, 16, 16);
+    c.shadowRoot.querySelector('ha-card').dispatchEvent(new window.Event('scroll'));
+    const seen = [hidden()];
+    c.shadowRoot.querySelector('.picto').getBoundingClientRect = box(300, 170, 16, 16);
+    c.shadowRoot.querySelector('ha-card').dispatchEvent(new window.Event('scroll'));
+    seen.push(hidden());
+    c.shadowRoot.querySelector('.picto').blur();
+    seen.push(hidden());
+    c.setConfig(cfg);
+    c.shadowRoot.querySelector('.picto').focus();
+    seen.push(hidden());
+    const css = c.shadowRoot.querySelector('style').textContent;
+    check('that tooltip goes with its pictogram, and a card of its own height keeps the one on the icon',
+      seen.join() === 'true,false,true,true'
+        && /:host\(\[fit-rows\]\) \.picto::after, :host\(\[fit-rows\]\) \.picto::before \{ display: none; \}/.test(css), seen.join());
+  } finally {
+    c.remove();
+  }
+}
+
+/* A pick by keyboard does not drop the focus to the page: a chip that stays
+   keeps it, a hit that goes with its list hands it on. */
+{
+  const keep = { reachableDests: Lib.reachableDests, searchStops: Lib.searchStops, searchPlannerStops: Lib.searchPlannerStops };
+  const a = { id: 'BKK_F00001', name: 'Alsó tér', lat: 47.5, lon: 19 };
+  const b = { id: 'BKK_F00002', key: 'felso ter', name: 'Felső tér' };
+  Lib.searchStops = async () => [a];
+  Lib.searchPlannerStops = async () => [a];
+  Lib.reachableDests = async () => ({ dests: [b], destRoutes: { 'felso ter': ['BKK_1'] } });
+  const ed = document.createElement('hungarian-transport-card-editor');
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  document.body.append(ed, pc);
+  try {
+    const hass = { states: {}, language: 'hu', services: {} };
+    ed.hass = hass;
+    ed._probeKey = () => {};
+    ed._canLoadDests = () => true;
+    ed._hasFutar = () => true;
+    ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+    ed.setConfig({ language: 'hu', minutesAfter: 45, favorites: [a, { id: 'BKK_F00003', name: 'Kedvenc' }] });
+    const at = () => {
+      const el = ed.querySelector(':focus');
+      return el ? el.id || el.textContent : 'none';
+    };
+    const press = (sel) => { const el = ed.querySelector(sel); el.focus(); el.click(); return at(); };
+    const pressed = () => [...ed.querySelectorAll('#minutesAfterChips .chip')]
+      .filter((el) => el.getAttribute('aria-pressed') === 'true').map((el) => el.textContent).join();
+    const chips = [pressed(), press('#minutesAfterChips .chip[data-min="60"]'), pressed(),
+      press('#minutesAfterChips .chip[data-min="90"]'), pressed(), press('#fav .chip:nth-child(2)')];
+    check('the editor chips keep the focus when pressed and say which look-ahead is on',
+      chips.join() === '45,60,60,90,90,Kedvenc' && ed._config.stopId === 'BKK_F00003', JSON.stringify(chips));
+    await ed._search('alsó', 'origin');
+    const hits = [press('#hits .hit')];
+    await settleTicks();
+    await ed._search('', 'dest');
+    hits.push(press('#destHits .hit'));
+    check('a hit picked in the editor hands the focus to the picked name',
+      hits.join() === 'stopPicked,destPicked' && ed._config.destName === 'Felső tér', JSON.stringify(hits));
+
+    pc.hass = hass;
+    pc._reloadSafe = () => {};
+    pc._hasFutar = () => true;
+    pc.setConfig({ language: 'hu' });
+    await settleTicks();
+    const inCard = () => {
+      const el = pc.shadowRoot.activeElement;
+      return el ? el.id || el.getAttribute('data-act') || el.textContent : 'none';
+    };
+    /* detail: 0 from the keyboard, 1 from a tap. */
+    const pick = async (sel, detail) => {
+      const el = pc.shadowRoot.querySelector(sel);
+      el.focus();
+      el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, composed: true, detail }));
+      const now = inCard();
+      await settleTicks();
+      return now;
+    };
+    const run = async (detail) => {
+      pc._resetPlan();
+      await pc._searchOrigin('alsó');
+      return [await pick('#phits .hit', detail), await pick('#pdhits .hit', detail)].join();
+    };
+    const byKey = await run(0);
+    const byTap = await run(1);
+    check('a planner pick by keyboard goes on at the next step, a tap opens no on-screen keyboard',
+      byKey === 'pdq,edit' && byTap === 'none,none' && pc._config.destName === 'Felső tér', JSON.stringify({ byKey, byTap }));
+    pc._resetPlan();
+    pc._historyList = [a];
+    pc._paintFav();
+    const fav = pc.shadowRoot.querySelector('.suggest-stop');
+    if (fav) fav.focus();
+    pc._syncPickerLabels();
+    check('a repaint of the pickers keeps the focus on a suggested stop',
+      !!fav && pc.shadowRoot.activeElement === fav, String(!!fav));
+  } finally {
+    ed.remove();
+    pc.remove();
+    Object.assign(Lib, keep);
   }
 }
 

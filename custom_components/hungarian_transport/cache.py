@@ -51,6 +51,22 @@ def close_on_stop(hass: HomeAssistant, close: Callable[[], None]) -> Callable[[]
     return hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _stop)
 
 
+def _retrieve(task: asyncio.Future[Any]) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
+async def wait_shared(task: asyncio.Future[Any]) -> Any:
+    """The result of a request others wait for too: one caller giving up (a
+    card detached) must not cancel it, and wait() leaves it running. So does
+    shield(), but from Python 3.14 on it hands the error of a request its
+    caller gave up on to the event loop, and Home Assistant logs it as an
+    ERROR with a traceback, once per caller."""
+    task.add_done_callback(_retrieve)
+    await asyncio.wait([task])
+    return task.result()
+
+
 class SharedTTLCache:
     """TTL cache in front of slow upstream calls (ELVIRA, FUTÁR).
 
@@ -66,7 +82,8 @@ class SharedTTLCache:
     ``call_later`` is ``hass_call_later(hass)`` there, and ``close`` cancels
     its timer for good when Home Assistant stops or the owner unloads.
     ``monotonic`` is the clock of the TTL (the owner's, upstream.monotonic
-    by default).
+    by default). ``keep`` holds an expired entry so many seconds longer, for
+    ``last`` alone: ``get`` fetches it again all the same.
     """
 
     def __init__(
@@ -76,8 +93,10 @@ class SharedTTLCache:
         task_factory: TaskFactory | None = None,
         call_later: CallLater | None = None,
         monotonic: Callable[[], float] | None = None,
+        keep: float = 0.0,
     ) -> None:
         self._ttl = ttl
+        self._held = ttl + keep
         self._max = max_entries
         self._data: dict[Hashable, tuple[float, Any]] = {}
         self._inflight: dict[Hashable, asyncio.Future] = {}
@@ -102,9 +121,7 @@ class SharedTTLCache:
             task = self._task_factory(fetch())
             self._inflight[key] = task
             task.add_done_callback(partial(self._store, key))
-        # One caller giving up (a card detached) must not cancel the request
-        # the other callers are waiting for.
-        return await asyncio.shield(task)
+        return await wait_shared(task)
 
     def fresh(self, key: Hashable, lasting: float = 0.0) -> tuple[bool, Any]:
         """(True, the value) when get(key) would answer from the cache now
@@ -115,12 +132,18 @@ class SharedTTLCache:
             return True, hit[1]
         return False, None
 
+    def last(self, key: Hashable) -> Any:
+        """The value stored last for key, expired or not (keep), else None;
+        fetches nothing, drops nothing."""
+        hit = self._data.get(key)
+        return hit[1] if hit is not None and self._monotonic() - hit[0] < self._held else None
+
     def pending(self, key: Hashable) -> bool:
         """Whether a fetch of key is under way (get(key) would join it)."""
         return key in self._inflight
 
     def _purge(self, now: float) -> None:
-        for stale in [k for k, (ts, _) in self._data.items() if now - ts >= self._ttl]:
+        for stale in [k for k, (ts, _) in self._data.items() if now - ts >= self._held]:
             del self._data[stale]
 
     def _store(self, key: Hashable, task: asyncio.Future) -> None:
@@ -129,6 +152,7 @@ class SharedTTLCache:
             return
         now = self._monotonic()
         self._purge(now)
+        self._data.pop(key, None)
         while len(self._data) >= self._max:
             self._data.pop(next(iter(self._data)))
         self._data[key] = (now, task.result())
@@ -154,7 +178,7 @@ class SharedTTLCache:
         ):
             return
         oldest = min(ts for ts, _ in self._data.values())
-        delay = max(0.0, oldest + self._ttl - self._monotonic())
+        delay = max(0.0, oldest + self._held - self._monotonic())
         self._cancel_expiry = self._call_later(delay, self._expire)
 
     def _expire(self) -> None:

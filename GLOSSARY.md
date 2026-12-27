@@ -28,7 +28,7 @@ going on to its destination. Its route on the map is the planner's own trip's
 **ELVIRA row**: a departure row built from MÁV's ELVIRA station boards by the
 integration. `destHit` says the destination's arrival board confirmed the
 train calls there; when ELVIRA is the board, a MÁV card lists only those
-trains.
+trains. `canceled` says ELVIRA's notice is that the train does not run.
 
 **Departure board**: the ordered departure rows a hop card shows for its stop
 pair at one moment, with its banner (why rows are missing or old) and its
@@ -43,8 +43,8 @@ rows).
 
 **MÁV board**: the departure board of a card in MÁV mode, built from
 planner rows (mavplusz.hu) rather than FUTÁR, with ELVIRA rows as the board
-when the planner cannot answer and ELVIRA's platform and booking marks
-joined by train number.
+when the planner cannot answer and ELVIRA's platform, booking marks and
+cancellation joined by train number.
 
 **Route pattern**: the stop sequences (variants) of one route, used to tell
 whether a route's trips from the origin reach the destination. Patterns

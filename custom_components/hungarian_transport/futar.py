@@ -321,7 +321,10 @@ async def futar_get(
     query.update({"key": api_key, "version": "4", "appVersion": "apiary-1.0"})
     try:
         async with session.get(
-            f"{BKK_API}/{path}", params=query, timeout=timeout or futar_timeout()
+            f"{BKK_API}/{path}", params=query, timeout=timeout or futar_timeout(),
+            # Another address is not asked for FUTÁR (one in the local
+            # network, whose answer would go to the caller).
+            allow_redirects=False,
         ) as resp:
             if resp.status in (401, 403):
                 raise FutarAuthError(f"HTTP {resp.status}")

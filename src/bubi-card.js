@@ -262,6 +262,8 @@ export class BubiMapCard extends HTMLElement {
     this._busy = new Set();
     this._note = new Map();
     this._open = null;
+    /* The markers on the map by key: `s:<station id>`, `g:<its stations>`. */
+    this._markers = new Map();
   }
 
   static getStubConfig() {
@@ -275,6 +277,10 @@ export class BubiMapCard extends HTMLElement {
   setConfig(config) {
     const before = JSON.stringify(this._config);
     this._config = normalizeBubiConfig(config);
+    /* A row count set in the Layout tab is a cell of that height, which the
+       card fills (Home Assistant's layout_options before 2024.11). */
+    const { grid_options: grid, layout_options: old } = config || {};
+    this.toggleAttribute('fit-rows', typeof (grid ? grid.rows : (old || {}).grid_rows) === 'number');
     if (before !== JSON.stringify(this._config)) {
       this._fitted = false;
       if (this.shadowRoot) this.shadowRoot.innerHTML = '';
@@ -286,6 +292,7 @@ export class BubiMapCard extends HTMLElement {
         this._map.remove();
         this._map = null;
         this._layer = null;
+        this._markers = new Map();
       }
       if (this._timer) {
         clearInterval(this._timer);
@@ -319,10 +326,10 @@ export class BubiMapCard extends HTMLElement {
     return (this._config.show_map ? Math.ceil(this._config.height / 50) : 0) + list + 1;
   }
 
+  /* Sections view: the card's own height, the map's set one and the list's.
+     Counted in grid rows it left a gap under the card. */
   getGridOptions() {
-    const rows = (this._config.show_map ? Math.ceil(this._config.height / 56) : 0)
-      + (this._config.show_list ? this._config.stations.length : 0) + 1;
-    return { columns: 12, min_columns: 4, rows: Math.max(2, rows), min_rows: 2 };
+    return { columns: 12, min_columns: 6, rows: 'auto', min_rows: this._config.show_map ? 4 : 2 };
   }
 
   connectedCallback() {
@@ -348,6 +355,7 @@ export class BubiMapCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="${esc(css)}">
       <style>
+        :host{display:block}
         ha-card{overflow:hidden}
         .bubi-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:12px 16px 8px}
         .bubi-title{font-size:1.15em;font-weight:600}
@@ -355,24 +363,37 @@ export class BubiMapCard extends HTMLElement {
         .bubi-msg{padding:0 16px 8px;color:var(--secondary-text-color);font-size:.9em}
         .bubi-msg:empty{display:none}
         .bubi-map{width:100%;height:${this._config.height}px}
+        /* On a narrow map the zoom buttons would cover the popup's text. */
+        .bubi-map{container-type:inline-size}
+        @container (max-width:340px){.leaflet-top.leaflet-left{top:auto;bottom:32px}}
         .bubi-list{padding:4px 8px 8px}
         .bubi-list:empty{display:none}
-        .bubi-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;cursor:pointer}
+        /* A set row count: the map takes what the rest leaves of the cell, a
+           long list scrolls. */
+        :host([fit-rows]){height:100%}
+        :host([fit-rows]) ha-card{height:100%;box-sizing:border-box;display:flex;flex-direction:column}
+        :host([fit-rows]) :is(.bubi-head,.bubi-msg){flex:none}
+        :host([fit-rows]) .bubi-map{height:auto;flex:1 1 ${this._config.height}px;min-height:120px}
+        :host([fit-rows]) .bubi-list{min-height:0;overflow-y:auto}
+        .bubi-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;width:100%;box-sizing:border-box;border:0;background:none;color:inherit;font:inherit;text-align:start}
+        button.bubi-row{cursor:pointer}
         .bubi-row:hover{background:var(--secondary-background-color)}
         .bubi-row .bubi-pin{flex:none}
-        .bubi-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .bubi-row-num{color:var(--secondary-text-color);font-size:.92em;white-space:nowrap}
+        .bubi-row-text{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px}
+        .bubi-row-name{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .bubi-row-num{color:var(--secondary-text-color);font-size:.92em}
+        .bubi-row-num span{white-space:nowrap}
         .bubi-pin{width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font:700 12px/1 sans-serif;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45)}
         .bubi-ok{background:#2e7d32}.bubi-low{background:#ef8f00}.bubi-empty{background:#c62828}.bubi-off{background:#757575}
         .bubi-mine{border-color:#1565c0;border-width:3px}
         .bubi-picked{width:32px;height:32px;border-color:#ffd600;border-width:3px;font-size:13px}
         .bubi-group{border-radius:50%;background:rgba(21,101,192,.88);color:#fff;border:2px solid #fff;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px/1.05 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45)}
         .bubi-group small{font-weight:400;font-size:10px;opacity:.9}
-        .bubi-pop{font:13px/1.45 var(--paper-font-body1_-_font-family,sans-serif);min-width:170px}
+        .bubi-pop{font:13px/1.45 var(--paper-font-body1_-_font-family,sans-serif);overflow-wrap:break-word}
         .bubi-pop b{font-size:14px}
         .bubi-pop .bubi-warn{color:#c62828}
         .bubi-pop button{margin-top:6px;padding:4px 10px;border-radius:6px;border:0;background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff);cursor:pointer;font:inherit}
-        .bubi-pop button[disabled]{opacity:.6;cursor:default}
+        .bubi-pop button[aria-disabled]{opacity:.6;cursor:default}
       </style>
       <ha-card>
         <div class="bubi-head"><span class="bubi-title"></span><span class="bubi-sum"></span></div>
@@ -413,14 +434,28 @@ export class BubiMapCard extends HTMLElement {
       el.innerHTML = '';
       return;
     }
+    /* The rows are drawn again at every refresh: the focused one stays so. */
+    const at = this._focused();
+    const focusedId = at && el.contains(at) ? at.getAttribute('data-id') : null;
+    /* A row opens its station on the map: no button without one. */
+    const tag = this._config.show_map ? 'button' : 'div';
     el.innerHTML = this._picked().map((id) => {
       const st = this._all.get(id);
       if (!st) return '';
-      const eb = st.ebikes != null ? ` · ⚡ ${count(st.ebikes)}` : '';
-      return `<div class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}`
-        + `<span class="bubi-row-name">${esc(st.name || id)}</span>`
-        + `<span class="bubi-row-num">🚲 ${count(st.bikes)}${eb} · 🅿️ ${count(st.docks)}</span></div>`;
+      const nums = [`🚲 ${count(st.bikes)}`, st.ebikes != null ? `⚡ ${count(st.ebikes)}` : '', `🅿️ ${count(st.docks)}`];
+      return `<${tag}${this._config.show_map ? ' type="button"' : ''} class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}`
+        /* The counts go under the name where the card is narrow. */
+        + `<span class="bubi-row-text"><span class="bubi-row-name">${esc(st.name || id)}</span>`
+        + `<span class="bubi-row-num">${nums.filter(Boolean).map((n) => `<span>${n}</span>`).join(' · ')}</span></span></${tag}>`;
     }).join('');
+    if (focusedId === null) return;
+    const row = [...el.children].find((r) => r.getAttribute('data-id') === focusedId);
+    if (row) row.focus({ preventScroll: true });
+  }
+
+  /* The element of the card that has the keyboard focus. */
+  _focused() {
+    return this.shadowRoot ? this.shadowRoot.activeElement : null;
   }
 
   async _start() {
@@ -441,13 +476,16 @@ export class BubiMapCard extends HTMLElement {
     const el = this.shadowRoot.querySelector('.bubi-map');
     if (!el) return null;
     this._L = L;
-    this._map = L.map(el, { scrollWheelZoom: this._config.scroll_zoom }).setView(CENTER, 12);
+    /* The ResizeObserver below follows the map's size. Leaflet's own listener
+       on the window would keep a card taken off the page alive for good. */
+    const observed = typeof ResizeObserver === 'function';
+    this._map = L.map(el, { scrollWheelZoom: this._config.scroll_zoom, trackResize: !observed }).setView(CENTER, 12);
     addMapTiles(L, this._map, this._hass);
     this._layer = L.layerGroup().addTo(this._map);
     this._map.on('zoomend moveend', () => this._drawMarkers());
     /* Laid out after the card is: Leaflet measured it at 0 × 0. */
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
-    if (typeof ResizeObserver === 'function') {
+    if (observed) {
       /* One per map, gone with it (a settings change rebuilds the map). */
       if (this._resize) this._resize.disconnect();
       this._resize = new ResizeObserver(() => this._map && this._map.invalidateSize());
@@ -510,6 +548,9 @@ export class BubiMapCard extends HTMLElement {
         return;
       }
     }
+    /* The first view is fitted to the map as it is now: in a cell of a set
+       height the list just painted has taken room from it. */
+    if (!this._fitted) this._map.invalidateSize();
     this._drawMarkers();
     if (this._open) this._repaintPopup(this._open.id, false);
   }
@@ -533,7 +574,7 @@ export class BubiMapCard extends HTMLElement {
       lines.push(`✔ ${esc(this._t('hasSensor'))}`);
     } else if (this._hass && this._hass.user && this._hass.user.is_admin) {
       const busy = this._busy.has(id);
-      lines.push(`<button data-add="${esc(id)}"${busy ? ' disabled' : ''}>${esc(this._t(busy ? 'adding' : 'add'))}</button>`);
+      lines.push(`<button data-add="${esc(id)}"${busy ? ' aria-disabled="true"' : ''}>${esc(this._t(busy ? 'adding' : 'add'))}</button>`);
     }
     if (note) lines.push(`<span class="bubi-warn">${esc(note)}</span>`);
     return `<div class="bubi-pop">${lines.join('<br>')}</div>`;
@@ -542,7 +583,14 @@ export class BubiMapCard extends HTMLElement {
   _wirePopup(popup, id) {
     const el = popup && popup.getElement && popup.getElement();
     const btn = el && el.querySelector('button[data-add]');
-    if (btn) btn.addEventListener('click', () => this._add(id));
+    if (btn) {
+      btn.addEventListener('click', (ev) => {
+        /* _add() draws the button again, and Leaflet takes a click from a
+           removed element for one on the map, which closes the popup. */
+        ev.stopPropagation();
+        this._add(id);
+      });
+    }
   }
 
   async _add(id) {
@@ -576,9 +624,18 @@ export class BubiMapCard extends HTMLElement {
     if (!open || open.id !== id || !st) return;
     const html = this._popupHtml(st);
     if (open.popup.getContent() === html) return;
+    /* The Add button is drawn again too and keeps the focus (so it is never
+       `disabled`, _add() refuses a second press); once it is gone, the
+       popup's close button has it. */
+    const el = open.popup.getElement();
+    const old = el && el.querySelector('button[data-add]');
+    const focused = !!old && old === this._focused();
     open.popup.options.autoPan = autoPan;
     open.popup.setContent(html);
     this._wirePopup(open.popup, id);
+    if (!focused) return;
+    const next = el.querySelector('button[data-add]') || el.querySelector('.leaflet-popup-close-button');
+    if (next) next.focus({ preventScroll: true });
   }
 
   /* Opens a station's popup (a list row, or a pin). */
@@ -587,12 +644,63 @@ export class BubiMapCard extends HTMLElement {
     const L = this._L;
     if (!st || !this._map || !L) return;
     const ll = [Number(st.lat), Number(st.lon)];
-    this._map.setView(ll, Math.max(this._map.getZoom(), CLUSTER_UNTIL_ZOOM + 1));
-    const popup = L.popup({ offset: [0, -12] }).setLatLng(ll).setContent(this._popupHtml(st));
+    const zoom = Math.max(this._map.getZoom(), CLUSTER_UNTIL_ZOOM + 1);
+    let popup = null;
+    if (zoom !== this._map.getZoom()) {
+      /* The popup's own pan, which shows all of it, is lost in the zoom's
+         animation: done again after that. */
+      this._map.once('zoomend', () => {
+        if (!popup || !popup.isOpen()) return;
+        popup.update();
+        this._wirePopup(popup, String(id));
+      });
+    }
+    this._map.setView(ll, zoom);
+    /* No wider than the map: its frame and margins take 54 px. Nor higher
+       (68 px with the tip): in a low map its text scrolls. */
+    const size = this._map.getSize();
+    const width = Math.max(100, Math.min(300, size.x - 60));
+    popup = L.popup({ offset: [0, -12], maxWidth: width, minWidth: Math.min(170, width), maxHeight: Math.max(50, size.y - 68) }).setLatLng(ll).setContent(this._popupHtml(st));
     popup.openOn(this._map);
     this._open = { id: String(id), popup };
     this._wirePopup(popup, String(id));
-    this._map.once('popupclose', () => { if (this._open && this._open.popup === popup) this._open = null; });
+    this._map.once('popupclose', () => {
+      if (this._open && this._open.popup === popup) this._open = null;
+      /* Closed from the keyboard: back to its pin, not to the page's top. */
+      const el = popup.getElement();
+      const m = this._markers.get(`s:${id}`);
+      if (m && el && el.contains(this._focused())) m.getElement().focus({ preventScroll: true });
+    });
+  }
+
+  /* One marker of the map, by its key. One already there is changed in
+     place: a marker drawn anew at every refresh and move lost the keyboard
+     focus, and with it the way out of the map. */
+  _putMarker(key, latlng, { icon, title, zIndexOffset = 0 }, open) {
+    const L = this._L;
+    let m = this._markers.get(key);
+    if (!m) {
+      m = L.marker(latlng, { icon, title, zIndexOffset, autoPanOnFocus: false });
+      m.on('click', () => m.open());
+      /* Leaflet makes a marker a button to focus, but Enter opens only a
+         popup bound to it. */
+      m.on('keypress', (ev) => {
+        if (ev.originalEvent.key !== 'Enter' && ev.originalEvent.key !== ' ') return;
+        L.DomEvent.stop(ev.originalEvent);
+        m.open();
+      });
+      this._markers.set(key, m);
+      m.addTo(this._layer);
+    } else {
+      if (!m.getLatLng().equals(latlng)) m.setLatLng(latlng);
+      if (m.options.icon.options.html !== icon.options.html || m.options.title !== title) {
+        m.options.title = title;
+        m.setIcon(icon);
+      }
+    }
+    m.open = open;
+    /* The Tab key stops at the markers in view only. */
+    m.getElement().tabIndex = this._map.getBounds().contains(latlng) ? 0 : -1;
   }
 
   _drawMarkers() {
@@ -610,14 +718,16 @@ export class BubiMapCard extends HTMLElement {
       this._fitted = true;
       map.fitBounds(L.latLngBounds(pts), { padding: [24, 24], maxZoom: 16 });
     }
-    this._layer.clearLayers();
+    const focused = this._focused();
+    const keys = new Set();
     const picked = new Set(this._picked());
     const groupable = this._config.cluster && map.getZoom() < CLUSTER_UNTIL_ZOOM;
-    /* Picked stations keep their own pins, never grouped. */
+    /* Picked stations keep their own pins, never grouped. A group is of the
+       zoom alone (project, not the layer point), so a pan keeps it. */
     const loose = groupable ? rows.filter((st) => !picked.has(String(st.id))) : [];
     const single = groupable ? rows.filter((st) => picked.has(String(st.id))) : rows;
     const groups = groupable
-      ? clusterStations(loose, (st) => map.latLngToLayerPoint([Number(st.lat), Number(st.lon)]), CLUSTER_PX)
+      ? clusterStations(loose, (st) => map.project([Number(st.lat), Number(st.lon)]), CLUSTER_PX)
       : [];
     for (const g of groups) {
       if (g.items.length === 1) {
@@ -632,20 +742,30 @@ export class BubiMapCard extends HTMLElement {
         iconSize: [size, size],
         iconAnchor: [size / 2, size / 2],
       });
-      const m = L.marker([g.lat, g.lon], { icon, title: this._t('cluster')(g.items.length, bikes) });
-      m.on('click', () => {
-        map.fitBounds(L.latLngBounds(g.items.map((st) => [Number(st.lat), Number(st.lon)])), { padding: [30, 30], maxZoom: CLUSTER_UNTIL_ZOOM + 1 });
+      const key = `g:${g.items.map((st) => st.id).join()}`;
+      keys.add(key);
+      this._putMarker(key, [g.lat, g.lon], { icon, title: this._t('cluster')(g.items.length, bikes) }, () => {
+        /* One level closer at least: on a low map (120 px) the fit with its
+           padding can be the zoom the map has already. */
+        const bounds = L.latLngBounds(g.items.map((st) => [Number(st.lat), Number(st.lon)]));
+        const fit = Math.max(map.getZoom() + 1, map.getBoundsZoom(bounds, false, [60, 60]));
+        map.setView(bounds.getCenter(), Math.min(fit, CLUSTER_UNTIL_ZOOM + 1));
       });
-      m.addTo(this._layer);
     }
     for (const st of single) {
       const id = String(st.id);
       const big = st && this._config.show_others && picked.has(id);
       const px = big ? 32 : 28;
       const icon = L.divIcon({ className: '', html: this._pinHtml(st), iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
-      const m = L.marker([Number(st.lat), Number(st.lon)], { icon, title: String(st.name || id), zIndexOffset: big ? 500 : 0 });
-      m.on('click', () => this._focus(id));
-      m.addTo(this._layer);
+      keys.add(`s:${id}`);
+      this._putMarker(`s:${id}`, [Number(st.lat), Number(st.lon)], { icon, title: String(st.name || id), zIndexOffset: big ? 500 : 0 }, () => this._focus(id));
+    }
+    for (const [key, m] of this._markers) {
+      if (keys.has(key)) continue;
+      /* A group opened, or a station gone: the focus stays on the map. */
+      if (focused && m.getElement() === focused) map.getContainer().focus({ preventScroll: true });
+      this._markers.delete(key);
+      m.remove();
     }
   }
 }

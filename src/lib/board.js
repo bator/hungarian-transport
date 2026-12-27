@@ -2,7 +2,7 @@ import { DEFAULT_MINUTES_AFTER, clampMinutesAfter, departureStillDue, maxDepartu
 import { codedError } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
-import '../lib/planner-board.js';
+import { PLANNER_ELVIRA_JOIN_SEC, PLANNER_JOIN_SEC } from '../lib/planner-board.js';
 
 /* The departure board (GLOSSARY.md): which sources a stop pair's board
    reads, how their rows merge, what a failed source leaves on screen, and
@@ -215,24 +215,35 @@ async function runBoard(poll, src, knownElvira) {
   };
   /* Every poll builds new row objects: a trip's ride time and coach GPS
      from the last list stay on it until this run fills them again, so
-     they do not blink out while ELVIRA or the GPS lookup answers. The
+     they do not blink out while ELVIRA or the GPS lookup answers; so does
+     ELVIRA's cancellation, until its answer says otherwise. The
      coach position is marked (gpsCarried) and keeps its fix time (gpsAt):
      the lookup replaces or drops it, a failing lookup drops it once the
      fix is two minutes old, and a sensor or EMMA position
      (enrichFromHass) replaces it and clears the mark. FUTÁR rows bring
-     their own vehicle position on every poll. */
+     their own vehicle position on every poll.
+     So do the alerts the realtime feeds answered with (their list, and the
+     focus on it, went at every poll), until this poll's answer replaces
+     them: rtHeard, by trip. A feed that stays silent keeps them for that
+     one poll only. */
+  const rtHeard = new Map();
   const carryOver = (list) => {
     const prev = new Map();
     (shown().rows || []).forEach((row) => {
-      if (row && row.tripId) prev.set(String(row.tripId), row);
+      if (!row || !row.tripId) return;
+      prev.set(String(row.tripId), row);
+      if (row.rtAnswered) rtHeard.set(String(row.tripId), (row.alerts || []).filter((a) => a.src === 'rt'));
     });
     if (!prev.size) return;
     list.forEach((row) => {
       const old = row && row.tripId ? prev.get(String(row.tripId)) : null;
       if (!old || old === row) return;
+      const heard = (rtHeard.get(String(row.tripId)) || []).filter((a) => BkkLib.alertActive(a, nowSec()));
+      if (heard.length) row.alerts = BkkLib.mergeAlerts(row.alerts, heard);
       if (row.travel == null && old.travel != null) {
         row.travel = old.travelSched != null ? old.travelSched : old.travel;
       }
+      if (row.canceled == null && old.canceled) row.canceled = true;
       if (['gtfs', 'motis'].includes(BkkLib.rowRole(row)) && !BkkLib.mapGpsLatLon(row.lat, row.lon)) {
         const gps = BkkLib.mapGpsLatLon(old.lat, old.lon);
         if (gps) {
@@ -292,14 +303,22 @@ async function runBoard(poll, src, knownElvira) {
   /* A MÁV board ELVIRA did not refresh (an outage, the integration's rate
      limit, a failed or timed-out call, one of the pair's boards that did
      not arrive) keeps the trains still due from the last one, beside those
-     this answer did list, like a failed FUTÁR poll keeps its rows. */
+     this answer did list, like a failed FUTÁR poll keeps its rows. The last
+     one may be the planner's, whose trips have other ids: a train is listed
+     when its number is, at its time. */
   const keepMavRows = (fresh) => {
     const cur = shown();
     if (cur.filled) return fresh;
     const have = new Set(fresh.map((row) => String(row.tripId || '')));
+    const schedOf = (row) => Number(row.sched || row.dep || 0);
+    const listedToo = (row) => {
+      const num = BkkLib.rowTrainNumber(row);
+      return have.has(String(row.tripId)) || (!!num && fresh.some((other) => BkkLib.rowTrainNumber(other) === num
+        && Math.abs(schedOf(other) - schedOf(row)) <= PLANNER_ELVIRA_JOIN_SEC));
+    };
     const now = nowSec();
     const kept = (cur.rows || [])
-      .filter((row) => BkkLib.rowRole(row) === 'elvira' && !have.has(String(row.tripId))
+      .filter((row) => BkkLib.rowRole(row) === 'elvira' && !listedToo(row)
         && departureStillDue(row.dep, now))
       .map((row) => Object.assign({}, row));
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));
@@ -323,6 +342,50 @@ async function runBoard(poll, src, knownElvira) {
      live time when it has one. Only without one does the last board's delay
      stay on it (delayFrom: whose delay it is), until a feed knows better. */
   const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
+  /* A departure as mavplusz.hu told it (planned), or its delay. */
+  const planned = (row) => BkkLib.rowSource(row) === 'mavplusz';
+  const plannerTold = (row) => planned(row) || row.delayFrom === 'mavplusz';
+  /* The planner's rows of the last board, kept: each as the row of this
+     poll's list that is its departure, under that one's id, line and time
+     (which are up to a minute off), so the two pair. That is the row of its
+     id, else (the planner's own trip, which the timetable lists only now) of
+     its trip, else of its line within a minute, as the planner's rows are
+     joined; not one the last board had beside it, nor one that is another
+     kept row's: two of a line leaving together stay two. With none it is a
+     departure of its own. Its delay is no longer the planner's live one: the
+     realtime feed may replace it. */
+  const plannerKept = (rows, list) => {
+    const line = (r) => String(r.label || '').trim().toUpperCase();
+    const at = (r) => Number(r.sched || r.dep || 0);
+    const free = list.filter((r) => !before.some((old) => old && old.tripId === r.tripId));
+    const twins = new Map();
+    const taken = new Set();
+    const pair = (find) => rows.forEach((row) => {
+      if (twins.has(row)) return;
+      const twin = find(row);
+      if (!twin) return;
+      twins.set(row, twin);
+      taken.add(twin);
+    });
+    pair((row) => list.find((r) => r.tripId === row.tripId));
+    pair((row) => {
+      const trip = BkkLib.plannerTripOf(row);
+      return trip && free.find((r) => {
+        const own = BkkLib.plannerTripOf(r);
+        return !taken.has(r) && !!own && own.id === trip.id && own.date === trip.date;
+      });
+    });
+    pair((row) => {
+      const gap = (r) => Math.abs(at(r) - at(row));
+      return free.filter((r) => !taken.has(r) && line(r) === line(row) && gap(r) < PLANNER_JOIN_SEC)
+        .sort((x, y) => gap(x) - gap(y))[0];
+    });
+    return rows.map((row) => {
+      const twin = twins.get(row);
+      return Object.assign({}, row, { plannerLive: false, rtDelay: Number(row.delay || 0) !== 0 },
+        twin ? { tripId: twin.tripId, label: twin.label, sched: twin.sched, delay: row.dep - twin.sched } : null);
+    });
+  };
   /* Rows of the last board that are departures of their own though another
      has their line and minute (mergeRows would pair them): beside one of
      list's, as they stood there, while list has fewer of that line and
@@ -345,28 +408,59 @@ async function runBoard(poll, src, knownElvira) {
       return false;
     });
   };
-  const keepLost = (list) => {
-    if (!lost.size) return list;
-    const have = new Set(list.map((row) => String(row.tripId || '')));
+  /* A row of the planner's last answer still due, while that one stands. */
+  const plannerKnown = (row) => !!row && !!row.plannerTo && departureStillDue(row.dep, nowSec())
+    && BkkLib.plannerStillKnown(row, nowSec());
+  /* The timetable's rows while the planner does not answer (kept: its rows
+     of the last board, plannerKept): not one its last answer left out. That
+     trip is cancelled, or has another id and time in the planner's newer
+     timetable: it would stand beside itself. With no row of that answer
+     left the timetable is the board, not an empty one. */
+  const plannerLeft = (list, kept) => {
+    if (!lost.has('mavplusz')) return list;
+    const told = new Map(before.filter(plannerKnown).map((row) => [String(row.tripId || ''), row]));
+    if (!told.size) return list;
+    const were = new Set(before.concat(kept).map((row) => String((row && row.tripId) || '')));
+    const to = Math.max(...Array.from(told.values(), (row) => row.plannerTo));
+    const left = list.filter((row) => {
+      const id = String(row.tripId || '');
+      const old = told.get(id);
+      /* The next failed poll reads it from the timetable's row. */
+      if (old) Object.assign(row, { plannerAt: old.plannerAt, plannerTo: old.plannerTo });
+      return were.has(id) || BkkLib.rowSource(row) !== 'gtfs' || Number(row.sched || row.dep || 0) > to;
+    });
+    return left.length || kept.length ? left : list;
+  };
+  const keepLost = (all) => {
+    if (!lost.size) return all;
+    const have = new Set(all.map((row) => String(row.tripId || '')));
     const now = nowSec();
-    const kept = before
+    const stay = before
       .filter((row) => row && (isLost(row, row.delayFrom) || isLost(row, BkkLib.rowSource(row)))
         && departureStillDue(row.dep, now)
-        && (row.delayFrom || !have.has(String(row.tripId || ''))))
-      .map((row) => Object.assign({}, row, {
-        lat: null, lon: null, vehicleStatus: '', stopDistancePercent: null,
-      }));
+        && (row.delayFrom || planned(row) || !have.has(String(row.tripId || ''))));
+    const own = stay.filter(planned);
+    const told = plannerKept(own, all);
+    const kept = stay.map((row) => Object.assign({}, planned(row) ? told[own.indexOf(row)] : row, {
+      lat: null, lon: null, vehicleStatus: '', stopDistancePercent: null,
+    }));
+    const list = plannerLeft(all, kept);
     if (!kept.length) return list;
     const keptTrip = new Map(kept.map((row) => [String(row.tripId || ''), row]));
-    const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
-    const apart = standApart(kept, list);
+    const listedAs = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
+    const apart = standApart(kept.filter((row) => !planned(row)), list)
+      .concat(kept.filter((row) => planned(row) && !have.has(String(row.tripId || ''))));
     const rows = BkkLib.mergeRows(list, kept.filter((row) => !apart.includes(row)), cap).concat(apart);
-    own.forEach(({ row, tripId, source }) => {
+    listedAs.forEach(({ row, tripId, source }) => {
       const old = keptTrip.get(String(row.tripId || ''));
       if (!old) return;
       Object.assign(row, { tripId, source });
-      if (row.plannerLive || row.rtDelay || Number(row.delay || 0) !== 0 || !Number(old.delay || 0)) return;
+      /* The timetable's row has the realtime feed's last delay on it
+         (rtKnownDelay): what the planner told after that is the newer. */
+      const newer = !!row.rtDelay && plannerTold(old) && Number(old.plannerAt) * 1000 > BkkLib.rtKnownAt(tripId);
+      if (row.plannerLive || (!newer && (row.rtDelay || Number(row.delay || 0) !== 0 || !Number(old.delay || 0)))) return;
       Object.assign(row, { dep: old.dep, delay: old.delay, rtDelay: true, delayFrom: delaySource(old) });
+      if (old.plannerAt) row.plannerAt = old.plannerAt;
     });
     return byDeparture(rows);
   };
@@ -485,6 +579,8 @@ async function runBoard(poll, src, knownElvira) {
       apiKey(), cfg.stopId, cfg.routeIds, dest,
       {
         originName: cfg.stopName || '',
+        originLat: cfg.stopLat,
+        originLon: cfg.stopLon,
         cache: ctx.tripCache(),
         mode,
         city: cfg.city || '',
@@ -499,13 +595,13 @@ async function runBoard(poll, src, knownElvira) {
           if (!live()) return;
           const cur = shown();
           /* The bare timetable is a first paint only: over mavplusz.hu's rows
-             still due it would drop the late ones and every delay, on each
-             poll, until the planner answers. Its new answer is painted at
-             once, whatever FUTÁR takes. */
+             still due it would drop the late ones and every delay, and list
+             what the planner left out, on each poll, until the planner
+             answers. Its new answer is painted at once, whatever FUTÁR
+             takes. */
           const now = nowSec();
-          const planner = (row) => BkkLib.rowSource(row) === 'mavplusz';
-          if (!cur.filled && !list.some(planner)
-            && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
+          if (!cur.filled && !list.some(plannerTold)
+            && (cur.rows || []).some((row) => plannerKnown(row) || (plannerTold(row) && departureStillDue(row.dep, now)))) return;
           const kept = (cur.filled ? [] : (cur.rows || []))
             .filter((row) => delaySource(row) === 'futar' && !isLost(row, 'futar'))
             .map((row) => Object.assign({}, row));
@@ -554,9 +650,10 @@ async function runBoard(poll, src, knownElvira) {
       clearTimeout(timer);
       if (!live()) return;
       const enrich = (answer) => {
-        if (answer.error) return;
-        BkkLib.rememberTrainLines(answer.rows);
-        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+        /* Of a partial answer (one of the pair's boards did not arrive) only
+           what it says for sure: a train that does not run. */
+        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows, !!answer.error);
+        if (!answer.error) BkkLib.rememberTrainLines(answer.rows);
       };
       if (early) {
         enrich(early);
@@ -730,8 +827,9 @@ register({
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
          one not in the index (a destination by name) the board's town: by
-         name alone a city board's "Kossuth tér" is any town's. Volán stop
-         names carry their town already. */
+         name alone a city board's "Kossuth tér" is any town's. Its own
+         stop is looked up in that town only: rows of another town's stop
+         are worse than none. Volán stop names carry their town already. */
       transitous: async (rows, origin, dest, opts) => {
         if ((Array.isArray(rows) && rows.length) || BkkLib.mode(ctx.cfg()) !== 'helyi') {
           return BkkLib.fillTransitousIfEmpty(rows, origin, dest, opts);
@@ -740,7 +838,7 @@ register({
         const bare = (s) => !!s && !s.area && !BkkLib.finiteLatLon(s.lat, s.lon);
         if (stops.some(bare)) {
           const area = await BkkLib.stopArea(ix, ctx.cfg());
-          if (area) stops = stops.map((s) => (bare(s) ? Object.assign({}, s, { area }) : s));
+          stops = stops.map((s, i) => (bare(s) ? Object.assign({}, s, { area }, i === 0 ? { townOnly: true } : {}) : s));
         }
         return BkkLib.fillTransitousIfEmpty(rows, stops[0], stops[1], opts);
       },
