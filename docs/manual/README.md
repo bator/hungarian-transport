@@ -746,8 +746,10 @@ For daily Volán and city updates on your own Home Assistant, follow
 [Keeping the GTFS indexes current](../timetables.md#keeping-the-gtfs-indexes-current)
 in the timetables guide. In short:
 
-1. Copy `scripts/` to `/config/hungarian-transport/`.
-2. Copy `packages/hungarian_transport.yaml` into your packages folder.
+1. Copy the files `scripts/*.py` and `scripts/run_update.sh` straight into
+   `/config/hungarian-transport/` (the files, not the `scripts` folder).
+2. Copy `packages/hungarian_transport.yaml` into your packages folder, and
+   replace `notify.admins` in it (twice) with your own notifier.
 3. Restart. The update runs every day at 04:30 and five minutes after each
    start, and rebuilds only the feeds that changed.
 

@@ -535,6 +535,24 @@ def test_manual_says_what_the_mavplusz_option_stops(lang, sent) -> None:
     assert "jbb.ghsq.de" not in manual
 
 
+@pytest.mark.parametrize(
+    ("lang", "start", "end"),
+    [("README.md", "In short: 1. ", " 3. Restart."), ("README.hu.md", "Röviden: 1. ", " 3. Indítsd újra.")],
+)
+def test_manual_update_steps_fit_the_package(lang, start, end) -> None:
+    """The steps copied the scripts folder itself, so run_update.sh was not
+    where the package runs it, and did not say that notify.admins is the
+    user's to replace."""
+    package = _doc("packages", "hungarian_transport.yaml")
+    assert "/bin/bash /config/hungarian-transport/run_update.sh automation:" in package
+    assert package.count("action: notify.admins") == 2
+    manual = _doc("docs", "manual", lang)
+    first, second = manual[manual.index(start) + len(start) : manual.index(end)].split(" 2. ")
+    assert "`scripts/*.py`" in first and "`scripts/run_update.sh`" in first
+    assert "`scripts/`" not in first
+    assert "`notify.admins`" in second
+
+
 def test_timetables_privacy_names_every_request() -> None:
     """The privacy paragraph lists the signatures fetched with each
     manifest, the settle re-read and the retries."""

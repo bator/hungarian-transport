@@ -783,8 +783,10 @@ Assistantodon kövesd a menetrend-útmutató
 [Keeping the GTFS indexes current](../timetables.md#keeping-the-gtfs-indexes-current)
 részét. Röviden:
 
-1. Másold a `scripts/` mappát a `/config/hungarian-transport/` alá.
-2. Másold a `packages/hungarian_transport.yaml` fájlt a packages mappádba.
+1. Másold a `scripts/*.py` és a `scripts/run_update.sh` fájlokat közvetlenül a
+   `/config/hungarian-transport/` mappába (a fájlokat, ne a `scripts` mappát).
+2. Másold a `packages/hungarian_transport.yaml` fájlt a packages mappádba, és
+   írd át benne a `notify.admins` nevet (két helyen) a saját értesítődre.
 3. Indítsd újra. A frissítés minden nap 04:30-kor és minden indulás után öt
    perccel fut, és csak a megváltozott feedeket építi újra.
 
