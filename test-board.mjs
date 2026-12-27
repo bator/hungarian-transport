@@ -626,6 +626,40 @@ test('a departure the failed source listed too takes the delay of the source tha
   assert.deepEqual([kept.board.rows[0].lat, kept.board.rows[0].gpsCarried, kept.board.rows[0].gpsAt], [47.5, true, T0 - 90]);
 });
 
+test('two FUTÁR trips of one line in the same minute stay two departures while FUTÁR fails', async () => {
+  /* On a whole minute: the pairing rounds to it. */
+  const at = (Math.floor(T0 / 60) + 10) * 60;
+  const seven = (id, source, delay) => bus(id, 0, { source, sched: at, dep: at + delay, delay });
+  const coach = () => seven('gtfs:1', 'gtfs', 0);
+  for (const first of [0, 60]) {
+    let down = false;
+    const { src } = sources({
+      timetables: async (_k, _s, _r, _d, o) => {
+        o.onPartial([coach()]);
+        if (!down) return BkkLib.mergeRows([seven('BKK_1', 'futar', first), seven('BKK_2', 'futar', 240)], [coach()], 40);
+        o.onSourceError(new Error('BKK timeout'), 'futar');
+        return [coach()];
+      },
+    });
+    const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k' });
+    const poll = async () => { card.shown.length = 0; await card.poll(src); };
+    await poll();
+    assert.equal(ids(card.board.rows), 'BKK_1,BKK_2');
+    down = true;
+    for (let i = 0; i < 3; i++) {
+      await poll();
+      assert.deepEqual(card.board.rows.map((r) => [r.tripId, r.source, r.delay]),
+        [['gtfs:1', 'gtfs', first], ['BKK_2', 'futar', 240]], `poll ${i}`);
+      card.shown.forEach((b) => assert.equal(b.rows.length, 2, `poll ${i} ${b.phase}`));
+    }
+    /* FUTÁR answers again: its two trips, the timetable's on one of them. */
+    down = false;
+    await poll();
+    assert.equal(ids(card.board.rows), 'BKK_1,BKK_2');
+    card.shown.forEach((b) => assert.equal(b.rows.length, 2, b.phase));
+  }
+});
+
 /* A FUTÁR board through the production sources: departures() on a fake
    FUTÁR (BkkLib.fetch) with two poles, a stop's own and a far one. */
 async function futarBoard(cfg, opts, fn) {

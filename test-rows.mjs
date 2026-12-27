@@ -71,6 +71,15 @@ test('two trips of one line in the same minute merge each onto its own row', () 
   assert.deepEqual(merged.map((r) => r.tripId), ['BKK_C1', 'BKK_C2']);
 });
 
+test('the hosts of two sources are one merged list: none is paired with another', () => {
+  const at = (Math.floor(now / 60) + 10) * 60;
+  const bus = (id, source, delay) => ({ tripId: id, source, label: '7', vehicle: 'bus', dep: at + delay, sched: at, delay });
+  const hosts = () => [bus('gtfs:7:1', 'gtfs', 0), bus('BKK_C2', 'futar', 240)];
+  for (const rows of [BkkLib.overlayRows(hosts(), [], 40), BkkLib.mergeRows(hosts(), [], 40)]) {
+    assert.deepEqual(rows.map((r) => [r.tripId, r.delay]), [['gtfs:7:1', 0], ['BKK_C2', 240]]);
+  }
+});
+
 test('a Transitous trip id goes only onto a host without GPS; ELVIRA’s and a timetable’s never', () => {
   const host = (extra) => Object.assign({ tripId: 'gtfs:6990:1', source: 'gtfs', label: '6990', vehicle: 'bus', dep: now + 600, sched: now + 600 }, extra);
   const motis = { tripId: 'motis:hu-volan_1', source: 'motis', label: '6990', vehicle: 'bus', dep: now + 600, sched: now + 600 };

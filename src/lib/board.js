@@ -321,6 +321,15 @@ async function runBoard(poll, src, knownElvira) {
      live time when it has one. Only without one does the last board's delay
      stay on it (delayFrom: whose delay it is), until a feed knows better. */
   const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
+  /* The rows of the last board that stood beside one of list's departures
+     there: a departure of their own, though of the same line and minute,
+     which mergeRows would pair. */
+  const standApart = (rows, list) => {
+    const have = new Set(list.map((row) => String(row.tripId || '')));
+    const slot = (row) => `${String(row.label || '').toUpperCase()}|${Math.round(Number(row.sched || row.dep || 0) / 60)}`;
+    const taken = new Set(before.filter((row) => row && have.has(String(row.tripId || ''))).map(slot));
+    return rows.filter((row) => !have.has(String(row.tripId || '')) && taken.has(slot(row)));
+  };
   const keepLost = (list) => {
     if (!lost.size) return list;
     const have = new Set(list.map((row) => String(row.tripId || '')));
@@ -335,7 +344,8 @@ async function runBoard(poll, src, knownElvira) {
     if (!kept.length) return list;
     const keptTrip = new Map(kept.map((row) => [String(row.tripId || ''), row]));
     const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
-    const rows = BkkLib.mergeRows(list, kept, cap);
+    const apart = standApart(kept, list);
+    const rows = BkkLib.mergeRows(list, kept.filter((row) => !apart.includes(row)), cap).concat(apart);
     own.forEach(({ row, tripId, source }) => {
       const old = keptTrip.get(String(row.tripId || ''));
       if (!old) return;
@@ -486,7 +496,10 @@ async function runBoard(poll, src, knownElvira) {
             .map((row) => Object.assign({}, row));
           /* Copies: departures() goes on with its own rows. */
           const fresh = list.map((row) => Object.assign({}, row));
-          listed('partial', keepLost(kept.length ? BkkLib.mergeRows(kept, fresh, cap) : fresh));
+          const apart = standApart(kept, fresh);
+          const beside = kept.filter((row) => !apart.includes(row));
+          const own = keepLost((beside.length ? BkkLib.mergeRows(beside, fresh, cap) : fresh).concat(apart));
+          listed('partial', BkkLib.overlayRows(own, [], cap));
         },
         /* departures() hands its through-check over instead of starting
            it: it runs once the first rows are painted (below). */
