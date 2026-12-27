@@ -680,7 +680,10 @@ test('two FUTÁR trips of one line in the same minute stay two departures while 
 
 test('a feed’s on-time answer stands against the failed source’s old delay', async () => {
   let release = null;
+  /* The rows as listed: a later realtime pass writes on the same ones. */
+  const listed = [];
   const { src } = sources({
+    sensors: (_h, rows) => { listed.push(rows.map((r) => [r.tripId, r.dep - T0])); },
     timetables: async (_k, _s, _r, _d, o) => {
       o.onSourceError(new Error('BKK timeout'), 'futar');
       return [bus('gtfs:1', 5, { source: 'gtfs' })];
@@ -697,12 +700,10 @@ test('a feed’s on-time answer stands against the failed source’s old delay',
   const done = card.poll(src);
   for (let i = 0; i < 50 && !card.phases().includes('realtime'); i++) await Promise.resolve();
   assert.equal(card.board.rows[0].delay, 0);
-  /* ELVIRA's answer lists the board anew: before the last realtime pass too. */
-  card.shown.length = 0;
+  /* ELVIRA's answer lists the board anew. */
   release();
   await done;
-  assert.ok(card.phases().includes('board'));
-  card.shown.forEach((b) => assert.deepEqual(b.rows.map((r) => [r.tripId, r.dep - T0]), [['gtfs:1', 300]], b.phase));
+  assert.deepEqual(listed, [[['gtfs:1', 420]], [['gtfs:1', 300]]]);
 });
 
 /* A FUTÁR board through the production sources: departures() on a fake
