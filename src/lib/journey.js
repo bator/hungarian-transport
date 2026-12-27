@@ -1222,6 +1222,9 @@ register({
       const liveNext = got && Array.isArray(got.alerts) ? liveAlertsAfter(leg.liveAlerts, got) : null;
       if (liveNext && BkkLib.alertsText(liveNext) !== BkkLib.alertsText(leg.liveAlerts)) {
         at.liveAlerts = liveNext;
+      } else if (liveNext && liveNext.length) {
+        /* The same ones, heard again (heardAt): nothing to paint. */
+        leg.liveAlerts = liveNext;
       }
       const hit = got && !got.timeless && !got.gone ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;

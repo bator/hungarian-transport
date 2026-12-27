@@ -565,6 +565,8 @@ test('live refresh: the same alert is no change, and one missing from partial an
   try {
     assert.deepEqual(await poll(0), [1, 'detour']);
     assert.deepEqual(await poll(1), [0, 'detour']);
+    /* Heard again after a while: the ten minutes count from then. */
+    assert.deepEqual(await poll(8), [0, 'detour']);
     partial = true;
     alerts = [];
     assert.deepEqual(await poll(9), [0, 'detour']);
