@@ -535,7 +535,10 @@ class GbfsClient:
         self._types_due: float | None = None
         # How long it is left alone after its next failure.
         self._types_hold = FAIL_HOLD
-        self._info_at: float | None = None
+        # When the information is asked next; None until it is read once.
+        self._info_due: float | None = None
+        # How long it is left alone after its next failure.
+        self._info_hold = FAIL_HOLD
         self._status: dict[str, dict[str, Any]] = {}
         self._status_at: float | None = None
         # None until vehicle_types is read once.
@@ -579,12 +582,25 @@ class GbfsClient:
         return data if read is None else read(data)
 
     async def _refresh_info(self) -> None:
+        """The feed's URLs and the stations' names and places, every
+        INFO_TTL. Once read, a failed read keeps those known (the status is
+        asked all the same) and is tried again as the vehicle types' is
+        (_refresh_types)."""
         now = self._clock()
-        if self._info_at is None or now - self._info_at >= INFO_TTL or not (self._info or self._urls):
-            urls = feed_urls(await self._get(self._discovery), _host(self._discovery))
-            info = stations(await self._get(urls["station_information"])) if "station_information" in urls else {}
-            self._urls, self._info = urls, info
-            self._info_at = self._types_due = now
+        if self._info_due is None or now >= self._info_due:
+            try:
+                urls = feed_urls(await self._get(self._discovery), _host(self._discovery))
+                info = stations(await self._get(urls["station_information"])) if "station_information" in urls else {}
+            except GbfsError as err:
+                if self._info_due is None:
+                    raise
+                _LOGGER.debug("GBFS station information of %s not read: %s", self._discovery, err)
+                self._info_due = self._clock() + self._info_hold
+                self._info_hold = min(self._info_hold * 2, INFO_TTL)
+            else:
+                self._urls, self._info = urls, info
+                self._info_due, self._types_due = now + INFO_TTL, now
+                self._info_hold = FAIL_HOLD
         await self._refresh_types(now)
 
     async def _refresh_types(self, now: float) -> None:
