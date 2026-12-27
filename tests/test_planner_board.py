@@ -314,6 +314,25 @@ async def test_row_cap_and_route_filter(make_departures) -> None:
     deps.close()
 
 
+async def test_a_filtered_line_after_a_busy_stops_first_departures(make_departures) -> None:
+    """The route filter reads the whole answer: a line leaving after 300
+    departures of others is listed."""
+    deps, fake, _clock = make_departures("miskolc")
+    node = fake.case["board"]["data"]["o0"]
+    one = copy.deepcopy(node["stoptimesWithoutPatterns"][0])
+    first = one["scheduledDeparture"]
+    node["stoptimesWithoutPatterns"] = []
+    for i in range(301):
+        st = copy.deepcopy(one)
+        st["trip"]["gtfsId"] = f"mvkzrt:{i}"
+        st["trip"]["route"]["shortName"] = "20" if i < 300 else "8001"
+        st["scheduledDeparture"] = st["realtimeDeparture"] = first + 60 * i
+        node["stoptimesWithoutPatterns"].append(st)
+    answer = await _query(deps, "miskolc", limit=10, routes=["8001"])
+    assert [r["trip_id"] for r in answer["departures"]] == ["mvkzrt:300"]
+    deps.close()
+
+
 async def test_departures_gone_are_not_answered(make_departures) -> None:
     case = CASES["miskolc"]
     deps, _fake, _clock = make_departures("miskolc")

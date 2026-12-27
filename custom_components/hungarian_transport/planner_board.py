@@ -147,9 +147,6 @@ MAX_ROUTES = 32
 START_BACK = 120
 MIN_MINUTES = 15
 MAX_MINUTES = 480
-# Rows parsed at most (the card shows 80 at its widest; a train or a trip at
-# two poles is in a board twice).
-MAX_ROWS = 200
 # An answer of the planner: a board stop time is some 450 bytes, a
 # destination's call some 150 (Székesfehérvár to Veszprém, both bus
 # stations, 90 minutes and 36 rows, 2026-12-06: some 80 kB).
@@ -625,7 +622,10 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
                 trains.add((number, row["sched"]))
             rows.append(row)
     rows.sort(key=lambda r: (r["dep"], r["sched"], r["trip_id"]))
-    return Board(tuple(rows[:MAX_ROWS]), known)
+    # Every row the answer holds (BOARD_MAX_BYTES bounds it): a route filter
+    # and the card's cap come after (query), and a filtered line may leave
+    # later than the stop's first hundreds of departures.
+    return Board(tuple(rows), known)
 
 
 def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | None:
