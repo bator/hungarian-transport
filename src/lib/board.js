@@ -322,6 +322,17 @@ async function runBoard(poll, src, knownElvira) {
       .map((row) => Object.assign({}, row, BkkLib.rowSource(row) === 'futar' ? { lat: null, lon: null } : null));
     return kept.length ? BkkLib.mergeRows(kept, list, cap) : list;
   };
+  /* The trains only ELVIRA listed on the last board (addElvira below) and
+     still due, beside those of its answer: ELVIRA has not answered yet, or
+     not for all of them. */
+  const added = (shown().rows || []).filter((row) => row && BkkLib.rowSource(row) === 'elvira');
+  const keepAdded = (answered) => {
+    const now = nowSec();
+    const have = new Set(BkkLib.elviraBoardRows(answered, now).map((row) => String(row.tripId || '')));
+    return answered.concat(added
+      .filter((row) => !have.has(String(row.tripId || '')) && departureStillDue(row.dep, now))
+      .map((row) => Object.assign({}, row)));
+  };
   /* A key-less MÁV card got here with elvira_between listed (_reload).
      It drops out of hass.services for a moment while HA restarts: that
      poll stays on the MÁV board, as one ELVIRA did not answer, not on
@@ -337,6 +348,8 @@ async function runBoard(poll, src, knownElvira) {
     const wantElvira = (mode === 'mav' || mode === 'all') && BkkLib.hasElvira(hass());
     /* Whether this poll has an ELVIRA answer to wait for at all. */
     const asksElvira = !!knownElvira || elviraGone || wantElvira;
+    /* A board ELVIRA only adds to still waits for its answer. */
+    let elviraPending = !mavBoard && asksElvira;
     /* knownElvira: the ELVIRA answer this poll already has (the not_loaded
        switch to FUTÁR below), not asked for a second time. */
     const elviraP = knownElvira ? Promise.resolve(knownElvira) : elviraGone
@@ -386,7 +399,8 @@ async function runBoard(poll, src, knownElvira) {
         return;
       }
       let list = ownRows();
-      list = BkkLib.overlayRows(list, elviraRows, cap, addElvira);
+      const trains = elviraPending && list.length ? keepAdded([]) : elviraRows;
+      list = BkkLib.overlayRows(list, trains, cap, addElvira);
       /* Through trips (the destination mid-route) come only from the
          through-check: an empty list before it answers is not "no
          departures". The first load keeps its spinner, a poll its rows. */
@@ -550,7 +564,9 @@ async function runBoard(poll, src, knownElvira) {
     if (!mavBoard && asksElvira) {
       const answer = await elviraP;
       if (!live()) return;
-      elviraRows = answer.rows;
+      elviraPending = false;
+      /* It only adds to this board: its failure is no banner. */
+      elviraRows = answer.error ? keepAdded(answer.rows) : answer.rows;
       /* ELVIRA answers again: the MÁV card goes back to its board. */
       if (!answer.error && mode === 'mav') poll.state.viaFutarUntil = 0;
       publish();
