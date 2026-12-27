@@ -83,7 +83,7 @@
         },
         "trips": {
           "name": "Trips",
-          "description": "Up to 40 trips, each with a key returned in the response and trip_id, route and start (minutes past the service day's start), train (train number), date (YYYYMMDD), stops (the trip's stop ids in order) and from and to (indexes into stops)."
+          "description": "Up to 40 trips, each with a key returned in the response and trip_id, route and start (minutes past the service day's start), train (train number), date (YYYYMMDD), sched (a train's scheduled departure as an epoch, when its date is not known), stops (the trip's stop ids in order) and from and to (indexes into stops)."
         }
       }
     },
