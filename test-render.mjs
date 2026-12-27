@@ -4855,6 +4855,21 @@ const waitForPoll = async (hop, ms) => {
   check('and opens its station', !!keyed._open && keyed._open.id === 's1');
   keyed.remove();
   delete hass.user;
+
+  /* Half a phone's width. */
+  size.w = 162;
+  const narrow = await bubiCard({ stations: ['s0', 's1'] });
+  narrow._focus('s0');
+  check('a Bubi popup is no wider than its map',
+    narrow._open.popup.options.maxWidth + 54 <= 162 && narrow._open.popup.options.minWidth <= narrow._open.popup.options.maxWidth,
+    JSON.stringify([narrow._open.popup.options.maxWidth, narrow._open.popup.options.minWidth]));
+  const texts = [...narrow.shadowRoot.querySelectorAll('.bubi-row-text')];
+  check('on a narrow Bubi card the counts go under the station’s name',
+    texts.length === 2 && texts.every((el) => el.querySelector('.bubi-row-name') && el.querySelector('.bubi-row-num'))
+    && /\.bubi-row-text\{[^}]*flex-wrap:wrap/.test(narrow.shadowRoot.querySelector('style').textContent), String(texts.length));
+  check('and the sections view keeps it at half a section', narrow.getGridOptions().min_columns === 6, String(narrow.getGridOptions().min_columns));
+  narrow.remove();
+  size.w = 400;
   stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 5, docks: 2 }];
 
   const bubiEditor = async (config) => {

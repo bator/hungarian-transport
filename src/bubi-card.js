@@ -325,7 +325,7 @@ export class BubiMapCard extends HTMLElement {
   /* Sections view: the card's own height, the map's set one and the list's.
      Counted in grid rows it left a gap under the card. */
   getGridOptions() {
-    return { columns: 12, min_columns: 4, rows: 'auto', min_rows: 2 };
+    return { columns: 12, min_columns: 6, rows: 'auto', min_rows: 2 };
   }
 
   connectedCallback() {
@@ -358,21 +358,26 @@ export class BubiMapCard extends HTMLElement {
         .bubi-msg{padding:0 16px 8px;color:var(--secondary-text-color);font-size:.9em}
         .bubi-msg:empty{display:none}
         .bubi-map{width:100%;height:${this._config.height}px}
+        /* On a narrow map the zoom buttons would cover the popup's text. */
+        .bubi-map{container-type:inline-size}
+        @container (max-width:340px){.leaflet-top.leaflet-left{top:auto;bottom:32px}}
         .bubi-list{padding:4px 8px 8px}
         .bubi-list:empty{display:none}
         .bubi-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;width:100%;box-sizing:border-box;border:0;background:none;color:inherit;font:inherit;text-align:start}
         button.bubi-row{cursor:pointer}
         .bubi-row:hover{background:var(--secondary-background-color)}
         .bubi-row .bubi-pin{flex:none}
-        .bubi-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .bubi-row-num{color:var(--secondary-text-color);font-size:.92em;white-space:nowrap}
+        .bubi-row-text{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px}
+        .bubi-row-name{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .bubi-row-num{color:var(--secondary-text-color);font-size:.92em}
+        .bubi-row-num span{white-space:nowrap}
         .bubi-pin{width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font:700 12px/1 sans-serif;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45)}
         .bubi-ok{background:#2e7d32}.bubi-low{background:#ef8f00}.bubi-empty{background:#c62828}.bubi-off{background:#757575}
         .bubi-mine{border-color:#1565c0;border-width:3px}
         .bubi-picked{width:32px;height:32px;border-color:#ffd600;border-width:3px;font-size:13px}
         .bubi-group{border-radius:50%;background:rgba(21,101,192,.88);color:#fff;border:2px solid #fff;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px/1.05 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45)}
         .bubi-group small{font-weight:400;font-size:10px;opacity:.9}
-        .bubi-pop{font:13px/1.45 var(--paper-font-body1_-_font-family,sans-serif);min-width:170px}
+        .bubi-pop{font:13px/1.45 var(--paper-font-body1_-_font-family,sans-serif);overflow-wrap:break-word}
         .bubi-pop b{font-size:14px}
         .bubi-pop .bubi-warn{color:#c62828}
         .bubi-pop button{margin-top:6px;padding:4px 10px;border-radius:6px;border:0;background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff);cursor:pointer;font:inherit}
@@ -425,10 +430,11 @@ export class BubiMapCard extends HTMLElement {
     el.innerHTML = this._picked().map((id) => {
       const st = this._all.get(id);
       if (!st) return '';
-      const eb = st.ebikes != null ? ` · ⚡ ${count(st.ebikes)}` : '';
+      const nums = [`🚲 ${count(st.bikes)}`, st.ebikes != null ? `⚡ ${count(st.ebikes)}` : '', `🅿️ ${count(st.docks)}`];
       return `<${tag}${this._config.show_map ? ' type="button"' : ''} class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}`
-        + `<span class="bubi-row-name">${esc(st.name || id)}</span>`
-        + `<span class="bubi-row-num">🚲 ${count(st.bikes)}${eb} · 🅿️ ${count(st.docks)}</span></${tag}>`;
+        /* The counts go under the name where the card is narrow. */
+        + `<span class="bubi-row-text"><span class="bubi-row-name">${esc(st.name || id)}</span>`
+        + `<span class="bubi-row-num">${nums.filter(Boolean).map((n) => `<span>${n}</span>`).join(' · ')}</span></span></${tag}>`;
     }).join('');
     if (focusedId === null) return;
     const row = [...el.children].find((r) => r.getAttribute('data-id') === focusedId);
@@ -623,8 +629,21 @@ export class BubiMapCard extends HTMLElement {
     const L = this._L;
     if (!st || !this._map || !L) return;
     const ll = [Number(st.lat), Number(st.lon)];
-    this._map.setView(ll, Math.max(this._map.getZoom(), CLUSTER_UNTIL_ZOOM + 1));
-    const popup = L.popup({ offset: [0, -12] }).setLatLng(ll).setContent(this._popupHtml(st));
+    const zoom = Math.max(this._map.getZoom(), CLUSTER_UNTIL_ZOOM + 1);
+    let popup = null;
+    if (zoom !== this._map.getZoom()) {
+      /* The popup's own pan, which shows all of it, is lost in the zoom's
+         animation: done again after that. */
+      this._map.once('zoomend', () => {
+        if (!popup || !popup.isOpen()) return;
+        popup.update();
+        this._wirePopup(popup, String(id));
+      });
+    }
+    this._map.setView(ll, zoom);
+    /* No wider than the map: its frame and margins take 54 px. */
+    const width = Math.max(100, Math.min(300, this._map.getSize().x - 60));
+    popup = L.popup({ offset: [0, -12], maxWidth: width, minWidth: Math.min(170, width) }).setLatLng(ll).setContent(this._popupHtml(st));
     popup.openOn(this._map);
     this._open = { id: String(id), popup };
     this._wirePopup(popup, String(id));
