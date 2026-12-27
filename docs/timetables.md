@@ -1181,7 +1181,10 @@ The indexes from GitHub Pages fail on two sides:
 - On GitHub, a Volán or city build that fails, or that a guard below
   refuses, leaves the published index on the site, with a warning on the
   run. That index keeps its old `built_at`, so the next run (twice a day)
-  tries again. A published file that cannot be carried over into the new
+  tries again. When the published index was built 9 days ago or longer (or
+  is not there) and the run did not build it either, the run is red (the
+  `freshness` job; it holds back no deploy): something refuses or breaks it
+  on every run, and the installs' timetables run out. A published file that cannot be carried over into the new
   site fails the run, and nothing is deployed: the site stays as it was.
 - In Home Assistant, a check that fails (GitHub unreachable, a redirect, a
   file that still does not match its manifest when looked at again) leaves

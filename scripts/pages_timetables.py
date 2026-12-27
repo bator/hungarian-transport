@@ -51,7 +51,11 @@ gtfs_compact.INDEX_SCHEMA), not this checkout's:
            [--release-url URL | --release-file ZIP] [--release-out FILE]
            [--release-tag vX.Y.Z] [--sig-settle SECONDS] [--now ISO]
            [--github-output FILE]
-           Prints due=true|false and indexes=NAME,... (the due ones). Both
+           Prints due=true|false, indexes=NAME,... (the due ones) and
+           stale=NAME,...: the published manifest names them built
+           STALE_AFTER ago or longer, or not at all, so the weekly rebuild
+           has failed for days (the workflow's freshness job fails the run
+           on those it did not build either). Both
            are due when the published timetables.json is missing or does
            not read, names another format or a schema other than N, and
            with --force true; else each index on its own, when it is not
@@ -184,6 +188,9 @@ INDEXES = {"volan": "volan-index.json.gz", "city": "city-index.json.gz"}
 # day's runs (04:45, 14:20 UTC, a dispatch) comes first, even when it
 # started hours earlier than the one that built it.
 DUE_AFTER = timedelta(days=6, hours=12)
+# A published index this old was refused, or failed to build, on every run
+# since it was due (two or three a day): no longer one publisher's bad day.
+STALE_AFTER = timedelta(days=9)
 MAX_MANIFEST = 64 * 1024
 # The integration's caps (weekly_timetables.py): an index, a shard, and an
 # index with all of its shards.
@@ -719,6 +726,22 @@ def due(live: dict | None, why: str, force: bool, now: datetime, schema: int,
                     + ("" if release is None else ", against the latest stable release's"
                        + ("" if release_tag is None else f" ({release_tag})")))
     return names, "; ".join(reasons)
+
+
+def stale(live: dict | None, now: datetime) -> list[str]:
+    """The indexes the published manifest names built STALE_AFTER ago or
+    longer, with no valid time, or not at all. [] without a manifest that
+    reads and verifies: its age is then not known."""
+    if live is None:
+        return []
+    indexes = live.get("indexes") if isinstance(live.get("indexes"), dict) else {}
+    names = []
+    for name in INDEXES:
+        entry = indexes.get(name)
+        built = parse_time(entry.get("built_at")) if isinstance(entry, dict) else None
+        if built is None or now - built >= STALE_AFTER:
+            names.append(name)
+    return names
 
 
 # ---- baseline ---------------------------------------------------------------
@@ -1670,6 +1693,7 @@ def main(argv: list[str]) -> int:
         # (--timetables-built-at): it never carries an older one.
         built = parse_time(live_man.get("built_at")) if live_man is not None else None
         lines = (f"due={'true' if names else 'false'}\nindexes={','.join(names)}\n"
+                 f"stale={','.join(stale(live_man, now))}\n"
                  f"live_built={utc_text(built) if built is not None else ''}\n")
         print(lines, end="")
         if args.github_output is not None:

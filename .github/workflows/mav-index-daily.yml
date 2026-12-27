@@ -28,7 +28,8 @@ name: Daily timetables (GitHub Pages)
 # pages_timetables.py comes from the workflow's commit (.pages-tools), and
 # the index schema it checks is the stable release's. Without a stable
 # release nothing is built. A builder that fails drops only its own index
-# from this run; the published one stays.
+# from this run; the published one stays, and once it is 9 days old the run
+# is red (the freshness job).
 #
 # Every Pages deploy replaces the whole site, so the site job assembles it
 # from this run's new parts and everything else carried over from the live
@@ -320,6 +321,9 @@ jobs:
       # (pages_timetables.py due), "" without one: the site job never
       # carries an older one.
       live_built: ${{ steps.due.outputs.live_built }}
+      # The published indexes built 9 days ago or longer, or not listed
+      # (pages_timetables.py STALE_AFTER): the freshness job.
+      stale: ${{ steps.due.outputs.stale }}
     env:
       # The builders import the integration's package from the checkout.
       PYTHONDONTWRITEBYTECODE: "1"
@@ -752,6 +756,38 @@ jobs:
           if [[ ! "$UNTRUSTED" =~ ^[a-z.,-]+$ ]]; then UNTRUSTED="(unexpected names)"; fi
           echo "::error title=Published manifest signature does not verify::${UNTRUSTED}: its .sig on GitHub Pages does not verify against the pinned public key. Nothing was carried over from it; see the site job's log."
           exit 1
+
+  # Red when a published Volán or city index is 9 days old or older, or is
+  # not there, and this run did not build it either: a builder that fails or
+  # whose guard refuses its index is only a warning in the timetables job,
+  # and the published index stays, which is right for a day or two and
+  # leaves every install with timetables that run out when it goes on (as
+  # the build job's last step does for the MÁV index). A job of its own, so
+  # it never holds back a deploy. HUNGARIAN_TRANSPORT_ALLOW_MISSING accepts a
+  # loss that is meant.
+  freshness:
+    name: Published index age (Volán and city)
+    needs: timetables
+    if: ${{ !cancelled() && needs.timetables.outputs.stale != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: A published Volán or city index is out of date
+        env:
+          STALE: ${{ needs.timetables.outputs.stale }}
+          BUILT: ${{ needs.timetables.outputs.built }}
+        run: |
+          set -euo pipefail
+          IFS=, read -r -a names <<< "$STALE"
+          old=0
+          for name in "${names[@]}"; do
+            case "$name" in volan|city) ;; *) echo "::error::unexpected index name"; exit 1 ;; esac
+            if [[ ",$BUILT," == *",$name,"* ]]; then continue; fi
+            old=1
+            echo "::error title=Published ${name} index out of date::The ${name} index on GitHub Pages is 9 days old or older, or not there, and this run did not build it either. The timetables job's log says why (a feed its guard refuses, a download that fails)."
+          done
+          exit "$old"
 
   # A build provenance attestation (Sigstore, signed with this job's OIDC
   # token) of the files just deployed, taken from the artifact Pages

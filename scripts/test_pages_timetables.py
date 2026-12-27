@@ -576,6 +576,29 @@ with tempfile.TemporaryDirectory() as tmp_name:
     check("the due CLI: an unreadable timetables.json is due", rc == 0 and outputs.get("due") == "true", out)
     rc, out, err, outputs = run("due", "--schema", S, "--live-url", "http://example.invalid", "--now", NOW.isoformat())
     check("the due CLI takes only an https live URL", rc == 2, repr((rc, err)))
+    # stale: what the workflow's freshness job goes red on when the run does
+    # not build it either.
+    nine = timedelta(days=9)
+    minute = timedelta(minutes=1)
+    for label, man_, want in (
+        ("both a day old", aged(day, day), ""),
+        ("the city index 8 days old (due, but not for days yet)", aged(day, timedelta(days=8)), ""),
+        ("the city index a minute short of 9 days", aged(day, nine - minute), ""),
+        ("the city index 9 days old", aged(day, nine), "city"),
+        ("both a month old", aged(timedelta(days=30), timedelta(days=30)), "volan,city"),
+        ("no city index", {**aged(day, day), "indexes": {"volan": aged(day, day)["indexes"]["volan"]}}, "city"),
+        ("a city built_at without an offset", {**aged(day, day), "indexes": {
+            **aged(day, day)["indexes"], "city": {**fresh["indexes"]["city"], "built_at": "2026-11-15T10:00:00"}}},
+         "city"),
+        ("no manifest that reads", None, ""),
+    ):
+        if man_ is None:
+            (due_live / "timetables.json").unlink()
+        else:
+            (due_live / "timetables.json").write_text(json.dumps(man_))
+        rc, out, err, outputs = run("due", "--schema", S, "--live-dir", str(due_live), "--now", NOW.isoformat())
+        check(f"the due CLI, {label}: stale={want or '(none)'}", rc == 0 and outputs.get("stale") == want,
+              repr((rc, outputs, err)))
 
     # ---- baseline -----------------------------------------------------------
     rc, out, err, _ = run("baseline", "--live-dir", str(live), "--out", str(tmp / "base1"))
