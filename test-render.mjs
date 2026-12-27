@@ -11928,6 +11928,11 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   check('the city ride graph has no edge from a set-down-only call or to a take-on-only one',
     !!edge(0, 1) && edge(0, 1).ride === 9 && !edge(2, 4) && !edge(0, 3) && !!edge(3, 4),
     JSON.stringify([...edges.values()].flat().map((e) => [e.from, e.to, e.ride])));
+  const reaches = (o, ds) => Object.fromEntries([...Lib._cityArrivals(callIdx, {}, o, nowSec, ds.map((to) => ({ to, routes: ['N'] })))]
+    .map(([d, at]) => [d, (at - base) / 60 - nowMin]));
+  check('the city ride search boards and gets off only where the bus takes on and sets down, at the arrival before a wait',
+    JSON.stringify([reaches(0, [1, 3]), reaches(2, [4]), reaches(3, [4])]) === '[{"1":14},{},{"4":40}]',
+    JSON.stringify([reaches(0, [1, 3]), reaches(2, [4]), reaches(3, [4])]));
   check('a vehicle waiting at a stop stands there in the timetable position',
     JSON.stringify(Lib.gtfsTimedStops(Lib.gtfsTripGeo(callIdx, calls, 0, 1, 1000)).slice(0, 2).map((s) => s.dep - s.arr)) === '[0,360]');
   check('a realtime request names the trip by its first departure',

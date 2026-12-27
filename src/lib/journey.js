@@ -1328,7 +1328,7 @@ register({
           if (!day.runs.has(t[0])) day.runs.set(t[0], BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow));
           if (!day.runs.get(t[0])) return;
           for (let o = t[2].indexOf(from); o >= 0; o = t[2].indexOf(from, o + 1)) {
-            calls.push({ dep: day.base + t[3][o] * 60, t, o, base: day.base });
+            if (BkkLib.gtfsBoards(t, o)) calls.push({ dep: day.base + t[3][o] * 60, t, o, base: day.base });
           }
         });
       });
@@ -1349,8 +1349,8 @@ register({
       let better = false;
       for (let d = o + 1; d < t[2].length; d++) {
         const routes = routesTo.get(t[2][d]);
-        if (!routes || routes.indexOf(route) < 0) continue;
-        const arr = base + t[3][d] * 60;
+        if (!routes || routes.indexOf(route) < 0 || !BkkLib.gtfsAlights(t, d)) continue;
+        const arr = base + BkkLib.gtfsArrMin(t, d) * 60;
         if (out.has(t[2][d]) && out.get(t[2][d]) <= arr) continue;
         out.set(t[2][d], arr);
         better = true;
@@ -1360,10 +1360,6 @@ register({
     }
     return out;
   },
-  /* `atMs` is the moment whose service days are searched (a planned time;
-     now by default). A loop line passes a stop twice: every visit of
-     `fromI` that takes on is a boarding, with the first `toI` after it that
-     sets down. */
   /* Every ride from `fromI` to `toI` on `routes` leaving between loSec
      and hiSec (the service days around `atMs`), as nextCityRide's. */
   cityRidesBetween(idx, fromI, toI, routes, loSec, hiSec, atMs) {
@@ -1391,7 +1387,10 @@ register({
   },
   /* The ride that gets there first on any of `routes` (one route or a
      list): a slow line leaving now beats a fast one leaving at dawn.
-     `skip(trip, dep)`, when given, leaves a ride out. */
+     `skip(trip, dep)`, when given, leaves a ride out. `atMs` is the moment
+     whose service days are searched (a planned time; now by default). A loop
+     line passes a stop twice: every visit of `fromI` that takes on is a
+     boarding, with the first `toI` after it that sets down. */
   nextCityRide(idx, fromI, toI, routes, readySec, atMs, skip) {
     const trips = BkkLib.cityTripsAt(idx, fromI);
     const lines = new Set([].concat(routes).map(String));
