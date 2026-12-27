@@ -7,6 +7,10 @@ import { INDEX_SCHEMA } from '../tags.js';
 /* A destination stop of a trip lies no farther than this from the picked
    destination's own coordinates. */
 const DEST_NEAR_M = 1500;
+/* A loop trip calling at the stop again this many minutes after its last
+   listed call is another departure, sooner the same one (LOOP_GAP in
+   timetable_departure.py). */
+const LOOP_GAP_MIN = 10;
 
 /* The index worker's whole program (BkkLib._startIndexWorker): its
    source text is the worker's script, so it uses nothing from outside
@@ -1196,9 +1200,10 @@ register({
     const hasDest = !!(destKey || destFold);
     /* Where each trip can be boarded, and the first destination stop after
        each boarding: once, not again for every day offset. A loop line passes a
-       same-named stop twice (both sides of the street): every visit that
-       takes on is a boarding, and the one in the window that still reaches
-       the destination is the ride. */
+       same-named stop twice: every visit that takes on is a boarding, and
+       one in the window that still reaches the destination is a ride. Within
+       LOOP_GAP_MIN of the last one listed it is the same departure (both
+       sides of the street). */
     const cands = [];
     for (let i = 0; i < trips.length; i++) {
       const ps = trips[i][2] || [];
@@ -1250,55 +1255,47 @@ register({
         const route = t[1];
         const ps = t[2] || [];
         const ms = t[3] || [];
-        let oidx = -1;
-        let didx = -1;
-        let depMin = null;
-        let depTs = 0;
-        let late = 0;
+        let lastMin = null;
         for (let v = 0; v < cands[c].visits.length; v++) {
-          const at = ms[cands[c].visits[v][0]];
-          if (at == null || at < earliest || at > latest) continue;
-          const ts = day.base + at * 60;
-          const known = knownDelay(BkkLib.gtfsRowId(t, day.ymd, at, origin.i));
-          if (!departureStillDue(ts + known)) continue;
-          oidx = cands[c].visits[v][0];
-          didx = cands[c].visits[v][1];
-          depMin = at;
-          depTs = ts;
-          late = known;
-          break;
+          const [oidx, didx] = cands[c].visits[v];
+          const depMin = ms[oidx];
+          if (depMin == null || depMin < earliest || depMin > latest) continue;
+          if (lastMin != null && depMin - lastMin < LOOP_GAP_MIN) continue;
+          const depTs = day.base + depMin * 60;
+          const late = knownDelay(BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i));
+          if (!departureStillDue(depTs + late)) continue;
+          lastMin = depMin;
+          const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
+          const arrMin = didx >= 0 ? BkkLib.gtfsArrMin(t, didx) : null;
+          const travel = (arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440) ? (arrMin - depMin) : null;
+          const kind = BkkLib.gtfsRouteKind(t[4], vehicle, rawType);
+          const boardStop = idx.stops[ps[oidx]];
+          const op = opIx == null ? null : (idx.ops || [])[boardStop ? boardStop.op : -1];
+          const feed = opIx == null ? 'volan' : (op && op.id) || '';
+          const row = {
+            gtfs: BkkLib.gtfsTripGeo(idx, t, oidx, didx, day.base),
+            rt: BkkLib.rtGtfsDescriptor(feed, idx, t, oidx, didx, day.ymd),
+            tripId: BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i),
+            source: 'gtfs',
+            label: route,
+            color: color,
+            text: text,
+            vehicle: kind.vehicle,
+            rawType: kind.rawType,
+            dep: depTs + late,
+            sched: depTs,
+            delay: late,
+            rtDelay: late !== 0,
+            head: (dest && dest.name) || (destStop && destStop.name) || '',
+            platform: '',
+            wheelchair: false,
+            bikesAllowed: false,
+            trainNumber: '',
+            travel,
+          };
+          rows.push(row);
+          runs.set(row, { t, base: day.base });
         }
-        if (oidx < 0) continue;
-        const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
-        const arrMin = didx >= 0 ? BkkLib.gtfsArrMin(t, didx) : null;
-        const travel = (arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440) ? (arrMin - depMin) : null;
-        const kind = BkkLib.gtfsRouteKind(t[4], vehicle, rawType);
-        const boardStop = idx.stops[ps[oidx]];
-        const op = opIx == null ? null : (idx.ops || [])[boardStop ? boardStop.op : -1];
-        const feed = opIx == null ? 'volan' : (op && op.id) || '';
-        const row = {
-          gtfs: BkkLib.gtfsTripGeo(idx, t, oidx, didx, day.base),
-          rt: BkkLib.rtGtfsDescriptor(feed, idx, t, oidx, didx, day.ymd),
-          tripId: BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i),
-          source: 'gtfs',
-          label: route,
-          color: color,
-          text: text,
-          vehicle: kind.vehicle,
-          rawType: kind.rawType,
-          dep: depTs + late,
-          sched: depTs,
-          delay: late,
-          rtDelay: late !== 0,
-          head: (dest && dest.name) || (destStop && destStop.name) || '',
-          platform: '',
-          wheelchair: false,
-          bikesAllowed: false,
-          trainNumber: '',
-          travel,
-        };
-        rows.push(row);
-        runs.set(row, { t, base: day.base });
       }
     }
     rows.sort((a, b) => a.dep - b.dep);

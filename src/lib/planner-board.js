@@ -658,7 +658,9 @@ register({
     const byTrip = new Map();
     free.forEach((row, i) => {
       const rt = row && row.rt;
-      if (rt && rt.trip) byTrip.set(String(rt.trip) + '@' + String(rt.date || ''), i);
+      if (!rt || !rt.trip) return;
+      const k = String(rt.trip) + '@' + String(rt.date || '');
+      byTrip.set(k, (byTrip.get(k) || []).concat(i));
     });
     const tail = (id) => {
       const s = String(id || '');
@@ -671,8 +673,12 @@ register({
       const sched = Number(p.sched);
       const dep = Number(p.dep);
       if (!Number.isFinite(sched) || !Number.isFinite(dep) || !departureStillDue(dep, nowSec)) return;
-      let at = byTrip.get(tail(p.trip_id) + '@' + String(p.date || ''));
-      if (at === undefined) at = byTrip.get(String(p.trip_id) + '@' + String(p.date || ''));
+      /* A loop trip has a row for each of its departures: the nearest in
+         time. */
+      const off = (i) => Math.abs(Number(free[i].sched) - sched);
+      let at = (byTrip.get(tail(p.trip_id) + '@' + String(p.date || ''))
+        || byTrip.get(String(p.trip_id) + '@' + String(p.date || '')) || [])
+        .slice().sort((a, b) => off(a) - off(b))[0];
       if (at !== undefined && used.has(at)) at = undefined;
       if (at === undefined) {
         let best = -1;

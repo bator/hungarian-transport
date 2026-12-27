@@ -1586,6 +1586,39 @@ test('a city stop and its "… vasútállomás" namesake are two stops, on the b
   });
 });
 
+/* Kiskunhalas, line 4: Szénás u. at 05:30 and again at 06:12, the school at
+   06:29. The board had the 05:30 alone until it had left. */
+test('a loop trip is listed at each of its departures from the stop, once for both sides of a street', async () => {
+  const at = Math.max(0, BkkLib.volanDay(0).mins + 10);
+  const raw = {
+    v: 29,
+    s: [['kiskunhalas:A1', 'Szénás u.', 'A1', 0], ['kiskunhalas:A2', 'Szénás u.', 'A2', 0], ['kiskunhalas:B', 'Kórház', 'B', 0],
+      ['kiskunhalas:C', 'Felsővárosi Iskola', 'C', 0], ['kiskunhalas:D', 'Buszállomás', 'D', 0]],
+    g: [4643000, 1948000, 4643010, 1948010, 4644000, 1949000, 4645000, 1950000, 4642000, 1947000],
+    o: [['kiskunhalas', 'Kiskunhalas — helyi']],
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+    t: [[0, '4', [0, 1, 2, 0, 3, 0, 4], [at, at + 2, at + 20, at + 42, at + 59, at + 70, at + 80], 3, -1, 'KHL_T_4']],
+  };
+  await kaposvarBoard(raw, async (_idx, ix) => {
+    const listed = (dest) => BkkLib.cityDepartures(ix, 'kiskunhalas:A1', dest, 'Szénás u.', 'kiskunhalas', 120);
+    const minutes = (rows) => rows.map((r) => [Math.round((r.sched - rows[0].sched) / 60), r.travel]);
+    const school = await listed({ key: 'felsővárosi iskola', name: 'Felsővárosi Iskola' });
+    assert.deepEqual(minutes(school), [[0, 59], [42, 17]]);
+    assert.equal(new Set(school.map((r) => r.tripId)).size, 2);
+    assert.deepEqual(minutes(await listed(null)), [[0, null], [42, null], [70, null]]);
+    /* mavplusz.hu lists the trip at each call too: each on its own row, a
+       call the timetable lists as one with the first on none. */
+    const planned = [0, 2, 42].map((min) => ({
+      trip_id: 'kiskunhalas:KHL_T_4', date: school[0].rt.date, route: '4', sched: school[0].sched + min * 60,
+      dep: school[0].sched + min * 60, stop: 'kiskunhalas:A1', at_origin: true,
+    }));
+    const look = { color: '', text: '', vehicle: 'bus', rawType: 'BUS' };
+    const joined = (list) => BkkLib.mergePlannerGtfs(list, school, look, null, 40).map((r) => r.tripId);
+    assert.deepEqual([joined(planned)[0], joined(planned)[2]], school.map((r) => r.tripId));
+    assert.deepEqual(joined(planned.slice(2)), [school[1].tripId]);
+  });
+});
+
 /* Székesfehérvár, line 37 at 07:08: one bus is at the hospital in 12 minutes,
    the other goes round first and takes 57. The board had the one the index
    lists first. */
