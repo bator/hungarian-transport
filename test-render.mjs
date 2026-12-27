@@ -4604,6 +4604,66 @@ const waitForPoll = async (hop, ms) => {
     src.includes("document.addEventListener('visibilitychange'") && src.includes("document.removeEventListener('visibilitychange'"));
 }
 
+/* The Bubi map card on the real Leaflet: jsdom lays nothing out, so the
+   map's size is what the test says. */
+{
+  const { readFile: rf } = await import('node:fs/promises');
+  const keep = { L: window.L, RO: globalThis.ResizeObserver };
+  const proto = dom.window.HTMLElement.prototype;
+  const size = { w: 400, h: 420 };
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => size.w });
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => size.h });
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(fn) { this.fn = fn; observers.push(this); }
+    observe() {}
+    disconnect() {}
+  };
+  new Function(await rf('./dist/leaflet/leaflet.js', 'utf8'))();
+  const restoreBubi = () => {
+    delete proto.clientWidth;
+    delete proto.clientHeight;
+    window.L = keep.L;
+    globalThis.ResizeObserver = keep.RO;
+  };
+  const settle = () => new Promise((res) => setTimeout(res, 20));
+  let stations = [];
+  const hass = {
+    language: 'en',
+    states: {},
+    services: { hungarian_transport: { bubi_stations: {} } },
+    connection: { sendMessagePromise: async () => ({ response: { stations: structuredClone(stations) } }) },
+  };
+  const bubiCard = async (config, attach = true) => {
+    const c = document.createElement('hungarian-transport-bubi-card');
+    c.setConfig(config);
+    if (attach) document.body.appendChild(c);
+    c.hass = hass;
+    await settle();
+    return c;
+  };
+
+  stations = [
+    { id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 3, docks: null },
+    { id: '2', name: 'B', lat: 47.51, lon: 19.07, bikes: null, docks: 5 },
+    { id: '3', name: 'C', lat: 47.52, lon: 19.09, bikes: 0, docks: 0 },
+  ];
+  const counted = await bubiCard({ stations: ['1', '2', '3'] });
+  const nums = [...counted.shadowRoot.querySelectorAll('.bubi-row-num')].map((el) => el.textContent);
+  check('Bubi list: a count the feed does not give is a dash, not 0',
+    nums.join('|') === '🚲 3 · 🅿️ –|🚲 – · 🅿️ 5|🚲 0 · 🅿️ 0', nums.join('|'));
+  const pins = [...counted.shadowRoot.querySelectorAll('.bubi-map .bubi-pin')].map((el) => `${el.className} ${el.textContent}`);
+  check('Bubi pin: unknown bikes are a grey dash, none a red 0',
+    pins.join('|') === 'bubi-pin bubi-ok 3|bubi-pin bubi-off –|bubi-pin bubi-empty 0', pins.join('|'));
+  counted._focus('1');
+  const pop = counted.shadowRoot.querySelector('.bubi-pop');
+  check('Bubi popup: unknown docks are a dash', !!pop && pop.textContent.includes('– free docks'), pop && pop.textContent);
+  counted.remove();
+
+  document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
+  restoreBubi();
+}
+
 /* Editor: typing the title must not restart a destination load in flight. */
 {
   const ed = document.createElement('hungarian-transport-card-editor');

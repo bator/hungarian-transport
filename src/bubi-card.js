@@ -132,24 +132,28 @@ function esc(text) {
   })[c]);
 }
 
+/* A coordinate or a count as a number; NaN for none (null, "", a boolean),
+   which Number() would take for 0: a pin in the Gulf of Guinea, "0 free
+   docks" at a station that did not say how many. */
+const numeric = (v) => (v == null || v === '' || typeof v === 'boolean' ? NaN : Number(v));
+/* A count as shown: a dash when it is not known. */
+const count = (v) => (Number.isFinite(numeric(v)) ? numeric(v) : '–');
+
 /* The marker's look: how many bikes, and whether the station works. */
 export function stationLevel(st) {
   if (!st || st.renting === false || st.stale) return 'off';
-  const bikes = Number(st.bikes);
+  const bikes = numeric(st.bikes);
   if (!Number.isFinite(bikes)) return 'off';
   if (bikes <= 0) return 'empty';
   return bikes < LOW_BIKES ? 'low' : 'ok';
 }
 
 /* The stations of a bubi_stations answer that can go on the map. */
-/* A coordinate as a number; NaN for none (null, "", a boolean), which
-   Number() would take for 0 and put the pin in the Gulf of Guinea. */
-const coord = (v) => (v == null || v === '' || typeof v === 'boolean' ? NaN : Number(v));
 export function mappableStations(payload) {
   const rows = payload && Array.isArray(payload.stations) ? payload.stations : [];
   return rows.filter((st) => st && st.id != null
-    && Number.isFinite(coord(st.lat)) && Number.isFinite(coord(st.lon))
-    && Math.abs(coord(st.lat)) <= 90 && Math.abs(coord(st.lon)) <= 180);
+    && Number.isFinite(numeric(st.lat)) && Number.isFinite(numeric(st.lon))
+    && Math.abs(numeric(st.lat)) <= 90 && Math.abs(numeric(st.lon)) <= 180);
 }
 
 let leafletPromise = null;
@@ -233,7 +237,7 @@ const CLUSTER_UNTIL_ZOOM = 15;
 const CLUSTER_PX = 44;
 
 function bikesOf(st) {
-  return Number.isFinite(Number(st.bikes)) ? Number(st.bikes) : 0;
+  return Number.isFinite(numeric(st.bikes)) ? numeric(st.bikes) : 0;
 }
 
 export class BubiMapCard extends HTMLElement {
@@ -404,14 +408,13 @@ export class BubiMapCard extends HTMLElement {
       el.innerHTML = '';
       return;
     }
-    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : '–');
     el.innerHTML = this._picked().map((id) => {
       const st = this._all.get(id);
       if (!st) return '';
-      const eb = st.ebikes != null ? ` · ⚡ ${num(st.ebikes)}` : '';
+      const eb = st.ebikes != null ? ` · ⚡ ${count(st.ebikes)}` : '';
       return `<div class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}`
         + `<span class="bubi-row-name">${esc(st.name || id)}</span>`
-        + `<span class="bubi-row-num">🚲 ${num(st.bikes)}${eb} · 🅿️ ${num(st.docks)}</span></div>`;
+        + `<span class="bubi-row-num">🚲 ${count(st.bikes)}${eb} · 🅿️ ${count(st.docks)}</span></div>`;
     }).join('');
   }
 
@@ -509,16 +512,14 @@ export class BubiMapCard extends HTMLElement {
     const id = String(st.id);
     const mine = this._configured.has(id) ? ' bubi-mine' : '';
     const picked = onMap && this._config.show_others && this._picked().includes(id) ? ' bubi-picked' : '';
-    const bikes = Number.isFinite(Number(st.bikes)) ? String(st.bikes) : '–';
-    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}">${esc(bikes)}</div>`;
+    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}">${count(st.bikes)}</div>`;
   }
 
   _popupHtml(st) {
     const id = String(st.id);
-    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : '–');
     const lines = [`<b>${esc(st.name || id)}</b>`];
-    lines.push(`🚲 ${num(st.bikes)} ${esc(this._t('bikes'))}${st.ebikes != null ? ` · ⚡ ${num(st.ebikes)} ${esc(this._t('ebikes'))}` : ''}`);
-    lines.push(`🅿️ ${num(st.docks)} ${esc(this._t('docks'))}${st.capacity != null ? ` · ${esc(this._t('capacity'))} ${num(st.capacity)}` : ''}`);
+    lines.push(`🚲 ${count(st.bikes)} ${esc(this._t('bikes'))}${st.ebikes != null ? ` · ⚡ ${count(st.ebikes)} ${esc(this._t('ebikes'))}` : ''}`);
+    lines.push(`🅿️ ${count(st.docks)} ${esc(this._t('docks'))}${st.capacity != null ? ` · ${esc(this._t('capacity'))} ${count(st.capacity)}` : ''}`);
     if (st.renting === false) lines.push(`<span class="bubi-warn">${esc(this._t('closed'))}</span>`);
     if (st.stale) lines.push(`<span class="bubi-warn">${esc(this._t('stale'))}</span>`);
     const note = this._note.get(id);
