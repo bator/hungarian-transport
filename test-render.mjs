@@ -12548,8 +12548,7 @@ const review5Planner = async (now) => {
   }
 
   /* Debrecen's live feed has the timetable's trip ids and other stop ids: the
-     request tells where in the trip its stops are. No other feed's does: an
-     integration not restarted since its update refuses fields it does not know. */
+     request tells where in the trip its stops are. No other feed's does. */
   {
     const n = 30;
     const idx = { stops: Array.from({ length: n }, (_, i) => ({ id: `debrecen:SP${i}` })) };
@@ -12830,18 +12829,18 @@ const review5Planner = async (now) => {
 }
 
 /* An integration updated on disk but not restarted yet refuses the whole
-   call for a sched its schema does not know (voluptuous' words, over the
-   websocket): the other rows of the call keep their live data. */
+   call for a field its schema does not know (voluptuous' words, over the
+   websocket): the rows of the call keep their live data. */
 {
   const asked = [];
   let refuse = "extra keys not allowed @ data['trips'][1]['sched']. Got 1795045860";
   const hass = { services: { hungarian_transport: { realtime: {} } }, connection: { sendMessagePromise: async (msg) => {
     const { trips } = msg.service_data;
     asked.push(trips);
-    if (refuse && (refuse === 'down' || trips.some((t) => 'sched' in t))) throw { code: 'invalid_format', message: refuse };
+    if (refuse && (refuse === 'down' || trips.some((t) => 'sched' in t || 'first' in t || 'calls' in t))) throw { code: 'invalid_format', message: refuse };
     return { response: { feed: 'mav', trips: { b: { delay: 60 } } } };
   } } };
-  const trips = [{ key: 'a', train: '822', date: '20261206' }, { key: 'b', train: '3311', sched: 1795045860 }];
+  let trips = [{ key: 'a', train: '822', date: '20261206' }, { key: 'b', train: '3311', sched: 1795045860 }];
   const keepWarn = console.warn;
   let warned = 0;
   console.warn = () => { warned += 1; };
@@ -12866,6 +12865,19 @@ const review5Planner = async (now) => {
     const down = await fetchNow();
     check('once restarted it is asked with sched again, and a call failing otherwise is not repeated',
       restarted && down === null && asked.length === 1 && warned === 1, JSON.stringify({ restarted, asked, warned }));
+    /* Debrecen's first and calls: voluptuous names one of them only. */
+    asked.length = 0;
+    trips = [{ key: 'b', trip_id: 'T6', stops: ['SP5'], from: 0, first: 5, calls: 30 }];
+    for (const field of ['first', 'calls']) {
+      Lib._rtFeeds.clear();
+      refuse = `extra keys not allowed @ data['trips'][0]['${field}']. Got 5`;
+      const deb = await fetchNow();
+      check(`nor does one that does not know ${field} yet lose the feed`,
+        asked.length === 2 && JSON.stringify(asked[1]) === JSON.stringify([{ key: 'b', trip_id: 'T6', stops: ['SP5'], from: 0 }])
+          && deb && deb.trips.b.delay === 60 && warned === 1,
+        JSON.stringify({ asked, deb, warned }));
+      asked.length = 0;
+    }
   } finally {
     console.warn = keepWarn;
     Lib._rtFeeds.clear();

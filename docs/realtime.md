@@ -958,8 +958,9 @@ day's midnight, up to 2880) or by `train` (digits). A `train` without a
 epoch: the run of that day, or of the night before, is meant instead of
 today's. The card sends it for a row that does not leave today, and for one
 leaving before 6:00, which may be last night's run. An integration updated
-but not restarted yet refuses `sched`: the card then repeats the call
-without it, so such a row may get another night's run until the restart. A
+but not restarted yet refuses `sched`, `first` and `calls`: the card then
+repeats the call without them, so until the restart such a row may get
+another night's run, and a Debrecen row the vehicle's current delay. A
 `date` is eight
 digits (YYYYMMDD); a row whose date is no calendar day (20261131) fails
 no call and is never asked of the planner, not even for today: the feeds

@@ -27,8 +27,7 @@ const RT_NIGHT_END_MIN = 6 * 60;
 const RT_CALLS_MAX = 1000;
 /* Feeds whose live stop ids are not the index's while the trip ids are: the
    request says where in the trip its stops are (first, calls), and the
-   integration goes by that. Only for these: an integration from before it,
-   not restarted yet, refuses a call with fields it does not know. */
+   integration goes by that. */
 const RT_BY_POSITION = new Set(['debrecen']);
 /* Stops before the boarding stop sent along: a stop without an update of
    its own takes the nearest earlier one's delay. */
@@ -239,15 +238,16 @@ register({
     return out;
   },
   /* The service call. An integration updated on disk and not restarted yet
-     refuses the whole call for a field its schema does not know (sched):
-     the trips are then asked without it, as the card before did. */
+     refuses the whole call for a field its schema does not know (sched,
+     first, calls), naming one of them: the trips are then asked without all
+     three, as the card before did. */
   async _rtCall(hass, feed, trips) {
     const ask = (list) => BkkLib.callServiceResponse(hass, 'hungarian_transport', 'realtime', { feed, trips: list });
     try {
       return await ask(trips);
     } catch (err) {
-      if (!/extra keys not allowed.*\bsched\b/.test(String((err && err.message) || err))) throw err;
-      return ask(trips.map(({ sched, ...rest }) => rest));
+      if (!/extra keys not allowed.*\b(sched|first|calls)\b/.test(String((err && err.message) || err))) throw err;
+      return ask(trips.map(({ sched, first, calls, ...rest }) => rest));
     }
   },
   /* One service call per feed and set of trips, shared by the cards that
