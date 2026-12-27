@@ -164,11 +164,13 @@ register({
     if (stop.locationType === 1) return true;
     return /_CS/i.test(String(stop.id || ''));
   },
-  groupStops(stops) {
+  /* One hit per place. `whole`: per name, where "X vasútállomás" and "X" are
+     two stops (a city's own list). */
+  groupStops(stops, whole) {
     const byName = new Map();
     (stops || []).forEach((s) => {
       if (!s || !s.id || !s.name) return;
-      const key = BkkLib.stationKey(s.name) || BkkLib.norm(s.name);
+      const key = whole ? BkkLib.wholeFold(s.name) : BkkLib.stationKey(s.name) || BkkLib.norm(s.name);
       if (!key) return;
       if (!byName.has(key)) byName.set(key, []);
       byName.get(key).push(s);

@@ -1559,6 +1559,33 @@ test('on a card of every operator a city stop is a coach stop of its own town on
   });
 });
 
+/* Debrecen, December 2026: line 33 calls at "Nagymacs. vasútállomás" and
+   three minutes on at "Nagymacs", 1.3 km away. Both fold to "nagymacs". */
+test('a city stop and its "… vasútállomás" namesake are two stops, on the board and in the editor', async () => {
+  const at = Math.max(0, BkkLib.volanDay(0).mins + 10);
+  const raw = {
+    v: 29,
+    s: [['debrecen:SP428', 'Nagymacs', 'SP428', 0], ['debrecen:SP431', 'Nagymacs. vasútállomás', 'SP431', 0],
+      ['debrecen:SP432', 'Nagymacs. vasútállomás', 'SP432', 0], ['debrecen:SP9', 'Segner tér', 'SP9', 0]],
+    g: [4760000, 2150000, 4761000, 2151000, 4761010, 2151010, 4753000, 2162000],
+    o: [['debrecen', 'Debrecen — DKV']],
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+    t: [[0, '33', [0, 2, 3], [at, at + 3, at + 28], 3, -1, 'in'], [0, '33', [1, 0, 3], [at + 5, at + 8, at + 40], 3, -1, 'out']],
+  };
+  await kaposvarBoard(raw, async (idx, ix) => {
+    const deps = (id, name) => BkkLib.cityDepartures(ix, id, { key: 'segner tér', name: 'Segner tér' }, name, 'debrecen', 60)
+      .then((rows) => rows.map((r) => [r.gtfs.fromName, Number(r.tripId.split(':')[3]) - at, r.travel]));
+    const station = [['Nagymacs. vasútállomás', 3, 25], ['Nagymacs. vasútállomás', 5, 35]];
+    assert.deepEqual(await deps('debrecen:SP428', 'Nagymacs'), [['Nagymacs', 0, 28], ['Nagymacs', 8, 32]]);
+    assert.deepEqual(await deps('debrecen:SP431', 'Nagymacs. vasútállomás'), station);
+    assert.deepEqual(await deps('debrecen:SP432', 'Nagymacs. vasútállomás'), station);
+    assert.deepEqual(await deps('', 'Nagymacs. vasútállomás'), station);
+    assert.equal(BkkLib.volanMatchStop(idx, { id: 'debrecen:SP432', name: 'Nagymacs. vasútállomás' }, 0), idx.stops[2]);
+    assert.deepEqual((await BkkLib.searchStops(ix, '', '', 'helyi', 'debrecen')).map((s) => s.id),
+      ['debrecen:SP428', 'debrecen:SP431', 'debrecen:SP9']);
+  });
+});
+
 /* fold() drops a closing "vasútállomás": the station was "eger" to the
    search, behind every other stop of the town and the cut at 20. */
 test('the stop search finds a town’s railway station by its name and by a word of it', async () => {

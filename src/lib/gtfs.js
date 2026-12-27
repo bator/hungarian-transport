@@ -670,13 +670,16 @@ register({
     const op = (idx.ops || []).find((o) => o.id === prefix);
     return op ? op.id : '';
   },
+  /* A city card's stop with its same-named poles. By the whole name: the
+     "X vasútállomás" fold() makes "X" is another stop (Debrecen's Nagymacs,
+     1.3 km from Nagymacs. vasútállomás). */
   cityStopIndexes(idx, stop, opIx) {
     const origin = BkkLib.volanMatchStop(idx, stop, opIx);
     if (!origin) return [];
     const pool = BkkLib.cityStops(idx, opIx);
     const out = [];
     pool.forEach((s) => {
-      if (s.fold === origin.fold && s.op === origin.op) out.push(s.i);
+      if (s.fold === origin.fold && s.whole === origin.whole && s.op === origin.op) out.push(s.i);
     });
     return out.length ? out : [origin.i];
   },
@@ -688,13 +691,20 @@ register({
        which a renumbered feed may have given another stop. */
     const moved = idx.byAlias && stop.id ? idx.byAlias.get(String(stop.id)) : null;
     if (moved && (opIx == null || moved.op === op)) return moved;
+    const whole = BkkLib.wholeFold(stop.name);
+    /* A city's stop by its id, while the name is still the saved one. */
+    const own = opIx == null ? null : BkkLib.gtfsStopById(idx, stop.id);
+    if (own && own.op === op && (!whole || own.whole === whole)) return own;
     const num = BkkLib.stopNum(stop.id);
     if (num && idx.byNum.has(op + ':' + num)) {
       const hit = idx.byNum.get(op + ':' + num);
       if (opIx == null || hit.op === op) return hit;
     }
     const key = BkkLib.norm(stop.name || '');
-    if (key && idx.byKey.has(op + ':' + key)) return idx.byKey.get(op + ':' + key);
+    const named = key ? idx.byKey.get(op + ':' + key) : null;
+    /* The key drops a closing "vasútállomás": the stop of that very name
+       before the one it is the key of. */
+    if (named) return named.whole === whole ? named : pool.find((s) => s.whole === whole) || named;
     const f = BkkLib.fold(stop.name || '');
     if (!f || f.length < 4) return null;
     const exact = pool.find((s) => s.fold === f);

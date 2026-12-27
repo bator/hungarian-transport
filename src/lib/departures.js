@@ -94,7 +94,7 @@ register({
       try {
         (await BkkLib.citySearchStops(ix, q, city, limit)).forEach((s) => byId.set(s.id, s));
       } catch (_e) { /* GTFS index optional */ }
-      const grouped = BkkLib.groupStops(Array.from(byId.values()));
+      const grouped = BkkLib.groupStops(Array.from(byId.values()), true);
       if (!q) grouped.sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, 'hu'));
       return grouped.slice(0, limit);
     }
