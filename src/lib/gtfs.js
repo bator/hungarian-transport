@@ -7,6 +7,9 @@ import { INDEX_SCHEMA } from '../tags.js';
 /* A destination stop of a trip lies no farther than this from the picked
    destination's own coordinates. */
 const DEST_NEAR_M = 1500;
+/* A coach stop farther than this from another source's stop is not in that
+   stop's town (_coachStopTest). */
+const TOWN_FAR_M = 5000;
 /* A loop trip calling at the stop again this many minutes after its last
    listed call is another departure, sooner the same one (LOOP_GAP in
    timetable_departure.py). */
@@ -699,7 +702,10 @@ register({
     /* A city's stop by its id, while the name is still the saved one. */
     const own = opIx == null ? null : BkkLib.gtfsStopById(idx, stop.id);
     if (own && own.op === op && (!whole || own.whole === whole)) return own;
-    const num = BkkLib.stopNum(stop.id);
+    const coach = opIx == null ? BkkLib._coachStopTest(idx, stop) : null;
+    /* Volán's own numbers are the hkir_ ones: BKK's 105196 is another stop
+       than hkir_105196, in Eger. */
+    const num = coach && !/(?:^|:)(?:hkir_|volan_)/i.test(String(stop.id)) ? '' : BkkLib.stopNum(stop.id);
     if (num && idx.byNum.has(op + ':' + num)) {
       const hit = idx.byNum.get(op + ':' + num);
       if (opIx == null || hit.op === op) return hit;
@@ -708,10 +714,10 @@ register({
     const named = key ? idx.byKey.get(op + ':' + key) : null;
     /* The key drops a closing "vasútállomás": the stop of that very name
        before the one it is the key of. */
-    if (named) return named.whole === whole ? named : pool.find((s) => s.whole === whole) || named;
+    if (named && (!coach || coach(named))) return named.whole === whole ? named : pool.find((s) => s.whole === whole) || named;
     const f = BkkLib.fold(stop.name || '');
     if (!f || f.length < 4) return null;
-    const exact = pool.find((s) => s.fold === f);
+    const exact = pool.find((s) => s.fold === f && (!coach || coach(s)));
     if (exact) return exact;
     /* A stop picked from this city's own index (its id carries the
        operator's prefix) that the index no longer has: only its own name
@@ -720,13 +726,9 @@ register({
        so the card finds none and the stop is picked again. A stop saved by
        name alone still matches part of a name. */
     if (BkkLib._goneOwnStop(idx, stop.id, opIx)) return null;
-    /* A city's own stop in the Volán index (a card of every operator): the
-       coaches name their stops with the town, and the city's id names it. A
-       part of a name is that stop in its own town only: Pécs's
-       "Autóbusz-állomás" is no "Fót, autóbusz-állomás". */
-    const feed = opIx == null ? BkkLib.indexFeed(stop.id) : '';
-    const town = feed && feed !== 'volan' ? BkkLib.fold(feed.replace(/^volan-/i, '')) + ' ' : '';
-    const hits = pool.filter((s) => s.fold.indexOf(f) >= 0 && s.fold.startsWith(town));
+    let hits = pool.filter((s) => s.fold.indexOf(f) >= 0 && (!coach || coach(s, true)));
+    const near = coach ? hits.filter((s) => coach.off(s) <= DEST_NEAR_M) : [];
+    if (near.length) hits = near;
     if (!hits.length) return null;
     hits.sort((a, b) => {
       const ah = BkkLib.isCoachStationFold(a.fold) ? 0 : 1;
@@ -735,6 +737,66 @@ register({
       return a.fold.length - b.fold.length;
     });
     return hits[0];
+  },
+  /* Whether a Volán stop is the place of another source's stop (a card of
+     every operator: a city's, a BKK or a MÁV stop), as a test of a stop with
+     the same name or (`part`) one the name is a part of. The coaches name
+     their stops with the town, the others mostly without it: Pécs's
+     "Autóbusz-állomás" is no "Fót, autóbusz-állomás". With the stop's
+     coordinates one that far off is another place, and one near it is the
+     stop also under a neighbouring place's name (Tatabánya's "AGC üveggyár"
+     is "Környe, AGC üveggyár"). Else a part of a name counts in the stop's
+     own town, or where the name itself starts with the place ("Szentendre");
+     a city's stop without coordinates is looked up in its own town only.
+     Null for Volán's own stops and a stop saved by name alone. */
+  _coachStopTest(idx, stop) {
+    const family = BkkLib.stopIdFamily(stop);
+    if (family === 'volan' || family === 'other') return null;
+    const at = BkkLib.mapGpsLatLon(stop.lat, stop.lon);
+    const f = BkkLib.fold(stop.name || '') + ' ';
+    const town = BkkLib._feedTown(idx, stop.id, family);
+    const off = (s) => {
+      const here = at && BkkLib.mapGpsLatLon(s.lat, s.lon);
+      return here ? BkkLib.haversineMeters(at, here) : NaN;
+    };
+    const test = (s, part) => {
+      const d = off(s);
+      if (d <= DEST_NEAR_M) return true;
+      if (d > TOWN_FAR_M) return false;
+      const name = s.fold + ' ';
+      const own = !!town && name.startsWith(town + ' ') && (' ' + name).indexOf(' ' + f) >= 0;
+      /* A city's stop without coordinates is one of a city the index lacks. */
+      if (own || (family === 'city' && town && Number.isNaN(d))) return own;
+      return !part || name.startsWith(f);
+    };
+    return Object.assign(test, { off });
+  },
+  /* An index resolver that asks for the city index once: a failed one is not
+     kept, and a second use would fetch it again. */
+  cityIndexOnce(ix) {
+    let p = null;
+    return Object.assign({}, ix, { city: () => (p = p || ix.city()) });
+  },
+  /* Where a card's stop is, for its coaches: the card's own coordinates, or a
+     city stop's from the city index. */
+  async coachStopAt(ix, stop) {
+    let at = stop;
+    if (!BkkLib.finiteLatLon(stop.lat, stop.lon) && BkkLib.stopIdFamily(stop) === 'city') {
+      try { at = BkkLib.gtfsStopById(await ix.city(), stop.id) || stop; } catch (_e) { /* it goes by its town then */ }
+    }
+    return { lat: at.lat, lon: at.lon };
+  },
+  /* The folded town of a stop's source: the town its feed's id starts with
+     ("volan-szeged", "budapest-villamos-kiallas"), Budapest for BKK and MÁV
+     (whose stations in other towns carry the town's name). */
+  _feedTown(idx, id, family) {
+    if (family === 'bkk' || family === 'mav') return 'budapest';
+    const feed = BkkLib.fold(BkkLib.indexFeed(id).replace(/^volan-/i, '')) + ' ';
+    let town = '';
+    BkkLib.gtfsTowns(idx).forEach((t) => {
+      if (t.length > town.length && feed.startsWith(t + ' ')) town = t;
+    });
+    return town;
   },
   /* Whether `id` is a city stop id of operator `opIx` ("szeged:…" for
      Szeged's) that the index has neither as a stop nor as an alias. */
@@ -948,10 +1010,11 @@ register({
     dests.sort((a, b) => a.name.localeCompare(b.name, 'hu'));
     return { dests, destRoutes };
   },
-  async volanDepartures(ix, stopId, dest, originName, minutesAfter) {
+  /* `at` ({lat, lon}): where a stop of another source is, if known. */
+  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at) {
     needIndexes(ix);
     const idx = await ix.volan();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, '#F9AB13', '#000000', 'coach', 'COACH', minutesAfter);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, '#F9AB13', '#000000', 'coach', 'COACH', minutesAfter, at);
   },
   async cityDepartures(ix, stopId, dest, originName, city, minutesAfter) {
     needIndexes(ix);
@@ -1183,8 +1246,9 @@ register({
     };
     return { destKey, destFold, destOpts };
   },
-  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter) {
-    const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx == null ? null : opIx);
+  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter, at) {
+    const { lat, lon } = at || {};
+    const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '', lat, lon }, opIx == null ? null : opIx);
     if (!origin) return [];
     const indexes = opIx == null
       ? [origin.i]

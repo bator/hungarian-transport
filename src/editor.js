@@ -974,7 +974,7 @@ export class BKKHopCardEditor extends HTMLElement {
         this._ctx.indexes(),
         this._apiKey(),
         this._cache,
-        { id: this._config.stopId, name: this._config.stopName },
+        { id: this._config.stopId, name: this._config.stopName, lat: this._config.stopLat, lon: this._config.stopLon },
         this._mode(),
         this._config.city,
       );

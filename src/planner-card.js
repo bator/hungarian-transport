@@ -2116,7 +2116,7 @@ ${this._stopPinCss()}
           this._ctx.indexes(),
           this._apiKey(),
           this._tripCache || {},
-          { id: cfg.stopId, name: cfg.stopName || '' },
+          { id: cfg.stopId, name: cfg.stopName || '', lat: cfg.stopLat, lon: cfg.stopLon },
           'all',
           '',
         );

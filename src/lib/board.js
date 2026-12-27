@@ -485,6 +485,8 @@ async function runBoard(poll, src, knownElvira) {
       apiKey(), cfg.stopId, cfg.routeIds, dest,
       {
         originName: cfg.stopName || '',
+        originLat: cfg.stopLat,
+        originLon: cfg.stopLon,
         cache: ctx.tripCache(),
         mode,
         city: cfg.city || '',

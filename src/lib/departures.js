@@ -573,14 +573,16 @@ register({
         futarFailed = !FUTAR_LASTING_ERRORS.has(code);
       }
     }
+    const cityIx = BkkLib.cityIndexOnce(ix);
     if (gtfsModes) {
       try {
-        out = BkkLib.mergeDestIndex(await BkkLib.volanReachableDests(ix, stop), out);
+        const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, stop) : null;
+        out = BkkLib.mergeDestIndex(await BkkLib.volanReachableDests(ix, Object.assign({}, stop, at)), out);
       } catch (_e) { /* GTFS index optional */ }
     }
     if (mode === 'all') {
       try {
-        const idx = await ix.city();
+        const idx = await cityIx.city();
         const cityId = BkkLib.cityOpId(idx, stop);
         if (cityId) out = BkkLib.mergeDestIndex(await BkkLib.cityReachableDests(ix, stop, cityId), out);
       } catch (_e) { /* city index optional */ }
@@ -986,9 +988,11 @@ register({
     const gtfsTask = (async () => {
       let extraVolan = [];
       let extraCity = [];
+      const cityIx = BkkLib.cityIndexOnce(ix);
       if (mode === 'volan' || mode === 'all') {
         try {
-          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon);
+          const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, { id: stopId, lat: opts.originLat, lon: opts.originLon }) : null;
+          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at);
           if (mode === 'all' && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has('gtfs:' + row.label));
           }
@@ -1016,7 +1020,7 @@ register({
       }
       if (mode === 'all') {
         try {
-          const idx = await ix.city();
+          const idx = await cityIx.city();
           const cityId = BkkLib.cityOpId(idx, { id: stopId, name: opts.originName || '' });
           if (cityId) {
             extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon);
