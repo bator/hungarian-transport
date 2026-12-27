@@ -13299,4 +13299,60 @@ const review5Planner = async (now) => {
   }
 }
 
+/* A keyboard user on the board: a poll that only moved the countdowns on
+   leaves the table alone, one that changed a row gives the same control of
+   the same departure the focus back, and nothing else ever takes it. */
+{
+  const realNow = Date.now;
+  const t0 = Math.floor(realNow() / 1000);
+  const c = document.createElement('hungarian-transport-card');
+  c._reloadSafe = () => {};
+  document.body.appendChild(c);
+  try {
+    c.setConfig({ language: 'hu', stopId: 'BKK_F1', stopName: 'A', destKey: 'b', destName: 'B' });
+    const row = (n, more) => Object.assign({
+      label: String(n), headsign: 'B', tripId: 'BKK_' + n, depTs: t0 + n * 300, schedTs: t0 + n * 300,
+      attime: '10:0' + n, predicted_attime: '10:0' + n, wheelchair: true, bikesAllowed: true, delay: 0,
+    }, more);
+    const q = (sel) => c.shadowRoot.querySelector(sel);
+    const on = () => {
+      const el = c.shadowRoot.activeElement;
+      return el ? `${el.closest('tr').querySelector('.badge').textContent}:${el.dataset.tip || el.className}` : 'none';
+    };
+    const poll = (rows) => { c._rows = rows; c._paint(); };
+    poll([row(1), row(2), row(3)]);
+    const table = q('table');
+    q('tr[data-row-index="1"] .map-open').focus();
+    /* The tick moved a countdown, then the poll brings the same rows. */
+    Date.now = () => (t0 + 70) * 1000;
+    c._tickPaint();
+    poll([row(1), row(2), row(3)]);
+    const same = q('table') === table && on();
+    /* The countdown moves on with no tick between two polls. */
+    Date.now = () => (t0 + 140) * 1000;
+    poll([row(1), row(2), row(3)]);
+    const cds = [...c.shadowRoot.querySelectorAll('.cd')].map((el) => el.textContent).join();
+    check('a poll that only moves the countdowns on keeps the table and the focus',
+      same === '2:map-open' && q('table') === table && on() === '2:map-open' && cds === '3 perc,8 perc,13 perc',
+      JSON.stringify({ same, now: on(), cds, table: q('table') === table }));
+    /* A delay, and the first departure leaves: the row has a new index. */
+    poll([row(2, { delay: 120, predicted_attime: '10:04' }), row(3)]);
+    const delayed = on();
+    q('tr[data-row-index="1"] .picto[data-tip="Kerékpár szállítható"]').focus();
+    poll([row(2), row(3, { platform: '5' })]);
+    const picto = on();
+    check('a poll that changes the rows gives the focus back to the same control of the same departure',
+      delayed === '2:map-open' && picto === '3:Kerékpár szállítható', JSON.stringify({ delayed, picto }));
+    poll([row(2)]);
+    const gone = on();
+    q('.map-open').blur();
+    poll([row(2, { delay: 60 }), row(4)]);
+    check('a repaint takes no focus: not when the departure is gone, nor when the focus was elsewhere',
+      gone === 'none' && on() === 'none', JSON.stringify({ gone, now: on() }));
+  } finally {
+    Date.now = realNow;
+    c.remove();
+  }
+}
+
 process.exit(failed ? 1 : 0);

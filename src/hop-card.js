@@ -724,18 +724,45 @@ export class BKKHopCard extends HTMLElement {
       this._paint();
       return;
     }
+    this._paintCountdowns();
+  }
+
+  _paintCountdowns() {
     const lang = this._lang();
     this._elBody.querySelectorAll('tr[data-row-index]').forEach((tr) => {
-      const row = shown[Number(tr.getAttribute('data-row-index'))];
+      const row = (this._shownRows || [])[Number(tr.getAttribute('data-row-index'))];
       const cell = tr.querySelector('.cd');
       if (!row || !cell) return;
       const text = this._countdown(row.depTs, lang);
-      if (cell.textContent !== text) {
-        cell.textContent = text;
-        /* The body is no longer what _paint last wrote. */
-        this._bodyHtml = null;
-      }
+      if (cell.textContent !== text) cell.textContent = text;
     });
+  }
+
+  /* The focused control of the board (a row's map pin or pictogram, the
+     alerts' line or a link in it), as what finds it again in a new table. */
+  _bodyFocus(rows) {
+    const el = this.shadowRoot.activeElement;
+    if (!el || !this._elBody.contains(el)) return null;
+    const tr = el.closest('tr[data-row-index]');
+    return {
+      ref: tr ? this._mapRefOf((rows || [])[Number(tr.getAttribute('data-row-index'))]) : null,
+      tag: el.localName, cls: el.className, tip: el.getAttribute('data-tip'), href: el.getAttribute('href'),
+    };
+  }
+
+  /* Only the same control of the same departure gets the focus back: with
+     that gone, another row's button must not wait under the Enter key. */
+  _refocusBody(was) {
+    let within = this._elBody.querySelector('.alerts');
+    if (was.ref) {
+      const rows = this._shownRows || [];
+      const idx = rows.indexOf(this._findMapRow(was.ref, rows));
+      within = this._elBody.querySelector(`tr[data-row-index="${idx}"]`);
+    }
+    const like = within ? [...within.querySelectorAll(was.tag)].filter((el) => el.className === was.cls) : [];
+    const el = like.find((e) => e.getAttribute('data-tip') === was.tip && e.getAttribute('href') === was.href)
+      || (like.length === 1 ? like[0] : null);
+    if (el) el.focus({ preventScroll: true });
   }
 
   _paint() {
@@ -751,6 +778,7 @@ export class BKKHopCard extends HTMLElement {
     const rows = allRows.filter((r) => departureStillDue(r.depTs, nowSec));
     /* data-row-index points into this list, not into _rows: departed rows
        are filtered out, so the two indexes differ once a bus has left. */
+    const before = this._shownRows;
     this._shownRows = rows;
     let html;
     if (rows.length) {
@@ -762,10 +790,15 @@ export class BKKHopCard extends HTMLElement {
       html = msg ? `<div class="msg">${BkkLib.esc(msg)}</div>` : '';
     }
     /* A poll sends several snapshots of the same rows: the same table is
-       not written again, which would drop hover and keyboard focus. */
-    if (html === this._bodyHtml) return;
-    this._bodyHtml = html;
+       not written again, which would drop hover and keyboard focus. The
+       countdowns move on between two polls: they are left out of the
+       comparison and written in place. */
+    const key = html.replace(/(<span class="cd">)[^<]*/g, '$1');
+    if (key === this._bodyHtml) { this._paintCountdowns(); return; }
+    this._bodyHtml = key;
+    const focused = this._bodyFocus(before);
     this._elBody.innerHTML = html;
+    if (focused) this._refocusBody(focused);
   }
 
   /* With `headerBadges` the title shares its line with the lines on the
