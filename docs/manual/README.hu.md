@@ -296,6 +296,8 @@ tábláját olvassa, a kártyákkal közös kulccsal, gyorsítótárral és korl
 célmegállóval csak azokat a járatokat tartja meg, amelyek később ott
 megállnak (egy járat megállóit egyszer kérdezi le, és fél óráig megtartja).
 Amíg a FUTÁR hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak is.
+Ha egy név több megállóhelyet jelöl, és csak némelyikük táblája hibázik, az
+onnan már ismert indulások legfeljebb 15 percig megmaradnak.
 Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
 előretekintésnél az utolsó sorok hiányozhatnak.
 

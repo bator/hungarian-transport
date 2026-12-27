@@ -22,7 +22,10 @@ is configured.
 
 query() answers as planner_board.PlannerDepartures.query does: {"feed",
 "departures"}, or with "error" (PLANNER_NO_STOP for a name FUTÁR does not
-know, else the FUTÁR service's codes) and "detail". It never raises.
+know, else the FUTÁR service's codes) and "detail"; with "partial", the
+stop areas (their ids) whose board failed while another's answered: the
+rows are the others' only, and the sensor keeps the ones it knew of those
+(departure.py; a row's "area"). It never raises.
 """
 from __future__ import annotations
 
@@ -251,14 +254,15 @@ def _alert_texts(alerts: Mapping[str, Any], ids: Iterable[Any], now: float) -> l
     return out[:4]
 
 
-def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[str, Any]]:
-    """The BKK departures of the boards' answers still to come within
-    minutes, one a trip (its first call still to come: a loop line passes
-    the stop twice), in time order, as planner_board's rows."""
+def board_rows(answers: Mapping[str, Any], now: float, minutes: int) -> list[dict[str, Any]]:
+    """The BKK departures of the boards' answers (by the id asked) still to
+    come within minutes, one a trip (its first call still to come: a loop
+    line passes the stop twice), in time order, as planner_board's rows;
+    "area" is the id whose board has it."""
     latest = now + minutes * 60
     seen: set[tuple[str, str, int]] = set()
     rows: list[dict[str, Any]] = []
-    for answer in answers:
+    for area, answer in answers.items():
         entry, refs = _data(answer)
         routes = _refs(refs, "routes")
         trips = _refs(refs, "trips")
@@ -293,6 +297,7 @@ def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[st
                     "route": " ".join(str(route.get("shortName") or "").split()),
                     "headsign": str(trip.get("tripHeadsign") or st.get("stopHeadsign") or ""),
                     "stop": pole,
+                    "area": area,
                     "platform": str(stop.get("platformCode") or ""),
                     "sched": sched,
                     "dep": dep,
@@ -398,29 +403,32 @@ class BkkDepartures:
             dest_ids = await self._origin_ids(dest) if dest else []
             if dest and not dest_ids:
                 return {**empty, "error": PLANNER_NO_STOP, "detail": "the destination is not a BKK stop"}
-            answers = []
+            answers: dict[str, Any] = {}
+            failed: list[str] = []
             failure: FutarError | None = None
             for sid in ids:
                 try:
-                    answers.append(
-                        await self._proxy.get(
-                            BOARD,
-                            {
-                                "stopId": sid,
-                                "minutesBefore": "0",
-                                "minutesAfter": str(minutes),
-                                "onlyDepartures": "true",
-                                "includeReferences": "true",
-                            },
-                        )
+                    answers[sid] = await self._proxy.get(
+                        BOARD,
+                        {
+                            "stopId": sid,
+                            "minutesBefore": "0",
+                            "minutesAfter": str(minutes),
+                            "onlyDepartures": "true",
+                            "includeReferences": "true",
+                        },
                     )
                 except FutarError as err:
-                    # One area failing still leaves the others' rows.
+                    # One area failing still leaves the others' rows, marked
+                    # partial: the next departure may be the failed one's.
+                    failed.append(sid)
                     failure = failure or err
             if not answers and failure is not None:
                 raise failure
         except FutarError as err:
             return {**empty, **_error(err)}
+        if failed:
+            empty["partial"] = failed
         now = self._clock()
         wanted = {_fold(route) for route in routes if _fold(route)}
         rows = [row for row in board_rows(answers, now, minutes) if not wanted or _fold(row["route"]) in wanted]
@@ -444,7 +452,7 @@ class BkkDepartures:
                         # Whether this trip, the first not yet known, goes
                         # there is unknown: the next departure is too. The
                         # error lets the sensor keep its last rows.
-                        return {**empty, **_error(err)}
+                        return {"feed": FEED, "departures": [], **_error(err)}
                     continue
             reaches, travel = found
             if not reaches:

@@ -277,7 +277,9 @@ integration's options, but not the **Ask mavplusz.hu** option. The sensor
 reads FUTÁR's live board through the same key, cache and limit as the cards,
 and with a destination keeps only the trips that stop there later (each
 trip's stops are read once and kept for half an hour). While FUTÁR fails,
-its mavplusz.hu fallback answers as it does for the cards. A very busy stop's
+its mavplusz.hu fallback answers as it does for the cards. When a name is
+several stops of the city and only some of their boards fail, the departures
+already known from those stand in for up to 15 minutes. A very busy stop's
 board ends after about 60 departures, so with a far look-ahead its last rows
 may be missing.
 

@@ -249,15 +249,19 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         start_reauth_if_rejected(self.hass, self._entry, feed, board, answer)
         error = answer.get("error")
         now = time.time()
+        known = self.data and self._good_at is not None and now - self._good_at < STALE_FOR
         if not error:
-            self._good_at = now
-            return list(answer.get("departures") or [])
-        if (
-            error in PASSING_ERRORS
-            and self.data
-            and self._good_at is not None
-            and now - self._good_at < STALE_FOR
-        ):
+            rows = list(answer.get("departures") or [])
+            failed = answer.get("partial")
+            if not failed or not known:
+                self._good_at = now
+                return rows
+            # Some of BKK's stop areas failed: the rows known of those stand
+            # in, for as long as a whole board's do.
+            kept = [dict(row) for row in upcoming(self.data, now) if row.get("area") in failed]
+            trips = {row.get("trip_id") for row in kept}
+            return upcoming([*kept, *(row for row in rows if row.get("trip_id") not in trips)], now)
+        if error in PASSING_ERRORS and known:
             # A busy or failing planner: the rows already known stand in.
             return [dict(row) for row in upcoming(self.data, now)]
         raise UpdateFailed(f"{error}: {answer.get('detail') or ''}".rstrip(": "))

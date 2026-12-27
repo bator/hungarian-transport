@@ -205,6 +205,35 @@ async def test_a_loop_trip_s_later_call_is_checked_again() -> None:
     assert answer["departures"] == []
 
 
+AREA_2 = "BKK_CSF00950"
+
+
+def _two_areas() -> FakeProxy:
+    """The origin's name is two stop areas: t6a and t6b leave from the
+    first, t7 from the second."""
+    proxy = _proxy(_board(_st("t6a", 4), _st("t6b", 14)))
+    second = {"id": "BKK_F00951", "name": "Móricz Zsigmond körtér M", "parentStationId": AREA_2, "type": "BUS"}
+    stops = {**SEARCH_STOPS, second["id"]: second}
+    proxy.answers[(bkk.SEARCH, "Móricz Zsigmond körtér M")] = {"data": {"references": {"stops": stops}}}
+    proxy.answers[(bkk.BOARD, AREA_2)] = _board(_st("t7", 40, stop="BKK_F00951"))
+    return proxy
+
+
+async def test_a_failed_stop_area_marks_the_board_partial() -> None:
+    proxy = _two_areas()
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 60, limit=10)
+    assert "partial" not in answer
+    assert [(r["trip_id"], r["area"]) for r in answer["departures"]] == [("t6a", AREA), ("t6b", AREA), ("t7", AREA_2)]
+    proxy.answers[(bkk.BOARD, AREA)] = FutarError("timeout")
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 60, limit=10)
+    assert "error" not in answer and answer["partial"] == [AREA]
+    assert [r["trip_id"] for r in answer["departures"]] == ["t7"]
+    proxy.answers[(bkk.BOARD, AREA_2)] = FutarRateLimited("busy")
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 60, limit=10)
+    assert answer["error"] == FUTAR_UNAVAILABLE and answer["departures"] == []
+
+
 async def test_unknown_stops_and_failures() -> None:
     proxy = _proxy(_board())
     boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
