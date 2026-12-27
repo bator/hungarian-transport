@@ -571,8 +571,10 @@ lásd [3.4](#34-vonatútvonalak-a-térképen-opcionális)):
 
 ![Egy MÁV vonat térképe Kelenföldről](images/hu/map-mav.webp)
 
-A Volán buszok és a helyi járatok az üzemeltető saját menetrendi adataiból
-rajzolják az útvonalat, külső szolgáltatás nélkül:
+A Volán buszok és a helyi járatok a járat útvonalát a `mavplusz.hu`-ról
+rajzolják, amíg a **mavplusz.hu használata** beállítás be van kapcsolva.
+Nélküle, vagy ha a `mavplusz.hu` nem ad választ, az útvonal az üzemeltető
+saját menetrendi adataiból jön, külső szolgáltatás nélkül:
 
 ![Egy Volán busz térképe a Népligetről Kecskemétre](images/hu/map-volan.webp)
 
@@ -711,6 +713,12 @@ vasútállomásra, onnan a 803-as InterCityvel Budapestre és az M4-es
 metróval tovább:
 
 ![A pécsi Kossuth térről Budapest-Keletibe: távolsági busz, busz és metró](images/hu/planner-cityrail.webp)
+
+Az állomásig vezető helyi járat, amelyet a tervező a menetrendből vesz, az
+indulási kártyához hasonlóan mutatja az élő késést. Ha a járat elmarad, nem
+áll meg a megállóban, vagy elindulna, mielőtt az előző odaér, az idővonal
+**Törölve**, **Nem áll meg** vagy **Nem éred el** jelzést ír mellé; a
+**Most** nézetben ilyenkor a kártya másik útvonalat keres.
 
 ---
 

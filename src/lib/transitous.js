@@ -48,8 +48,12 @@ register({
       if (!(err && err.status === 404) || String(path || '').indexOf(prefix) !== 0) {
         throw err;
       }
+      /* A 404 is also the answer to a stop or trip Transitous does not
+         know: only the old version answering the same request tells that
+         the new one is missing, and later requests go there at once. */
+      const data = await BkkLib.transitousGet(`/api/${MOTIS_API_OLD}/${String(path).slice(prefix.length)}`, params);
       BkkLib._motisApi = MOTIS_API_OLD;
-      return BkkLib.transitousGet(`/api/${MOTIS_API_OLD}/${String(path).slice(prefix.length)}`, params);
+      return data;
     }
   },
   async transitousGet(path, params) {
@@ -426,7 +430,9 @@ register({
     const mapped = BkkLib.bkkTransitousStopIds(stop && stop.id);
     for (let i = 0; i < mapped.length; i += 1) {
       try {
-        const data = await BkkLib.transitousFetch(BkkLib.motisPath('stoptimes'), {
+        /* A guessed id: its 404 is "no such stop", not worth asking the
+           older API version again (transitousFetch). */
+        const data = await BkkLib.transitousGet(BkkLib.motisPath('stoptimes'), {
           stopId: mapped[i],
           n: '1',
         });
@@ -1213,13 +1219,17 @@ register({
     if (opts.arriveBy) planParams.arriveBy = 'true';
     return BkkLib.transitousFetch(BkkLib.motisPath('plan'), planParams);
   },
-  async transitousJourney(origin, dest, opts) {
+  /* `asked`, when given, is told whether the search failed or answered,
+     as transitousJourneysResult tells it. */
+  async transitousJourney(origin, dest, opts, asked) {
     try {
       const data = await BkkLib.transitousPlan(origin, dest, opts);
+      if (asked) asked.answered = data != null;
       const journey = BkkLib.journeyFromMotis(data);
       if (journey && journey.legs.some((leg) => !leg.walk)) return journey;
       return null;
     } catch (_e) {
+      if (asked) asked.failed = true;
       return null;
     }
   },

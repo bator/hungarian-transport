@@ -10,7 +10,7 @@ import { BkkLib, register } from '../lib/core.js';
    ELVIRA, the bkk_stop coach positions keep their place). */
 
 /* What one card asks for at once; the service refuses more. */
-const RT_MAX_TRIPS = 40;
+export const RT_MAX_TRIPS = 40;
 const RT_MAX_STOPS = 120;
 /* The service schema's length and range limits (REALTIME_TRIP_SCHEMA in
    __init__.py): a field past them would make the service refuse the whole

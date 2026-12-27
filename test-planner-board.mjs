@@ -245,6 +245,7 @@ test('a planner coach takes the map of the trip it can be boarded on, not of one
   assert.equal(BkkLib._lineRides(vidx, '1010', new Set([1]), hit), true);
   assert.equal(BkkLib._lineRides({ ...vidx, t: [vidx.t[0]] }, '1010', new Set([1]), hit), null);
   assert.ok(out.includes(rows[0]));
+});
 
 /* An index of named stops ([id, name, lat, lon]) and trips ([line, stop
    numbers, first departure in minutes from now, trip id], five minutes a

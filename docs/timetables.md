@@ -872,12 +872,17 @@ seat-reservation marker is provided by this integration's
 `hungarian_transport.elvira_between` service. The timetable still lists
 without the optional position services.
 
-Tapping a Volán or city departure opens a map with the trip's route from the
-feed's own `shapes.txt`. The shapes are simplified (10 m) and shipped next to
+Tapping a Volán or city departure opens a map with the trip's route. With
+the integration's *Ask mavplusz.hu* option on (the default) it is asked of
+mavplusz.hu first (`hungarian_transport.planner_trip`,
+[realtime.md](realtime.md#privacy)) and drawn when the trip there calls at
+the card's stops in that order. When it does not answer within two seconds,
+has no such trip, or the option is off, the route is the feed's own
+`shapes.txt`. The shapes are simplified (10 m) and shipped next to
 the indexes in `volan-shapes-<hash>/` and `city-shapes-<hash>/`, split into 64
-small files, so opening a map downloads one file of at most ~140 kB and no
-third-party service is involved. A trip without a shape falls back to
-Transitous, and then to a line through its stops. City trams, trolleybuses,
+small files, so a map downloads one file of at most ~140 kB, from Home
+Assistant: with the option off no third-party service is involved. A trip
+without a route from either falls back to Transitous, and then to a line through its stops. City trams, trolleybuses,
 the ferries, the Sikló (funicular) and the Libegő (aerial lift) keep their
 GTFS vehicle type.
 

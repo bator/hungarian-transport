@@ -428,7 +428,7 @@ city ride (or several) to a railway station, then the train. Those city
 rides now ask the same `hungarian_transport.realtime` action as the
 departure card, with the same trip descriptor and row key (so a delay one
 of them learns keeps the other's row on the board too), for the rides
-from ten minutes ago to three hours ahead, one call per feed:
+up to three hours ahead, at most 40 trips a call:
 
 - A ride the feed answers shows its live departure and arrival in the
   timeline, red when late and green when early, as on the departure board.
@@ -436,14 +436,26 @@ from ten minutes ago to three hours ahead, one call per feed:
   timetable's best beats it) and timed again with those times before the
   train is looked up: a late bus reaches the station, and the train,
   later, and an on-time path the timetable put second can win. Each
-  ride also weighs up to three other trips of its lines leaving within
-  30 minutes of the timetable's (before it: one running late enough to
-  catch; after it: one on time while the timetable's is late), and takes
-  the one that arrives first live among those it can still catch. A bus
-  serving two stations is asked once per station, each with its own
-  arrival. A path whose live times miss one of its own changes, or with
-  a ride the feed cancelled or that passes its stop by, is dropped; when
-  every path would be, the timetable's stay.
+  ride also weighs other trips of its lines: up to three before it, due
+  at the stop at most 30 minutes before the path gets there (one running
+  late enough to catch), and up to three in the 30 minutes after it (one
+  on time while the timetable's is late). It takes the one that arrives
+  first live among those it can still catch, and when none of them can
+  be, the lines' next trip however much later. A trip the feed cancelled
+  or that passes its stop by is not taken, as far as it was asked about. A bus serving two stations is
+  asked once per station, each with its own arrival.
+- The earliest paths' rides go into the first call. When the best path
+  then takes a trip that was not in it (over the 40, or a later one), that
+  trip is asked too and the paths are chosen again, at most four times, so
+  no plan costs more than five calls. When the best path still takes one
+  nobody asked about, the best path of asked trips is shown instead. Only
+  when there is none does the plan show a ride at its timetable time that
+  the feed may have cancelled: the next poll asks for it, and if it is, the
+  new plan leaves out every ride the feeds called off in the last minutes.
+- When no path can be ridden at all (the last bus of the feed's days is
+  cancelled), the timetable's plan stays with the ride marked: **Cancelled**
+  or **Not stopping**, its times struck through, or **Missed** when it leaves
+  before the ride ahead of it arrives.
 - The train leg keeps ELVIRA's time, which carries its delay already.
 - While the card is shown the journey keeps following the feeds, as the
   departure card's rows do: every poll interval (the card's `refresh`,
@@ -452,10 +464,13 @@ from ten minutes ago to three hours ahead, one call per feed:
   itineraries together) and the journey retimed in place: the ride's
   live times, the walks after it and the waits before the next ride,
   the journey's start, end and length. A ride without an answer this
-  time keeps the times it has. When a ride is cancelled or passes its
-  stop by, or its new times miss one of the journey's own changes, the
-  plan for **now** is made again (at most once in two minutes); a chosen
-  time's itinerary keeps what it shows until the time is picked again.
+  time keeps the times it has. A ride is asked until ten minutes after its
+  arrival as last known, so a late bus is followed for as long as it is
+  still to come. When a ride is cancelled or passes its stop by, or its
+  new times miss one of the journey's own changes, it is marked as above
+  and the plan for **now** is made again (at most once in two minutes); a
+  chosen time's itinerary keeps the mark, until a later answer has the
+  ride run after all or the time is picked again.
 
 ## Departure boards from mavplusz.hu
 
@@ -783,8 +798,9 @@ before, and the card fills the board from Transitous.
   key. The integration asks it, while a card is shown, for the delays of
   the trips the card shows, at most once a minute per trip; for the
   Volán, city and MÁV cards shown, for their stops (looked up once per
-  12 hours) and departure boards (once per 30 s per stop set); and, only
-  while BKK FUTÁR fails, for the departure boards of the Budapest stops
+  12 hours) and departure boards (once per 30 s per stop set); for the
+  route of a Volán or city trip whose map is opened (once per trip per six
+  hours); and, only while BKK FUTÁR fails, for the departure boards of the Budapest stops
   the cards show (once per stop per 35 s) and their trips' details (once
   a minute per trip). All of it counts against one limit of one request
   every two seconds with a burst of 30 per Home Assistant, of which the
@@ -794,7 +810,8 @@ before, and the card fills the board from Transitous.
   intervals, and republishes nothing. **Opting out:** Settings → Devices &
   services → Hungarian transport → Configure → *Ask mavplusz.hu (MÁV's
   journey planner)*, on by default. Off, Home Assistant sends nothing to
-  mavplusz.hu: no delays, no vehicles, no departure boards. The trains and
+  mavplusz.hu: no delays, no vehicles, no departure boards, no routes for
+  the maps (they draw the timetable's `shapes.txt`). The trains and
   buses then read only the GTFS-Realtime feeds (`jbb.ghsq.de`; Orosháza:
   `gtfs.gpspositions.net`), as before 1.10.19, the Volán, city and MÁV
   cards their boards from their GTFS indexes and ELVIRA, and a
@@ -1024,6 +1041,10 @@ ids (plates) removed.
   some Home Assistant displays, as it can for anyone using its own site.
   `tests/fixtures/realtime/planner_board.json` holds real answers of
   2026-12-06 to these requests (four cards, unedited).
+- **A ride's map.** Opening the map of a Volán or city row asks the planner
+  for that trip's route (`planner_trip`): its trip id and service date,
+  nothing else. mavplusz.hu can tell which trip's map some Home Assistant
+  opens.
 - **BKK boards while FUTÁR fails.** The planner is asked for the BKK stop,
   station and pole ids a card shows (and the poles FUTÁR named for a
   station) and the BKK trip ids of its rows with their service date,

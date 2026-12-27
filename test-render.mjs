@@ -2511,6 +2511,25 @@ check('railAfterCity picks Tiszai not G\u00f6m\u00f6ri',
   && withRail.train.color.toLowerCase() === '2e5ea8'
   && withRail.walk.stationWalk,
   JSON.stringify(withRail && { from: withRail.walk.from, to: withRail.walk.to, color: withRail.train.color }));
+{
+  /* The stopping train leaves first, the IC overtakes it; an express later
+     is there with the IC; one row has no ride time. */
+  const prevBetween = Lib.elviraBetween;
+  const now = Math.floor(Date.now() / 1000);
+  const tr = (label, inMin, travel) => ({ label, trainNumber: label, dep: now + inMin * 60, travel, headsign: 'Kelenföld', destHit: true });
+  const picked = async (rows) => {
+    Lib.elviraBetween = async () => rows;
+    const got = await Lib.railAfterCity(zooIx, 'k', { states: {} }, 'Miskolc', hubPath, destKelenf, now);
+    return got && got.train.label;
+  };
+  const ic = await picked([tr('S', 10, 200), tr('IC', 25, 120)]);
+  const later = await picked([tr('IC', 25, 120), tr('EX', 35, 110), tr('S', 10, 200)]);
+  const timed = await picked([tr('S', 10, 0), tr('IC', 25, 120)]);
+  const only = await picked([tr('S', 10, 0), tr('Z', 20, 0)]);
+  Lib.elviraBetween = prevBetween;
+  check('railAfterCity takes the train that arrives first',
+    ic === 'IC' && later === 'EX' && timed === 'IC' && only === 'S', JSON.stringify({ ic, later, timed, only }));
+}
 Lib.nextCityRide = origRide;
 Lib.searchStops = origSearch;
 Lib.elviraBetween = origElvira;
@@ -7277,11 +7296,11 @@ const settle = async (el) => {
       ready: tr.arr,
     };
   };
-  const viaHubAt = async (trips) => {
+  const viaHubAt = async (trips, hass = null) => {
     IX.city = async () => cityOf(['Búza tér', 'Tiszai pályaudvar', 'Gömöri pályaudvar'], trips);
     Date.now = () => at(8, 17);
     try {
-      return await Lib.cityRailJourney(IX, '', null, { id: 'miskolc:0', name: 'Búza tér' }, { id: 'BKK_005501024', name: 'Kelenföld' });
+      return await Lib.cityRailJourney(IX, '', hass, { id: 'miskolc:0', name: 'Búza tér' }, { id: 'BKK_005501024', name: 'Kelenföld' });
     } finally {
       Date.now = realNow;
     }
@@ -7311,6 +7330,198 @@ const settle = async (el) => {
     && fromOf(noTrain) === 'Tiszai pályaudvar' && noTrain.endMs === at(11, 0)
     && asked.length === 2,
     JSON.stringify({ later: fromOf(laterTrain), none: fromOf(noTrain), asked }));
+
+  /* The rides planned at 08:17 from stop 0 to the station, stop 1. */
+  const ridesTo = async (names, trips, coords) => {
+    const idx = cityOf(names, trips);
+    (coords || []).forEach((lat, i) => { idx.stops[i].lat = lat; });
+    IX.city = async () => idx;
+    Date.now = () => at(8, 17);
+    try {
+      const j = await Lib.cityRailJourney(IX, '', null, idx.stops[0], { id: '', name: 'Tiszai pályaudvar' });
+      return j && j.legs.filter((l) => !l.walk).map((l) => `${l.label} ${Lib.hm(l.startMs / 1000)}-${Lib.hm(l.endMs / 1000)}`).join(', ');
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const mids = [0, 1, 2, 3, 4, 5, 6].map((n) => 'Megálló ' + n);
+  const hubNames = ['Búza tér', 'Tiszai pályaudvar'].concat(mids);
+  const all = (route, stops, mins) => {
+    const out = [];
+    for (let m = 0; m < 24 * 60; m += 10) out.push([0, route, stops, mins.map((x) => m + x), 3]);
+    return out;
+  };
+  /* Seven faster ways with a change, all of them at dawn only. */
+  const dawn = [];
+  mids.forEach((_n, i) => {
+    dawn.push([0, 'F' + i, [0, 2 + i], [300, 302], 3]);
+    dawn.push([0, 'G' + i, [2 + i, 1], [303, 305], 3]);
+  });
+  const direct = await ridesTo(hubNames, dawn.concat(all('2', [0, 1], [0, 25])));
+  /* The same with six direct ones at dawn, and now only with a change. */
+  const dawnDirect = mids.map((_n, i) => [0, 'D' + i, [0, 1], [300, 302 + i], 3]);
+  const change = await ridesTo(hubNames.concat('Szinva'),
+    dawn.concat(dawnDirect, all('3', [0, 9], [0, 10]), all('4', [9, 1], [0, 10])));
+  check('faster ways to the station that do not run now leave room for the one that does',
+    direct === '2 08:20-08:45' && change === '3 08:20-08:30, 4 08:30-08:40', JSON.stringify({ direct, change }));
+
+  /* A line of 40 stops; the origin and the station are its last two. */
+  const long = ['Búza tér', 'Tiszai pályaudvar'];
+  for (let i = 0; i < 38; i++) long.push('Megálló ' + i);
+  const order = long.map((_n, i) => i).slice(2).concat([0, 1]);
+  const farEnd = await ridesTo(long, all('B', order, order.map((_s, i) => 2 * i)));
+  check('a ride at the end of a long line is found', farEnd === 'B 08:26-08:28', JSON.stringify(farEnd));
+
+  /* The other "Búza tér" is 1.1 km away, then 220 m, then without a place. */
+  const poles = [];
+  for (const d of [0.01, 0.002, null]) {
+    poles.push(await ridesTo(['Búza tér', 'Tiszai pályaudvar', 'Búza tér'],
+      all('1', [2, 1], [5, 15]).concat([[0, '9', [0, 1], [600, 610], 3]]), [48.1, 48.2, d == null ? undefined : 48.1 + d]));
+  }
+  check('a same-named stop is the origin’s other pole within 400 m only',
+    poles[0] === '9 10:00-10:10' && poles[1] === '1 08:25-08:35' && poles[2] === '1 08:25-08:35',
+    JSON.stringify(poles));
+  /* A change between two stops of one name 1.1 km apart is no 3 minute walk. */
+  const farChange = await ridesTo(['Búza tér', 'Tiszai pályaudvar', 'Vámos', 'Vámos'],
+    all('5', [0, 2], [0, 5]).concat(all('6', [3, 1], [0, 5]), [[0, '9', [0, 1], [600, 610], 3]]), [48.1, 48.2, 48.13, 48.14]);
+  check('nor is a change between far same-named stops', farChange === '9 10:00-10:10', JSON.stringify(farChange));
+
+  /* The same rides with the realtime feed: `feed(trip id, call number)`
+     answers a delay in minutes, 'x' for a cancelled trip, null for none. */
+  const keepCall = Lib.callServiceResponse;
+  const liveHass = { states: {}, services: { hungarian_transport: { realtime: {} } } };
+  const freshFeeds = () => ['_rtCache', '_rtKnown', '_rtFlags', '_rtFeeds'].forEach((k) => Lib[k].clear());
+  let feedCalls = [];
+  const useFeed = (feed) => {
+    freshFeeds();
+    feedCalls = [];
+    Lib.callServiceResponse = async (_h, _d, _s, data) => {
+      feedCalls.push(data.trips.map((r) => r.trip_id));
+      const out = {};
+      data.trips.forEach((r) => {
+        const got = feed(r.trip_id, feedCalls.length);
+        if (got != null) out[r.key] = got === 'x' ? { canceled: true } : { delay: got * 60, dest_delay: got * 60 };
+      });
+      return { response: { trips: out } };
+    };
+  };
+  const trip = (route, stops, mins) => [0, route, stops, mins, 3, 0, `${route}@${Lib.hm(Date.UTC(2026, 9, 19, 22, mins[0]) / 1000)}`];
+  const hm = (h, m) => h * 60 + m;
+  const say = (j) => j && j.legs.filter((l) => !l.walk).map((l) => `${l.label} ${Lib.hm(l.startMs / 1000)}-${Lib.hm(l.endMs / 1000)}${
+    l.delay ? ` +${l.delay / 60}` : ''}${l.canceled ? ' cancelled' : ''}${l.missed ? ' missed' : ''}`).join(', ');
+  const planLive = async (names, trips, h, m, oneDay) => {
+    const idx = cityOf(names, trips);
+    if (oneDay) idx.c = [['1111111', '20261020', '20261020']];
+    IX.city = async () => idx;
+    Date.now = () => at(h, m);
+    try {
+      return await Lib.cityRailJourney(IX, '', liveHass, idx.stops[0], { id: '', name: 'Tiszai pályaudvar' });
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const three = ['Búza tér', 'Tiszai pályaudvar', 'Vámos'];
+  const nine = [];
+  for (let m = hm(8, 0); m <= hm(11, 0); m += 10) nine.push(trip('B', [2, 1], [m, m + 10]));
+  useFeed((id) => (id === 'A@08:20' ? 40 : 0));
+  const lateChange = say(await planLive(three, [trip('A', [0, 2], [hm(8, 20), hm(8, 30)])].concat(nine), 8, 17));
+  check('a ride too late for the trips near its change takes the line’s next one',
+    lateChange === 'A 09:00-09:10 +40, B 09:10-09:20', JSON.stringify(lateChange));
+  useFeed((id) => (id === 'A@08:20' ? 'x' : 0));
+  const hourlyA = [trip('A', [0, 1], [hm(8, 20), hm(8, 30)]), trip('A', [0, 1], [hm(9, 20), hm(9, 30)])];
+  const nextHour = say(await planLive(three, hourlyA, 8, 17));
+  check('a cancelled bus gives way to the line’s next one an hour later, asked too',
+    nextHour === 'A 09:20-09:30' && feedCalls.flat().includes('A@09:20'), JSON.stringify({ nextHour, feedCalls }));
+  const lastOne = say(await planLive(three, hourlyA.slice(0, 1), 8, 17, true));
+  freshFeeds();
+  useFeed((id) => (id === 'A@08:20' ? 15 : 0));
+  const lastChange = say(await planLive(three,
+    [trip('A', [0, 2], [hm(8, 20), hm(8, 30)]), trip('B', [2, 1], [hm(8, 40), hm(8, 50)])], 8, 17, true));
+  check('with nothing else to take the plan says which ride is cancelled or missed',
+    lastOne === 'A 08:20-08:30 cancelled' && lastChange === 'A 08:35-08:45 +15, B 08:40-08:50 missed',
+    JSON.stringify({ lastOne, lastChange }));
+  /* Seven ways of two lines each, every 10 minutes: more trips than one
+     call takes. Those of the first call are cancelled, the rest late. */
+  const many = [];
+  for (let m = hm(8, 0); m <= hm(10, 0); m += 10) {
+    mids.forEach((_n, i) => {
+      many.push(trip('F' + i, [0, 2 + i], [m, m + 5 + i]), trip('G' + i, [2 + i, 1], [m + 5, m + 15 + i]));
+    });
+  }
+  useFeed((_id, call) => (call === 1 ? 'x' : 2));
+  const crowded = await planLive(hubNames, many, 8, 17);
+  const crowdedRides = crowded.legs.filter((l) => !l.walk);
+  check('a plan never takes a trip the feed was not asked about, and asks at most 40 a call, five calls',
+    feedCalls.length > 1 && feedCalls.length <= 5 && feedCalls.every((c) => c.length <= 40)
+    && crowdedRides.every((l) => l.delay === 120), JSON.stringify({ calls: feedCalls.map((c) => c.length), plan: say(crowded) }));
+  /* A bus every two minutes, each one asked about cancelled: after five
+     calls the next of them is still unknown. */
+  const fast = [];
+  for (let m = hm(8, 20); m <= hm(10, 0); m += 2) fast.push(trip('A', [0, 1], [m, m + 5]));
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const sureRide = await planLive(three, fast.concat([trip('Z', [0, 1], [hm(8, 25), hm(9, 40)])]), 8, 17);
+  const sureCalls = feedCalls.length;
+  useFeed(() => 'x');
+  const onlyUnasked = await planLive(three, fast, 8, 17);
+  const wasAsked = (j) => feedCalls.flat().includes(`A@${Lib.hm(j.legs.find((l) => !l.walk).startMs / 1000)}`);
+  check('after the last call a ride asked about is taken before one nobody asked about, which stays when it is the only one',
+    say(sureRide) === 'Z 08:25-09:40' && sureCalls === 5
+    && /^A \d\d:\d\d-\d\d:\d\d$/.test(say(onlyUnasked)) && !wasAsked(onlyUnasked) && feedCalls.length === 5,
+    JSON.stringify({ sure: say(sureRide), sureCalls, only: say(onlyUnasked), calls: feedCalls.length }));
+  /* The poll learns that it is cancelled too: the next plan goes on. */
+  Date.now = () => at(8, 18);
+  let refreshed;
+  try { refreshed = await Lib.refreshLiveJourneys(liveHass, [onlyUnasked]); } finally { Date.now = realNow; }
+  const calledOff = say(onlyUnasked);
+  feedCalls = [];
+  const nextPlan = await planLive(three, fast, 8, 18);
+  check('the plan made after a poll found its ride cancelled does not take that ride again',
+    refreshed.broken.length === 1 && calledOff.endsWith(' cancelled') && feedCalls.length <= 5
+    && nextPlan.startMs > onlyUnasked.startMs, JSON.stringify({ calledOff, next: say(nextPlan), calls: feedCalls.length }));
+  /* The same buses to Tiszai, one on time to Gömöri; both have a train. */
+  trainFrom = (_hub, ready) => ({ dep: ready + 600, arr: ready + 4200 });
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const sureHub = await viaHubAt(fast.concat([trip('Y', [0, 2], [hm(8, 25), hm(9, 40)])]), liveHass);
+  trainFrom = (hub, ready) => (hub === 'Gömöri pályaudvar' ? null : { dep: ready + 600, arr: ready + 4200 });
+  useFeed((id) => (id[0] === 'A' ? 'x' : 0));
+  const onlyHub = await viaHubAt(fast.concat([trip('Y', [0, 2], [hm(8, 25), hm(9, 40)])]), liveHass);
+  check('nor is the station reached on a ride nobody asked about chosen, unless only it has a train',
+    fromOf(sureHub) === 'Gömöri pályaudvar' && fromOf(onlyHub) === 'Tiszai pályaudvar',
+    JSON.stringify({ sure: say(sureHub), only: say(onlyHub) }));
+  /* At 08:40 the 08:20 bus is 25 minutes late: due at 08:45. */
+  useFeed((id) => (id === 'A@08:20' ? 25 : 0));
+  const stillDue = say(await planLive(three, [trip('A', [0, 1], [hm(8, 20), hm(8, 22)]), trip('A', [0, 1], [hm(9, 5), hm(9, 7)])], 8, 40));
+  check('a bus long past its timetable arrival but still to come is taken', stillDue === 'A 08:45-08:47 +25', JSON.stringify(stillDue));
+  /* On screen: 14 minutes after its timetable arrival the bus is still
+     followed, as it is known to be later than that; once it has arrived,
+     no longer. */
+  useFeed(() => 0);
+  const onScreen = await planLive(three, [trip('A', [0, 1], [hm(8, 20), hm(8, 25)])], 8, 17);
+  const poll = async (h, m, late) => {
+    useFeed(() => late);
+    Date.now = () => at(h, m);
+    try { await Lib.refreshLiveJourneys(liveHass, [onScreen]); } finally { Date.now = realNow; }
+    return `${say(onScreen)} ${feedCalls.length}`;
+  };
+  const followed = [await poll(8, 30, 12), await poll(8, 39, 22), await poll(8, 58, 22)];
+  check('a late bus on screen is followed until it has arrived',
+    followed.join('|') === 'A 08:32-08:37 +12 1|A 08:42-08:47 +22 1|A 08:42-08:47 +22 0', JSON.stringify(followed));
+  freshFeeds();
+  Lib.callServiceResponse = keepCall;
+  {
+    const card = document.createElement('hungarian-transit-stop-card-plan');
+    card.setConfig({ language: 'hu' });
+    const ride = (extra) => ({ walk: false, label: '7', from: 'A', to: 'B', minutes: 5, startMs: at(8, 0), endMs: at(8, 5), ...extra });
+    const drawn = [{}, { canceled: true }, { skipped: true }, { missed: true }, { canceled: false, missed: false }].map((extra) => {
+      const box = document.createElement('div');
+      const j = { legs: [ride(extra)] };
+      box.innerHTML = card._legTimeline(j) + card._rideChips(j);
+      const tag = box.querySelector('.rt-tag');
+      return [tag ? tag.textContent : '', !!box.querySelector('.tl-ride.gone'), !!box.querySelector('.j-badge.off')].join();
+    });
+    check('the planner marks a cancelled, a not stopping and a missed ride in its timeline and row',
+      drawn.join('|') === ',false,false|Törölve,true,true|Nem áll meg,true,true|Nem éred el,false,true|,false,false', JSON.stringify(drawn));
+  }
   Object.assign(Lib, keep);
 }
 
@@ -11151,6 +11362,83 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   Lib.transitousFetch = keepFetch;
   check('a planner search with Transitous down rejects; an empty answer is no route',
     !!planErr && Array.isArray(emptyList) && emptyList.length === 0, JSON.stringify({ planErr: planErr && planErr.message, emptyList }));
+  /* "Now" tells the two apart too, and FUTÁR answering is an answer. */
+  const nowPlan = async (motis, futar) => {
+    const keepNow = { transitousFetch: Lib.transitousFetch, futarPlanTrip: Lib.futarPlanTrip };
+    Lib.transitousFetch = motis;
+    Lib.futarPlanTrip = futar;
+    try {
+      const j = await Lib.planJourney(IX, 'k', { id: 'x', name: 'A', lat: 47.4627, lon: 19.0247 },
+        { id: 'y', name: 'B', lat: 47.1813, lon: 18.4148 }, null, {});
+      return j && j.legs.some((leg) => !leg.walk) ? 'journey' : 'none';
+    } catch { return 'failed'; } finally { Object.assign(Lib, keepNow); }
+  };
+  const isDown = async () => { throw new Error('down'); };
+  const noPlan = async () => ({ itineraries: [] });
+  const noFutarPlan = async () => ({ data: { entry: { plan: { itineraries: [] } } } });
+  const nowPlans = [await nowPlan(isDown, isDown), await nowPlan(noPlan, isDown), await nowPlan(isDown, noFutarPlan)];
+  check('a plan for now with every source down rejects; one empty answer is no route',
+    nowPlans.join() === 'failed,none,none', JSON.stringify(nowPlans));
+  {
+    const keepNow = Lib.planJourney;
+    Lib.planJourney = async () => { throw new Error('route search unavailable'); };
+    const card = document.createElement('hungarian-transit-stop-card-plan');
+    document.body.appendChild(card);
+    card._reloadSafe = () => {};
+    card.hass = { states: {}, language: 'hu', services: {} };
+    card.setConfig({ language: 'hu', stopId: 'x', stopName: 'A', stopLat: 47.5, stopLon: 19.0, destKey: 'b', destName: 'B', destLat: 47.4, destLon: 19.1 });
+    card._loading = false;
+    card._considerJourney();
+    await settleTicks();
+    const cfgNow = { stopId: 'x', destKey: 'b' };
+    const outage = card._emptyBodyMessage('hu', cfgNow);
+    card._err = 'x';
+    const ownError = card._emptyBodyMessage('hu', cfgNow);
+    card._err = '';
+    Lib.planJourney = async () => null;
+    card._plan.begin();
+    card._considerJourney();
+    await settleTicks();
+    const none = card._emptyBodyMessage('hu', cfgNow);
+    Lib.planJourney = keepNow;
+    card.remove();
+    check('the planner’s "now" view says the search failed, not that nothing leaves',
+      outage === i18nT('hu', 'plannerSearchFailed') && ownError === '' && none === i18nT('hu', 'cardNoDepartures'),
+      JSON.stringify({ outage, ownError, none }));
+  }
+  /* A 404 is an unknown stop unless the older version answers the same. */
+  {
+    const keepApi = { fetch: globalThis.fetch, api: Lib._motisApi };
+    const urls = [];
+    let v6 = true;
+    globalThis.fetch = async (url) => {
+      const path = new URL(String(url)).pathname;
+      urls.push(path);
+      const known = path.endsWith('/plan') && (v6 || path.indexOf('/v5/') > 0);
+      return known ? new Response('{"itineraries":[]}', { status: 200 }) : new Response('', { status: 404 });
+    };
+    const ask = async (name) => {
+      try { await Lib.transitousFetch(Lib.motisPath(name), {}); return 'ok'; } catch (err) { return String(err.status); }
+    };
+    const start = Lib._motisApi;
+    const unknown = await ask('stoptimes');
+    const kept = Lib._motisApi === start;
+    const plan = await ask('plan');
+    const planUrl = urls[urls.length - 1];
+    /* The Transitous ids guessed for a FUTÁR stop are asked once each. */
+    urls.length = 0;
+    await Lib.transitousStopRef({ id: 'BKK_CSF01131', name: 'Keleti' });
+    const guesses = urls.filter((u) => u.endsWith('/stoptimes'));
+    v6 = false;
+    const gone = await ask('plan');
+    const moved = Lib._motisApi;
+    globalThis.fetch = keepApi.fetch;
+    Lib._motisApi = keepApi.api;
+    check('an unknown Transitous stop does not switch the page to the older API; a missing version does',
+      unknown === '404' && kept && plan === 'ok' && planUrl === '/api/v6/plan' && gone === 'ok' && moved === 'v5'
+      && guesses.length === Lib.bkkTransitousStopIds('BKK_CSF01131').length && guesses.every((u) => u.indexOf('/v6/') > 0),
+      JSON.stringify({ guesses, unknown, kept, plan, planUrl, gone, moved, urls }));
+  }
   const keepPJ = Lib.planJourneys;
   let planCalls = 0;
   Lib.planJourneys = async () => { planCalls += 1; throw new Error('down'); };

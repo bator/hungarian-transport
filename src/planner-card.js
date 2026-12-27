@@ -155,9 +155,10 @@ export class BKKPlannerCard extends BKKHopCard {
      card's rows do: once every poll interval, on the countdown tick, its
      rides are asked of the realtime feeds again and the journey retimed in
      place (journey.js, refreshLiveJourneys). A ride now cancelled, or late
-     enough to miss its change, needs another plan: "now" plans again, at
-     most once in LIVE_REPLAN_MS, so a journey the timetable keeps broken
-     does not plan on every poll; a chosen time keeps what it shows. */
+     enough to miss its change, is marked so and needs another plan: "now"
+     plans again, at most once in LIVE_REPLAN_MS, so a journey the
+     timetable keeps broken does not plan on every poll; a chosen time
+     keeps the marked itinerary. */
   _refreshLive() {
     if (this._liveBusy) return;
     const now = Date.now();
@@ -170,14 +171,13 @@ export class BKKPlannerCard extends BKKHopCard {
     const pair = plan.pairToken();
     BkkLib.refreshLiveJourneys(this._ctx.hass(), journeys).then((res) => {
       if (!plan.samePair(pair) || !this.isConnected) return;
+      if (res.changed.length) this._paintJourney();
       const shown = plan.shown;
       if (!plan.timed && shown && res.broken.indexOf(shown) >= 0
         && Date.now() - (this._liveReplanAt || 0) >= LIVE_REPLAN_MS && !this._reloadActive) {
         this._liveReplanAt = Date.now();
         this._reloadSafe();
-        return;
       }
-      if (res.changed.length) this._paintJourney();
     }).catch(() => { /* the plan keeps its times */ })
       .finally(() => { this._liveBusy = false; });
   }
@@ -317,6 +317,8 @@ export class BKKPlannerCard extends BKKHopCard {
     const journey = this._plan.shown;
     if (journey && journey.legs && journey.legs.length) return '';
     if (this._plan.loading) return t(lang, 'cardLoading');
+    /* An outage is not "no departures"; the board's own state comes first. */
+    if (this._plan.failed && !this._loading && !this._err) return t(lang, 'plannerSearchFailed');
     return super._emptyBodyMessage(lang, cfg);
   }
 
@@ -469,13 +471,15 @@ export class BKKPlannerCard extends BKKHopCard {
       };
       const dep = liveAt(leg.delay);
       const arr = liveAt(leg.arrDelay);
+      const mark = this._legMark(leg);
+      const markTag = mark ? `<span class="rt-tag" title="${esc(mark.tip)}">${esc(mark.text)}</span>` : '';
       const tipAttr = (x) => (x.tip ? ` title="${esc(x.tip)}"` : '');
-      items.push(`<li class="tl-ride" style="--c:${esc(tone)}">`
+      items.push(`<li class="tl-ride${mark ? mark.cls : ''}" style="--c:${esc(tone)}">`
         + `<span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc(this._fmtClock(leg.startMs))}</span>`
         + `<div class="tl-b"><div class="tl-stop">${esc(leg.from || '')}</div>`
         + `<div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>`
         + `<span class="tl-head">${esc(leg.headsign || leg.to || '')}</span>`
-        + `<span class="tl-min">${esc(t(lang, 'plannerRide', leg.minutes))}</span></div>`
+        + `${markTag}<span class="tl-min">${esc(t(lang, 'plannerRide', leg.minutes))}</span></div>`
         + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}</div>`
         + `${this._legAlertsHtml(leg, lang)}</div></li>`);
     });
@@ -514,8 +518,18 @@ export class BKKPlannerCard extends BKKHopCard {
     return `<ul class="tl-alerts" aria-label="${esc(t(lang, 'legAlerts', alerts.length))}">${items}</ul>`;
   }
 
-  /* The rides of a journey as badges for its table row; a walk-only trip
-     shows its walk. */
+  /* What the live data says against a timetable ride: cancelled, passing
+     its stop by, or gone before the ride ahead of it arrives. */
+  _legMark(leg) {
+    const lang = this._lang();
+    if (leg.canceled) return { cls: ' gone', text: t(lang, 'rowCanceled'), tip: t(lang, 'tipCanceled') };
+    if (leg.skipped) return { cls: ' gone', text: t(lang, 'rowSkipped'), tip: t(lang, 'tipSkipped') };
+    if (leg.missed) return { cls: ' missed', text: t(lang, 'plannerMissed'), tip: t(lang, 'tipMissed') };
+    return null;
+  }
+
+  /* The rides of a journey as badges for its table row (one that cannot be
+     taken struck through); a walk-only trip shows its walk. */
   _rideChips(journey) {
     const esc = BkkLib.esc;
     const legs = journey.legs || [];
@@ -524,8 +538,8 @@ export class BKKPlannerCard extends BKKHopCard {
       const min = legs.reduce((n, leg) => n + (Number(leg.minutes) || 0), 0);
       return `<span class="chip-walk"><ha-icon icon="mdi:walk"></ha-icon>${esc(min)}</span>`;
     }
-    return rides.map((leg) => (
-      `<span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>`
+    return rides.map((leg) => ({ leg, mark: this._legMark(leg) })).map(({ leg, mark }) => (
+      `<span class="j-badge${mark ? ' off' : ''}"${mark ? ` title="${esc(mark.text)}"` : ''} style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>`
     )).join('<span class="chip-sep">\u203a</span>');
   }
 
@@ -1354,6 +1368,9 @@ ${this._stopPinCss()}
       .tl .tl-b { position: relative; padding: 0 0 12px 14px; min-width: 0; font-size: 14px; }
       .tl .tl-t.late, .tl .tl-at.late { color: var(--error-color, #e66); }
       .tl .tl-t.early, .tl .tl-at.early { color: var(--success-color, #2e9e4f); }
+      .tl .tl-ride.gone .tl-t, .tl .tl-ride.gone .tl-at, .tl .tl-ride.gone .tl-head,
+      .j-badge.off { text-decoration: line-through; }
+      .tl .tl-ride.gone .tl-line .j-badge, .tl .tl-ride.gone .tl-head, .j-badge.off { opacity: .55; }
       .tl .tl-b::before {
         content: ''; position: absolute; left: 0; top: 4px; bottom: -4px;
         border-left: 4px solid var(--c, var(--divider-color)); border-radius: 2px;

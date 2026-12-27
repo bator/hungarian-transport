@@ -544,8 +544,10 @@ Trains draw their own route (best with the MÁV timetable added, see
 
 ![Map of a MÁV train from Kelenföld](images/en/map-mav.webp)
 
-Volán coaches and city lines draw the route from the operator's own
-timetable data, without any third-party service:
+Volán coaches and city lines draw the trip's route from `mavplusz.hu` while
+the **Ask mavplusz.hu** option is on. Without it, or when `mavplusz.hu` has
+no answer, the route comes from the operator's own timetable data, without
+any third-party service:
 
 ![Map of a Volán coach from Népliget to Kecskemét](images/en/map-volan.webp)
 
@@ -676,6 +678,12 @@ The next one takes city bus 73 to the railway station, InterCity 803 to
 Budapest and the M4 metro:
 
 ![From Kossuth tér in Pécs to Budapest-Keleti: coach, bus and metro](images/en/planner-cityrail.webp)
+
+A city ride to the station that the planner takes from the timetable shows
+its live delay as the departure card does. When it is cancelled, skips its
+stop, or would leave before the ride ahead of it arrives, the timeline marks
+it **Cancelled**, **Not stopping** or **Missed**; on **Now** the card then
+looks for another route.
 
 ---
 

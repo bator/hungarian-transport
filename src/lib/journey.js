@@ -2,17 +2,27 @@ import { clampMinutesAfter, pad2, tzDow, tzFields, tzShiftYmd } from '../config.
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
 import './alerts.js';
+import { RT_MAX_TRIPS } from './realtime.js';
 
 /* The city rides of a timetable journey asked of the realtime feeds: from
-   this long ago (a ride under way) to this far ahead. */
+   this long after their arrival, as far as it is known (a ride under way,
+   however late), to this far ahead. */
 const LIVE_BEHIND_S = 10 * 60;
 const LIVE_AHEAD_S = 3 * 3600;
 /* Other trips of a ride's lines weighed against its own on live times:
    from this long before it (one running late) to this long after (one on
-   time while it is late), at most this many. */
+   time while it is late), at most this many of each. */
 const LIVE_ALT_BACK_S = 30 * 60;
 const LIVE_ALT_AHEAD_S = 30 * 60;
 const LIVE_ALTS = 3;
+/* How often a plan is chosen again after asking the rides it newly takes. */
+const LIVE_ROUNDS = 4;
+/* Is a leg a city ride the feeds may know something of now? */
+const liveAskable = (leg, nowSec, behindS) => {
+  const lv = leg && !leg.walk && leg.live;
+  if (!lv || !lv.rt || !(lv.sched > 0) || lv.sched > nowSec + LIVE_AHEAD_S) return false;
+  return Math.max(lv.schedArr, (leg.endMs || 0) / 1000) >= nowSec - behindS;
+};
 /* A list of alerts as one string: whether a ride's changed (an alert
    reworded under its id too). */
 const alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
@@ -245,11 +255,14 @@ register({
     }
     return null;
   },
+  /* The best journey leaving now, or null. As with planJourneys, nothing
+     found because every source that was asked failed rejects. */
   async planJourney(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
-    const motis = await BkkLib.transitousJourney(origin, dest, opts);
+    const asked = { failed: false, answered: false };
+    const motis = await BkkLib.transitousJourney(origin, dest, opts, asked);
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
     let futar = null;
     try {
@@ -258,17 +271,23 @@ register({
         numItineraries: String(Math.min(12, Math.max(5, Math.round(horizon / 40)))),
         searchWindow: String(horizon * 60),
       });
-      if (data) futar = BkkLib.journeyFromPlan(data);
+      if (data) {
+        futar = BkkLib.journeyFromPlan(data);
+        asked.answered = true;
+      }
     } catch (_e) {
       futar = null;
+      asked.failed = true;
     }
     if (futar && futar.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(futar, origin, dest);
     const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest);
+    if (!viaCity && !futar && asked.failed && !asked.answered) throw new Error('route search unavailable');
     return viaCity || futar;
   },
   /* One operator's ride and walk edges for a service day: the fastest
-     ride between any two stops of a trip (up to 28 stops in), with every
-     route that serves the pair, and walks between same-named stops. Built
+     ride between any two stops of a trip (up to 150 minutes), with every
+     route that serves the pair, and walks between same-named stops no
+     further apart than one stop's poles (stopsTooFar). Built
      once per day, not per question. Yesterday's rides after midnight are
      night edges of their own (`nightAt`, up to `nightUntil` in yesterday's
      minutes): tonight's 24:xx trips, timed by nextCityRide like any. */
@@ -293,15 +312,15 @@ register({
     const addPairs = (edges, t, fromMin) => {
       const ps = t[2] || [];
       const ms = t[3] || [];
-      const span = Math.min(ps.length, 28);
       const route = String(t[1]);
-      for (let i = 0; i < span; i++) {
+      for (let i = 0; i < ps.length; i++) {
         if (ms[i] < fromMin || !BkkLib.gtfsBoards(t, i)) continue;
-        for (let j = i + 1; j < span; j++) {
+        for (let j = i + 1; j < ps.length; j++) {
           if (!BkkLib.gtfsAlights(t, j)) continue;
           const mins = BkkLib.gtfsArrMin(t, j) - ms[i];
-          if (mins < 1 || mins > 150) continue;
-          const key = ps[i] + '|' + ps[j];
+          if (mins > 150) break;
+          if (mins < 1) continue;
+          const key = ps[i] * stops.length + ps[j];
           const prev = edges.get(key);
           if (!prev) {
             edges.set(key, { from: ps[i], to: ps[j], route, routes: [route], ride: mins });
@@ -325,23 +344,22 @@ register({
       const first = stops[ps[0]];
       if (!first || first.op !== op) continue;
       if (BkkLib.volanServiceOk(idx, t[0], ymd, dow)) addPairs(ride, t, -Infinity);
-      const last = ms[Math.min(ps.length, 28) - 1];
+      const last = ms[ps.length - 1];
       if (last > 24 * 60 && BkkLib.volanServiceOk(idx, t[0], yday, ydow)) {
         addPairs(night, t, 24 * 60);
         if (last > nightUntil) nightUntil = last;
       }
     }
-    const adjacency = (edges, flag) => {
+    const adjacency = (edges) => {
       const at = new Map();
       edges.forEach((edge) => {
-        if (flag) edge.night = true;
         if (!at.has(edge.from)) at.set(edge.from, []);
         at.get(edge.from).push(edge);
       });
       return at;
     };
-    const rideAt = adjacency(ride, false);
-    const nightAt = adjacency(night, true);
+    const rideAt = adjacency(ride);
+    const nightAt = adjacency(night);
     const walkAt = new Map();
     const byFold = new Map();
     stops.forEach((st) => {
@@ -353,7 +371,7 @@ register({
       if (group.length < 2 || group.length > 8) return;
       group.forEach((from) => {
         group.forEach((to) => {
-          if (from === to) return;
+          if (from === to || BkkLib.stopsTooFar(stops[from], stops[to])) return;
           if (!walkAt.has(from)) walkAt.set(from, []);
           walkAt.get(from).push(to);
         });
@@ -366,28 +384,50 @@ register({
     return graph;
   },
   /* Local GTFS has no planner API. Ride the city feed to a station, walk
-     across, then take the next train. Same-name stops are a 3 minute walk;
-     the station bay to the platform is 6 minutes at 80 m/min. The paths
-     come cheapest first by ride time alone, at most `perHub` to each
-     station (and as many again over tonight's night rides), so the
-     nearest one's variants do not crowd out the others; the timetable
-     picks among them. */
+     across, then take a train. Same-name stops are a 3 minute walk; the
+     station bay to the platform is 6 minutes at 80 m/min. To each station
+     the `perHub` paths the timetable gets there first with (fewer rides,
+     then less ride time on a tie), and every direct ride: by ride time
+     alone a fast line that is not running now took every place from the
+     slower one that is. The answer comes cheapest first by ride time. */
   cityHubPaths(idx, originStop, perHub = 6, atMs) {
     if (!idx || !originStop) return [];
     const stops = idx.stops || [];
     const op = originStop.op;
-    const { rideAt, nightAt, nightUntil, walkAt } = BkkLib._cityHubGraph(idx, op, BkkLib.volanDay(0, atMs).ymd);
-    /* Until yesterday's last night trip ends its rides are offered too,
-       and paths on night rides alone have a budget of their own: today's
-       day lines are faster by ride time but may not run for hours. */
+    const graph = BkkLib._cityHubGraph(idx, op, BkkLib.volanDay(0, atMs).ymd);
+    const { rideAt, nightAt, nightUntil, walkAt } = graph;
+    /* Until yesterday's last night trip ends its rides are offered too:
+       the day's line of a stop pair and the night's are one edge. */
     const night = nightUntil > BkkLib.volanDay(-1, atMs).mins;
-    const ridesFrom = (at) => (night
-      ? (rideAt.get(at) || []).concat(nightAt.get(at) || [])
-      : (rideAt.get(at) || []));
+    const ridesFrom = (at) => {
+      const day = rideAt.get(at) || [];
+      const late = (night && nightAt.get(at)) || [];
+      if (!late.length || !day.length) return day.length ? day : late;
+      const byTo = new Map(day.map((edge) => [edge.to, edge]));
+      late.forEach((edge) => {
+        const own = byTo.get(edge.to);
+        byTo.set(edge.to, own ? Object.assign({}, own.ride <= edge.ride ? own : edge, {
+          routes: Array.from(new Set(own.routes.concat(edge.routes))),
+        }) : edge);
+      });
+      return Array.from(byTo.values());
+    };
     const hub = (st) => BkkLib.isRailHubName(st && st.name);
+    const hubSeen = new Map();
+    const isHub = (at) => {
+      if (!hubSeen.has(at)) hubSeen.set(at, hub(stops[at]));
+      return hubSeen.get(at);
+    };
+    /* Only a ride to a station ends a path. */
+    const toHubs = new Map();
+    const hubRidesFrom = (at) => {
+      if (!toHubs.has(at)) toHubs.set(at, ridesFrom(at).filter((edge) => isHub(edge.to)));
+      return toHubs.get(at);
+    };
+    const arrivals = (from, ready, edges) => BkkLib._cityArrivals(idx, graph, from, ready, edges, atMs);
     const starts = [];
     stops.forEach((st) => {
-      if (st && st.op === op && st.fold === originStop.fold) starts.push(st.i);
+      if (st && st.op === op && st.fold === originStop.fold && !BkkLib.stopsTooFar(originStop, st)) starts.push(st.i);
     });
     if (!starts.length) starts.push(originStop.i);
     const board = (at) => {
@@ -396,10 +436,7 @@ register({
       return ids;
     };
     const hubs = [];
-    const consider = (state) => {
-      const here = stops[state.at];
-      if (hub(here) && state.cost > 0) hubs.push(state);
-    };
+    const leave = Math.floor((atMs || Date.now()) / 1000);
     starts.forEach((startAt) => {
       /* Another pole of the origin is a start of its own: walking there
          first is the same ride 3 minutes later, and took a station's
@@ -414,18 +451,24 @@ register({
             to: stops[bay] && stops[bay].name,
           } : null,
         };
-        ridesFrom(bay).forEach((edge) => {
+        const firstRides = ridesFrom(bay);
+        const firstArr = arrivals(bay, leave + walked * 60, firstRides);
+        firstRides.forEach((edge) => {
           const first = {
             at: edge.to, rides: 1, cost: base.cost + edge.ride, prev: base.prev || base,
-            night: !!edge.night, walk: false, route: edge.route, routes: edge.routes, minutes: edge.ride,
+            arr: firstArr.has(edge.to) ? firstArr.get(edge.to) : Infinity,
+            walk: false, route: edge.route, routes: edge.routes, minutes: edge.ride,
             fromI: edge.from, toI: edge.to,
             from: stops[bay] && stops[bay].name,
             to: stops[edge.to] && stops[edge.to].name,
           };
-          consider(first);
+          if (isHub(first.at)) hubs.push(first);
           board(edge.to).forEach((mid) => {
             const midWalk = mid === edge.to ? 0 : 3;
-            ridesFrom(mid).forEach((edge2) => {
+            const lastRides = hubRidesFrom(mid);
+            if (!lastRides.length) return;
+            const lastArr = arrivals(mid, first.arr + midWalk * 60, lastRides);
+            lastRides.forEach((edge2) => {
               if (edge2.to === edge.to) return;
               const secondPrev = {
                 at: mid, rides: 1, cost: first.cost + midWalk, prev: first,
@@ -436,32 +479,28 @@ register({
               const second = {
                 at: edge2.to, rides: 2, cost: first.cost + midWalk + edge2.ride,
                 prev: midWalk ? secondPrev : first,
-                night: first.night && !!edge2.night, walk: false, route: edge2.route, routes: edge2.routes, minutes: edge2.ride,
+                arr: lastArr.has(edge2.to) ? lastArr.get(edge2.to) : Infinity,
+                walk: false, route: edge2.route, routes: edge2.routes, minutes: edge2.ride,
                 fromI: edge2.from, toI: edge2.to,
                 from: stops[mid] && stops[mid].name,
                 to: stops[edge2.to] && stops[edge2.to].name,
               };
-              consider(second);
+              hubs.push(second);
             });
           });
         });
       });
     });
-    /* Stable: of equal ride times the one found first (fewer rides) leads.
-       Night rides are few: their budget goes to fewer rides first, so a
-       direct night line is not crowded out by changes along it. */
+    /* A path the timetable cannot ride (Infinity) comes last. */
+    const sooner = (a, b) => (a.arr === b.arr ? 0 : a.arr - b.arr) || a.rides - b.rides || a.cost - b.cost;
     const perStation = new Map();
-    const budget = (state) => {
+    const kept = hubs.sort(sooner).filter((state) => {
       const st = stops[state.at];
-      const key = ((st && (st.fold || st.name)) || String(state.at)) + (state.night ? '|night' : '');
+      const key = (st && (st.fold || st.name)) || String(state.at);
       const n = perStation.get(key) || 0;
       perStation.set(key, n + 1);
-      return n < perHub;
-    };
-    hubs.sort((a, b) => a.cost - b.cost);
-    const kept = hubs.filter((state) => !state.night && budget(state))
-      .concat(hubs.filter((state) => state.night).sort((a, b) => a.rides - b.rides).filter(budget))
-      .sort((a, b) => a.cost - b.cost);
+      return n < perHub || state.rides === 1;
+    }).sort((a, b) => a.cost - b.cost);
     return kept.map((state) => {
       const edges = [];
       for (let step = state; step && step.prev; step = step.prev) {
@@ -668,50 +707,15 @@ register({
        source, realtime.js) retime every timed path before the trains are
        asked, and the best per station is chosen again on the live times:
        a late bus reaches the station later, and an on-time path the
-       timetable put second may now be first. A path whose live times miss
-       one of its own changes is dropped; when every path would be, the
-       timetable's stay as they were. The earliest paths' rides are asked
-       first (a call takes 40 trips a feed). */
+       timetable put second may now be first. */
     if (liveOn && timedAll.length) {
-      /* Each ride may also be taken on another trip of its lines: an
-         earlier one running late enough to catch, or a later one that is
-         on time while the timetable's is late. Those near the timetable's
-         (LIVE_ALT_BACK_S before it to LIVE_ALT_AHEAD_S after, at most
-         LIVE_ALTS) are asked too, after every path's own rides. */
-      const order = timedAll.slice().sort((a, b) => a.ready - b.ready);
-      const alts = new Map();
-      const altLegs = [];
-      order.forEach((timed) => {
-        timed.legs.forEach((leg, i) => {
-          if (leg.walk || !leg.live) return;
-          const edge = timed.path.edges[i];
-          const dep = Math.round(leg.startMs / 1000);
-          const near = BkkLib.cityRidesBetween(idx, edge.fromI, edge.toI, edge.routes,
-            dep - LIVE_ALT_BACK_S, dep + LIVE_ALT_AHEAD_S, atMs)
-            .filter((r) => !(r.trip === leg.live.trip && r.dep === dep))
-            .sort((a, b) => Math.abs(a.dep - dep) - Math.abs(b.dep - dep))
-            .slice(0, LIVE_ALTS)
-            .map((r) => rideLeg(edge, r));
-          alts.set(leg, near);
-          near.forEach((alt) => altLegs.push(alt));
-        });
+      const chosen = await BkkLib.liveCityPaths(hass, idx, timedAll, {
+        startSec, atMs, rideLeg, beats, stations: destIsHub ? 1 : 3,
       });
-      const live = await BkkLib.liveCityLegs(hass,
-        [].concat(...order.map((timed) => timed.legs), altLegs));
-      if (live.size) {
-        const kept = new Map();
-        let liveFirst = null;
-        timedAll.forEach((timed) => {
-          const next = BkkLib.withLiveCityLegs(timed, live, startSec, alts);
-          if (!next) return;
-          if (beats(next, kept.get(timed.key))) kept.set(timed.key, next);
-          if (beats(next, liveFirst)) liveFirst = next;
-        });
-        if (liveFirst) {
-          bestAt.clear();
-          kept.forEach((timed, key) => bestAt.set(key, timed));
-          first = liveFirst;
-        }
+      if (chosen) {
+        bestAt.clear();
+        chosen.forEach((timed) => bestAt.set(timed.key, timed));
+        first = chosen[0];
       }
     }
     let best = first;
@@ -744,14 +748,18 @@ register({
       }
       /* The train decides: a station reached first may have none to the
          destination, or a later one. The three stations the city reaches
-         first are asked, and the earliest arrival at the destination wins. */
+         first are asked, and the earliest arrival at the destination wins,
+         one on a ride the feeds were not asked about (liveCityPaths) only
+         when there is no other. */
       const hubs = Array.from(bestAt.values()).sort((a, b) => a.ready - b.ready).slice(0, 3);
       const rails = await Promise.all(hubs.map((city) => BkkLib.railAfterCity(ix, apiKey, hass, cityName, city.path, railDest, city.ready)
         .catch(() => null)));
       best = null;
       let railBest = null;
       rails.forEach((rail, n) => {
-        if (rail && (!railBest || rail.ready < railBest.ready)) {
+        if (!rail) return;
+        const later = railBest && (!!hubs[n].unasked - !!best.unasked || rail.ready - railBest.ready);
+        if (!railBest || later < 0) {
           railBest = rail;
           best = hubs[n];
         }
@@ -841,21 +849,203 @@ register({
       schedArr: timed.arr,
     };
   },
+  /* cityRailJourney's timed paths (timeCityPath's) again on the live times,
+     each station's best (`beats`), the earliest station first; null when
+     the feeds say nothing about any ride.
+     A ride is taken on whichever trip of its lines gets there first among
+     those leaving once the path is at the stop: by the live times of the
+     trips asked (one cancelled or passing the stop by is none), by the
+     timetable for the rest. Asked are the paths' own trips, the earliest
+     paths' first, then those near them (from LIVE_ALT_BACK_S before the
+     path is at the stop to LIVE_ALT_AHEAD_S after its trip leaves,
+     LIVE_ALTS before and after it): one call of at most
+     RT_MAX_TRIPS trips, the most a feed answers. A best path (of the
+     first `stations`) that now takes a trip not asked yet has it asked
+     and the paths are chosen again, LIVE_ROUNDS times at most. A best
+     path that takes one even then gives way to the station's best of trips
+     the feeds were asked about, if there is one; else it stays, `unasked`,
+     after the other stations'. A ride a feed said lately is gone
+     (rtKnownFlags) counts as gone until it is asked again.
+     When no path can be ridden at all, the timetable's stay, with the
+     delays known and the ride that is gone or missed marked. */
+  async liveCityPaths(hass, idx, timedAll, opts) {
+    const { startSec, atMs, rideLeg, beats, stations } = opts;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const keyOf = (leg) => leg.live && leg.live.tripId + '>' + leg.live.alight;
+    const live = new Map();
+    const asked = new Set();
+    /* What an answer tells of the whole trip, for its rides between other
+       stops: cancelled, or its delay until that ride is asked itself. */
+    const ofTrip = new Map();
+    const tripHit = (trip, ymd) => (ofTrip.get(trip) || {})[ymd];
+    const ask = async (legs) => {
+      const batch = [];
+      legs.forEach((leg) => {
+        if (batch.length >= RT_MAX_TRIPS || asked.has(keyOf(leg)) || !liveAskable(leg, nowSec, LIVE_ALT_BACK_S)) return;
+        asked.add(keyOf(leg));
+        batch.push(leg);
+      });
+      if (!batch.length) return false;
+      const got = await BkkLib.liveCityLegs(hass, batch, null, LIVE_ALT_BACK_S);
+      got.forEach((hit, leg) => {
+        live.set(keyOf(leg), hit);
+        if (!hit.canceled && hit.delay == null) return;
+        ofTrip.set(leg.live.trip, Object.assign({}, ofTrip.get(leg.live.trip), { [leg.live.rt.date]: hit }));
+      });
+      return true;
+    };
+    /* The trips looked at so far for each ride (one stop pair and its
+       lines), and the timetable's first of the others by when it may leave. */
+    const lines = new Map();
+    const lineOf = (edge) => {
+      const key = edge.fromI + '|' + edge.toI + '|' + edge.routes.join(',');
+      if (!lines.has(key)) lines.set(key, { edge, rides: [], rest: new Map() });
+      return lines.get(key);
+    };
+    const add = (line, ride, made) => {
+      const known = line.rides.find((r) => r.trip === ride.trip && r.dep === ride.dep);
+      if (known) return known.leg;
+      const leg = made || rideLeg(line.edge, ride);
+      line.rides.push({ trip: ride.trip, dep: ride.dep, leg });
+      line.rest.clear();
+      return leg;
+    };
+    /* The other trips near one leaving at `dep` for a path at the stop at
+       `ready`: those before it left before that, unless they run late. */
+    const addNear = (line, ready, dep) => {
+      const { fromI, toI, routes } = line.edge;
+      const near = BkkLib.cityRidesBetween(idx, fromI, toI, routes,
+        Math.min(ready, dep) - LIVE_ALT_BACK_S, dep + LIVE_ALT_AHEAD_S, atMs)
+        .sort((a, b) => a.dep - b.dep);
+      return near.filter((r) => r.dep <= dep).slice(-LIVE_ALTS - 1)
+        .concat(near.filter((r) => r.dep > dep).slice(0, LIVE_ALTS))
+        .map((ride) => add(line, ride));
+    };
+    /* A ride an earlier plan or poll was told is gone: the plan made
+       because of that does not take it again for want of asking. */
+    const saidGone = (leg) => {
+      const flags = leg.live && BkkLib.rtKnownFlags({ tripId: keyOf(leg), rt: leg.live.rt });
+      return flags ? { gone: true, canceled: flags.canceled } : null;
+    };
+    const timesOf = (leg) => {
+      const hit = live.get(keyOf(leg));
+      if (hit) {
+        if (hit.gone) return null;
+        return hit.timeless ? Object.assign({}, hit, { startMs: leg.startMs, endMs: leg.endMs }) : hit;
+      }
+      const known = leg.live && tripHit(leg.live.trip, leg.live.rt && leg.live.rt.date);
+      if (!known) return saidGone(leg) ? null : { startMs: leg.startMs, endMs: leg.endMs };
+      if (known.gone) return null;
+      const { delay } = known;
+      return { startMs: leg.startMs + delay * 1000, endMs: leg.endMs + delay * 1000, delay, arrDelay: delay };
+    };
+    /* The timetable's first of the trips nothing is known of, as a pick. */
+    const nextUnknown = (line, ready) => {
+      const { fromI, toI, routes } = line.edge;
+      const seen = (trip, dep) => line.rides.some((r) => r.trip === trip && r.dep === dep);
+      for (;;) {
+        const ride = BkkLib.nextCityRide(idx, fromI, toI, routes, ready, atMs, seen);
+        if (!ride) return null;
+        const leg = rideLeg(line.edge, ride);
+        if (!tripHit(ride.trip, ride.ymd) && !saidGone(leg)) {
+          return { line, ride, leg, at: { startMs: ride.dep * 1000, endMs: ride.arr * 1000 } };
+        }
+        add(line, ride, leg);
+      }
+    };
+    const toAsk = ({ leg }) => !asked.has(keyOf(leg)) && liveAskable(leg, nowSec, LIVE_ALT_BACK_S);
+    /* Its trip, at least, was asked about. */
+    const isAsked = (leg) => asked.has(keyOf(leg))
+      || !!(leg.live && tripHit(leg.live.trip, leg.live.rt && leg.live.rt.date));
+    const pick = (edge, ready, askedOnly) => {
+      const line = lineOf(edge);
+      if (!askedOnly && !line.rest.has(ready)) line.rest.set(ready, nextUnknown(line, ready));
+      let best = null;
+      line.rides.forEach(({ leg }) => {
+        const at = timesOf(leg);
+        if (!at || (askedOnly && !isAsked(leg))) return;
+        if (Math.round(at.startMs / 1000) < ready - 30) return;
+        if (!best || at.endMs < best.at.endMs
+          || (at.endMs === best.at.endMs && at.startMs > best.at.startMs)) best = { line, leg, at };
+      });
+      const rest = askedOnly ? null : line.rest.get(ready);
+      return rest && (!best || rest.at.endMs < best.at.endMs) ? rest : best;
+    };
+    const own = [];
+    const near = [];
+    timedAll.slice().sort((a, b) => a.ready - b.ready).forEach((timed) => {
+      let ready = startSec;
+      timed.legs.forEach((leg, i) => {
+        const at = ready;
+        ready = Math.round(leg.endMs / 1000);
+        if (leg.walk || !leg.live) return;
+        const line = lineOf(timed.path.edges[i]);
+        own.push(add(line, { trip: leg.live.trip, dep: leg.live.sched }, leg));
+        near.push(...addNear(line, at, leg.live.sched));
+      });
+    });
+    await ask(own.concat(near));
+    if (!live.size) return null;
+    const order = (a, b) => (beats(a, b) ? -1 : (beats(b, a) ? 1 : 0));
+    /* Each station's best path now, by station. */
+    const choose = (pickRide) => {
+      const kept = new Map();
+      timedAll.forEach((timed) => {
+        const next = BkkLib.withLiveCityLegs(timed, startSec, pickRide);
+        if (next && beats(next, kept.get(timed.key))) kept.set(timed.key, next);
+      });
+      return kept;
+    };
+    for (let round = 0; ; round++) {
+      /* A trip answered since may be another ride's first unknown one. */
+      lines.forEach((line) => line.rest.clear());
+      const best = Array.from(choose(pick).values()).sort(order);
+      if (!best.length) break;
+      const taken = best.slice(0, stations).flatMap((timed) => timed.picks.filter(toAsk));
+      if (!taken.length) return best;
+      if (round === LIVE_ROUNDS) {
+        const sure = choose((edge, ready) => pick(edge, ready, true));
+        return best.map((timed) => {
+          if (!timed.picks.some((p) => toAsk(p) && !isAsked(p.leg))) return timed;
+          return sure.get(timed.key) || Object.assign(timed, { unasked: true });
+        }).sort((a, b) => !!a.unasked - !!b.unasked || order(a, b));
+      }
+      const theirs = [];
+      const around = [];
+      taken.forEach(({ line, ride, leg, ready }) => {
+        theirs.push(ride ? add(line, ride, leg) : leg);
+        around.push(...addNear(line, ready, leg.live.sched));
+      });
+      await ask(theirs.concat(around));
+    }
+    const marked = new Map();
+    timedAll.forEach((timed) => {
+      const hits = new Map(timed.legs.map((leg) => [leg, live.get(keyOf(leg)) || saidGone(leg)]).filter(([, hit]) => hit));
+      const next = BkkLib.retimeLiveJourney(timed, hits);
+      if (next) {
+        timed.legs.forEach((leg, i) => Object.assign(leg, next.legs[i]));
+        timed.ready = Math.round(next.journey.endMs / 1000);
+      }
+      if (beats(timed, marked.get(timed.key))) marked.set(timed.key, timed);
+    });
+    return Array.from(marked.values()).sort((a, b) => a.ready - b.ready);
+  },
   /* The live times of the city rides among `legs`, by leg: {startMs,
      endMs, delay, arrDelay} (s for the delays), or {gone} for a ride
-     cancelled or passing its stop by, for the rides a feed answered. Only rides from ten minutes ago to three hours ahead are
-     asked: a feed has nothing further out, and a chosen time days ahead
-     costs no request. One call per feed, as a departure board's poll. */
-  async liveCityLegs(hass, legs, nowMs) {
+     cancelled (`canceled`) or passing its stop by, for the rides a feed
+     answered. Only rides that arrived, as far as known, at most `behindS`
+     ago (ten minutes) to three hours ahead are asked: a feed has nothing
+     further out, and a chosen time days ahead costs no request. One call
+     per feed, as a departure board's poll. */
+  async liveCityLegs(hass, legs, nowMs, behindS = LIVE_BEHIND_S) {
     const out = new Map();
     if (!hass || !BkkLib.hasRealtime(hass)) return out;
     const now = Math.floor((nowMs == null ? Date.now() : nowMs) / 1000);
     const rows = [];
     const seen = new Map();
     (legs || []).forEach((leg) => {
-      const lv = leg && !leg.walk && leg.live;
-      if (!lv || !lv.rt || !(lv.sched > 0)) return;
-      if (lv.sched > now + LIVE_AHEAD_S || lv.schedArr < now - LIVE_BEHIND_S) return;
+      if (!liveAskable(leg, now, behindS)) return;
+      const lv = leg.live;
       /* The same ride to the same stop in two paths is asked once; the
          same bus to another stop (two stations on one line) is a row of
          its own, with that stop's arrival. */
@@ -889,7 +1079,7 @@ register({
       /* A ride the feed cancelled, or that passes its boarding or
          alighting stop by, is no ride: its paths are dropped. */
       if (row.rtCanceled || row.rtSkipped) {
-        const gone = { gone: true };
+        const gone = { gone: true, canceled: !!row.rtCanceled };
         row.legs.forEach((leg) => out.set(leg, gone));
         return;
       }
@@ -937,8 +1127,9 @@ register({
      an answer this time keeps the times it has, and the train keeps
      ELVIRA's. A journey whose ride the feed cancelled or that passes its
      stop by, or whose live times now miss one of its own changes, is
-     left as it was and listed in `broken`: it needs planning again (the
-     ride it should take is another). Answers {changed, broken}. */
+     listed in `broken` too: it needs planning again (the ride it should
+     take is another), and until then that ride is marked. Answers
+     {changed, broken}. */
   async refreshLiveJourneys(hass, journeys, nowMs) {
     const res = { changed: [], broken: [] };
     const list = (journeys || []).filter((j) => j && Array.isArray(j.legs)
@@ -954,8 +1145,8 @@ register({
     if (!live.size) return res;
     list.forEach((journey) => {
       const next = BkkLib.retimeLiveJourney(journey, live);
-      if (next === 'broken') res.broken.push(journey);
-      else if (next) {
+      if (next && next.broken) res.broken.push(journey);
+      if (next && next.moved) {
         Object.assign(journey, next.journey);
         journey.legs.forEach((leg, i) => Object.assign(leg, next.legs[i]));
         res.changed.push(journey);
@@ -964,18 +1155,26 @@ register({
     return res;
   },
   /* One journey's new times from `live` (liveCityLegs' answer, by leg):
-     null when nothing changes, 'broken' when a ride is gone or a change
-     missed, else {journey, legs}: the fields to set on it and on each
-     leg. The walks before the first ride end as it leaves, as
+     null when nothing changes, else {journey, legs, moved, broken}: the
+     fields to set on it and on each leg. Broken: a ride is gone or a
+     change missed, the leg marked `canceled`, `skipped` (it passes the
+     stop by) or `missed` (it leaves before the path gets there), its times
+     as they were known; a mark goes when a later answer has the ride run
+     after all. The walks before the first ride end as it leaves, as
      cityRailJourney lays them out. */
   retimeLiveJourney(journey, live) {
     const legs = journey.legs;
     const first = legs.findIndex((leg) => !leg.walk);
     if (first < 0) return null;
     const out = legs.map(() => ({}));
-    let gone = false;
+    let broken = false;
     let moved = false;
     let ready = 0;
+    /* Only a mark that is on, or was: others leave no field behind. */
+    const mark = (at, leg, key, on) => {
+      if (on || leg[key]) at[key] = !!on;
+      if (on) broken = true;
+    };
     for (let i = first; i < legs.length; i++) {
       const leg = legs[i];
       const at = out[i];
@@ -986,7 +1185,9 @@ register({
         continue;
       }
       const got = leg.live ? live.get(leg) : null;
-      if (got && got.gone) { gone = true; break; }
+      /* Without an answer this time a cancelled ride stays cancelled. */
+      mark(at, leg, 'canceled', got ? got.gone && got.canceled : leg.canceled);
+      mark(at, leg, 'skipped', got ? got.gone && !got.canceled : leg.skipped);
       /* liveAlerts: the feeds' own, replaced by each answer (added to
          after a partial one: a failed feed's are not withdrawn); leg.alerts
          (Transitous') are left alone. */
@@ -994,7 +1195,7 @@ register({
       if (liveNext && alertSig(liveNext) !== alertSig(leg.liveAlerts)) {
         at.liveAlerts = liveNext;
       }
-      const hit = got && !got.timeless ? got : null;
+      const hit = got && !got.timeless && !got.gone ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
       at.endMs = hit ? hit.endMs : leg.endMs;
       if (hit) {
@@ -1006,14 +1207,12 @@ register({
       if (i === first) {
         at.waitMin = 0;
       } else {
-        /* This ride leaves before the path gets to its stop. */
-        if (dep < ready - 30) { gone = true; break; }
+        mark(at, leg, 'missed', dep < ready - 30);
         const waitMin = Math.round((dep - ready) / 60);
         at.waitMin = waitMin >= 1 ? waitMin : 0;
       }
       ready = Math.round(at.endMs / 1000);
     }
-    if (gone) return 'broken';
     let back = out[first].startMs;
     for (let i = first - 1; i >= 0; i--) {
       out[i].endMs = back;
@@ -1026,10 +1225,12 @@ register({
         if (k === 'liveAlerts' || leg[k] !== out[i][k]) moved = true;
       });
     });
-    if (!moved) return null;
+    if (!moved && !broken) return null;
     const startMs = out[0].startMs;
     const endMs = ready * 1000;
     return {
+      moved,
+      broken,
       legs: out,
       journey: {
         startMs,
@@ -1039,22 +1240,14 @@ register({
       },
     };
   },
-  /* A timed city path (cityRailJourney's timeCityPath) again with the live
-     times: new legs, the walks and waits between them timed anew. Each
-     ride is taken on whichever of its trip and its alternatives (`alts`,
-     by leg) arrives first live among those leaving once the path is at
-     the stop; a trip without live data keeps its timetable times, one
-     cancelled or passing the stop by is none. Null when no trip of a ride
-     can be caught. */
-  withLiveCityLegs(timed, live, startSec, alts) {
+  /* A timed city path (cityRailJourney's timeCityPath) again with each ride
+     on the trip `pick(edge, ready)` answers for it ({leg, at: its times}):
+     new legs, the walks and waits between them timed anew. Null when no
+     trip of a ride can be caught. */
+  withLiveCityLegs(timed, startSec, pick) {
     let ready = startSec;
     const legs = [];
-    const timesOf = (leg) => {
-      const hit = live.get(leg);
-      if (hit && hit.gone) return null;
-      if (hit && hit.timeless) return { startMs: leg.startMs, endMs: leg.endMs, alerts: hit.alerts, partial: hit.partial };
-      return hit || { startMs: leg.startMs, endMs: leg.endMs };
-    };
+    const picks = [];
     for (let i = 0; i < timed.legs.length; i++) {
       const own = timed.legs[i];
       if (own.walk) {
@@ -1065,55 +1258,106 @@ register({
         legs.push(leg);
         continue;
       }
-      let pick = null;
-      let pickAt = null;
-      [own].concat((alts && alts.get(own)) || []).forEach((cand) => {
-        const at = timesOf(cand);
-        if (!at || Math.round(at.startMs / 1000) < ready - 30) return;
-        if (!pickAt || at.endMs < pickAt.endMs
-          || (at.endMs === pickAt.endMs && at.startMs > pickAt.startMs)) {
-          pick = cand;
-          pickAt = at;
-        }
-      });
-      if (!pick) return null;
-      const leg = Object.assign({}, pick);
-      leg.startMs = pickAt.startMs;
-      leg.endMs = pickAt.endMs;
-      leg.minutes = Math.max(1, Math.round((pickAt.endMs - pickAt.startMs) / 60000));
-      if (pickAt.delay != null) {
-        leg.delay = pickAt.delay;
-        leg.arrDelay = pickAt.arrDelay;
+      const picked = pick(timed.path.edges[i], ready);
+      if (!picked) return null;
+      picks.push(Object.assign({ ready }, picked));
+      const at = picked.at;
+      const leg = Object.assign({}, picked.leg);
+      leg.startMs = at.startMs;
+      leg.endMs = at.endMs;
+      leg.minutes = Math.max(1, Math.round((at.endMs - at.startMs) / 60000));
+      if (at.delay != null) {
+        leg.delay = at.delay;
+        leg.arrDelay = at.arrDelay;
       }
-      if (Array.isArray(pickAt.alerts)) leg.liveAlerts = liveAlertsAfter(pick.liveAlerts, pickAt);
+      if (Array.isArray(at.alerts)) leg.liveAlerts = liveAlertsAfter(picked.leg.liveAlerts, at);
       const dep = Math.round(leg.startMs / 1000);
       const waitMin = Math.round((dep - ready) / 60);
       leg.waitMin = waitMin >= 1 ? waitMin : 0;
       ready = Math.round(leg.endMs / 1000);
       legs.push(leg);
     }
-    return { path: timed.path, key: timed.key, legs, ready };
+    return { path: timed.path, key: timed.key, legs, ready, picks };
   },
-  /* The ride that gets there first on any of `routes` (one route or a
-     list): a slow line leaving now beats a fast one leaving at dawn. */
-  /* An index's trips by route, so a ride is looked up among its own
-     line's trips, not the whole feed's, for every path and day. */
-  _cityTripsByRoute: new WeakMap(),
-  cityTripsOf(idx, routes) {
-    let byRoute = BkkLib._cityTripsByRoute.get(idx);
-    if (!byRoute) {
-      byRoute = new Map();
-      (idx.t || []).forEach((t) => {
-        const key = String(t[1]);
-        if (!byRoute.has(key)) byRoute.set(key, []);
-        byRoute.get(key).push(t);
-      });
-      BkkLib._cityTripsByRoute.set(idx, byRoute);
+  /* The trips of an index by the stops they call at, one operator at a
+     time, so a ride is looked up among its boarding stop's trips, not the
+     whole feed's, for every path and day. */
+  _cityTripsByStop: new WeakMap(),
+  cityTripsAt(idx, stopI) {
+    let byOp = BkkLib._cityTripsByStop.get(idx);
+    if (!byOp) {
+      byOp = new Map();
+      BkkLib._cityTripsByStop.set(idx, byOp);
     }
-    const out = [];
-    new Set([].concat(routes).map(String)).forEach((route) => {
-      (byRoute.get(route) || []).forEach((t) => out.push(t));
-    });
+    const opOf = (i) => { const st = (idx.stops || [])[i]; return st ? st.op : undefined; };
+    const op = opOf(stopI);
+    let byStop = byOp.get(op);
+    if (!byStop) {
+      byStop = new Map();
+      (idx.t || []).forEach((t) => {
+        const ps = t[2] || [];
+        if (opOf(ps[0]) !== op) return;
+        ps.forEach((p) => {
+          const at = byStop.get(p);
+          if (!at) byStop.set(p, [t]);
+          /* A loop line calls here twice: one trip. */
+          else if (at[at.length - 1] !== t) at.push(t);
+        });
+      });
+      byOp.set(op, byStop);
+    }
+    return byStop.get(stopI) || [];
+  },
+  /* When the timetable is at the end of each of `edges` (rides from the
+     stop `from`, _cityHubGraph's), boarding from `ready` on: Map stop ->
+     epoch s, without the stops no ride reaches by tomorrow. The stop's
+     departures over the three service days are kept with the day's graph. */
+  _cityArrivals(idx, graph, from, ready, edges, atMs) {
+    const out = new Map();
+    if (!Number.isFinite(ready) || !edges.length) return out;
+    if (!graph.calls) {
+      graph.calls = new Map();
+      graph.days = [-1, 0, 1].map((off) => Object.assign(BkkLib.volanDay(off, atMs), { runs: new Map() }));
+    }
+    let calls = graph.calls.get(from);
+    if (!calls) {
+      calls = [];
+      const trips = BkkLib.cityTripsAt(idx, from);
+      graph.days.forEach((day) => {
+        trips.forEach((t) => {
+          if (!day.runs.has(t[0])) day.runs.set(t[0], BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow));
+          if (!day.runs.get(t[0])) return;
+          for (let o = t[2].indexOf(from); o >= 0; o = t[2].indexOf(from, o + 1)) {
+            calls.push({ dep: day.base + t[3][o] * 60, t, o, base: day.base });
+          }
+        });
+      });
+      calls.sort((a, b) => a.dep - b.dep);
+      graph.calls.set(from, calls);
+    }
+    const routesTo = new Map(edges.map((edge) => [edge.to, edge.routes]));
+    let last = Infinity;
+    let lo = 0;
+    for (let hi = calls.length; lo < hi;) {
+      const mid = (lo + hi) >> 1;
+      if (calls[mid].dep < ready - 30) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let n = lo; n < calls.length && calls[n].dep < last; n++) {
+      const { t, o, base } = calls[n];
+      const route = String(t[1]);
+      let better = false;
+      for (let d = o + 1; d < t[2].length; d++) {
+        const routes = routesTo.get(t[2][d]);
+        if (!routes || routes.indexOf(route) < 0) continue;
+        const arr = base + t[3][d] * 60;
+        if (out.has(t[2][d]) && out.get(t[2][d]) <= arr) continue;
+        out.set(t[2][d], arr);
+        better = true;
+      }
+      /* Every end reached: a later departure cannot beat the last of them. */
+      if (better && out.size === routesTo.size) last = Math.max(...out.values());
+    }
     return out;
   },
   /* `atMs` is the moment whose service days are searched (a planned time;
@@ -1123,13 +1367,14 @@ register({
   /* Every ride from `fromI` to `toI` on `routes` leaving between loSec
      and hiSec (the service days around `atMs`), as nextCityRide's. */
   cityRidesBetween(idx, fromI, toI, routes, loSec, hiSec, atMs) {
-    const trips = BkkLib.cityTripsOf(idx, routes);
+    const trips = BkkLib.cityTripsAt(idx, fromI);
+    const lines = new Set([].concat(routes).map(String));
     const out = [];
     for (let off = -1; off < 2; off++) {
       const day = BkkLib.volanDay(off, atMs);
       for (let n = 0; n < trips.length; n++) {
         const t = trips[n];
-        if (!BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
+        if (!lines.has(String(t[1])) || !BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
         const ps = t[2] || [];
         const ms = t[3] || [];
         let d = -1;
@@ -1144,15 +1389,19 @@ register({
     }
     return out;
   },
-  nextCityRide(idx, fromI, toI, routes, readySec, atMs) {
-    const trips = BkkLib.cityTripsOf(idx, routes);
+  /* The ride that gets there first on any of `routes` (one route or a
+     list): a slow line leaving now beats a fast one leaving at dawn.
+     `skip(trip, dep)`, when given, leaves a ride out. */
+  nextCityRide(idx, fromI, toI, routes, readySec, atMs, skip) {
+    const trips = BkkLib.cityTripsAt(idx, fromI);
+    const lines = new Set([].concat(routes).map(String));
     let best = null;
     /* -1: after midnight, yesterday's 24:xx trips are tonight's rides. */
     for (let off = -1; off < 2; off++) {
       const day = BkkLib.volanDay(off, atMs);
       for (let n = 0; n < trips.length; n++) {
         const t = trips[n];
-        if (!BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
+        if (!lines.has(String(t[1])) || !BkkLib.volanServiceOk(idx, t[0], day.ymd, day.dow)) continue;
         const ps = t[2] || [];
         const ms = t[3] || [];
         let d = -1;
@@ -1162,7 +1411,9 @@ register({
           const dep = day.base + ms[o] * 60;
           if (dep < readySec - 30 || !BkkLib.gtfsBoards(t, o)) continue;
           const arr = day.base + BkkLib.gtfsArrMin(t, d) * 60;
-          if (!best || arr < best.arr || (arr === best.arr && dep > best.dep)) best = { dep, arr, trip: t, o, d, ymd: day.ymd };
+          if (best && (arr > best.arr || (arr === best.arr && dep <= best.dep))) continue;
+          if (skip && skip(t, dep)) continue;
+          best = { dep, arr, trip: t, o, d, ymd: day.ymd };
         }
       }
       /* No early stop: yesterday's late trip can lose to an earlier one
@@ -1254,11 +1505,16 @@ register({
         const rows = destCode ? await BkkLib.elviraBetween(ix,
           hass, station.id, destCode, 480, '', { apiKey, originName: station.name || '', at: walkEnd - 30 },
         ) : [];
+        /* The train that is there first, not the one that leaves first: an
+           IC overtakes a stopping train. Of two there together the later
+           one; one without a ride time only when there is no other, then
+           the first to leave. */
+        const arrives = (row) => (Number(row.travel) > 0 ? row.dep + Number(row.travel) * 60 : Number.MAX_SAFE_INTEGER);
         /* The MÁV board's rule for a train that reaches the destination.
            The leg keeps ELVIRA's own label (a number-only train shows its
            number, not its kind) and head (the terminus: no dest_name). */
         const next = (rows || []).filter((row) => BkkLib.elviraReaches(row) && Number(row.dep) >= walkEnd - 30)
-          .sort((a, b) => a.dep - b.dep)[0];
+          .sort((a, b) => arrives(a) - arrives(b) || (Number(a.travel) > 0 ? b.dep - a.dep : a.dep - b.dep))[0];
         if (next && next.dep) {
           const rideMin = Number(next.travel) > 0 ? Number(next.travel) : 0;
           const arr = rideMin ? next.dep + rideMin * 60 : next.dep;
