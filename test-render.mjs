@@ -11065,6 +11065,42 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       ['5 < 6 & 7 > 6', 'a &foo; b']]), JSON.stringify(got));
 }
 
+/* A ride's alerts are those in force while it runs, not at the moment the
+   plan is made: one that starts during the ride counts, one over before it
+   does not. One already over is dropped from an itinerary kept on screen. */
+{
+  const realNow = Date.now;
+  const day = Date.parse('2026-12-31T00:00:00Z');
+  const iso = (h) => new Date(day + h * 3600000).toISOString();
+  const alert = (headerText, from, to) => ({ headerText, communicationPeriod: [{ start: iso(from), end: iso(to) }] });
+  const alerts = [alert('today', 8, 12), alert('night', 22.5, 27.5), alert('during', 23.2, 24), alert('later', 25, 26)];
+  const planned = (from, to) => Lib.motisJourney({ startTime: iso(from), legs: [
+    { mode: 'SUBWAY', routeShortName: 'M4', from: { name: 'A', alerts: [alert('stop', 22.9, 23.1)] }, to: { name: 'B' },
+      startTime: iso(from), endTime: iso(to), duration: (to - from) * 3600, alerts },
+  ] });
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  const shown = (j) => Array.from(pc._legAlertsHtml(j.legs[0], 'hu').matchAll(/<span>([^<]*)/g), (m) => m[1]);
+  const got = {};
+  try {
+    Date.now = () => day + 10 * 3600000;
+    const ahead = planned(23, 23.5);
+    const soon = planned(10.1, 10.5);
+    got.leg = ahead.legs[0].alerts.map((a) => Object.values(a.header)[0]);
+    got.ahead = shown(ahead);
+    got.soon = shown(soon);
+    got.board = Lib.motisAlerts(alerts).map((a) => Object.values(a.header)[0]);
+    pc._alertEdge = 0;
+    Date.now = () => day + 23.3 * 3600000;
+    got.riding = shown(ahead);
+    got.edge = (pc._alertEdge * 1000 - day) / 3600000;
+  } finally {
+    Date.now = realNow;
+  }
+  check('a ride planned for another time has the alerts in force while it runs',
+    JSON.stringify(got) === JSON.stringify({ leg: ['night', 'during', 'stop'], ahead: ['night', 'during', 'stop'],
+      soon: ['today'], board: ['today'], riding: ['night', 'during'], edge: 24 }), JSON.stringify(got));
+}
+
 /* A one-stop ride whose stops share a timetable minute has no duration: it
    stays in the itinerary (a dropped ride read as a bare walk), a walk of a
    few steps does not. Both planners. */

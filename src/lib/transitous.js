@@ -1152,6 +1152,9 @@ register({
       const fromLon = Number(from.lon);
       const toLat = Number(to.lat);
       const toLon = Number(to.lon);
+      /* The ride's alerts and those of its stops (MOTIS API v6), in force
+         while it runs: a plan for tomorrow is not about this minute. */
+      const alerts = (list) => BkkLib.motisAlerts(list, startMs ? startMs / 1000 : undefined, endMs / 1000);
       const row = {
         walk,
         startMs: startMs || undefined,
@@ -1171,9 +1174,7 @@ register({
         fromLon: Number.isFinite(fromLon) ? fromLon : undefined,
         toLat: Number.isFinite(toLat) ? toLat : undefined,
         toLon: Number.isFinite(toLon) ? toLon : undefined,
-        /* The ride's alerts and those of its stops (MOTIS API v6). */
-        alerts: walk ? [] : BkkLib.mergeAlerts(BkkLib.motisAlerts(leg.alerts),
-          BkkLib.motisAlerts(from.alerts), BkkLib.motisAlerts(to.alerts)),
+        alerts: walk ? [] : BkkLib.mergeAlerts(alerts(leg.alerts), alerts(from.alerts), alerts(to.alerts)),
       };
       if (!walk) {
         /* The rail default stands in for a missing colour on trains only; a

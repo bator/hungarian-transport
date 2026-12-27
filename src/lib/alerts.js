@@ -79,11 +79,12 @@ register({
       ...(raw.trip === true ? { trip: true } : {}),
     };
   },
-  /* An alert in force at `nowSec` (no period: always). */
-  alertActive(alert, nowSec) {
+  /* An alert in force at `nowSec`, or at some moment from then until
+     `untilSec` (a ride's length); no period: always. */
+  alertActive(alert, nowSec, untilSec) {
     if (!alert) return false;
     const now = Number(nowSec) || Math.floor(Date.now() / 1000);
-    if (alert.start && now < alert.start) return false;
+    if (alert.start && Math.max(now, Number(untilSec) || 0) < alert.start) return false;
     if (alert.end && now > alert.end) return false;
     return true;
   },
@@ -138,9 +139,12 @@ register({
   },
   /* MOTIS alerts (a leg's or a stop's Alert): headerText,
      descriptionText, url, impactPeriod / communicationPeriod
-     [{ start, end }] as ISO times; no id or language of their own. */
-  motisAlerts(list, nowSec) {
+     [{ start, end }] as ISO times; no id or language of their own. Those
+     in force now, or from `nowSec` until `untilSec` (a ride planned for
+     another time is asked about its own). */
+  motisAlerts(list, nowSec, untilSec) {
     const now = nowSec == null ? Date.now() / 1000 : Number(nowSec);
+    const until = Math.max(now, Number(untilSec) || 0);
     const when = (iso) => {
       const ms = iso ? Date.parse(iso) : NaN;
       return Number.isFinite(ms) ? ms / 1000 : 0;
@@ -154,7 +158,7 @@ register({
       const periods = (comm || (Array.isArray(a.impactPeriod) ? a.impactPeriod : []))
         .filter((p) => p && typeof p === 'object')
         .map((p) => ({ start: when(p.start), end: when(p.end) }));
-      const found = periods.find((p) => (!p.start || p.start <= now) && (!p.end || now <= p.end))
+      const found = periods.find((p) => (!p.start || p.start <= until) && (!p.end || now <= p.end))
         || (periods.length ? null : { start: 0, end: 0 });
       if (!found) return null;
       /* The stretch in force: later intervals that touch or overlap it carry
@@ -173,7 +177,7 @@ register({
         start: period.start,
         end: period.end,
       });
-    }).filter((a) => a && BkkLib.alertActive(a, nowSec)).slice(0, MAX_ROW_ALERTS);
+    }).filter((a) => a && BkkLib.alertActive(a, now, until)).slice(0, MAX_ROW_ALERTS);
   },
   /* The distinct alerts of the rows shown (a card's banner). */
   rowsAlerts(rows) {

@@ -516,12 +516,15 @@ export class BKKPlannerCard extends BKKHopCard {
      description as the tooltip, linked where the source gives a link. */
   _legAlertsHtml(leg, lang) {
     const esc = BkkLib.esc;
-    /* Those in force now: an itinerary kept on screen (a chosen time)
-       outlives its alerts. The next end is when the tick paints again. */
+    /* Those in force during the ride and not over yet: an itinerary kept on
+       screen outlives its alerts. The next end is when the tick paints
+       again. */
     const now = Date.now() / 1000;
+    const from = Math.max(now, (Number(leg && leg.startMs) || 0) / 1000);
+    const until = (Number(leg && leg.endMs) || 0) / 1000;
     /* Transitous' (alerts) and the realtime feeds' (liveAlerts). */
     const alerts = BkkLib.mergeAlerts(leg && leg.alerts, leg && leg.liveAlerts)
-      .filter((a) => BkkLib.alertActive(a, now));
+      .filter((a) => BkkLib.alertActive(a, from, until));
     alerts.forEach((a) => {
       const end = Number(a.end) || 0;
       if (end > now && (!this._alertEdge || end < this._alertEdge)) this._alertEdge = end;
