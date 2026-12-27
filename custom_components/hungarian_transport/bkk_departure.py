@@ -15,8 +15,9 @@ is configured.
 - The board is arrivals-and-departures-for-stop.json of each of those (at
   most MAX_ORIGINS), merged, one row a trip; FUTÁR cuts a busy board off
   at about 60 rows.
-- With a destination, a trip counts when it stops there after the origin
-  (trip-details.json, kept per trip for TRIP_TTL, at most NEW_TRIPS new
+- With a destination, a trip counts when it stops there after the row's
+  own call at the origin (reach: a loop line calls there twice;
+  trip-details.json, kept per trip for TRIP_TTL, at most NEW_TRIPS new
   trips a refresh); its ride time is from the same answer.
 
 query() answers as planner_board.PlannerDepartures.query does: {"feed",
@@ -165,26 +166,40 @@ def _time(st: Mapping[str, Any], *fields: str) -> int | None:
 
 
 def reach(
-    details: Any, pole: str, origin_ids: frozenset[str], dest: str, dest_ids: frozenset[str] = frozenset()
+    details: Any,
+    pole: str,
+    origin_ids: frozenset[str],
+    dest: str,
+    dest_ids: frozenset[str] = frozenset(),
+    sched: int | None = None,
 ) -> tuple[bool, int | None]:
     """Whether a trip (its trip-details.json) stops at dest (a stop of that
-    name, or one of dest_ids or in their area) after the origin (the
-    board's pole, else one of the origin's stops or in their area), and its
-    ride time in seconds there when known."""
+    name, or one of dest_ids or in their area) after the origin, and its
+    ride time in seconds there when known. The origin is the board's pole,
+    else (a trip without it) one of the origin's stops or in their area; of
+    several such calls (a loop line passes the stop twice), the one whose
+    timetable time is nearest to sched, the row's."""
     entry, refs = _data(details)
     stops = _refs(refs, "stops")
     times = entry.get("stopTimes") if isinstance(entry.get("stopTimes"), list) else []
 
-    def at_origin(st: Any) -> bool:
-        if not isinstance(st, dict):
-            return False
+    def at_pole(st: Mapping[str, Any]) -> bool:
+        return str(st.get("stopId") or "") == pole
+
+    def at_origin(st: Mapping[str, Any]) -> bool:
         sid = str(st.get("stopId") or "")
         stop = stops.get(sid) if isinstance(stops.get(sid), dict) else {}
-        return sid == pole or sid in origin_ids or str(stop.get("parentStationId") or "") in origin_ids
+        return sid in origin_ids or str(stop.get("parentStationId") or "") in origin_ids
 
-    start = next((i for i, st in enumerate(times) if at_origin(st)), None)
-    if start is None:
+    def off_sched(i: int) -> float:
+        at = _time(times[i], "departureTime", "arrivalTime")
+        return abs(at - sched) if at is not None and sched is not None else math.inf
+
+    known = [i for i, st in enumerate(times) if isinstance(st, dict)]
+    calls = [i for i in known if at_pole(times[i])] or [i for i in known if at_origin(times[i])]
+    if not calls:
         return False, None
+    start = min(calls, key=off_sched)
     named = _matcher(dest)
 
     def is_dest(sid: str, stop: Mapping[str, Any]) -> bool:
@@ -238,9 +253,10 @@ def _alert_texts(alerts: Mapping[str, Any], ids: Iterable[Any], now: float) -> l
 
 def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[str, Any]]:
     """The BKK departures of the boards' answers still to come within
-    minutes, one a trip, in time order, as planner_board's rows."""
+    minutes, one a trip (its first call still to come: a loop line passes
+    the stop twice), in time order, as planner_board's rows."""
     latest = now + minutes * 60
-    seen: set[str] = set()
+    seen: set[tuple[str, str, int]] = set()
     rows: list[dict[str, Any]] = []
     for answer in answers:
         entry, refs = _data(answer)
@@ -255,7 +271,8 @@ def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[st
                 continue
             tid = str(st.get("tripId") or "")
             sched = _num(st.get("departureTime"))
-            if not tid or tid in seen or sched is None:
+            pole = str(st.get("stopId") or entry.get("stopId") or "")
+            if not tid or sched is None or (tid, pole, sched) in seen:
                 continue
             trip = trips.get(tid) if isinstance(trips.get(tid), dict) else {}
             route = routes.get(trip.get("routeId")) if isinstance(routes.get(trip.get("routeId")), dict) else {}
@@ -265,8 +282,7 @@ def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[st
             dep = live or sched
             if dep < now - GRACE or dep > latest:
                 continue
-            seen.add(tid)
-            pole = str(st.get("stopId") or entry.get("stopId") or "")
+            seen.add((tid, pole, sched))
             stop = stops.get(pole) if isinstance(stops.get(pole), dict) else {}
             own = st.get("alertIds") if isinstance(st.get("alertIds"), list) else []
             texts = _alert_texts(alerts, [*own, *stop_alerts], now) if alerts else []
@@ -285,7 +301,10 @@ def board_rows(answers: Iterable[Any], now: float, minutes: int) -> list[dict[st
                 }
             )
     rows.sort(key=lambda row: row["dep"])
-    return rows
+    first: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        first.setdefault(row["trip_id"], row)
+    return list(first.values())
 
 
 class BkkDepartures:
@@ -299,7 +318,7 @@ class BkkDepartures:
         self._closed = False
         self._clock = clock
         self._stops: dict[str, tuple[float, list[str]]] = {}
-        self._trips: OrderedDict[tuple[str, str, str], tuple[float, bool, int | None]] = OrderedDict()
+        self._trips: OrderedDict[tuple[str, str, int, str], tuple[float, bool, int | None]] = OrderedDict()
 
     def attach(self, proxy: FutarGetter) -> None:
         """The FUTÁR proxy, once the integration has made it."""
@@ -337,7 +356,7 @@ class BkkDepartures:
     def _known(self, row: Mapping[str, Any], dest: str) -> tuple[bool, int | None] | None:
         """Whether row's trip reaches dest (and its ride time) as kept; None
         when it is not kept."""
-        hit = self._trips.get((row["trip_id"], row["stop"], _fold(dest)))
+        hit = self._trips.get((row["trip_id"], row["stop"], row["sched"], _fold(dest)))
         if hit and hit[0] > self._clock():
             return hit[1], hit[2]
         return None
@@ -346,8 +365,8 @@ class BkkDepartures:
         self, row: Mapping[str, Any], origin_ids: frozenset[str], dest: str, dest_ids: frozenset[str]
     ) -> tuple[bool, int | None]:
         details = await self._proxy.get(TRIP, {"tripId": row["trip_id"]})
-        found = reach(details, row["stop"], origin_ids, dest, dest_ids)
-        key = (row["trip_id"], row["stop"], _fold(dest))
+        found = reach(details, row["stop"], origin_ids, dest, dest_ids, row["sched"])
+        key = (row["trip_id"], row["stop"], row["sched"], _fold(dest))
         self._trips[key] = (self._clock() + TRIP_TTL, *found)
         self._trips.move_to_end(key)
         while len(self._trips) > TRIPS_KEPT:

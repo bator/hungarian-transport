@@ -152,6 +152,59 @@ async def test_the_destination_keeps_trips_that_stop_there_later() -> None:
     assert [path for path, _ in proxy.calls[before:]] == [bkk.BOARD]
 
 
+PA, PB = POLE, "BKK_F00942"
+DEST = "Kosztolányi Dezső tér"
+
+
+def _loop(*calls: tuple[str, float]) -> dict[str, Any]:
+    """A trip's details: its calls (stop id, minutes from NOW); D is DEST."""
+    names = {PA: "Móricz Zsigmond körtér M", PB: "Móricz Zsigmond körtér M", "D": DEST}
+    stops = {sid: {"id": sid, "name": names.get(sid, sid), **({"parentStationId": AREA} if sid in (PA, PB) else {})}
+             for sid, _ in calls}
+    times = [{"stopId": sid, "arrivalTime": NOW + int(at * 60), "departureTime": NOW + int(at * 60)} for sid, at in calls]
+    return {"data": {"entry": {"stopTimes": times}, "references": {"stops": stops}}}
+
+
+@pytest.mark.parametrize(
+    ("board", "calls", "expected"),
+    [
+        # It has been at the destination, and calls at the other side after.
+        ([(PB, 5)], [(PA, -15), ("D", -5), (PB, 5), ("E", 15)], []),
+        # The destination after both calls: the ride is from the row's own.
+        ([(PB, 5)], [(PA, -15), (PB, 5), ("D", 15)], [(5, 10)]),
+        # Twice at the same pole: the call at the row's time.
+        ([(PA, 5)], [(PA, -15), ("D", -5), (PA, 5), ("E", 15)], []),
+        ([(PA, 5)], [(PA, -15), (PA, 5), ("D", 15)], [(5, 10)]),
+        # Both calls still to come: the first one goes there, in whatever
+        # order the board lists them.
+        ([(PA, 5), (PB, 25)], [(PA, 5), ("D", 15), (PB, 25), ("E", 35)], [(5, 10)]),
+        ([(PB, 25), (PA, 5)], [(PA, 5), ("D", 15), (PB, 25), ("E", 35)], [(5, 10)]),
+        # A trip without the row's pole: a stop of the origin's area.
+        ([("BKK_F00943", 5)], [(PA, 5), ("D", 15)], [(5, 10)]),
+    ],
+)
+async def test_a_loop_trip_goes_on_from_the_row_s_own_call(board, calls, expected) -> None:
+    proxy = _proxy(_board(*(_st("t7", at, stop=sid) for sid, at in board)), t7=_loop(*calls))
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+    assert "error" not in answer
+    assert [((r["dep"] - NOW) // 60, r["travel"]) for r in answer["departures"]] == expected
+
+
+async def test_a_loop_trip_s_later_call_is_checked_again() -> None:
+    """What is kept of a trip is of one call: once the first has left, the
+    same pole's next one does not go there."""
+    now = NOW
+    proxy = _proxy(_board(_st("t7", 5)), t7=_loop((PA, 5), ("D", 10), (PA, 20), ("E", 30)))
+    boards = bkk.BkkDepartures(proxy, clock=lambda: now)
+    answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+    assert [r["trip_id"] for r in answer["departures"]] == ["t7"]
+    now = NOW + 11 * 60
+    proxy.answers[(bkk.BOARD, AREA)] = _board(_st("t7", 20))
+    answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10)
+    assert answer["departures"] == []
+
+
 async def test_unknown_stops_and_failures() -> None:
     proxy = _proxy(_board())
     boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
