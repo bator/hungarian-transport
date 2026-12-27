@@ -462,6 +462,8 @@ async def fetch_station(
             json=payload,
             headers=ELVIRA_HEADERS,
             timeout=ELVIRA_TIMEOUT,
+            # Not sent on to another address (one in the local network).
+            allow_redirects=False,
         ) as resp:
             if resp.status // 100 != 2:
                 raise ElviraError(f"HTTP {resp.status}")

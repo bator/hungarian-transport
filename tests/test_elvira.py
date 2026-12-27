@@ -14,6 +14,8 @@ from pathlib import Path
 import threading
 
 import aiohttp
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 import pytest
 import zoneinfo
 
@@ -811,7 +813,7 @@ class _Session:
         self.response = response
         self.posts: list[tuple[str, dict]] = []
 
-    def post(self, url, *, json, headers, timeout):
+    def post(self, url, *, json, headers, timeout, allow_redirects):
         self.posts.append((url, json))
         return self.response
 
@@ -940,6 +942,27 @@ async def test_fetch_station_failures_are_elvira_errors(response, detail) -> Non
     with pytest.raises(ElviraError) as err:
         await fetch_station(_Session(response), ORIGIN, date(2026, 10, 19))
     assert type(err.value) is ElviraError and str(err.value) == detail
+
+
+@pytest.mark.parametrize("status", [302, 307])
+async def test_a_redirect_is_a_failure_and_not_followed(socket_enabled, monkeypatch, status) -> None:
+    """A real session follows one by default, to any address (a device's in
+    the local network), after a 307 with the POST's body."""
+    asked: list[str] = []
+
+    async def handle(request: web.Request) -> web.Response:
+        asked.append(request.path)
+        if request.path == "/device":
+            return web.json_response({"stationSchedulerDetails": {}})
+        return web.Response(status=status, headers={"Location": "/device"})
+
+    app = web.Application()
+    app.router.add_route("*", "/{path:.*}", handle)
+    async with TestServer(app) as server, aiohttp.ClientSession() as session:
+        monkeypatch.setattr(elvira, "ELVIRA_URL", str(server.make_url("/api")))
+        with pytest.raises(ElviraError, match=f"HTTP {status}"):
+            await fetch_station(session, ORIGIN, date(2026, 10, 19))
+    assert asked == ["/api"]
 
 
 async def test_a_decoding_failing_after_its_timeout_is_not_logged(monkeypatch) -> None:
