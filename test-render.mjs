@@ -4737,6 +4737,16 @@ const waitForPoll = async (hop, ms) => {
     typed.querySelector('ha-form').computeLabel({ name: 'height' }) === 'Map height (px, empty: 420)'
     && typed.querySelector('ha-form').computeLabel({ name: 'refresh' }) === 'Refresh (seconds, empty: 60)');
 
+  for (const [given, want] of [[1, '1'], ['1', '1'], [{ a: 1 }, '']]) {
+    const ed = await bubiEditor({ stations: given });
+    const form = ed.querySelector('ha-form');
+    check(`Bubi editor: stations: ${JSON.stringify(given)} in the YAML still opens the form`,
+      !!form && Array.isArray(form.schema) && form.data.stations.join() === want, JSON.stringify(form && form.data));
+  }
+  const single = await bubiCard({ stations: 1 });
+  check('Bubi card: one station id not in a list is that station', single.shadowRoot.querySelectorAll('.bubi-row').length === 1);
+  single.remove();
+
   document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
   restoreBubi();
 }

@@ -193,8 +193,10 @@ export function normalizeBubiConfig(config) {
   const cfg = config && typeof config === 'object' ? config : {};
   const height = Number(cfg.height);
   const refresh = Number(cfg.refresh);
-  const stations = Array.isArray(cfg.stations)
-    ? [...new Set(cfg.stations.map((v) => String(v == null ? '' : v).trim()).filter(Boolean))]
+  /* One id not in a list (`stations: 2101`) is a list of it. */
+  const listed = ['string', 'number'].includes(typeof cfg.stations) ? [cfg.stations] : cfg.stations;
+  const stations = Array.isArray(listed)
+    ? [...new Set(listed.map((v) => String(v == null ? '' : v).trim()).filter(Boolean))]
     : [];
   return {
     system: isBubiSystem(cfg.system) ? cfg.system : 'molbubi',
@@ -707,11 +709,10 @@ export class BubiMapCardEditor extends HTMLElement {
   }
 
   _schema() {
-    const picked = (this._config.stations || []).map(String);
+    const { stations: picked, system: current } = normalizeBubiConfig(this._config);
     const known = new Set((this._options || []).map((o) => o.value));
     /* A picked station the feed no longer lists stays removable. */
     const options = [...(this._options || []), ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
-    const current = normalizeBubiConfig(this._config).system;
     /* Donkey Republic lists no Budapest station (December 2026): offered
        only to a card that already shows it. */
     const offered = (value) => !RETIRED_SYSTEMS.has(value) || value === current;
