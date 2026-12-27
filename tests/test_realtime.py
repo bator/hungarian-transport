@@ -28,6 +28,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+import custom_components.hungarian_transport as integration
 from custom_components.hungarian_transport import mavplusz, realtime
 from custom_components.hungarian_transport.const import DOMAIN, SERVICE_REALTIME
 
@@ -974,6 +975,14 @@ SZFV_REQ = {
         {"key": "missing", "trip_id": "hkir_nope"},
     ],
 }
+
+
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_actions_description_names_every_field_of_a_trip(lang: str) -> None:
+    path = Path(integration.__file__).parent / "translations" / f"{lang}.json"
+    fields = json.loads(path.read_text(encoding="utf-8"))["services"][SERVICE_REALTIME]["fields"]
+    words = set(re.findall(r"[a-z_]+", fields["trips"]["description"]))
+    assert {str(k) for k in integration.REALTIME_TRIP_SCHEMA.schema} <= words
 
 
 async def test_service_answers_and_shares_one_fetch_per_interval(hass, aioclient_mock, freezer) -> None:

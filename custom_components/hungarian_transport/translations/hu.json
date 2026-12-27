@@ -83,7 +83,7 @@
         },
         "trips": {
           "name": "Járatok",
-          "description": "Legfeljebb 40 járat, mindegyik egy kulccsal (key), amely a válaszban visszajön, és trip_id, route és start (percek a forgalmi nap kezdetétől), train (vonatszám), date (ÉÉÉÉHHNN), sched (a vonat menetrendi indulása epoch másodpercben, ha a dátuma nem ismert), stops (a járat megállóazonosítói sorrendben), valamint from és to (indexek a stops listában)."
+          "description": "Legfeljebb 40 járat, mindegyik egy kulccsal (key), amely a válaszban visszajön, és trip_id, route és start (percek a forgalmi nap kezdetétől), train (vonatszám), date (ÉÉÉÉHHNN), sched (a vonat menetrendi indulása epoch másodpercben, ha a dátuma nem ismert), stops (a járat megállóazonosítói sorrendben), from és to (indexek a stops listában), repeat (a többször is érintett megállók indexei), valamint first és calls (a stops első megállójának helye a járatban és a járat megállóinak száma, trip_id mellett, ha az adatforrás megállóazonosítói eltérnek a menetrendétől)."
         }
       }
     },
