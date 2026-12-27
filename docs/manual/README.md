@@ -616,7 +616,11 @@ letter in front shows the network: **B** BKK, **M** MÁV, **V** Volán,
 - **Near me** (first in the row) lists the stops within 1 km of where your
   Home Assistant person is (the Companion app's location; or the card's
   `nearEntity`), nearest first, with the distance. It shows only while that
-  place has coordinates.
+  place has coordinates. Clicking it sends those exact coordinates from your
+  browser to Transitous (`api.transitous.org`), which finds the BKK and MÁV
+  stops there; nothing is sent before the click. The planner also sends
+  Transitous the text you type into the search fields and the places of the
+  trips it plans.
 
 A ride of an itinerary with a service change (from Transitous) shows it in a
 yellow box under the ride, linked where the operator gives a link.

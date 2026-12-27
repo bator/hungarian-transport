@@ -646,7 +646,11 @@ választasz a leggyakrabban. Az előttük álló betű a hálózatot jelzi:
 - A **Közelben** (a sor elején) az 1 km-en belüli megállókat sorolja ahhoz
   képest, ahol a Home Assistant személyed van (a Companion alkalmazás
   helyzete; vagy a kártya `nearEntity` kulcsa), a legközelebbivel kezdve, a
-  távolsággal. Csak akkor látszik, ha annak a helynek van koordinátája.
+  távolsággal. Csak akkor látszik, ha annak a helynek van koordinátája. A
+  kattintás ezt a pontos koordinátát küldi el a böngésződből a Transitousnak
+  (`api.transitous.org`), amely az ottani BKK- és MÁV-megállókat keresi meg;
+  kattintás előtt semmi nem megy el. A tervező a keresőmezőkbe írt szöveget
+  és a megtervezett utak helyeit is a Transitousnak küldi.
 
 Ha egy útvonal egyik szakaszán forgalmi változás van (a Transitous
 szerint), az a szakasz alatt sárga dobozban látszik, hivatkozással, ha a

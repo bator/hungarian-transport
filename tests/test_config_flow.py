@@ -553,6 +553,21 @@ def test_manual_update_steps_fit_the_package(lang, start, end) -> None:
     assert "`notify.admins`" in second
 
 
+@pytest.mark.parametrize(
+    ("lang", "start", "end", "coordinates"),
+    [
+        ("README.md", "- **Near me**", "A ride of an itinerary", "sends those exact coordinates"),
+        ("README.hu.md", "- A **Közelben**", "Ha egy útvonal egyik", "ezt a pontos koordinátát küldi el"),
+    ],
+)
+def test_manual_says_where_near_me_sends_the_coordinates(lang, start, end, coordinates) -> None:
+    """The planner asks Transitous for the stops near the person."""
+    host = re.search(r"TRANSITOUS = 'https://([^']+)'", _doc("src", "config.js"))[1]
+    manual = _doc("docs", "manual", lang)
+    near = manual[manual.index(start) : manual.index(end)]
+    assert f"`{host}`" in near and coordinates in near
+
+
 def test_timetables_privacy_names_every_request() -> None:
     """The privacy paragraph lists the signatures fetched with each
     manifest, the settle re-read and the retries."""
