@@ -575,11 +575,22 @@ option is off; not asked again for five minutes), `planner_no_feed`,
 or `planner_unavailable` (mavplusz.hu down, backing off or without an answer
 for one of the card's stops or poles, Home Assistant starting), when the
 destination is more than eight stops or the stop not in the index, and when
-the call throws or takes over 20 seconds (three in a row pause it for two
-minutes). A Volán or city card also stays on its timetable
+the call throws or takes over 20 seconds (three failed rounds in a row pause
+it for two minutes; the calls of several cards failing in the same moment are
+one round). A Volán or city card also stays on its timetable
 when the planner answered but none of its rows is a ride from the card's
 stop to its destination. The timetable's rows are painted while the planner
-answers.
+answers. When the planner did not answer (`planner_rate_limited`,
+`planner_unavailable`, a call that threw, the pause, or the action gone
+while Home Assistant restarts), a Volán or city card keeps what it last
+told for five minutes: the late departures whose time in the timetable has
+passed, the trips the timetable lacks, and the delays of the others (the
+realtime feed may replace those). A timetable trip that the last answer
+left out though it covered its time (cancelled, or with another id and time
+in a timetable newer than the index) does not come back beside them; one
+that enters the card's window meanwhile is listed. After that, and once no
+departure of the last answer is left, the board is the plain timetable, as
+it is at once for `planner_off`, `planner_no_feed` and `planner_no_stop`.
 
 ## BKK boards when FUTÁR fails
 

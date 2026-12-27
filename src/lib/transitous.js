@@ -217,23 +217,29 @@ register({
       .filter((s) => s && s.id)
       .slice(0, 20);
   },
+  /* The first n of the planner's hits, in turn from each source: Transitous
+     (its hits have a kind), FUTÁR, the Volán and the city index. None fills
+     the list alone: a street name is in every town's index. */
   capPlannerHits(hits, n) {
     const limit = n || 24;
+    const motis = [];
+    const futar = [];
     const volan = [];
-    const rest = [];
+    const city = [];
     (hits || []).forEach((s) => {
       if (!s || !s.id) return;
       if (/^(?:volan_|hkir_|AREA_CS)/i.test(String(s.id))) volan.push(s);
-      else rest.push(s);
+      else if (s.city) city.push(s);
+      else if (s.kind) motis.push(s);
+      else futar.push(s);
     });
+    const lists = [motis, futar, volan, city];
     const out = [];
-    const max = Math.max(volan.length, rest.length);
-    for (let i = 0; i < max && out.length < limit; i++) {
-      if (i < rest.length) out.push(rest[i]);
-      if (out.length >= limit) break;
-      if (i < volan.length) out.push(volan[i]);
+    const max = Math.max(...lists.map((list) => list.length));
+    for (let i = 0; i < max; i++) {
+      lists.forEach((list) => { if (i < list.length) out.push(list[i]); });
     }
-    return out;
+    return out.slice(0, limit);
   },
   /* The stops nearest to a place (the planner's "near me", a person's or a
      tracker's coordinates): BKK and MÁV stops from Transitous' reverse

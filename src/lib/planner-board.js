@@ -61,16 +61,31 @@ const PLANNER_NO_FEED_MS = 6 * 3600 * 1000;
 const PLANNER_OFF_MS = 5 * 60 * 1000;
 const PLANNER_NO_STOP_MS = 10 * 60 * 1000;
 /* Calls that throw (the websocket, an old integration) pause the planner
-   for PLANNER_RETRY_MS after PLANNER_FAIL_LIMIT of them. */
+   for PLANNER_RETRY_MS after PLANNER_FAIL_LIMIT rounds of them: the calls
+   of one dashboard's cards failing within PLANNER_FAIL_ROUND_MS (a
+   websocket that dropped) are one round, as ELVIRA's are (board.js). */
 const PLANNER_FAIL_LIMIT = 3;
+const PLANNER_FAIL_ROUND_MS = 15000;
 const PLANNER_RETRY_MS = 2 * 60 * 1000;
+/* plannerBoard's answer for one the planner did not give this time (a
+   failed, refused or paused call): no rows, but not that it has none. */
+const PLANNER_FAILED = Object.freeze([]);
+/* What the planner last told of a Volán or city departure (its delay, a
+   late one still to come) stands this long while it does not answer:
+   longer than PLANNER_FAIL_LIMIT failed polls and the pause after them.
+   After that the board is the plain timetable. */
+const PLANNER_KNOWN_MS = 5 * 60 * 1000;
+/* An answer's window ends up to this much before the card's own: the
+   service starts it two minutes back (START_BACK), and an answer may be a
+   cached one (its BOARD_TTL, then PLANNER_CACHE_MS). */
+const PLANNER_EDGE_SEC = 3 * 60;
 /* A card's stop or destination: so many index stops at most (the service's
    MAX_CARD_STOPS). A destination matching more (a whole town) is not asked
    for: the card stays on its timetable. */
 const PLANNER_MAX_STOPS = 8;
 /* A planner row and a timetable row of one departure: the same trip, else
    the same line within this many seconds. */
-const PLANNER_JOIN_SEC = 60;
+export const PLANNER_JOIN_SEC = 60;
 /* A planner departure is its Volán timetable trip within this much of
    the trip's scheduled time at the card's stop (plannerRowsGeo). */
 const PLANNER_GEO_SEC = 90;
@@ -100,7 +115,7 @@ const PLANNER_TRIP_FEEDS = {
   bahart: 'bahart',
 };
 /* A planner train and an ELVIRA train of one number within this long. */
-const PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
+export const PLANNER_ELVIRA_JOIN_SEC = 5 * 60;
 /* MÁV's train kinds as the planner writes them after the number
    ("746 BÉKÉS InterCity", "3316 személyvonat"), to ELVIRA's railKind. */
 const RAIL_KINDS = [
@@ -125,7 +140,7 @@ register({
   /* feed -> until (ms) it is not asked: planner_no_feed, planner_off. */
   _plannerSkip: new Map(),
   _plannerNoStop: new Map(),
-  _plannerFails: { count: 0, downUntil: 0, warned: false },
+  _plannerFails: { count: 0, lastFailAt: 0, downUntil: 0, warned: false },
   hasPlannerBoard(hass) {
     const domain = hass && hass.services && hass.services.hungarian_transport;
     return !!(domain && typeof domain === 'object' && domain.planner_board);
@@ -135,7 +150,7 @@ register({
     BkkLib._plannerInflight.clear();
     BkkLib._plannerSkip.clear();
     BkkLib._plannerNoStop.clear();
-    BkkLib._plannerFails = { count: 0, downUntil: 0, warned: false };
+    BkkLib._plannerFails = { count: 0, lastFailAt: 0, downUntil: 0, warned: false };
   },
   /* A Volán (opIx null) or city card's ends in its index: at, the stops
      it boards at (a Volán stop's every pole); dest, its destination's
@@ -232,15 +247,16 @@ register({
   },
   /* The planner's rows for one service request, or null when there are
      none to show (the integration lacks the service, the operator is not
-     in the planner, the option is off, a stop it lacks, an outage, its
-     rate limit): the card reads its timetable then. */
+     in the planner, the option is off, a stop it lacks), PLANNER_FAILED
+     when it did not answer (an outage, its rate limit, a failed call):
+     the card reads its timetable then. */
   async plannerBoard(hass, data) {
     if (!BkkLib.hasPlannerBoard(hass) || !data || !data.feed || !data.origin) return null;
     const now = Date.now();
     const skip = BkkLib._plannerSkip.get(data.feed);
     if (skip && now < skip) return null;
     const fails = BkkLib._plannerFails;
-    if (now < fails.downUntil) return null;
+    if (now < fails.downUntil) return PLANNER_FAILED;
     const sig = JSON.stringify(data);
     const noStop = BkkLib._plannerNoStop.get(sig);
     if (noStop && now < noStop) return null;
@@ -252,6 +268,7 @@ register({
       try {
         const payload = BkkLib.servicePayload(await BkkLib._plannerCall(hass, data));
         fails.count = 0;
+        fails.lastFailAt = 0;
         fails.warned = false;
         if (!payload || typeof payload !== 'object') return null;
         const error = String(payload.error || '');
@@ -263,7 +280,7 @@ register({
             BkkLib._plannerNoStop.delete(BkkLib._plannerNoStop.keys().next().value);
           }
         }
-        if (error) return null;
+        if (error) return ['planner_no_feed', 'planner_off', 'planner_no_stop'].includes(error) ? null : PLANNER_FAILED;
         const rows = Array.isArray(payload.departures) ? payload.departures.filter((r) => r && typeof r === 'object') : [];
         BkkLib._plannerCache.set(sig, { at: Date.now(), rows });
         while (BkkLib._plannerCache.size > PLANNER_CACHE_MAX) {
@@ -271,13 +288,17 @@ register({
         }
         return rows;
       } catch (err) {
-        fails.count += 1;
-        if (fails.count >= PLANNER_FAIL_LIMIT) fails.downUntil = Date.now() + PLANNER_RETRY_MS;
+        const failedAt = Date.now();
+        if (failedAt - fails.lastFailAt >= PLANNER_FAIL_ROUND_MS) {
+          fails.count += 1;
+          fails.lastFailAt = failedAt;
+        }
+        if (fails.count >= PLANNER_FAIL_LIMIT) fails.downUntil = failedAt + PLANNER_RETRY_MS;
         if (!fails.warned) {
           fails.warned = true;
           console.warn('Departure boards from mavplusz.hu (hungarian_transport.planner_board) unavailable; the cards read their timetables:', err);
         }
-        return null;
+        return PLANNER_FAILED;
       } finally {
         BkkLib._plannerInflight.delete(sig);
       }
@@ -653,6 +674,8 @@ register({
      timetable row, and leaving from none of the card's stops, it is left
      out: its map would run past both of the card's stops. */
   mergePlannerGtfs(plannerRows, gtfsRows, look, dest, limit, nowSec, origin) {
+    /* When the planner told of its rows (plannerStillKnown). */
+    const plannerAt = nowSec || Math.floor(Date.now() / 1000);
     const free = (gtfsRows || []).slice();
     const used = new Set();
     const byTrip = new Map();
@@ -668,23 +691,29 @@ register({
       return at >= 0 ? s.slice(at + 1) : s;
     };
     const label = (text) => String(text || '').trim().toUpperCase();
+    /* The timetable row of the planner's trip. A loop trip has a row for
+       each of its departures: the nearest in time. */
+    const tripAt = (p) => {
+      const off = (i) => Math.abs(Number(free[i].sched) - Number(p.sched));
+      return (byTrip.get(tail(p.trip_id) + '@' + String(p.date || ''))
+        || byTrip.get(String(p.trip_id) + '@' + String(p.date || '')) || [])
+        .slice().sort((a, b) => off(a) - off(b))[0];
+    };
+    /* The timetable rows of the planner's trips: no other trip of the line
+       a minute off takes one. */
+    const taken = new Set((plannerRows || []).map(tripAt));
     const out = [];
     (plannerRows || []).forEach((p) => {
       const sched = Number(p.sched);
       const dep = Number(p.dep);
       if (!Number.isFinite(sched) || !Number.isFinite(dep) || !departureStillDue(dep, nowSec)) return;
-      /* A loop trip has a row for each of its departures: the nearest in
-         time. */
-      const off = (i) => Math.abs(Number(free[i].sched) - sched);
-      let at = (byTrip.get(tail(p.trip_id) + '@' + String(p.date || ''))
-        || byTrip.get(String(p.trip_id) + '@' + String(p.date || '')) || [])
-        .slice().sort((a, b) => off(a) - off(b))[0];
+      let at = tripAt(p);
       if (at !== undefined && used.has(at)) at = undefined;
       if (at === undefined) {
         let best = -1;
         let gap = PLANNER_JOIN_SEC + 1;
         free.forEach((g, i) => {
-          if (used.has(i) || !g || label(g.label) !== label(p.route)) return;
+          if (used.has(i) || taken.has(i) || !g || label(g.label) !== label(p.route)) return;
           const d = Math.abs(Number(g.sched) - sched);
           if (d < gap) {
             gap = d;
@@ -693,7 +722,7 @@ register({
         });
         if (best >= 0) at = best;
       }
-      const live = { source: 'mavplusz', dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime };
+      const live = { source: 'mavplusz', dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime, plannerAt };
       /* The planner's own trip, for its route on the map (planner_trip). */
       if (p.trip_id && p.date) live.plannerTrip = { id: String(p.trip_id), date: String(p.date) };
       const travel = p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null;
@@ -727,8 +756,15 @@ register({
     out.sort((a, b) => a.dep - b.dep);
     return out.slice(0, limit);
   },
+  /* Whether what the planner told of a row (or of its delay) stands while
+     the planner does not answer. */
+  plannerStillKnown(row, nowSec) {
+    return (nowSec - Number(row.plannerAt || 0)) * 1000 <= PLANNER_KNOWN_MS;
+  },
   /* A Volán (city null) or city card's rows from the planner over its
-     timetable rows, or null for the timetable's own (gtfsRows). */
+     timetable rows, or null for the timetable's own (gtfsRows).
+     opts.onFailed(): the planner did not answer, so what it listed before
+     is unknown, not gone. */
   async plannerGtfsRows(hass, idx, gtfsRows, opts) {
     if (!BkkLib.hasPlannerBoard(hass) || !idx) return null;
     const opIx = opts.city ? BkkLib.opIx(idx, opts.city) : null;
@@ -738,12 +774,19 @@ register({
         opts.minutesAfter, opts.routes);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
+    if (rows === PLANNER_FAILED && opts.onFailed) opts.onFailed();
     if (!rows || !rows.length) return null;
     const look = opts.city
       ? { color: '#0F6FC6', text: '#ffffff', vehicle: 'bus', rawType: 'BUS' }
       : { color: '#F9AB13', text: '#000000', vehicle: 'coach', rawType: 'COACH' };
     let merged = BkkLib.mergePlannerGtfs(rows, gtfsRows, look, opts.dest, data.limit, opts.nowSec,
       data.origin && data.origin.stops);
+    /* plannerTo: up to when (scheduled time) the answer is the whole board.
+       A full one ends at its last departure, else it is the card's window. */
+    const last = Math.max(...merged.map((r) => Number(r.sched)));
+    const end = (opts.nowSec || Math.floor(Date.now() / 1000)) + data.minutes_after * 60 - PLANNER_EDGE_SEC;
+    const plannerTo = rows.length < data.limit ? Math.max(last, end) : last;
+    merged.forEach((r) => { r.plannerTo = plannerTo; });
     /* The planner's own trips of a line this timetable runs from the
        card's stop but never on to its destination: left out (_lineRides). */
     const ends = BkkLib.plannerCardStops(idx, opts.stopId, opts.originName, opIx, opts.dest);

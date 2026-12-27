@@ -710,6 +710,44 @@ check('planner search skips a second Transitous volan geocode',
   seenStopOpts && seenStopOpts.skipTransitousVolan === true,
   JSON.stringify(seenStopOpts));
 Lib.searchStops = origSearchStops;
+{
+  /* A common street name: the Volán index has it in every town and the
+     cities' indexes too, all before Budapest by label or by group. The BKK
+     stop FUTÁR found is still among the planner's hits. */
+  const keep = {
+    volanSearchStops: Lib.volanSearchStops, citySearchAll: Lib.citySearchAll, cityOpId: Lib.cityOpId,
+    withGtfsCoords: Lib.withGtfsCoords, fetch: Lib.fetch, transitousGeocode: Lib.transitousGeocode,
+  };
+  const names = Array.from({ length: 30 }, (_, i) => String.fromCharCode(65 + (i % 26)) + (i > 25 ? 'b' : 'a') + 'falva');
+  Lib.volanSearchStops = async () => names.map((n, i) => ({
+    id: 'volan_' + (700000 + i), name: n + ', Pet\u0151fi utca', lat: 46 + i / 20, lon: 18 + i / 20,
+  }));
+  Lib.citySearchAll = () => names.map((n, i) => ({ id: 'c' + i + ':1', name: 'Pet\u0151fi utca ' + n, lat: 46 + i / 20, lon: 20 + i / 20 }));
+  Lib.cityOpId = (_idx, stop) => String(stop.id).split(':')[0];
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.fetch = async () => ({ data: { references: { stops: {
+    BKK_F1: { id: 'BKK_F1', name: 'Pet\u0151fi h\u00edd, budai h\u00eddf\u0151', lat: 47.4777, lon: 19.0617, type: 'BUS' },
+  } } } });
+  const ix = indexes();
+  ix.city = async () => ({ ops: names.map((n, i) => ({ id: 'c' + i, name: n })) });
+  Lib.transitousGeocode = async () => [];
+  const all = await Lib.searchStops(ix, 'k', 'Pet\u0151fi', 'all', '', { skipTransitousVolan: true });
+  const down = await Lib.searchPlannerStops(ix, 'k', 'Pet\u0151fi');
+  /* Transitous answering with a full list that lacks the stop. */
+  Lib.transitousGeocode = async () => Array.from({ length: 20 }, (_, i) => ({
+    id: 'hu-x_' + i, name: 'Pet\u0151fi t\u00e9r ' + i, lat: 46 + i / 20, lon: 22, areas: [{ name: 'Magyarorsz\u00e1g' }],
+  }));
+  const up = await Lib.searchPlannerStops(ix, 'k', 'Pet\u0151fi');
+  Object.assign(Lib, keep);
+  const has = (hits) => hits.some((h) => h.id === 'BKK_F1');
+  const count = (hits, re) => hits.filter((h) => re.test(h.id)).length;
+  check('a common name\u2019s Vol\u00e1n and city stops leave room for the BKK stop FUT\u00c1R found',
+    has(all) && has(down) && has(up)
+    && count(all, /^volan_/) === 20 && count(all, /^c\d/) === 30
+    && down.length === 24 && count(down, /^volan_/) > 5 && count(down, /^c\d/) > 5
+    && up.length === 24 && up[0].id === 'hu-x_0' && count(up, /^hu-x_/) > 5,
+    JSON.stringify({ all: all.length, down: down.map((h) => h.id), up: up.map((h) => h.id) }));
+}
 Lib.transitousGeocode = origGeo;
 check('dest extras keep Transitous coordinates', (() => {
   const rows = Lib.destHitsForQuery([], 'kelen', [{
@@ -4078,6 +4116,66 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
   check('a board from mavplusz.hu discovers no routes on the failing FUTÁR, FUTÁR\'s own board still does',
     planner.asked === 0 && planner.rows.join() === 'T9,T72' && futarOwn.asked === 1 && futarOwn.rows.join() === 'T9,T72',
     JSON.stringify({ planner, futarOwn }));
+}
+{
+  /* The same outage with a FUTÁR that hangs: route-details, which only
+     FUTÁR answers, never settles here. A card on a board from mavplusz.hu
+     lists its rows without it: with saved routes (whose poles the patterns
+     name) and for a destination mid-route (the through-check). A pattern
+     held already still names its pole; FUTÁR's own board asks as before. */
+  const now = Math.floor(Date.now() / 1000);
+  const keep = { fetch: Lib.fetch, _mem: Lib._mem, _boards: Lib._boards, _inflight: Lib._inflight, kept: Lib.routePatterns.kept };
+  const stops = {
+    BKK_F1: { id: 'BKK_F1', name: 'Széll Kálmán tér M' }, BKK_F2: { id: 'BKK_F2', name: 'Erkel Ferenc utca' },
+    BKK_F3: { id: 'BKK_F3', name: 'Vége' }, BKK_F9: { id: 'BKK_F9', name: 'Széll Kálmán tér M' },
+  };
+  const dest = { key: 'erkel ferenc utca', name: 'Erkel Ferenc utca' };
+  const load = async (routeIds, source, mem) => {
+    const asked = [];
+    Lib._mem = mem || {};
+    Lib._boards = new Map();
+    Lib._inflight = {};
+    Lib.routePatterns.kept = () => null;
+    Lib.fetch = async (_key, path, params) => {
+      asked.push(`${path.split('.')[0]} ${params.stopId || params.tripId || params.routeId}`);
+      if (path === 'route-details.json') return source ? new Promise(() => {}) : { data: { entry: { variants: [] } } };
+      if (path === 'trip-details.json') {
+        return { source, data: { entry: { stopTimes: [
+          { stopId: params.tripId.slice(1), departureTime: now + 300 }, { stopId: 'BKK_F2', arrivalTime: now + 600 }, { stopId: 'BKK_F3', arrivalTime: now + 900 },
+        ] }, references: { stops } } };
+      }
+      return Object.assign({ data: {
+        entry: { stopId: params.stopId, routeIds: ['R1'], stopTimes: [{ tripId: 'T' + params.stopId, stopId: params.stopId, departureTime: now + 300 }] },
+        references: { trips: { ['T' + params.stopId]: { routeId: 'R1', tripHeadsign: 'Vége' } }, routes: { R1: { shortName: '128', type: 'BUS' } }, stops },
+      } }, source ? { source } : {});
+    };
+    const run = new Promise((resolve) => {
+      let through = null;
+      Lib.departures(IX, 'test-key', 'BKK_F1', routeIds, dest, {
+        mode: 'bkk', minutesAfter: 60, cache: {}, deferGps: true, originName: 'Széll Kálmán tér M',
+        armThroughCheck: (fn) => { through = fn; }, onFutarUpdate: resolve,
+      }).then((rows) => { if (through) through(); else resolve(rows); });
+    });
+    const rows = await Promise.race([run, new Promise((resolve) => { setTimeout(() => resolve(null), 200); })]);
+    return { rows: rows && rows.map((r) => r.tripId).join(), asked: asked.join() };
+  };
+  const plain = await load([], 'mavplusz');
+  const saved = await load(['R1', 'R2'], 'mavplusz');
+  const heldPole = await load(['R1', 'R2'], 'mavplusz', {
+    R1: { variants: [{ name: '', headsign: 'Vége', ids: ['BKK_F9', 'BKK_F2', 'BKK_F3'] }], stops },
+  });
+  const futarOwn = await load(['R1'], '');
+  Object.assign(Lib, { fetch: keep.fetch, _mem: keep._mem, _boards: keep._boards, _inflight: keep._inflight });
+  Lib.routePatterns.kept = keep.kept;
+  const board = 'arrivals-and-departures-for-stop';
+  check('a board from mavplusz.hu lists its rows without waiting for route-details of the hanging FUTÁR',
+    plain.rows === 'TBKK_F1' && plain.asked === `${board} BKK_F1,trip-details TBKK_F1`
+    && saved.rows === 'TBKK_F1' && saved.asked === `${board} BKK_F1,trip-details TBKK_F1`
+    && heldPole.rows === 'TBKK_F1,TBKK_F9'
+    && heldPole.asked === `${board} BKK_F1,${board} BKK_F9,trip-details TBKK_F1,trip-details TBKK_F9`
+    && futarOwn.rows === 'TBKK_F1' && futarOwn.asked.startsWith(`${board} BKK_F1,route-details R1,`)
+    && futarOwn.asked.split(board).length === 2,
+    JSON.stringify({ plain, saved, heldPole, futarOwn }));
 }
 {
   /* The MÁV hop card end to end: its rows are ELVIRA's departures, FUTÁR is
