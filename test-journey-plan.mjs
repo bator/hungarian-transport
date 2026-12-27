@@ -466,6 +466,25 @@ test('live refresh: a ride passing its stop by is marked so', async () => {
   });
 });
 
+test('live refresh: a partial answer without a word of the ride leaves its mark, a whole one clears it', async () => {
+  for (const canceled of [true, false]) {
+    const j = liveJourney();
+    const key = canceled ? 'canceled' : 'skipped';
+    let hit = { gone: true, canceled };
+    await withLiveStub((legs) => new Map([[legs.find((leg) => leg.live && leg.live.tripId === 'B'), hit]]), async () => {
+      await BkkLib.refreshLiveJourneys({}, [j]);
+      assert.equal(j.legs[3][key], true);
+      hit = { timeless: true, partial: true, alerts: [] };
+      const res = await BkkLib.refreshLiveJourneys({}, [j]);
+      assert.equal(j.legs[3][key], true, 'the feed that failed may be the one that said so');
+      assert.deepEqual(res.broken, [j]);
+      hit = { timeless: true, alerts: [] };
+      assert.deepEqual((await BkkLib.refreshLiveJourneys({}, [j])).broken, []);
+      assert.equal(j.legs[3][key], false);
+    });
+  }
+});
+
 test('live refresh: a delay the change still absorbs is no broken journey', async () => {
   const j = liveJourney();
   await withLiveStub((legs) => {

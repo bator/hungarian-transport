@@ -1185,9 +1185,11 @@ register({
         continue;
       }
       const got = leg.live ? live.get(leg) : null;
-      /* Without an answer this time a cancelled ride stays cancelled. */
-      mark(at, leg, 'canceled', got ? got.gone && got.canceled : leg.canceled);
-      mark(at, leg, 'skipped', got ? got.gone && !got.canceled : leg.skipped);
+      /* Without an answer this time a cancelled ride stays cancelled, and
+         so it does when a feed failed and the others say nothing of it. */
+      const told = !!got && !(got.timeless && got.partial);
+      mark(at, leg, 'canceled', told ? got.gone && got.canceled : leg.canceled);
+      mark(at, leg, 'skipped', told ? got.gone && !got.canceled : leg.skipped);
       /* liveAlerts: the feeds' own, replaced by each answer (added to
          after a partial one: a failed feed's are not withdrawn); leg.alerts
          (Transitous') are left alone. */
