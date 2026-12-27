@@ -663,14 +663,16 @@ register({
        onSourceError(err, source) comes before the rows it is about: this
        source ("futar", "gtfs") could not answer, or not for all of them,
        so what it lacks is unknown, not gone. err is null for a source the
-       board does without (optional): nothing to tell the user. */
-    const sourceFailed = (err, source, optional) => {
-      if (typeof opts.onSourceError === 'function') opts.onSourceError(optional ? null : err, source);
+       board does without (optional): nothing to tell the user. With
+       unknown(row) only the last board's rows it is true for are: the
+       source did answer for the others. */
+    const sourceFailed = (err, source, optional, unknown) => {
+      if (typeof opts.onSourceError === 'function') opts.onSourceError(optional ? null : err, source, unknown);
     };
     /* A Volán board is the timetables' and mavplusz.hu's, and the planner
        (all) works with no BKK key; a key that is refused is an error. */
-    const futarFailed = (err) => sourceFailed(err, 'futar',
-      mode === 'volan' || (mode === 'all' && !!err && err.i18nKey === 'errNoApiKey'));
+    const futarFailed = (err, unknown) => sourceFailed(err, 'futar',
+      mode === 'volan' || (mode === 'all' && !!err && err.i18nKey === 'errNoApiKey'), unknown);
     const queryFutar = !opts.skipFutar && (mode === 'bkk' || mode === 'mav' || /^BKK_/i.test(String(stopId || '')));
     const futarTask = queryFutar ? (async () => {
     let candidates = [];
@@ -719,9 +721,12 @@ register({
          outage, the integration erroring) is not "no departures": the
          first error goes up so the card shows it. */
       let boardErr = null;
+      const answered = new Set();
       const loadBoards = (ids) => Promise.all(ids.map(async (pid) => {
         try {
-          return await BkkLib.departureBoard(apiKey, pid, horizon);
+          const data = await BkkLib.departureBoard(apiKey, pid, horizon);
+          answered.add(pid);
+          return data;
         } catch (err) {
           if (!boardErr) boardErr = err;
           return null;
@@ -799,9 +804,12 @@ register({
           payloads = payloads.concat(await loadBoards(fresh));
         }
       }
-      if (boardErr) futarFailed(boardErr);
+      /* A row of the last poll is unknown when neither the board it was on
+         nor its pole's own answered (a far pole's is not asked at all when
+         the stop's own failed: no discovery). */
+      if (boardErr) futarFailed(boardErr, (row) => !answered.has(row.board) && !answered.has(row.pole));
       const seenCall = new Set();
-      payloads.forEach((data) => {
+      payloads.forEach((data, boardIx) => {
         if (!data) return;
         const refs = (data.data || {}).references || {};
         const routes = refs.routes || {};
@@ -832,6 +840,7 @@ register({
             tripId: st.tripId,
             source: 'futar',
             pole,
+            board: poles[boardIx],
             label: rt.iconDisplayText || rt.shortName || '?',
             color: '#' + String(rt.color || fallbackColor).replace('#', ''),
             text: '#' + String(rt.textColor || fallbackText).replace('#', ''),
@@ -930,7 +939,8 @@ register({
           )));
           const open = pool.filter((row) => !ruledOut(row));
           let picked = sure.slice();
-          /* The earliest trip that could not be asked. */
+          /* The trips that could not be asked, and the earliest of them. */
+          const unasked = new Set();
           let missed = null;
           for (let i = 0; i < open.length; i += 16) {
             /* A full list is done once the next trip leaves too late for it. */
@@ -938,6 +948,7 @@ register({
             const chunk = open.slice(i, i + 16);
             const flags = await Promise.all(chunk.map((row) => (
               BkkLib.tripGoesTo(apiKey, cache, row.tripId, originOf(row), destKey).catch((err) => {
+                unasked.add(row.tripId);
                 if (!missed || (row.dep || 0) < missed.dep) missed = { dep: row.dep || 0, err };
                 return false;
               })
@@ -948,7 +959,9 @@ register({
           /* It may be the next departure (or the only one): the board does
              not pass for complete. Behind a confirmed one it only leaves a
              gap, which the next poll asks about again. */
-          if (missed && (!picked.length || missed.dep < (picked[0].dep || 0))) futarFailed(missed.err);
+          if (missed && (!picked.length || missed.dep < (picked[0].dep || 0))) {
+            futarFailed(missed.err, (row) => unasked.has(row.tripId));
+          }
           const full = asFutar(picked.slice(0, maxRows));
           if (typeof opts.onFutarUpdate === 'function') opts.onFutarUpdate(full);
         })();

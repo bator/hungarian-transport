@@ -308,9 +308,11 @@ async function runBoard(poll, src, knownElvira) {
      Sorted in place, as the list on screen stays the same array. */
   const byDeparture = (list) => list.sort((a, b) => (a.dep || 0) - (b.dep || 0));
   /* Sources that did not answer this poll, or not for all their rows
-     (departures() onSourceError), by row source, and the first error to
-     show: the banner beside the rows. */
-  const lost = new Set();
+     (departures() onSourceError), by row source: a test each of the rows
+     it is about, none for all of them. And the first error to show: the
+     banner beside the rows. */
+  const lost = new Map();
+  const isLost = (row, source) => (lost.get(source) || []).some((about) => !about || about(row));
   let lostErr = null;
   const before = shown().filled ? [] : (shown().rows || []);
   /* What such a source listed on the last board and still due stays beside
@@ -348,7 +350,7 @@ async function runBoard(poll, src, knownElvira) {
     const have = new Set(list.map((row) => String(row.tripId || '')));
     const now = nowSec();
     const kept = before
-      .filter((row) => row && (lost.has(row.delayFrom) || lost.has(BkkLib.rowSource(row)))
+      .filter((row) => row && (isLost(row, row.delayFrom) || isLost(row, BkkLib.rowSource(row)))
         && departureStillDue(row.dep, now)
         && (row.delayFrom || !have.has(String(row.tripId || ''))))
       .map((row) => Object.assign({}, row, {
@@ -505,7 +507,7 @@ async function runBoard(poll, src, knownElvira) {
           if (!cur.filled && !list.some(planner)
             && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
           const kept = (cur.filled ? [] : (cur.rows || []))
-            .filter((row) => delaySource(row) === 'futar' && !lost.has('futar'))
+            .filter((row) => delaySource(row) === 'futar' && !isLost(row, 'futar'))
             .map((row) => Object.assign({}, row));
           /* Copies: departures() goes on with its own rows. */
           const fresh = list.map((row) => Object.assign({}, row));
@@ -518,8 +520,8 @@ async function runBoard(poll, src, knownElvira) {
         /* departures() hands its through-check over instead of starting
            it: it runs once the first rows are painted (below). */
         armThroughCheck: (fn) => { startThrough = fn; },
-        onSourceError: (err, source) => {
-          lost.add(source);
+        onSourceError: (err, source, about) => {
+          lost.set(source, (lost.get(source) || []).concat(about || null));
           if (err && !lostErr) lostErr = err;
         },
         onFutarUpdate: (full) => {

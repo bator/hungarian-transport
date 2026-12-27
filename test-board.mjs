@@ -801,6 +801,38 @@ test('one pole’s board failing keeps that pole’s rows still due and says so'
   });
 });
 
+test('one pole’s board failing does not bring back what another pole’s withdrew', async () => {
+  await futarBoard(FUTAR_PAIR, {}, async (fut, poll) => {
+    fut.boards = { BKK_BQ1: [['BKK_BW_A', 5], ['BKK_BW_B', 12]], FAR: [['BKK_BW_Z', 3]] };
+    assert.deepEqual(await poll(), ['BKK_BW_Z,BKK_BW_A,BKK_BW_B', '']);
+    fut.boards.BKK_BQ1 = [['BKK_BW_B', 12]];
+    fut.failBoard.FAR = timeout();
+    for (let i = 0; i < 2; i++) assert.deepEqual(await poll(), ['BKK_BW_Z,BKK_BW_B', 'BKK timeout']);
+    fut.boards.BKK_BQ1 = [];
+    assert.deepEqual(await poll(), ['BKK_BW_Z', 'BKK timeout']);
+    /* The stop's own board fails: its rows stay. */
+    fut.boards = { BKK_BQ1: [['BKK_BW_B', 12]], FAR: [['BKK_BW_Z', 3]] };
+    fut.failBoard = {};
+    assert.deepEqual(await poll(), ['BKK_BW_Z,BKK_BW_B', '']);
+    fut.boards.FAR = [];
+    fut.failBoard.BKK_BQ1 = timeout();
+    assert.deepEqual(await poll(), ['BKK_BW_B', 'BKK timeout']);
+  });
+});
+
+test('mavplusz.hu’s two trips of one line in the same minute are two rows on the card', async () => {
+  const at = (Math.floor(T0 / 60) + 10) * 60;
+  const one = (id, pole) => bus(`mavplusz:mvkzrt:${id}`, 0, { source: 'mavplusz', label: '1', sched: at, dep: at, pole });
+  const { src } = sources({ timetables: async () => [one('T1', 'SP1'), one('T2', 'SP2')] });
+  const card = screen({ stopId: 'miskolc:1', stopName: 'Tiszai pályaudvar', destKey: '', destName: '', routeIds: [] }, { mode: 'helyi', city: 'miskolc' });
+  for (let i = 0; i < 2; i++) {
+    card.shown.length = 0;
+    await card.poll(src);
+    assert.equal(ids(card.board.rows), 'mavplusz:mvkzrt:T1,mavplusz:mvkzrt:T2');
+    card.shown.filter((b) => b.rows.length).forEach((b) => assert.equal(b.rows.length, 2, b.phase));
+  }
+});
+
 test('a trip that could not be asked is not taken for one that does not go there', async () => {
   const through = (min) => [
     { stopId: 'BKK_BQ1', departureTime: T0 + min * 60 }, { stopId: 'DEST', arrivalTime: T0 + min * 60 + 600 }, { stopId: 'END', arrivalTime: T0 + min * 60 + 900 },
