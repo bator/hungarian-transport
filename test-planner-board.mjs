@@ -329,6 +329,31 @@ test('the destination’s stops are found again in an index loaded again from th
   assert.deepEqual(asked(before), ['pecs:10002']);
 });
 
+/* Kecskemét's 480 is a Volán coach's number around Budapest too. */
+test('a city’s own bus is no Volán coach of the same number; coaches elsewhere go, and the timetable stays when none is left', async () => {
+  const city = smallIndex([
+    ['kecskemet:1', 'Széchenyi tér', 46.9070, 19.6920], ['kecskemet:2', 'Miklovicsfalu', 46.8900, 19.6500],
+  ], [['480', [0, 1], 10, 'c1']], 'kecskemet');
+  const volan = await readIndex(smallIndex([
+    ['hkir_300001', 'Göd, Duna út', 47.6900, 19.1300], ['hkir_300002', 'Budapest, Újpest-Városkapu', 47.5580, 19.0800],
+  ], [['480', [0, 1], 10, 'hkir_v1']]).idx);
+  const run = (trip) => withIndex(city.idx, async (ix) => {
+    const { hass } = plannerHass(() => ({
+      feed: 'kecskemet',
+      departures: [{ trip_id: trip, date: city.day.ymd, route: '480', route_type: 3, headsign: 'Miklovicsfalu',
+        sched: city.ts(13), dep: city.ts(13), travel: 5 }],
+    }));
+    const dest = picked((await ix.city()).stops[1]);
+    return BkkLib.departures(Object.assign({}, ix, { city: ix.city, volan: async () => volan }), '', 'kecskemet:1', [], dest, {
+      mode: 'helyi', city: 'kecskemet', originName: 'Széchenyi tér', minutesAfter: 90, hass, deferGps: true,
+    });
+  });
+  const own = await run('kecskemet:new-1');
+  assert.deepEqual(own.map((r) => [r.label, r.source, r.sched]), [['480', 'mavplusz', city.ts(13)]]);
+  const coach = await run('hkir:hkir_v9');
+  assert.deepEqual(coach.map((r) => [r.label, r.source, r.sched]), [['480', 'gtfs', city.ts(10)]]);
+});
+
 test('the planner’s train text: kind, name and number', () => {
   assert.deepEqual(BkkLib.plannerTrain('746 BÉKÉS InterCity'), { number: '746', kind: 'IC', name: 'BÉKÉS' });
   assert.deepEqual(BkkLib.plannerTrain('3316 személyvonat'), { number: '3316', kind: 'Sz', name: '' });

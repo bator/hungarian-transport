@@ -627,14 +627,16 @@ register({
         }).catch(() => null);
         if (planned) {
           /* Coaches the city's own timetable lacks: their Volán trip's map,
-             found by the card's stops' points where they are no Volán stops. */
+             found by the card's stops' points where they are no Volán stops.
+             With none of the planner's rows left, the timetable's stay. */
           const vidx = planned.some((r) => !r.gtfs && r.source === 'mavplusz')
             ? await ix.volan().catch(() => null) : null;
           const cidx = vidx ? await ix.city() : null;
           const ends = cidx ? BkkLib.plannerCardStops(cidx, stopId, opts.originName, BkkLib.opIx(cidx, opts.city), dest) : null;
-          cityRows = BkkLib.plannerRowsGeo(vidx, planned,
+          const kept = BkkLib.plannerRowsGeo(vidx, planned,
             { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [], rivals: ends ? ends.originRivals : [] },
             Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] }));
+          if (kept.length) cityRows = kept;
         }
       }
       if (opts.deferGps) return cityRows;
@@ -933,7 +935,8 @@ register({
               stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon,
             }).catch(() => null);
             if (planned) {
-              extraVolan = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
+              const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
+              if (kept.length) extraVolan = kept;
             }
           }
         } catch (err) {

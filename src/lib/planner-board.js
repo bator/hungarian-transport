@@ -465,9 +465,12 @@ register({
      else a city's stop by its points ([{lat, lon}]) and the town's other
      stops' (rivals): the Volán stops at that place (_stopsNear); dest
      {key, name, points, rivals}: the card's destination, a Volán stop of
-     its name or at its place. */
+     its name or at its place.
+     Only the planner's hkir trips are Volán's: Kecskemét's own 480 is no
+     coach, though a Volán line has that number too. */
   plannerRowsGeo(vidx, rows, origin, dest) {
-    const want = (rows || []).filter((r) => r && !r.gtfs && r.source === 'mavplusz' && r.label);
+    const want = (rows || []).filter((r) => r && !r.gtfs && r.source === 'mavplusz' && r.label
+      && (!r.plannerTrip || /^hkir:/i.test(r.plannerTrip.id)));
     if (!vidx || !want.length || !origin) return rows;
     const raw = String(origin.id || '');
     const id = raw.indexOf(':') >= 0 ? raw.slice(raw.indexOf(':') + 1) : raw;
