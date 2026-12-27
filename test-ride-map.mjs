@@ -43,6 +43,7 @@ function sources(over) {
   const base = {
     mavRoute: async () => null,
     gtfsRow: async () => null,
+    plannerTrip: null,
     futarShape: async () => [],
     futarHop: async () => null,
     stopArea: async () => '',
@@ -115,6 +116,30 @@ test('a GTFS row draws its shapes.txt route between its own stops, with no netwo
   assert.equal(got.approx, false);
   assert.ok(near(got.board, at(47.49)) && near(got.alight, at(47.61)));
   assert.deepEqual(f.calls.map((c) => c[0]), ['gtfsRow']);
+});
+
+test('a planner that does not answer in 2 seconds leaves the map to the shapes.txt route', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const shp = line(47.49, 47.61, 5);
+  const row = bus({ tripId: 'gtfs:1', plannerTrip: { id: 'hkir:1', date: '20261228' } });
+  const gtfsRow = async () => ({ shape: shp, board: at(47.49), dest: at(47.61), stopLine: [] });
+  const f = sources({ gtfsRow, plannerTrip: () => new Promise(() => {}) });
+  let got = null;
+  rideGeometry(ride(row), f.src).then((g) => { got = g; });
+  const settle = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+  await settle();
+  t.mock.timers.tick(1900);
+  await settle();
+  assert.equal(got, null, 'the planner has 2 seconds');
+  t.mock.timers.tick(200);
+  await settle();
+  assert.deepEqual(got && got.shape, shp);
+  assert.equal(f.count('plannerTrip'), 1);
+  /* One that answers in time is drawn, as before. */
+  const own = line(47.48, 47.62, 9);
+  const quick = sources({ gtfsRow, plannerTrip: async () => ({ shape: own, stops: [] }) });
+  const drawn = await rideGeometry(ride(row), quick.src);
+  assert.notDeepEqual(drawn.shape, shp);
 });
 
 test('without a shapes.txt route the GTFS stops are joined, still with their board stop', async () => {
