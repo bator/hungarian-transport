@@ -1081,6 +1081,10 @@ alerts alone, so a card keeps the rest of what it knew. Its route
 alerts are matched on the feed's route id: the card's route with and
 without the source's prefix, or for a route_name request (whose route is a
 short name) the route ids the planner found it on, none without them.
+The Volán index has the line's number for a route too (`1131` for
+`hkir_V-O-200-1131`), so a row with a trip id is also matched on the route
+the planner gives for the trip, live or not. With the planner off or down
+only a live coach's route is known: the others get no route alerts.
 A train row names no trip, and MÁV's alerts name nothing else ("A vonat nem
 közlekedik."): they are matched on the trips of its number in the static
 GTFS that run on the row's service day by its calendar (often two: an

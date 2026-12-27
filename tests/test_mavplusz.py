@@ -1630,6 +1630,32 @@ def _alerts_pb(*alerts: tuple[str, bytes, int, int]) -> bytes:
 
 
 @pytest.mark.alerts_feeds
+async def test_a_scheduled_coach_gets_its_routes_alerts_by_the_planners_route_id(aioclient_mock) -> None:
+    """The Volán index names a route by the line's number (4440), the alerts
+    by the feed's id: a coach not live yet gets its line's notice ("only
+    runs when asked for") by the route the planner says it is on."""
+    trip = _trip("t2")
+    route = trip["route"]["gtfsId"]
+    aioclient_mock.post(mavplusz.URL, side_effect=Planner({trip["gtfsId"]: trip}))
+    alerts = SZFV + "alerts.pb"
+    start, end = WALL - 60, WALL + 9 * 86400
+    aioclient_mock.get(alerts, content=_alerts_pb(
+        ("telebusz", _ld(2, route), start, end),
+        ("other-route", _ld(2, T0_ROUTE), start, end),
+    ))
+    cfg = _name_cfg()
+    cfg = dataclasses.replace(cfg, sources=(dataclasses.replace(cfg.sources[0], alerts=alerts),))
+    hub, session, _clock = await _hub(aioclient_mock, cfg)
+    req = {"key": "k", "trip_id": "hkir_4440_273-3", "date": "20261116", "route": "4440", "start": 600}
+    hit = (await hub.query("v", [req]))["trips"]["k"]
+    # With or without the route: the trip's own is known either way.
+    bare = (await hub.query("v", [{k: v for k, v in req.items() if k != "route"}]))["trips"]["k"]
+    await session.close()
+    assert hit["alerts_only"] is True
+    assert [a["id"] for a in hit["alerts"]] == [a["id"] for a in bare["alerts"]] == ["telebusz"]
+
+
+@pytest.mark.alerts_feeds
 @pytest.mark.parametrize("planner_up", [True, False], ids=["planner", "feeds"])
 async def test_a_train_without_live_data_gets_the_alerts_of_its_trips(aioclient_mock, planner_up) -> None:
     """MÁV's alerts name trips only: "A vonat nem közlekedik" is about a

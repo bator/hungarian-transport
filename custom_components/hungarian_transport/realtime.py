@@ -162,8 +162,9 @@ MAVPLUSZ_ROUTE_OUTAGE = "mavplusz route lists"
 # The key _query_mavplusz gives a route_name request the planner trips its
 # route + start resolved to, for _find_trip (never a service field).
 RESOLVED = "_resolved"
-# The route ids a route_name request's short name was found to be on the
-# planner (_query_mavplusz): its alerts about the route are about these.
+# The route ids the planner gave (_query_mavplusz) for a route_name request's
+# short name, or for the trip a request names by trip_id: its alerts about the
+# route are about these.
 ROUTES = "_routes"
 # And a train request's with a sched: the runs, (trip id without the prefix,
 # service date), the planner's times show to be another day's than the row's.
@@ -1859,6 +1860,14 @@ class RealtimeHub:
                     RESOLVED: [k.gtfs_id for i in mav_idx for k in cands.get((i, n), ())],
                     ROUTES: [rk.gtfs_id for i in mav_idx for rk in name_routes.get((i, n), ())],
                 }
+            else:
+                # The Volán index has the line's number for a route, the
+                # alerts the feed's id (hkir_V-O-200-1131): the planner says
+                # it of a trip without live data too, which to_feed drops.
+                named_res = [(answered or {}).get(trip_key(i, n), (None, None))[1] for i in mav_idx]
+                routes = [res.route for res in named_res if res is not None and res.route]
+                if routes:
+                    req = {**req, ROUTES: routes}
             if req.get("train") and req.get("sched") and not req.get("date"):
                 req = {**req, OTHER_RUNS: other_runs(n)}
             hit = _answer(cfg, loaded, req, now, strict=strict)
@@ -2958,17 +2967,16 @@ def _vehicle_json(v: Vehicle | None, now: float) -> dict[str, Any] | None:
 def _request_routes(cfg: FeedConfig, loaded, req: dict[str, Any]) -> list[str]:
     """The feed route ids a request's route may be, for its alerts when the
     feeds say nothing of its trip: the card's route as the index has it
-    and without each source's prefix (the feeds' alerts are stripped). A
-    route_name request's route is a short name, no route id: the ids the
-    planner found it on (ROUTES), else none (a name matched as an id
-    would take another route's alerts)."""
-    if _by_name(cfg, req):
-        found = req.get(ROUTES) or ()
-        return list(dict.fromkeys(_strip(str(g), entry[0].prefix) for g in found for entry in loaded))
+    and without each source's prefix (the feeds' alerts are stripped), and
+    the one the planner gave for its trip_id (ROUTES). A route_name
+    request's route is a short name, no route id: the ids the planner
+    found it on (ROUTES), else none (a name matched as an id would take
+    another route's alerts)."""
+    found = [_strip(str(g), entry[0].prefix) for g in req.get(ROUTES) or () for entry in loaded]
     raw = str(req.get("route") or "")
-    if not raw:
-        return []
-    return list(dict.fromkeys([raw, *(_strip(raw, entry[0].prefix) for entry in loaded)]))
+    if raw and not _by_name(cfg, req):
+        found = [raw, *(_strip(raw, entry[0].prefix) for entry in loaded), *found]
+    return list(dict.fromkeys(found))
 
 
 def _train_run(
