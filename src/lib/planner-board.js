@@ -67,13 +67,21 @@ const PLANNER_NO_STOP_MS = 10 * 60 * 1000;
 const PLANNER_FAIL_LIMIT = 3;
 const PLANNER_FAIL_ROUND_MS = 15000;
 const PLANNER_RETRY_MS = 2 * 60 * 1000;
+/* plannerBoard's answer for one the planner did not give this time (a
+   failed, refused or paused call): no rows, but not that it has none. */
+const PLANNER_FAILED = Object.freeze([]);
+/* What the planner last told of a Volán or city departure (its delay, a
+   late one still to come) stands this long while it does not answer:
+   longer than PLANNER_FAIL_LIMIT failed polls and the pause after them.
+   After that the board is the plain timetable. */
+const PLANNER_KNOWN_MS = 5 * 60 * 1000;
 /* A card's stop or destination: so many index stops at most (the service's
    MAX_CARD_STOPS). A destination matching more (a whole town) is not asked
    for: the card stays on its timetable. */
 const PLANNER_MAX_STOPS = 8;
 /* A planner row and a timetable row of one departure: the same trip, else
    the same line within this many seconds. */
-const PLANNER_JOIN_SEC = 60;
+export const PLANNER_JOIN_SEC = 60;
 /* A planner departure is its Volán timetable trip within this much of
    the trip's scheduled time at the card's stop (plannerRowsGeo). */
 const PLANNER_GEO_SEC = 90;
@@ -235,15 +243,16 @@ register({
   },
   /* The planner's rows for one service request, or null when there are
      none to show (the integration lacks the service, the operator is not
-     in the planner, the option is off, a stop it lacks, an outage, its
-     rate limit): the card reads its timetable then. */
+     in the planner, the option is off, a stop it lacks), PLANNER_FAILED
+     when it did not answer (an outage, its rate limit, a failed call):
+     the card reads its timetable then. */
   async plannerBoard(hass, data) {
     if (!BkkLib.hasPlannerBoard(hass) || !data || !data.feed || !data.origin) return null;
     const now = Date.now();
     const skip = BkkLib._plannerSkip.get(data.feed);
     if (skip && now < skip) return null;
     const fails = BkkLib._plannerFails;
-    if (now < fails.downUntil) return null;
+    if (now < fails.downUntil) return PLANNER_FAILED;
     const sig = JSON.stringify(data);
     const noStop = BkkLib._plannerNoStop.get(sig);
     if (noStop && now < noStop) return null;
@@ -267,7 +276,7 @@ register({
             BkkLib._plannerNoStop.delete(BkkLib._plannerNoStop.keys().next().value);
           }
         }
-        if (error) return null;
+        if (error) return ['planner_no_feed', 'planner_off', 'planner_no_stop'].includes(error) ? null : PLANNER_FAILED;
         const rows = Array.isArray(payload.departures) ? payload.departures.filter((r) => r && typeof r === 'object') : [];
         BkkLib._plannerCache.set(sig, { at: Date.now(), rows });
         while (BkkLib._plannerCache.size > PLANNER_CACHE_MAX) {
@@ -285,7 +294,7 @@ register({
           fails.warned = true;
           console.warn('Departure boards from mavplusz.hu (hungarian_transport.planner_board) unavailable; the cards read their timetables:', err);
         }
-        return null;
+        return PLANNER_FAILED;
       } finally {
         BkkLib._plannerInflight.delete(sig);
       }
@@ -638,6 +647,8 @@ register({
      timetable row, and leaving from none of the card's stops, it is left
      out: its map would run past both of the card's stops. */
   mergePlannerGtfs(plannerRows, gtfsRows, look, dest, limit, nowSec, origin) {
+    /* When the planner told of its rows (plannerStillKnown). */
+    const plannerAt = nowSec || Math.floor(Date.now() / 1000);
     const free = (gtfsRows || []).slice();
     const used = new Set();
     const byTrip = new Map();
@@ -651,19 +662,25 @@ register({
       return at >= 0 ? s.slice(at + 1) : s;
     };
     const label = (text) => String(text || '').trim().toUpperCase();
+    const tripAt = (p) => {
+      const at = byTrip.get(tail(p.trip_id) + '@' + String(p.date || ''));
+      return at !== undefined ? at : byTrip.get(String(p.trip_id) + '@' + String(p.date || ''));
+    };
+    /* The timetable rows of the planner's trips: no other trip of the line
+       a minute off takes one. */
+    const taken = new Set((plannerRows || []).map(tripAt));
     const out = [];
     (plannerRows || []).forEach((p) => {
       const sched = Number(p.sched);
       const dep = Number(p.dep);
       if (!Number.isFinite(sched) || !Number.isFinite(dep) || !departureStillDue(dep, nowSec)) return;
-      let at = byTrip.get(tail(p.trip_id) + '@' + String(p.date || ''));
-      if (at === undefined) at = byTrip.get(String(p.trip_id) + '@' + String(p.date || ''));
+      let at = tripAt(p);
       if (at !== undefined && used.has(at)) at = undefined;
       if (at === undefined) {
         let best = -1;
         let gap = PLANNER_JOIN_SEC + 1;
         free.forEach((g, i) => {
-          if (used.has(i) || !g || label(g.label) !== label(p.route)) return;
+          if (used.has(i) || taken.has(i) || !g || label(g.label) !== label(p.route)) return;
           const d = Math.abs(Number(g.sched) - sched);
           if (d < gap) {
             gap = d;
@@ -672,7 +689,7 @@ register({
         });
         if (best >= 0) at = best;
       }
-      const live = { source: 'mavplusz', dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime };
+      const live = { source: 'mavplusz', dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime, plannerAt };
       /* The planner's own trip, for its route on the map (planner_trip). */
       if (p.trip_id && p.date) live.plannerTrip = { id: String(p.trip_id), date: String(p.date) };
       const travel = p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null;
@@ -706,8 +723,15 @@ register({
     out.sort((a, b) => a.dep - b.dep);
     return out.slice(0, limit);
   },
+  /* Whether what the planner told of a row (or of its delay) stands while
+     the planner does not answer. */
+  plannerStillKnown(row, nowSec) {
+    return (nowSec - Number(row.plannerAt || 0)) * 1000 <= PLANNER_KNOWN_MS;
+  },
   /* A Volán (city null) or city card's rows from the planner over its
-     timetable rows, or null for the timetable's own (gtfsRows). */
+     timetable rows, or null for the timetable's own (gtfsRows).
+     opts.onFailed(): the planner did not answer, so what it listed before
+     is unknown, not gone. */
   async plannerGtfsRows(hass, idx, gtfsRows, opts) {
     if (!BkkLib.hasPlannerBoard(hass) || !idx) return null;
     const opIx = opts.city ? BkkLib.opIx(idx, opts.city) : null;
@@ -716,6 +740,7 @@ register({
       opts.minutesAfter, opts.routes);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
+    if (rows === PLANNER_FAILED && opts.onFailed) opts.onFailed();
     if (!rows || !rows.length) return null;
     const look = opts.city
       ? { color: '#0F6FC6', text: '#ffffff', vehicle: 'bus', rawType: 'BUS' }

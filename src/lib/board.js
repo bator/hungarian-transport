@@ -2,7 +2,7 @@ import { DEFAULT_MINUTES_AFTER, clampMinutesAfter, departureStillDue, maxDepartu
 import { codedError } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
-import { PLANNER_ELVIRA_JOIN_SEC } from '../lib/planner-board.js';
+import { PLANNER_ELVIRA_JOIN_SEC, PLANNER_JOIN_SEC } from '../lib/planner-board.js';
 
 /* The departure board (GLOSSARY.md): which sources a stop pair's board
    reads, how their rows merge, what a failed source leaves on screen, and
@@ -331,6 +331,31 @@ async function runBoard(poll, src, knownElvira) {
      live time when it has one. Only without one does the last board's delay
      stay on it (delayFrom: whose delay it is), until a feed knows better. */
   const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
+  /* A departure as mavplusz.hu told it (planned), or its delay. */
+  const planned = (row) => BkkLib.rowSource(row) === 'mavplusz';
+  const plannerTold = (row) => planned(row) || row.delayFrom === 'mavplusz';
+  /* The planner's row of the last board, kept: as the row of this poll's
+     list that is its departure, under that one's id, line and time (which
+     are up to a minute off), so the two pair. That is the row of its id,
+     else (the planner's own trip, which the timetable lists only now) of
+     its trip, else of its line within a minute, as the planner's rows are
+     joined; not one the last board had beside it. With none it is a
+     departure of its own. Its delay is no longer the planner's live one:
+     the realtime feed may replace it. */
+  const plannerKept = (row, list) => {
+    const trip = BkkLib.plannerTripOf(row);
+    const line = (r) => String(r.label || '').trim().toUpperCase();
+    const gap = (r) => Math.abs(Number(r.sched || r.dep || 0) - Number(row.sched || row.dep || 0));
+    const free = list.filter((r) => !before.some((old) => old && old.tripId === r.tripId));
+    const twin = list.find((r) => r.tripId === row.tripId)
+      || free.find((r) => {
+        const own = trip && BkkLib.plannerTripOf(r);
+        return !!own && own.id === trip.id && own.date === trip.date;
+      })
+      || free.filter((r) => line(r) === line(row) && gap(r) < PLANNER_JOIN_SEC).sort((x, y) => gap(x) - gap(y))[0];
+    return Object.assign({}, row, { plannerLive: false, rtDelay: Number(row.delay || 0) !== 0 },
+      twin ? { tripId: twin.tripId, label: twin.label, sched: twin.sched, delay: row.dep - twin.sched } : null);
+  };
   /* Rows of the last board that are departures of their own though another
      has their line and minute (mergeRows would pair them): beside one of
      list's, as they stood there, while list has fewer of that line and
@@ -360,14 +385,15 @@ async function runBoard(poll, src, knownElvira) {
     const kept = before
       .filter((row) => row && (isLost(row, row.delayFrom) || isLost(row, BkkLib.rowSource(row)))
         && departureStillDue(row.dep, now)
-        && (row.delayFrom || !have.has(String(row.tripId || ''))))
-      .map((row) => Object.assign({}, row, {
+        && (row.delayFrom || planned(row) || !have.has(String(row.tripId || ''))))
+      .map((row) => Object.assign({}, planned(row) ? plannerKept(row, list) : row, {
         lat: null, lon: null, vehicleStatus: '', stopDistancePercent: null,
       }));
     if (!kept.length) return list;
     const keptTrip = new Map(kept.map((row) => [String(row.tripId || ''), row]));
     const own = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
-    const apart = standApart(kept, list);
+    const apart = standApart(kept.filter((row) => !planned(row)), list)
+      .concat(kept.filter((row) => planned(row) && !have.has(String(row.tripId || ''))));
     const rows = BkkLib.mergeRows(list, kept.filter((row) => !apart.includes(row)), cap).concat(apart);
     own.forEach(({ row, tripId, source }) => {
       const old = keptTrip.get(String(row.tripId || ''));
@@ -375,6 +401,7 @@ async function runBoard(poll, src, knownElvira) {
       Object.assign(row, { tripId, source });
       if (row.plannerLive || row.rtDelay || Number(row.delay || 0) !== 0 || !Number(old.delay || 0)) return;
       Object.assign(row, { dep: old.dep, delay: old.delay, rtDelay: true, delayFrom: delaySource(old) });
+      if (old.plannerAt) row.plannerAt = old.plannerAt;
     });
     return byDeparture(rows);
   };
@@ -511,9 +538,8 @@ async function runBoard(poll, src, knownElvira) {
              poll, until the planner answers. Its new answer is painted at
              once, whatever FUTÁR takes. */
           const now = nowSec();
-          const planner = (row) => BkkLib.rowSource(row) === 'mavplusz';
-          if (!cur.filled && !list.some(planner)
-            && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
+          if (!cur.filled && !list.some(plannerTold)
+            && (cur.rows || []).some((row) => plannerTold(row) && departureStillDue(row.dep, now))) return;
           const kept = (cur.filled ? [] : (cur.rows || []))
             .filter((row) => delaySource(row) === 'futar' && !isLost(row, 'futar'))
             .map((row) => Object.assign({}, row));

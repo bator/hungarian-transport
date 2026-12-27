@@ -625,6 +625,16 @@ register({
     opts = opts || {};
     const mode = opts.mode || (opts.mav ? 'mav' : 'bkk');
     const horizon = clampMinutesAfter(opts.minutesAfter);
+    /* mavplusz.hu did not answer for a Volán or city board this time (its
+       action is gone for a moment too while Home Assistant restarts): the
+       timetable knows neither the delays nor a late departure whose time
+       has passed, so those of the last board stay for a while. No banner. */
+    const plannerFailed = () => {
+      const at = Math.floor(Date.now() / 1000);
+      if (typeof opts.onSourceError === 'function') {
+        opts.onSourceError(null, 'mavplusz', (row) => BkkLib.plannerStillKnown(row, at));
+      }
+    };
     if (mode === 'helyi') {
       /* An empty city board is filled from Transitous by the departure
          board (board.js), as every other board is: there a failed fill
@@ -636,7 +646,7 @@ register({
       if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
         if (cityRows.length && typeof opts.onPartial === 'function') opts.onPartial(cityRows);
         const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.city(), cityRows, {
-          stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon,
+          stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon, onFailed: plannerFailed,
         }).catch(() => null);
         if (planned) {
           /* Coaches the city's own timetable lacks: their Volán trip's map,
@@ -651,6 +661,8 @@ register({
             Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] }));
           if (kept.length) cityRows = kept;
         }
+      } else {
+        plannerFailed();
       }
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
@@ -667,7 +679,7 @@ register({
        departure board's own steps (board.js), not this one's; so is the
        order of the callbacks (onPartial, armThroughCheck, onFutarUpdate).
        onSourceError(err, source) comes before the rows it is about: this
-       source ("futar", "gtfs") could not answer, or not for all of them,
+       source ("futar", "gtfs", "mavplusz") could not answer, or not for all of them,
        so what it lacks is unknown, not gone. err is null for a source the
        board does without (optional): nothing to tell the user. With
        unknown(row) only the last board's rows it is true for are: the
@@ -1019,12 +1031,14 @@ register({
               opts.onPartial(BkkLib.mergeRows(rows, extraVolan, maxRows));
             }
             const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.volan(), extraVolan, {
-              stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon,
+              stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon, onFailed: plannerFailed,
             }).catch(() => null);
             if (planned) {
               const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
               if (kept.length) extraVolan = kept;
             }
+          } else if (mode === 'volan') {
+            plannerFailed();
           }
         } catch (err) {
           if (mode !== 'all') throw err;

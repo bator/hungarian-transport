@@ -555,7 +555,14 @@ failed rounds in a row pause it for two minutes; the calls of several cards
 failing in the same moment are one round). A Volán or city card also stays on its timetable
 when the planner answered but none of its rows is a ride from the card's
 stop to its destination. The timetable's rows are painted while the planner
-answers.
+answers. When the planner did not answer (`planner_rate_limited`,
+`planner_unavailable`, a call that threw, the pause, or the action gone
+while Home Assistant restarts), a Volán or city card keeps what it last
+told for five minutes: the late departures whose time in the timetable has
+passed, the trips the timetable lacks, and the delays of the others (the
+realtime feed may replace those). After that the board is the plain
+timetable, as it is at once for `planner_off`, `planner_no_feed` and
+`planner_no_stop`.
 
 ## BKK boards when FUTÁR fails
 

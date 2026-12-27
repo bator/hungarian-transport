@@ -245,6 +245,108 @@ test('the cards’ calls failing in one moment are one strike: only three rounds
   }
 });
 
+test('a Volán or city card keeps the planner’s late departure and delays through a short failure, not through a long one', async (t) => {
+  const warn = console.warn;
+  console.warn = () => {};
+  /* Noon, so no minute of the board is past midnight. */
+  const noon = new Date();
+  noon.setHours(12, 0, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: noon.getTime() });
+  const line = (at) => (b) => `${b.label}@${Math.round((b.sched - at) / 60)}+${Math.round((b.dep - b.sched) / 60)}`;
+  try {
+    for (const mode of ['volan', 'helyi']) {
+      for (const failure of ['throw', 'gone', 'planner_unavailable', 'planner_rate_limited', 'planner_off']) {
+        const what = `${mode} ${failure}`;
+        t.mock.timers.setTime(noon.getTime());
+        const day = BkkLib.volanDay(0);
+        const at = day.base + day.mins * 60;
+        const city = mode === 'helyi' ? 'volan-szekesfehervar' : '';
+        const id = (stop) => (city ? `${city}:${stop}` : stop);
+        const trip = (label, min, tid) => [0, label, [0, 1], [day.mins + min, day.mins + min + 9], 3, -1, tid];
+        const idx = {
+          v: 29, feed: 'test', sh: {}, o: city ? [[city, 'Székesfehérvár']] : [],
+          s: city
+            ? [[id('hkir_1'), 'Székesfehérvár, autóbusz-állomás', '1', 0], [id('hkir_2'), 'Székesfehérvár, Halász utca', '2', 0]]
+            : [['hkir_1', 'Székesfehérvár, autóbusz-állomás', 1], ['hkir_2', 'Székesfehérvár, Halász utca', 2]],
+          g: [4718854, 1840948, 4718700, 1841500],
+          c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+          t: [trip('31', -4, 'hkir_a'), trip('44', 12, 'hkir_b'), trip('44', 15, 'hkir_c')],
+        };
+        const told = (tid, route, min, delay) => ({ trip_id: `hkir:${tid}`, date: day.ymd, route, route_type: 3, headsign: 'Halász utca',
+          sched: at + min * 60, dep: at + (min + delay) * 60, delay: delay * 60, realtime: true, platform: '', travel: 9 });
+        /* The 31 left the timetable's list four minutes ago and is still to
+           come; the 45 is the planner's alone. */
+        let list = [told('hkir_a', '31', -4, 12), told('hkir_b', '44', 12, 5), told('hkir_c', '44', 15, 0), told('hkir_d', '45', 20, 2)];
+        const all = '31@-4+12 44@15+0 44@12+5 45@20+2';
+        const plain = '44@12+0 44@15+0';
+        let fail = '';
+        const { hass } = plannerHass(() => {
+          if (fail === 'throw') throw new Error('Connection lost');
+          return { feed: city || 'hkir', departures: fail ? [] : list, error: fail };
+        });
+        const services = hass.services;
+        await withIndex(idx, async () => {
+          const ix = BkkLib.indexResolver({ cityIndex: 'https://own.invalid/szfv-city.json.gz', volanIndex: 'https://own.invalid/volan.json.gz' });
+          const cfg = { stopId: id('hkir_1'), stopName: 'Székesfehérvár, autóbusz-állomás', destStopId: id('hkir_2'),
+            destKey: 'halász utca', destName: 'Székesfehérvár, Halász utca', routeIds: [], minutesAfter: 60, [mode]: true, city };
+          const ctx = BkkLib.cardContext({ cfg: () => cfg, hass: () => hass, apiKey: () => '', tripCache: () => ({}), indexes: () => ix });
+          const src = Object.assign({}, BkkLib.boardSources(ctx), { transitous: async () => [], coachGps: async (_h, rows) => rows });
+          const board = { rows: [], banner: '', loading: true, filled: false };
+          const state = { viaFutarUntil: 0 };
+          let shown = [];
+          const poll = async () => {
+            shown = [];
+            await BkkLib.nextBoard({ ctx, mode, state, board: () => board, current: () => true, sources: src, show: (b) => {
+              Object.assign(board, { rows: b.rows, banner: b.banner, loading: b.loading, filled: b.filled });
+              shown.push(b.rows.map(line(at)).join(' '));
+            } });
+            assert.ok(!board.banner, what);
+            return shown[shown.length - 1];
+          };
+          assert.equal(await poll(), all, what);
+          fail = failure === 'gone' ? '' : failure;
+          if (failure === 'gone') hass.services = { hungarian_transport: {} };
+          if (failure === 'planner_off') {
+            /* Not a failure: the owner's board is the timetable. */
+            t.mock.timers.setTime(noon.getTime() + 45000);
+            assert.equal(await poll(), plain, what);
+            return;
+          }
+          /* Three failed polls and the pause after them. */
+          for (let sec = 45; sec < 300; sec += 45) {
+            t.mock.timers.setTime(noon.getTime() + sec * 1000);
+            await poll();
+            assert.deepEqual([...new Set(shown)], [all], `${what} after ${sec} s`);
+          }
+          t.mock.timers.setTime(noon.getTime() + 315000);
+          assert.equal(await poll(), plain, what);
+          /* Its next answer is the board again, what it lacks is gone. */
+          fail = '';
+          hass.services = services;
+          BkkLib._plannerReset();
+          t.mock.timers.setTime(noon.getTime() + 360000);
+          assert.equal(await poll(), all, what);
+          list = list.slice(1);
+          t.mock.timers.setTime(noon.getTime() + 405000);
+          assert.equal(await poll(), all.split(' ').slice(1).join(' '), what);
+        });
+      }
+    }
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test('a planner trip the timetable lacks does not take the row of another trip of the answer', () => {
+  const day = BkkLib.volanDay(0);
+  const base = day.base + 600 * 60;
+  const row = { tripId: 'gtfs:44:1', source: 'gtfs', label: '44', sched: base, dep: base, delay: 0,
+    rt: { trip: 'hkir_b', date: day.ymd } };
+  const told = (tid, sched) => ({ trip_id: `hkir:${tid}`, date: day.ymd, route: '44', route_type: 3, headsign: 'X', sched, dep: sched, delay: 0 });
+  const rows = BkkLib.mergePlannerGtfs([told('hkir_extra', base - 30), told('hkir_b', base)], [row], () => ({}), null, 20, base - 600);
+  assert.deepEqual(rows.map((r) => [r.tripId, r.sched - base]), [[`mavplusz:hkir:hkir_extra:${day.ymd}`, -30], ['gtfs:44:1', 0]]);
+});
+
 test('a destination of a whole town is not asked for: the card stays on its timetable', async () => {
   const { idx } = szfvIndex();
   await withIndex(idx, async (ix) => {
