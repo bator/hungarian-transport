@@ -896,8 +896,13 @@ both. A trip row says what its minutes alone do not in an optional eighth
 element: `[[position, minutes, ...], [positions], [positions]]`, the calls
 reached that many minutes before their minute, those nobody boards at and
 those nobody alights at. The index keeps its `schema`: a version from before
-it reads the same index, with the right departure times, and still lists the
-stops where a trip only sets down.
+it reads the same index, with the right timetable minutes, and still lists
+the stops where a trip only sets down. With live delays it can show a
+departure from a station's second stand too late, by up to the wait between
+the two stands: it adds the delay at the stand where the coach sets down to
+the minute it leaves the other. Updating the integration corrects this.
+GitHub Pages serves such an index only once a stable release that writes it
+is out, so the update is there first.
 
 ## Keeping the GTFS indexes current
 
