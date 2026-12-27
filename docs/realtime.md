@@ -370,7 +370,9 @@ grow old), is not shown. A predicted time more than two days from now is
 no prediction, and a feed header's timestamp that far ahead is no
 `updated`; from the planner, a service day outside 2000-2100, a time more
 than a day before or two days after it, a delay over two days either way
-and a vehicle timestamp outside those years are no number at all. So no
+and a vehicle timestamp outside those years are no number at all. An
+alert's end past 2100 is an open one, and a vehicle status other than the
+three GTFS-Realtime has is none. So no
 answer has a number Home Assistant's JSON cannot hold (past 64 bits),
 which failed the whole action's response.
 

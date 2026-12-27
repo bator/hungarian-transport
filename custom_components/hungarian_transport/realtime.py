@@ -123,6 +123,10 @@ MAX_POSITION_AHEAD = 5 * 60
 # number of the answer within 64 bits, which Home Assistant's JSON of the
 # whole service response (orjson) fails on otherwise.
 MAX_TIME_SKEW = 2 * 86400
+# The latest epoch an alert's period is taken to name (2100-01-01): an end
+# past it (2^64-1 for "until further notice") is an open one, a start past
+# it stays there, a period that has not begun. Within 64 bits as above.
+MAX_ALERT_EPOCH = 4102444800
 # Two trips whose predictions at a card's stops are no further apart than
 # this (seconds) are one train listed twice (_pick).
 SAME_PREDICTION = 30
@@ -553,7 +557,9 @@ def _vehicle_position(buf: bytes, prefix: str) -> Vehicle | None:
                 elif pnum == 5:
                     speed = _float(pval)
         elif num == 4 and wire == 0:
-            status = val
+            # INCOMING_AT, STOPPED_AT, IN_TRANSIT_TO; any other number (a
+            # varint can be past 64 bits) says nothing.
+            status = val if val in (0, 1, 2) else None
         elif num == 5 and wire == 0:
             ts = val
         elif num == 7 and wire == 2:
@@ -598,9 +604,9 @@ def _alert(buf: bytes, alert_id: str, prefix: str) -> Alert | None:
             start = end = 0
             for pnum, pwire, pval in _fields(val):
                 if pnum == 1 and pwire == 0:
-                    start = pval
+                    start = min(pval, MAX_ALERT_EPOCH)
                 elif pnum == 2 and pwire == 0:
-                    end = pval
+                    end = pval if pval <= MAX_ALERT_EPOCH else 0
             if len(periods) < MAX_ALERT_PERIODS:
                 periods.append((start, end))
         elif num == 5 and wire == 2:

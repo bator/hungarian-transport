@@ -613,6 +613,41 @@ def test_feed_numbers_no_json_holds_never_reach_the_answer() -> None:
     assert hit["vehicle"]["timestamp"] == NOW + 60
 
 
+def test_an_alerts_times_and_a_vehicles_status_fit_64_bits() -> None:
+    """The same for the other numbers an answer passes on from a feed: an
+    alert's period and a vehicle's current_status."""
+    from homeassistant.helpers.json import json_bytes
+
+    position = _ld(2, b"\x0d\x00\x00\x3e\x42\x15\x00\x00\x98\x41")
+    text = _ld(10, _ld(1, _ld(1, b"Works")))
+
+    def feed(status: int, start: int, end: int) -> realtime.Feed:
+        vehicle = _ld(4, _ld(1, _ld(1, b"T1")) + position + b"\x20" + _varint(status))
+        period = _ld(1, b"\x08" + _varint(start) + b"\x10" + _varint(end))
+        alert = _ld(5, period + _ld(5, _ld(5, b"S1")) + text)
+        return realtime.decode_feed(
+            _ld(1, b"\x0a\x032.0") + _ld(2, _ld(1, b"v") + vehicle) + _ld(2, _ld(1, b"a") + alert)
+        )
+
+    def answer(got: realtime.Feed) -> dict:
+        hit = _answer(_cfg("trip"), [(realtime.Source("tu", "vp", "", ""), None, got, None)], trip_id="T1", stops=["S1"])
+        json_bytes({"trips": {"k": hit}})
+        return hit
+
+    # "Until further notice", in 64 bits or past them, is an open end.
+    for end in (2 ** 64 - 1, 2 ** 65):
+        hit = answer(feed(2 ** 65, NOW - 60, end))
+        assert hit["vehicle"]["lat"] == 47.5 and hit["vehicle"]["status"] is None
+        assert [(a["start"], a["end"]) for a in hit["alerts"]] == [(NOW - 60, 0)]
+    # A start as far ahead has not come: no alert in force, nor an open start.
+    assert "alerts" not in answer(feed(2, 2 ** 65, 0))
+    # What feeds do send is kept.
+    for status in (0, 1, 2):
+        hit = answer(feed(status, NOW - 60, NOW + 60))
+        assert hit["vehicle"]["status"] == status
+        assert [(a["start"], a["end"]) for a in hit["alerts"]] == [(NOW - 60, NOW + 60)]
+
+
 def test_a_loop_trip_takes_each_stops_own_call() -> None:
     # A ... B ... A: the second A is the alighting stop, 7 minutes late.
     loaded = _one_trip(_stu(b"A", 1, 0, when=NOW + 1000), _stu(b"B", 2, 60), _stu(b"A", 3, 120, when=NOW + 2000))
