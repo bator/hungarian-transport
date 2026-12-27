@@ -346,14 +346,20 @@ async function runBoard(poll, src, knownElvira) {
   };
   /* The trains only ELVIRA listed on the last board (addElvira below) and
      still due, beside those of its answer: ELVIRA has not answered yet, or
-     not for all of them. */
+     not for all of them. One shown by its kind (elviraBoardRows) is under
+     its number again, as ELVIRA lists it: that pairs with a line of FUTÁR's
+     (G43), a kind (Sz) does not. */
   const added = (shown().rows || []).filter((row) => row && BkkLib.rowSource(row) === 'elvira');
+  const byNumber = (row) => {
+    const kind = row.railKind === 'S' ? 'SV' : row.railKind;
+    return kind && row.label === kind && row.trainNumber ? { label: String(row.trainNumber) } : null;
+  };
   const keepAdded = (answered) => {
     const now = nowSec();
     const have = new Set(BkkLib.elviraBoardRows(answered, now).map((row) => String(row.tripId || '')));
     return answered.concat(added
       .filter((row) => !have.has(String(row.tripId || '')) && departureStillDue(row.dep, now))
-      .map((row) => Object.assign({}, row)));
+      .map((row) => Object.assign({}, row, byNumber(row))));
   };
   /* A key-less MÁV card got here with elvira_between listed (_reload).
      It drops out of hass.services for a moment while HA restarts: that

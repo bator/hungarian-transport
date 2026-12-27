@@ -401,6 +401,28 @@ test('a train only ELVIRA added stays beside the other rows until ELVIRA answers
   assert.deepEqual([ids(mav.board.rows), mav.board.banner], ['BKK_849_1,elvira:u', '']);
 });
 
+test('a train kept from ELVIRA’s last answer pairs with FUTÁR’s line as ELVIRA’s own row does', async () => {
+  const g43 = () => rail({
+    tripId: 'BKK_1792439004037', source: 'futar', label: 'G43', head: 'Budapest-Déli', dep: T0 + 600, sched: T0 + 600,
+  });
+  const train = (id, n, min) => ic(id, n, n, min, { railKind: 'Sz', end: 'Székesfehérvár' });
+  const rows = () => [train('1', '4711', 10), train('2', '4713', 40)];
+  for (const mode of ['mav', 'all']) {
+    let futar = [];
+    let answer = { rows: rows(), error: '', detail: '' };
+    const { src } = sources({ timetables: async () => futar.map((row) => Object.assign({}, row)), elvira: async () => answer });
+    const card = screen(KELENFOLD, { hass: ELVIRA_HASS, mode, apiKey: 'k' });
+    await card.poll(src);
+    assert.deepEqual(card.board.rows.map((r) => r.label), ['Sz', 'Sz'], mode);
+    futar = [g43()];
+    answer = { rows: [], error: 'not_loaded', detail: '' };
+    for (let i = 0; i < 2; i++) {
+      await card.poll(src);
+      assert.deepEqual(card.board.rows.map((r) => [r.tripId, r.label]), [['BKK_1792439004037', 'G43'], ['elvira:2', 'Sz']], mode);
+    }
+  }
+});
+
 test('a coach GPS lookup that fails after the poll went stale is no unhandled rejection', async () => {
   const unhandled = [];
   const onUnhandled = (err) => { unhandled.push(err); };
