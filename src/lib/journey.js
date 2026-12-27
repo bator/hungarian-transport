@@ -245,11 +245,14 @@ register({
     }
     return null;
   },
+  /* The best journey leaving now, or null. As with planJourneys, nothing
+     found because every source that was asked failed rejects. */
   async planJourney(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
-    const motis = await BkkLib.transitousJourney(origin, dest, opts);
+    const asked = { failed: false, answered: false };
+    const motis = await BkkLib.transitousJourney(origin, dest, opts, asked);
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
     let futar = null;
     try {
@@ -258,12 +261,17 @@ register({
         numItineraries: String(Math.min(12, Math.max(5, Math.round(horizon / 40)))),
         searchWindow: String(horizon * 60),
       });
-      if (data) futar = BkkLib.journeyFromPlan(data);
+      if (data) {
+        futar = BkkLib.journeyFromPlan(data);
+        asked.answered = true;
+      }
     } catch (_e) {
       futar = null;
+      asked.failed = true;
     }
     if (futar && futar.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(futar, origin, dest);
     const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest);
+    if (!viaCity && !futar && asked.failed && !asked.answered) throw new Error('route search unavailable');
     return viaCity || futar;
   },
   /* One operator's ride and walk edges for a service day: the fastest
@@ -1336,11 +1344,15 @@ register({
         const rows = destCode ? await BkkLib.elviraBetween(ix,
           hass, station.id, destCode, 480, '', { apiKey, originName: station.name || '', at: walkEnd - 30 },
         ) : [];
+        /* The train that is there first, not the one that leaves first: an
+           IC overtakes a stopping train. Of two there together the later
+           one; one without a ride time only when there is no other. */
+        const arrives = (row) => (Number(row.travel) > 0 ? row.dep + Number(row.travel) * 60 : Number.MAX_SAFE_INTEGER);
         /* The MÁV board's rule for a train that reaches the destination.
            The leg keeps ELVIRA's own label (a number-only train shows its
            number, not its kind) and head (the terminus: no dest_name). */
         const next = (rows || []).filter((row) => BkkLib.elviraReaches(row) && Number(row.dep) >= walkEnd - 30)
-          .sort((a, b) => a.dep - b.dep)[0];
+          .sort((a, b) => arrives(a) - arrives(b) || b.dep - a.dep)[0];
         if (next && next.dep) {
           const rideMin = Number(next.travel) > 0 ? Number(next.travel) : 0;
           const arr = rideMin ? next.dep + rideMin * 60 : next.dep;

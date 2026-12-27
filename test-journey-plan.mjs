@@ -137,6 +137,29 @@ test('now: a failed replan drops the held plan and stops loading', async () => {
   assert.equal(plan.loading, false);
 });
 
+test('now: a failed plan says so until something else is planned', async () => {
+  const { plan, calls, fail, answer } = setup();
+  const failNow = async () => {
+    plan.begin();
+    plan.consider(PAIR);
+    await fail(calls.length - 1);
+    assert.equal(plan.failed, true);
+  };
+  await failNow();
+  plan.begin();
+  assert.equal(plan.failed, false, 'a reload asks again');
+  plan.consider(PAIR);
+  await answer(calls.length - 1, null);
+  assert.equal(plan.failed, false, 'no route is an answer');
+  await failNow();
+  plan.setWhen(DEPART);
+  assert.equal(plan.failed, false, 'another time');
+  plan.setWhen({ mode: 'now', at: 0 });
+  await failNow();
+  plan.reset();
+  assert.equal(plan.failed, false, 'another pair');
+});
+
 test('now: Most pressed again holds the plan on screen; a chosen time does not', async () => {
   const { plan, answer } = setup();
   plan.begin();

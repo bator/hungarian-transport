@@ -2511,6 +2511,25 @@ check('railAfterCity picks Tiszai not G\u00f6m\u00f6ri',
   && withRail.train.color.toLowerCase() === '2e5ea8'
   && withRail.walk.stationWalk,
   JSON.stringify(withRail && { from: withRail.walk.from, to: withRail.walk.to, color: withRail.train.color }));
+{
+  /* The stopping train leaves first, the IC overtakes it; an express later
+     is there with the IC; one row has no ride time. */
+  const prevBetween = Lib.elviraBetween;
+  const now = Math.floor(Date.now() / 1000);
+  const tr = (label, inMin, travel) => ({ label, trainNumber: label, dep: now + inMin * 60, travel, headsign: 'Kelenföld', destHit: true });
+  const picked = async (rows) => {
+    Lib.elviraBetween = async () => rows;
+    const got = await Lib.railAfterCity(zooIx, 'k', { states: {} }, 'Miskolc', hubPath, destKelenf, now);
+    return got && got.train.label;
+  };
+  const ic = await picked([tr('S', 10, 200), tr('IC', 25, 120)]);
+  const later = await picked([tr('IC', 25, 120), tr('EX', 35, 110), tr('S', 10, 200)]);
+  const timed = await picked([tr('S', 10, 0), tr('IC', 25, 120)]);
+  const only = await picked([tr('S', 10, 0), tr('Z', 20, 0)]);
+  Lib.elviraBetween = prevBetween;
+  check('railAfterCity takes the train that arrives first',
+    ic === 'IC' && later === 'EX' && timed === 'IC' && only != null, JSON.stringify({ ic, later, timed, only }));
+}
 Lib.nextCityRide = origRide;
 Lib.searchStops = origSearch;
 Lib.elviraBetween = origElvira;
@@ -11028,6 +11047,83 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   Lib.transitousFetch = keepFetch;
   check('a planner search with Transitous down rejects; an empty answer is no route',
     !!planErr && Array.isArray(emptyList) && emptyList.length === 0, JSON.stringify({ planErr: planErr && planErr.message, emptyList }));
+  /* "Now" tells the two apart too, and FUTÁR answering is an answer. */
+  const nowPlan = async (motis, futar) => {
+    const keepNow = { transitousFetch: Lib.transitousFetch, futarPlanTrip: Lib.futarPlanTrip };
+    Lib.transitousFetch = motis;
+    Lib.futarPlanTrip = futar;
+    try {
+      const j = await Lib.planJourney(IX, 'k', { id: 'x', name: 'A', lat: 47.4627, lon: 19.0247 },
+        { id: 'y', name: 'B', lat: 47.1813, lon: 18.4148 }, null, {});
+      return j && j.legs.some((leg) => !leg.walk) ? 'journey' : 'none';
+    } catch { return 'failed'; } finally { Object.assign(Lib, keepNow); }
+  };
+  const isDown = async () => { throw new Error('down'); };
+  const noPlan = async () => ({ itineraries: [] });
+  const noFutarPlan = async () => ({ data: { entry: { plan: { itineraries: [] } } } });
+  const nowPlans = [await nowPlan(isDown, isDown), await nowPlan(noPlan, isDown), await nowPlan(isDown, noFutarPlan)];
+  check('a plan for now with every source down rejects; one empty answer is no route',
+    nowPlans.join() === 'failed,none,none', JSON.stringify(nowPlans));
+  {
+    const keepNow = Lib.planJourney;
+    Lib.planJourney = async () => { throw new Error('route search unavailable'); };
+    const card = document.createElement('hungarian-transit-stop-card-plan');
+    document.body.appendChild(card);
+    card._reloadSafe = () => {};
+    card.hass = { states: {}, language: 'hu', services: {} };
+    card.setConfig({ language: 'hu', stopId: 'x', stopName: 'A', stopLat: 47.5, stopLon: 19.0, destKey: 'b', destName: 'B', destLat: 47.4, destLon: 19.1 });
+    card._loading = false;
+    card._considerJourney();
+    await settleTicks();
+    const cfgNow = { stopId: 'x', destKey: 'b' };
+    const outage = card._emptyBodyMessage('hu', cfgNow);
+    card._err = 'x';
+    const ownError = card._emptyBodyMessage('hu', cfgNow);
+    card._err = '';
+    Lib.planJourney = async () => null;
+    card._plan.begin();
+    card._considerJourney();
+    await settleTicks();
+    const none = card._emptyBodyMessage('hu', cfgNow);
+    Lib.planJourney = keepNow;
+    card.remove();
+    check('the planner’s "now" view says the search failed, not that nothing leaves',
+      outage === i18nT('hu', 'plannerSearchFailed') && ownError === '' && none === i18nT('hu', 'cardNoDepartures'),
+      JSON.stringify({ outage, ownError, none }));
+  }
+  /* A 404 is an unknown stop unless the older version answers the same. */
+  {
+    const keepApi = { fetch: globalThis.fetch, api: Lib._motisApi };
+    const urls = [];
+    let v6 = true;
+    globalThis.fetch = async (url) => {
+      const path = new URL(String(url)).pathname;
+      urls.push(path);
+      const known = path.endsWith('/plan') && (v6 || path.indexOf('/v5/') > 0);
+      return known ? new Response('{"itineraries":[]}', { status: 200 }) : new Response('', { status: 404 });
+    };
+    const ask = async (name) => {
+      try { await Lib.transitousFetch(Lib.motisPath(name), {}); return 'ok'; } catch (err) { return String(err.status); }
+    };
+    const start = Lib._motisApi;
+    const unknown = await ask('stoptimes');
+    const kept = Lib._motisApi === start;
+    const plan = await ask('plan');
+    const planUrl = urls[urls.length - 1];
+    /* The Transitous ids guessed for a FUTÁR stop are asked once each. */
+    urls.length = 0;
+    await Lib.transitousStopRef({ id: 'BKK_CSF01131', name: 'Keleti' });
+    const guesses = urls.filter((u) => u.endsWith('/stoptimes'));
+    v6 = false;
+    const gone = await ask('plan');
+    const moved = Lib._motisApi;
+    globalThis.fetch = keepApi.fetch;
+    Lib._motisApi = keepApi.api;
+    check('an unknown Transitous stop does not switch the page to the older API; a missing version does',
+      unknown === '404' && kept && plan === 'ok' && planUrl === '/api/v6/plan' && gone === 'ok' && moved === 'v5'
+      && guesses.length === Lib.bkkTransitousStopIds('BKK_CSF01131').length && guesses.every((u) => u.indexOf('/v6/') > 0),
+      JSON.stringify({ guesses, unknown, kept, plan, planUrl, gone, moved, urls }));
+  }
   const keepPJ = Lib.planJourneys;
   let planCalls = 0;
   Lib.planJourneys = async () => { planCalls += 1; throw new Error('down'); };

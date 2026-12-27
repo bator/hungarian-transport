@@ -317,6 +317,8 @@ export class BKKPlannerCard extends BKKHopCard {
     const journey = this._plan.shown;
     if (journey && journey.legs && journey.legs.length) return '';
     if (this._plan.loading) return t(lang, 'cardLoading');
+    /* An outage is not "no departures"; the board's own state comes first. */
+    if (this._plan.failed && !this._loading && !this._err) return t(lang, 'plannerSearchFailed');
     return super._emptyBodyMessage(lang, cfg);
   }
 
