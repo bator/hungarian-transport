@@ -5250,8 +5250,9 @@ register({
         continue;
       }
       const got = leg.live ? live.get(leg) : null;
-      mark(at, leg, "canceled", got ? got.gone && got.canceled : leg.canceled);
-      mark(at, leg, "skipped", got ? got.gone && !got.canceled : leg.skipped);
+      const told = !!got && !(got.timeless && got.partial);
+      mark(at, leg, "canceled", told ? got.gone && got.canceled : leg.canceled);
+      mark(at, leg, "skipped", told ? got.gone && !got.canceled : leg.skipped);
       const liveNext = got && Array.isArray(got.alerts) ? liveAlertsAfter(leg.liveAlerts, got) : null;
       if (liveNext && alertSig(liveNext) !== alertSig(leg.liveAlerts)) {
         at.liveAlerts = liveNext;
@@ -9447,13 +9448,14 @@ register({
     const now = Math.floor(Date.now() / 1e3);
     const latest = now + horizon * 60;
     let rows = [];
-    const sourceFailed = (err, source, optional) => {
-      if (typeof opts.onSourceError === "function") opts.onSourceError(optional ? null : err, source);
+    const sourceFailed = (err, source, optional, unknown) => {
+      if (typeof opts.onSourceError === "function") opts.onSourceError(optional ? null : err, source, unknown);
     };
-    const futarFailed = (err) => sourceFailed(
+    const futarFailed = (err, unknown) => sourceFailed(
       err,
       "futar",
-      mode === "volan" || mode === "all" && !!err && err.i18nKey === "errNoApiKey"
+      mode === "volan" || mode === "all" && !!err && err.i18nKey === "errNoApiKey",
+      unknown
     );
     const queryFutar = !opts.skipFutar && (mode === "bkk" || mode === "mav" || /^BKK_/i.test(String(stopId || "")));
     const futarTask = queryFutar ? (async () => {
@@ -9488,9 +9490,12 @@ register({
           poles = [stopId].concat(saved.filter((p) => !kids.has(p)));
         }
         let boardErr = null;
+        const answered = /* @__PURE__ */ new Set();
         const loadBoards = (ids) => Promise.all(ids.map(async (pid) => {
           try {
-            return await BkkLib.departureBoard(apiKey, pid, horizon);
+            const data = await BkkLib.departureBoard(apiKey, pid, horizon);
+            answered.add(pid);
+            return data;
           } catch (err) {
             if (!boardErr) boardErr = err;
             return null;
@@ -9553,9 +9558,9 @@ register({
             payloads = payloads.concat(await loadBoards(fresh));
           }
         }
-        if (boardErr) futarFailed(boardErr);
+        if (boardErr) futarFailed(boardErr, (row) => !answered.has(row.board) && !answered.has(row.pole));
         const seenCall = /* @__PURE__ */ new Set();
-        payloads.forEach((data) => {
+        payloads.forEach((data, boardIx) => {
           if (!data) return;
           const refs = (data.data || {}).references || {};
           const routes = refs.routes || {};
@@ -9586,6 +9591,7 @@ register({
               tripId: st.tripId,
               source: "futar",
               pole,
+              board: poles[boardIx],
               label: rt.iconDisplayText || rt.shortName || "?",
               color: "#" + String(rt.color || fallbackColor).replace("#", ""),
               text: "#" + String(rt.textColor || fallbackText).replace("#", ""),
@@ -9668,11 +9674,13 @@ register({
             await Promise.all(Array.from(unloaded).map((rid) => BkkLib.loadRoutePattern(apiKey, cache, rid, true, true).catch(() => null)));
             const open = pool.filter((row) => !ruledOut(row));
             let picked = sure.slice();
+            const unasked = /* @__PURE__ */ new Set();
             let missed = null;
             for (let i = 0; i < open.length; i += 16) {
               if (picked.length >= maxRows && (open[i].dep || 0) >= (picked[maxRows - 1].dep || 0)) break;
               const chunk = open.slice(i, i + 16);
               const flags = await Promise.all(chunk.map((row) => BkkLib.tripGoesTo(apiKey, cache, row.tripId, originOf(row), destKey).catch((err) => {
+                unasked.add(row.tripId);
                 if (!missed || (row.dep || 0) < missed.dep) missed = { dep: row.dep || 0, err };
                 return false;
               })));
@@ -9681,7 +9689,9 @@ register({
               });
               picked = oncePerTrip(picked).sort((a, b) => (a.dep || 0) - (b.dep || 0));
             }
-            if (missed && (!picked.length || missed.dep < (picked[0].dep || 0))) futarFailed(missed.err);
+            if (missed && (!picked.length || missed.dep < (picked[0].dep || 0))) {
+              futarFailed(missed.err, (row) => unasked.has(row.tripId));
+            }
             const full = asFutar(picked.slice(0, maxRows));
             if (typeof opts.onFutarUpdate === "function") opts.onFutarUpdate(full);
           })();
@@ -10466,7 +10476,8 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
   const otherTrain = (a, b) => {
     const ta = String(a && a.tripId || "");
     const tb = String(b && b.tripId || "");
-    if (ta !== tb && BkkLib.rowSource(a) === "futar" && BkkLib.rowSource(b) === "futar") return true;
+    const source = BkkLib.rowSource(a);
+    if (ta && tb && ta !== tb && source === BkkLib.rowSource(b) && (source === "futar" || source === "mavplusz")) return true;
     const x = numbersOf(a);
     const y = numbersOf(b);
     return !!x.length && !!y.length && !x.some((n) => y.indexOf(n) >= 0);
@@ -10924,7 +10935,8 @@ async function runBoard(poll, src, knownElvira) {
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));
   };
   const byDeparture = (list) => list.sort((a, b) => (a.dep || 0) - (b.dep || 0));
-  const lost = /* @__PURE__ */ new Set();
+  const lost = /* @__PURE__ */ new Map();
+  const isLost = (row, source) => (lost.get(source) || []).some((about) => !about || about(row));
   let lostErr = null;
   const before = shown().filled ? [] : shown().rows || [];
   const delaySource = (row) => row.delayFrom || BkkLib.rowSource(row);
@@ -10950,7 +10962,7 @@ async function runBoard(poll, src, knownElvira) {
     if (!lost.size) return list;
     const have = new Set(list.map((row) => String(row.tripId || "")));
     const now = nowSec();
-    const kept = before.filter((row) => row && (lost.has(row.delayFrom) || lost.has(BkkLib.rowSource(row))) && departureStillDue(row.dep, now) && (row.delayFrom || !have.has(String(row.tripId || "")))).map((row) => Object.assign({}, row, {
+    const kept = before.filter((row) => row && (isLost(row, row.delayFrom) || isLost(row, BkkLib.rowSource(row))) && departureStillDue(row.dep, now) && (row.delayFrom || !have.has(String(row.tripId || "")))).map((row) => Object.assign({}, row, {
       lat: null,
       lon: null,
       vehicleStatus: "",
@@ -11066,7 +11078,7 @@ async function runBoard(poll, src, knownElvira) {
           const now = nowSec();
           const planner = (row) => BkkLib.rowSource(row) === "mavplusz";
           if (!cur.filled && !list.some(planner) && (cur.rows || []).some((row) => planner(row) && departureStillDue(row.dep, now))) return;
-          const kept = (cur.filled ? [] : cur.rows || []).filter((row) => delaySource(row) === "futar" && !lost.has("futar")).map((row) => Object.assign({}, row));
+          const kept = (cur.filled ? [] : cur.rows || []).filter((row) => delaySource(row) === "futar" && !isLost(row, "futar")).map((row) => Object.assign({}, row));
           const fresh = list.map((row) => Object.assign({}, row));
           const apart = standApart(kept, fresh);
           const beside = kept.filter((row) => !apart.includes(row));
@@ -11078,8 +11090,8 @@ async function runBoard(poll, src, knownElvira) {
         armThroughCheck: (fn) => {
           startThrough = fn;
         },
-        onSourceError: (err, source) => {
-          lost.add(source);
+        onSourceError: (err, source, about) => {
+          lost.set(source, (lost.get(source) || []).concat(about || null));
           if (err && !lostErr) lostErr = err;
         },
         onFutarUpdate: (full) => {
