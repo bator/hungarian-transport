@@ -64,6 +64,8 @@ class _Trip:
     route: str
     stops: list[str]
     mins: list[int]
+    # When it reaches each stop: earlier than mins where it waits.
+    arrs: list[int]
     board: list[int]
     dest: list[int]
 
@@ -109,6 +111,19 @@ def day_base(day: date) -> int:
     return int(noon.timestamp()) - 12 * 3600
 
 
+def _call_notes(t: list[Any], mins: list[int]) -> tuple[list[int], set[int], set[int]]:
+    """A trip row's arrival minutes and the positions nobody boards or
+    alights at, from its optional eighth element (gtfs.js gtfsArrMin,
+    gtfsBoards, gtfsAlights); an index built before it has none."""
+    notes = t[7] if len(t) > 7 and isinstance(t[7], list) else []
+    waits, no_board, no_alight = ([*notes, [], [], []])[:3]
+    arrs = list(mins)
+    for i, wait in zip(waits[::2], waits[1::2]):
+        if 0 <= i < len(arrs):
+            arrs[i] -= wait
+    return arrs, set(no_board), set(no_alight)
+
+
 def extract(
     index: dict[str, Any], feed: str, origin: str, dest: str | None
 ) -> tuple[_Board | None, str | None]:
@@ -142,16 +157,20 @@ def extract(
         if not isinstance(t, list) or len(t) < 4:
             continue
         ps, ms = t[2] or [], t[3] or []
-        board = [o for o, p in enumerate(ps) if p in at_origin]
+        if not any(p in at_origin for p in ps):
+            continue
+        mins = [int(m) for m in ms]
+        arrs, no_board, no_alight = _call_notes(t, mins)
+        board = [o for o, p in enumerate(ps) if p in at_origin and o not in no_board]
         if not board:
             continue
         hits: list[int] = []
         if want_dest:
-            hits = [j for j, p in enumerate(ps) if p in at_dest and j > board[0]]
+            hits = [j for j, p in enumerate(ps) if p in at_dest and j > board[0] and j not in no_alight]
             if not hits:
                 continue
         trips.append(
-            _Trip(int(t[0]), str(t[1]), [names.get(p, "") for p in ps], [int(m) for m in ms], board, hits)
+            _Trip(int(t[0]), str(t[1]), [names.get(p, "") for p in ps], mins, arrs, board, hits)
         )
     return _Board(trips, index.get("c") or [], index.get("a") or [], index.get("r") or []), None
 
@@ -193,7 +212,7 @@ def board_rows(
                 if (trip.route, dep, headsign) in seen:
                     break
                 seen.add((trip.route, dep, headsign))
-                arrival = base + trip.mins[to] * 60 if to is not None and to < len(trip.mins) else None
+                arrival = base + trip.arrs[to] * 60 if to is not None and to < len(trip.arrs) else None
                 rows.append(
                     {
                         "trip_id": f"gtfs:{trip.route}:{ymd}:{trip.mins[o]}:{headsign}",

@@ -83,6 +83,23 @@ async def test_query_reads_the_index_once_per_change(tmp_path) -> None:
     assert (await boards.query("budaors", "Sehol", None, 180, limit=5))["error"] == PLANNER_NO_STOP
 
 
+def test_a_board_reads_the_waits_and_the_calls_that_only_set_down_or_take_on() -> None:
+    index = _index()
+    index["t"] = [
+        # Reaches the destination at 10:10, waits there until 10:25.
+        [0, "88", [0, 1, 2], [600, 625, 640], 3, -1, "T1", [[1, 15]]],
+        # Only sets down at the stop.
+        [0, "289", [2, 0, 1], [600, 610, 620], 3, -1, "T2", [[], [1]]],
+        # Only takes on at the destination.
+        [0, "37", [0, 1, 2], [605, 615, 625], 3, -1, "T3", [[], [], [1]]],
+    ]
+    board, _ = td.extract(index, "budaors", "Városi uszoda", "Kálvária")
+    rows = td.board_rows(board, BASE + 590 * 60, 180, 10)
+    assert [(r["route"], r["travel"], r["arrival"]) for r in rows] == [("88", 10, BASE + 610 * 60)]
+    board, _ = td.extract(index, "budaors", "Városi uszoda", None)
+    assert [r["route"] for r in td.board_rows(board, BASE + 590 * 60, 180, 10)] == ["88", "37"]
+
+
 def test_a_minute_keeps_two_ends_and_a_loop_its_next_visit() -> None:
     index = _index()
     index["t"] = [
