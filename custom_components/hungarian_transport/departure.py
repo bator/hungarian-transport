@@ -47,6 +47,7 @@ from homeassistant.util import dt as dt_util
 from . import bkk_departure, planner_board, timetable_departure
 from .const import CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ, DOMAIN
 from .responses import (
+    FUTAR_AUTH,
     FUTAR_RATE_LIMITED,
     FUTAR_UNAVAILABLE,
     PLANNER_RATE_LIMITED,
@@ -169,6 +170,21 @@ async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+def start_reauth_if_rejected(
+    hass: HomeAssistant, entry: ConfigEntry, feed: str, board: Any, answer: Mapping[str, Any]
+) -> None:
+    """A refused FUTÁR key asks for a new one, as the futar action does,
+    also when the fallback answered for it. Only for the board still in
+    use: one a reload replaced (a new key) speaks of the old key. Home
+    Assistant keeps one reauth open however often it is asked."""
+    if (
+        feed == FEED_BKK
+        and hass.data.get(DOMAIN, {}).get(BKK) is board
+        and (answer.get("error") == FUTAR_AUTH or getattr(board, "key_rejected", False))
+    ):
+        entry.async_start_reauth(hass)
+
+
 def title(data: Mapping[str, Any]) -> str:
     origin = str(data.get(CONF_ORIGIN) or "").strip()
     dest = str(data.get(CONF_DESTINATION) or "").strip()
@@ -219,7 +235,8 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         self._good_at: float | None = None
 
     async def _async_update_data(self) -> list[dict[str, Any]]:
-        board, why = source(self.hass, self._entry, str(self.settings.get(CONF_FEED) or ""))
+        feed = str(self.settings.get(CONF_FEED) or "")
+        board, why = source(self.hass, self._entry, feed)
         if board is None:
             raise UpdateFailed(
                 {
@@ -228,6 +245,8 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
                 }.get(str(why), "Hungarian transport is starting or reloading")
             )
         answer = await async_board(board, self.settings)
+        # No card may be open to find a refused key.
+        start_reauth_if_rejected(self.hass, self._entry, feed, board, answer)
         error = answer.get("error")
         now = time.time()
         if not error:

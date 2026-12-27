@@ -577,7 +577,8 @@ before, and the card fills the board from Transitous.
 - **Not asked when.** The integration's own FUTÁR rate limit, an error
   status FUTÁR gave for the request, and a request never sent are not
   outages; nor are search, route details, plans and timetables, which the
-  planner does not answer. A rejected key still opens the reauthentication.
+  planner does not answer. A rejected key still opens the reauthentication,
+  also when only a BKK next departure sensor asks.
 - **No key, no planner.** Without a FUTÁR key the action does not exist and
   the cards read Budapest from Transitous; the planner alone would not
   answer the searches and route patterns a card with the action asks for.
