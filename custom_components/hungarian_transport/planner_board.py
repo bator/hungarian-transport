@@ -19,7 +19,8 @@ Veszprém's veszprem:SP1638 is VBUSZ:SP1638, but Miskolc's Népkert
 card's stop is looked up by where it is (stopsByRadius around the index
 stop's coordinates), the planner's stops of the card's feed kept that carry
 the index stop's id (as above) or its name ("Pécs, Árkád" for the city
-index's "Árkád"), and the answer kept for RESOLVE_TTL. A MÁV station is
+index's "Árkád"), a city stop's poles the planner names otherwise too
+(COVERED_M), and the answer kept for RESOLVE_TTL. A MÁV station is
 "1:" and its nine-digit code, a station to the planner whose board holds its
 platforms' departures. No lookup of a card's stop without coordinates but by
 id: the name alone names a stop in eleven towns. A next departure sensor's
@@ -115,6 +116,17 @@ MAX_CARD_STOPS = 8
 RESOLVE_RADIUS = 150
 RESOLVE_FIRST = 100
 MAX_PLANNER_STOPS = 24
+# A city's planner may name one pole of a stop otherwise ("Debrecen, Honvéd
+# utca, busz" beside the tram's "Debrecen, Honvéd utca", "Miskolc, LÁEV"
+# for the index's "LÁEV (kisvasút)") under an id that is not the index's.
+# So at a card's point with none of the stops found within COVERED_M metres
+# a stop within SAME_SPOT_M is the card's whatever its name, and at one with
+# none within RESOLVE_RADIUS also a stop of its name and a qualifier. No more:
+# 24 m from Debrecen's Szalók utca is Tizedes utca, the other direction's
+# stop, and "Vámospércsi út, forduló" is not the Vámospércsi út beside it
+# (the distances are the planner's, on foot; looked up on 2026-12-27).
+COVERED_M = 40
+SAME_SPOT_M = 15
 # A lookup is kept this long (stops move with the timetable only); one that
 # found nothing this long, so a stop the planner lacks is not asked about
 # on every poll.
@@ -280,6 +292,13 @@ def _tail(name: str) -> str:
     return tail if sep and head else name
 
 
+def _unqualified(name: Any) -> str:
+    """The name without its last part ("Debrecen, Honvéd utca, busz" ->
+    "Debrecen, Honvéd utca"), the whole of one of a single part."""
+    text = str(name or "")
+    return text.rpartition(", ")[0] or text
+
+
 def same_name(planner_name: Any, card_name: Any) -> bool:
     """Whether the planner's stop name is the card's: the same, or one of
     them with its "Town, " before it (the planner names "Pécs, Árkád" what
@@ -383,7 +402,9 @@ def parse_resolve(
     """Per endpoint of build_resolve_query(prefix, endpoints): the planner
     stops of the card's feed that are its stop, nearest first, a pole of a
     station as its station. Near one of its points: one carrying the index
-    stop's id (candidates) or its name (same_name). Asked by id, one of
+    stop's id (candidates) or its name (same_name), and of a city stop with
+    one found so, at its points without one, the poles of another name
+    (COVERED_M). Asked by id, one of
     that name; by name, a Volán pole of the stop. A GraphQL error naming an alias leaves that alias out; any
     other error or an answer of the wrong shape is a ValueError. own, a set
     per endpoint, gets the stops found themselves: of a station its poles
@@ -400,20 +421,21 @@ def parse_resolve(
             distance: float,
             by_id: bool,
             by_name: bool,
+            by_place: bool = False,
             found: dict[str, float] = found,
             direct: frozenset[str] = direct,
             poles: tuple[str, ...] = poles,
             ep: Endpoint = ep,
             n: int = n,
-        ) -> None:
+        ) -> bool:
             if not isinstance(stop, dict):
-                return
+                return False
             gid = mavplusz._str(stop.get("gtfsId"))
             if not gid.startswith(feed):
-                return
+                return False
             hit = (by_id and _id_hit(gid, direct, poles)) or (by_name and same_name(stop.get("name"), ep.name))
-            if not hit:
-                return
+            if not hit and not by_place:
+                return False
             if own is not None:
                 own[n].add(gid)
             # A pole's board is its station's (every Volán pole of a bus
@@ -425,19 +447,37 @@ def parse_resolve(
                 gid = station
             if distance < found.get(gid, math.inf):
                 found[gid] = distance
+            return True
 
         if ep.points:
+            # Per point its stops, and how near the nearest of the card's is.
+            around: list[tuple[list[tuple[Any, float]], float]] = []
             for m in range(len(ep.points)):
                 node = data.get(f"e{n}r{m}")
                 edges = node.get("edges") if isinstance(node, dict) else None
                 if node is not None and not isinstance(edges, list):
                     raise ValueError(f"e{n}r{m} is not a stop list")
+                near: list[tuple[Any, float]] = []
+                nearest = math.inf
                 for edge in edges or ():
                     inner = edge.get("node") if isinstance(edge, dict) else None
                     if not isinstance(inner, dict):
                         continue
                     distance = _num(inner.get("distance"))
-                    keep(inner.get("stop"), distance if distance is not None else RESOLVE_RADIUS, True, True)
+                    if distance is None:
+                        distance = RESOLVE_RADIUS
+                    if keep(inner.get("stop"), distance, True, True):
+                        nearest = min(nearest, distance)
+                    near.append((inner.get("stop"), distance))
+                around.append((near, nearest))
+            # A Volán stop's poles carry its id: none is named otherwise.
+            for near, nearest in around if found and prefix != HKIR else ():
+                for stop, distance in near:
+                    name = stop.get("name") if isinstance(stop, dict) else None
+                    if (nearest > COVERED_M and distance <= SAME_SPOT_M) or (
+                        nearest == math.inf and same_name(_unqualified(name), ep.name)
+                    ):
+                        keep(stop, distance, False, False, True)
         elif ep.name and (poles or ep.named):
             stops = data.get(f"e{n}n")
             if stops is not None and not isinstance(stops, list):

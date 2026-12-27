@@ -215,6 +215,53 @@ def test_stops_found_by_place_id_and_name() -> None:
         assert [list(ids) for ids in want] == case["ids"]
 
 
+@pytest.mark.parametrize(("feed", "name", "around", "want"), [
+    # Real lookups of 2026-12-27 (metres on foot from each of the card's
+    # poles): the bus poles are named with a qualifier, one of them 98 m off.
+    ("debrecen", "Honvéd utca", [
+        [("ST1036", "Honvéd utca, busz", 33), ("ST1037", "Honvéd utca, busz", 129)],
+        [("ST1037", "Honvéd utca, busz", 98)],
+        [("ST1248", "Honvéd utca", 8), ("ST977", "Eötvös utca", 29)],
+    ], {"ST1248", "ST1036", "ST1037"}),
+    ("mvkzrt", "LÁEV (kisvasút)", [
+        [("SP209", "LÁEV (kisvasút)", 0), ("SP548", "LÁEV VP", 133), ("SP514", "LÁEV", 133)],
+        [("SP514", "LÁEV", 3), ("SP549", "LÁEV VP", 11), ("SP548", "LÁEV VP", 52), ("SP209", "LÁEV (kisvasút)", 136)],
+        [("SP513", "LÁEV", 3), ("SP548", "LÁEV VP", 50)],
+        [("SP548", "LÁEV VP", 1), ("SP514", "LÁEV", 48), ("SP209", "LÁEV (kisvasút)", 132)],
+    ], {"SP209", "SP513", "SP514", "SP548", "SP549"}),
+    ("debrecen", "Kálvin tér", [
+        [("ST973", "Kálvin tér", 40), ("ST827", "Kálvin tér, busz", 73), ("ST974", "Kálvin tér", 68)],
+        [("ST827", "Kálvin tér, busz", 1), ("ST973", "Kálvin tér", 95)],
+    ], {"ST973", "ST974", "ST827"}),
+    # Another stop near a pole the planner has elsewhere is not the card's.
+    ("debrecen", "Szalók utca", [[("ST1308", "Tizedes utca", 24), ("ST1309", "Szalók utca", 109)]], {"ST1309"}),
+    ("debrecen", "Vámospércsi út", [
+        [("ST901", "Vámospércsi út", 3), ("ST897", "Vámospércsi út, forduló", 51)],
+        [("ST901", "Vámospércsi út", 56), ("ST897", "Vámospércsi út, forduló", 58)],
+    ], {"ST901"}),
+    # No stop of the card's name or id at all: the planner lacks it.
+    ("debrecen", "Honvéd utca", [[("ST977", "Eötvös utca", 3)]], set()),
+    # A Volán stop's poles carry its id.
+    ("hkir", "Kecel, posta", [
+        [("hkir_1_1", "Kecel, posta", 0)], [("hkir_2_1", "Kecel, városháza", 5)],
+    ], {"hkir_1_1"}),
+])
+def test_the_poles_of_a_stop_the_planner_names_otherwise(feed, name, around, want) -> None:
+    town = {"debrecen": "Debrecen, ", "mvkzrt": "Miskolc, "}.get(feed, "")
+    doc = {"data": {
+        f"e0r{m}": {"edges": [
+            {"node": {"distance": distance, "stop": {"gtfsId": f"{feed}:{gid}", "name": town + stop, "parentStation": None}}}
+            for gid, stop, distance in stops
+        ]}
+        for m, stops in enumerate(around)
+    }}
+    ep = pb.Endpoint(("x:none",), tuple((47.0, 21.0 + m) for m in range(len(around))), name)
+    own: list[set[str]] = [set()]
+    assert set(pb.parse_resolve(doc, feed, [ep], own)[0]) == {f"{feed}:{gid}" for gid in want}
+    # They are the card's own: their departures are at its origin (query).
+    assert own[0] == {f"{feed}:{gid}" for gid in want}
+
+
 def test_mav_board_rows() -> None:
     case = CASES["mav"]
     board = pb.parse_board(case["board"], *case["ids"])

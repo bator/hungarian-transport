@@ -498,7 +498,12 @@ index stops it boards at, at most eight: a city stop's same-named poles)
 is looked up once by where it is (`stopsByRadius`, 150 m around each of
 its coordinates; a Volán stop without coordinates by its own name), and
 the planner's stops of the card's feed kept that carry the index stop's id
-or its name; a pole of a station is asked as its station (every Volán pole
+or its name. A city's planner may name one pole of a stop otherwise (Debrecen's
+"Honvéd utca, busz" beside the tram's "Honvéd utca", Miskolc's "LÁEV" for
+"LÁEV (kisvasút)"): once a stop is found, at a point of the card's with
+none of its stops within 40 m, one within 15 m is kept whatever its name, and
+at a point with none within the 150 m also one of the name and a qualifier. A
+pole of a station is asked as its station (every Volán pole
 of a bus station answers the station's board). MÁV stations are the
 planner's `1:` and their nine-digit code. The lookup is kept 12 hours (one
 that found nothing 30 minutes, one the planner answered in part 10
