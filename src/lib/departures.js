@@ -169,8 +169,14 @@ register({
     });
     if (mode === 'all') hits = BkkLib.collapseSameNameStops(hits);
     const cities = hits.filter((h) => h.city).slice(0, 40);
-    const other = hits.filter((h) => !h.city).slice(0, 20);
-    return cities.concat(other);
+    /* The planner's search caps the Volán index's stops on their own: a
+       common word's ("Abaújkér, Petőfi utca") come first by label, and
+       would push out the BKK and MÁV stops FUTÁR found. */
+    const others = hits.filter((h) => !h.city);
+    const kept = new Set([true, false].flatMap((volan) => (
+      others.filter((h) => (mode === 'all' && BkkLib.isVolanStop(h)) === volan).slice(0, 20)
+    )));
+    return cities.concat(others.filter((h) => kept.has(h)));
   },
   async remainingNames(apiKey, cache, stop, routeId) {
     const { variants, stops } = await BkkLib.loadRoutePattern(apiKey, cache, routeId);
