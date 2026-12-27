@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BkkLib } from './src/lib/core.js';
 import './src/lib/futar.js';
+import './src/lib/services.js';
 import './src/lib/journey.js';
 import { generation } from './src/lib/generation.js';
 import { NOW_PLAN_STALE_MS, journeyPlan } from './src/lib/journey-plan.js';
@@ -538,6 +539,45 @@ test('live refresh: a partial answer without a word of the ride leaves its mark,
       assert.deepEqual((await BkkLib.refreshLiveJourneys({}, [j])).broken, []);
       assert.equal(j.legs[3][key], false);
     });
+  }
+});
+
+test('live refresh: the same alert is no change, and one missing from partial answers goes after ten minutes', async () => {
+  const keep = { now: Date.now, has: BkkLib.hasRealtime, call: BkkLib.callServiceResponse };
+  let clock = T0 - 30 * MIN;
+  let alerts = [{ id: 'detour', header: 'Terelés' }];
+  let partial = false;
+  Date.now = () => clock;
+  BkkLib.hasRealtime = () => true;
+  BkkLib.callServiceResponse = async (_hass, _domain, _service, data) => ({ response: {
+    feed: data.feed, partial, trips: Object.fromEntries(data.trips.map((t) => [t.key, { alerts_only: true, alerts }])),
+  } });
+  const leg = { walk: false, startMs: T0 + 5 * MIN, endMs: T0 + 25 * MIN, minutes: 20, label: '5', live: {
+    tripId: 'A', alight: 1, sched: T0 / 1000 + 300, schedArr: T0 / 1000 + 1500,
+    rt: { feed: 'x', tripId: 'A', stops: ['a', 'b'], from: 0, to: 1 },
+  } };
+  const j = { startMs: leg.startMs, endMs: leg.endMs, durationMin: 20, legs: [leg] };
+  const poll = async (min) => {
+    clock += min * MIN;
+    const res = await BkkLib.refreshLiveJourneys({}, [j]);
+    return [res.changed.length, (leg.liveAlerts || []).map((a) => a.id).join('+')];
+  };
+  try {
+    assert.deepEqual(await poll(0), [1, 'detour']);
+    assert.deepEqual(await poll(1), [0, 'detour']);
+    partial = true;
+    alerts = [];
+    assert.deepEqual(await poll(9), [0, 'detour']);
+    assert.deepEqual(await poll(2), [1, '']);
+    for (let i = 1; i <= 6; i++) {
+      alerts = [{ id: `a${i}`, header: `Késés oka ${i}` }];
+      await poll(1);
+    }
+    assert.deepEqual(await poll(1), [0, 'a6+a5+a4+a3']);
+  } finally {
+    Date.now = keep.now;
+    BkkLib.hasRealtime = keep.has;
+    BkkLib.callServiceResponse = keep.call;
   }
 });
 

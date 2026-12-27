@@ -372,30 +372,34 @@ register({
     const skipped = !canceled && BkkLib._rtFlagGet(keys.skip, now);
     return canceled || skipped ? { canceled, skipped } : null;
   },
-  /* Copy one answer onto its row. True when something changed. */
+  /* The realtime alerts after a partial answer (a failed feed's are missing
+     from it, not withdrawn): the answer's, with those there were behind
+     them (a reworded one is the answer's), for RT_ALERT_KEPT_S after an
+     answer last had them (heardAt). An ended one goes. */
+  rtAlertsBeside(fresh, before, now) {
+    return BkkLib.mergeAlerts(fresh, (Array.isArray(before) ? before : []).filter((a) => a && a.src === 'rt'
+      && BkkLib.alertActive(a, now) && now - Number(a.heardAt || now) <= RT_ALERT_KEPT_S)).slice(0, RT_MAX_ALERTS);
+  },
+  /* A list of alerts as one string: whether a row's or a ride's changed (one
+     reworded under its id too, not when it was last heard). */
+  alertsText(list) {
+    return JSON.stringify(Array.isArray(list) ? list : [], (key, value) => (key === 'heardAt' ? undefined : value));
+  },
   /* A row's alerts from the realtime feeds (src 'rt') replaced by this
      answer's, none too: a withdrawn or reworded one does not stay. The
      other sources' are kept, and the row's own realtime ones too after a
-     partial answer (row.rtPartial: a failed feed's alerts are missing
-     from it, not withdrawn), for RT_ALERT_KEPT_S after an answer last had
-     them (heardAt). True when they changed. */
+     partial answer (row.rtPartial, rtAlertsBeside). True when they changed. */
   _rtSetAlerts(row, list, now) {
     const before = Array.isArray(row.alerts) ? row.alerts : [];
     const kept = before.filter((a) => a && a.src !== 'rt');
     const fresh = BkkLib.rtAlerts(list, now);
     fresh.forEach((a) => { a.heardAt = now; });
-    /* After a partial answer the row's realtime ones stay behind the
-       answer's (a reworded one is the answer's). */
-    /* An ended one goes, partial or not. */
-    const next = row.rtPartial
-      ? BkkLib.mergeAlerts(kept, BkkLib.mergeAlerts(fresh, before.filter((a) => a && a.src === 'rt'
-        && BkkLib.alertActive(a, now) && now - Number(a.heardAt || now) <= RT_ALERT_KEPT_S)).slice(0, RT_MAX_ALERTS))
-      : BkkLib.mergeAlerts(kept, fresh);
+    const next = BkkLib.mergeAlerts(kept, row.rtPartial ? BkkLib.rtAlertsBeside(fresh, before, now) : fresh);
     if (!next.length && !before.length) return false;
     row.alerts = next;
-    const text = (alerts) => JSON.stringify(alerts, (key, value) => (key === 'heardAt' ? undefined : value));
-    return text(next) !== text(before);
+    return BkkLib.alertsText(next) !== BkkLib.alertsText(before);
   },
+  /* Copy one answer onto its row. True when something changed. */
   applyRealtimeRow(row, hit, nowSec, ctx) {
     if (!row || !hit || typeof hit !== 'object') return false;
     let changed = false;

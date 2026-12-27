@@ -30,15 +30,10 @@ const cancelKey = (rt) => {
   if (!rt || !(rt.trip || rt.start != null)) return '';
   return ['c|trip', rt.feed, rt.trip || rt.route + '@' + rt.start, rt.date].join('|');
 };
-/* A list of alerts as one string: whether a ride's changed (an alert
-   reworded under its id too). */
-const alertSig = (list) => JSON.stringify(Array.isArray(list) ? list : []);
 /* A leg's live alerts after an answer: its list, or after a partial one
-   (a feed failed) the answer's with the leg's own after them (a reworded
-   one is the answer's). */
+   (a feed failed) the answer's with the leg's own after them. */
 const liveAlertsAfter = (before, got) => (got.partial === true
-  ? BkkLib.mergeAlerts(got.alerts, (Array.isArray(before) ? before : [])
-    .filter((a) => a && BkkLib.alertActive(a, Math.floor(Date.now() / 1000))))
+  ? BkkLib.rtAlertsBeside(got.alerts, before, Math.floor(Date.now() / 1000))
   : got.alerts);
 
 register({
@@ -1225,7 +1220,7 @@ register({
          after a partial one: a failed feed's are not withdrawn); leg.alerts
          (Transitous') are left alone. */
       const liveNext = got && Array.isArray(got.alerts) ? liveAlertsAfter(leg.liveAlerts, got) : null;
-      if (liveNext && alertSig(liveNext) !== alertSig(leg.liveAlerts)) {
+      if (liveNext && BkkLib.alertsText(liveNext) !== BkkLib.alertsText(leg.liveAlerts)) {
         at.liveAlerts = liveNext;
       }
       const hit = got && !got.timeless && !got.gone ? got : null;

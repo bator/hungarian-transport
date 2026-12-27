@@ -1159,7 +1159,8 @@ a stop and no trip is shown whichever day's run the row is.
 While a feed of the answer failed or is stale the answer has
 `partial: true`: the cards then add its alerts to the realtime ones they
 have rather than replace them, since the failed feed's are missing, not
-withdrawn. Each alert has `id`, `header` and `description` by language,
+withdrawn. One no answer had for ten minutes goes all the same, and a
+departure or a ride keeps at most four of them. Each alert has `id`, `header` and `description` by language,
 `url` (https only), `start` and `end`. The departure card shows them with
 FUTÁR's and Transitous' (src/lib/alerts.js). Alerts come only with the
 GTFS-Realtime feeds.
