@@ -169,8 +169,8 @@ ROUTES = "_routes"
 # And a train request's with a sched: the runs, (trip id without the prefix,
 # service date), the planner's times show to be another day's than the row's.
 OTHER_RUNS = "_other_runs"
-# And a train request's sched that tells only whose alerts are the row's
-# (_split_sched).
+# And a train request's sched that only tells apart the runs the planner
+# answered, and whose alerts are the row's (_split_sched).
 ALERT_SCHED = "_alert_sched"
 # Minutes after midnight up to which a train of today may be last night's run
 # for its live data as well.
@@ -1831,7 +1831,7 @@ class RealtimeHub:
             its sched: it is not between the run's first and last call,
             the delay of a run on its way allowed for. A canceled run has
             its times too (TripResult), its trip update none."""
-            sched, out = trips[n]["sched"], set()
+            sched, out = trips[n].get("sched") or trips[n][ALERT_SCHED], set()
             for i in mav_idx:
                 for k in train_keys.get((i, n), ()):
                     res = (answered or {}).get(k, (None, None))[1]
@@ -1930,7 +1930,7 @@ class RealtimeHub:
                 routes = [res.route for res in named_res if res is not None and res.route]
                 if routes:
                     req = {**req, ROUTES: routes}
-            if req.get("train") and req.get("sched") and not req.get("date"):
+            if req.get("train") and (req.get("sched") or req.get(ALERT_SCHED)) and not req.get("date"):
                 req = {**req, OTHER_RUNS: other_runs(n)}
             hit = _answer(cfg, loaded, req, now, strict=strict)
             if hit is not None:
@@ -3049,10 +3049,11 @@ def _request_routes(cfg: FeedConfig, loaded, req: dict[str, Any]) -> list[str]:
 
 def _split_sched(req: dict[str, Any], now: float) -> dict[str, Any]:
     """A train request whose sched is today from NIGHT_END_MIN on, with the
-    sched kept for its alerts only (_train_run): a night train still on its
-    way is not tonight's canceled one. Its live data is matched as without a
-    sched, today's run first: a run of last night missing among the
-    planner's answers then sends no daytime train to the feeds."""
+    sched kept apart: a night train still on its way is not tonight's
+    canceled one, by the planner's answers (other_runs) or for its alerts
+    (_train_run). Its live data is matched as without a sched otherwise,
+    today's run first: a run of last night missing among the planner's
+    answers then sends no daytime train to the feeds."""
     if not req.get("train") or req.get("date") or not req.get("sched"):
         return req
     at = datetime.fromtimestamp(req["sched"], mavplusz.BUDAPEST)
