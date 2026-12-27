@@ -1735,6 +1735,7 @@ ${this._stopPinCss()}
     /* Before hass there is no user to load suggestions for. */
     if (!this._hass) {
       box.innerHTML = '';
+      delete box.dataset.shown;
       return;
     }
     const conn = this._hass.connection || null;
@@ -1752,7 +1753,6 @@ ${this._stopPinCss()}
         if (!BkkLib.stopHistoryKept(hass)) retry();
       }).catch(retry);
     }
-    box.innerHTML = '';
     const shortName = (name) => String(name || '')
       .replace(/^Budapest,\s*/, '')
       .replace(/^Budapest-/, '')
@@ -1761,6 +1761,11 @@ ${this._stopPinCss()}
       .replace(/\s+p\u00e1lyaudvar$/, '');
     const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
     const here = this._nearPlace();
+    /* The same chips stay: a repaint must not take the focus off one. */
+    const shown = JSON.stringify([this._lang(), here ? here.name : null, list]);
+    if (box.dataset.shown === shown) return;
+    box.dataset.shown = shown;
+    box.innerHTML = '';
     if (!list.length && !here) return;
     const marks = { mav: 'M', volan: 'V', bkk: 'B', city: 'H' };
     const row = document.createElement('div');
@@ -1790,7 +1795,7 @@ ${this._stopPinCss()}
         button.appendChild(feed);
       }
       button.appendChild(document.createTextNode(shortName(fav.name)));
-      button.addEventListener('click', () => this._pickOrigin(fav));
+      button.addEventListener('click', (ev) => this._pickOrigin(fav, ev));
       stops.appendChild(button);
     });
     row.appendChild(stops);
@@ -1852,9 +1857,9 @@ ${this._stopPinCss()}
           BkkLib.esc(t(lang, 'plannerNearDistance', st.distance))}</span></button>`
       )).join('');
       box.querySelectorAll('.hit').forEach((btn) => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (ev) => {
           const st = hits.find((h) => h.id === btn.getAttribute('data-id'));
-          if (st) this._pickOrigin(st);
+          if (st) this._pickOrigin(st, ev);
         });
       });
     } catch (err) {
@@ -2050,10 +2055,10 @@ ${this._stopPinCss()}
         `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`
       )).join('');
       box.querySelectorAll('.hit').forEach((btn) => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (ev) => {
           const id = btn.getAttribute('data-id');
           const st = hits.find((h) => h.id === id);
-          if (st) this._pickOrigin(st);
+          if (st) this._pickOrigin(st, ev);
         });
       });
     } catch (err) {
@@ -2073,7 +2078,15 @@ ${this._stopPinCss()}
     }).catch(() => { /* suggestions only */ });
   }
 
-  async _pickOrigin(stop) {
+  /* A pick removes the pressed button. A keyboard user (such a click has no
+     detail) goes on at the next step; a tap must not open the on-screen
+     keyboard of a search field. */
+  _pickedByKey(ev) {
+    return !!ev && ev.detail === 0 && !!ev.currentTarget && this.shadowRoot.activeElement === ev.currentTarget;
+  }
+
+  async _pickOrigin(stop, ev) {
+    const byKey = this._pickedByKey(ev);
     this._rememberStop(stop);
     this._config = Object.assign({}, this._config, {
       stopId: stop.id,
@@ -2094,6 +2107,8 @@ ${this._stopPinCss()}
     this._destRoutes = {};
     this._clearPickerInputs();
     this._paint();
+    const next = byKey && this._planEl('pdq');
+    if (next) next.focus({ preventScroll: true });
     await this._loadDests();
   }
 
@@ -2220,9 +2235,9 @@ ${this._stopPinCss()}
       `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || '')}">${BkkLib.esc(BkkLib.plannerHitLabel(d, this._lang()))}</button>`
     )).join('');
     box.querySelectorAll('.hit').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (ev) => {
         const d = shown[Number(btn.getAttribute('data-ix'))];
-        if (d) this._pickDest(Object.assign({}, d));
+        if (d) this._pickDest(Object.assign({}, d), ev);
       });
     });
   }
@@ -2247,7 +2262,8 @@ ${this._stopPinCss()}
     this._renderDestHits(hits, 'mode.destEmpty');
   }
 
-  _pickDest(dest) {
+  _pickDest(dest, ev) {
+    const byKey = this._pickedByKey(ev);
     this._rememberStop(dest);
     /* A key without its town ("aut all") matches every town's bus station;
        a named town stays in the destination key. */
@@ -2270,5 +2286,7 @@ ${this._stopPinCss()}
     this._editRoute = false;
     this._syncPickerLabels();
     this._reloadSafe();
+    const edit = byKey && this._elHead.querySelector('[data-act="edit"]');
+    if (edit) edit.focus({ preventScroll: true });
   }
 }

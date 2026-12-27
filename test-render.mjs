@@ -13355,4 +13355,85 @@ const review5Planner = async (now) => {
   }
 }
 
+/* A pick by keyboard does not drop the focus to the page: a chip that stays
+   keeps it, a hit that goes with its list hands it on. */
+{
+  const keep = { reachableDests: Lib.reachableDests, searchStops: Lib.searchStops, searchPlannerStops: Lib.searchPlannerStops };
+  const a = { id: 'BKK_F00001', name: 'Alsó tér', lat: 47.5, lon: 19 };
+  const b = { id: 'BKK_F00002', key: 'felso ter', name: 'Felső tér' };
+  Lib.searchStops = async () => [a];
+  Lib.searchPlannerStops = async () => [a];
+  Lib.reachableDests = async () => ({ dests: [b], destRoutes: { 'felso ter': ['BKK_1'] } });
+  const ed = document.createElement('hungarian-transport-card-editor');
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  document.body.append(ed, pc);
+  try {
+    const hass = { states: {}, language: 'hu', services: {} };
+    ed.hass = hass;
+    ed._probeKey = () => {};
+    ed._canLoadDests = () => true;
+    ed._hasFutar = () => true;
+    ed.addEventListener('config-changed', (ev) => ed.setConfig(ev.detail.config));
+    ed.setConfig({ language: 'hu', minutesAfter: 45, favorites: [a, { id: 'BKK_F00003', name: 'Kedvenc' }] });
+    const at = () => {
+      const el = ed.querySelector(':focus');
+      return el ? el.id || el.textContent : 'none';
+    };
+    const press = (sel) => { const el = ed.querySelector(sel); el.focus(); el.click(); return at(); };
+    const pressed = () => [...ed.querySelectorAll('#minutesAfterChips .chip')]
+      .filter((el) => el.getAttribute('aria-pressed') === 'true').map((el) => el.textContent).join();
+    const chips = [pressed(), press('#minutesAfterChips .chip[data-min="60"]'), pressed(),
+      press('#minutesAfterChips .chip[data-min="90"]'), pressed(), press('#fav .chip:nth-child(2)')];
+    check('the editor chips keep the focus when pressed and say which look-ahead is on',
+      chips.join() === '45,60,60,90,90,Kedvenc' && ed._config.stopId === 'BKK_F00003', JSON.stringify(chips));
+    await ed._search('alsó', 'origin');
+    const hits = [press('#hits .hit')];
+    await settleTicks();
+    await ed._search('', 'dest');
+    hits.push(press('#destHits .hit'));
+    check('a hit picked in the editor hands the focus to the picked name',
+      hits.join() === 'stopPicked,destPicked' && ed._config.destName === 'Felső tér', JSON.stringify(hits));
+
+    pc.hass = hass;
+    pc._reloadSafe = () => {};
+    pc._hasFutar = () => true;
+    pc.setConfig({ language: 'hu' });
+    await settleTicks();
+    const inCard = () => {
+      const el = pc.shadowRoot.activeElement;
+      return el ? el.id || el.getAttribute('data-act') || el.textContent : 'none';
+    };
+    /* detail: 0 from the keyboard, 1 from a tap. */
+    const pick = async (sel, detail) => {
+      const el = pc.shadowRoot.querySelector(sel);
+      el.focus();
+      el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, composed: true, detail }));
+      const now = inCard();
+      await settleTicks();
+      return now;
+    };
+    const run = async (detail) => {
+      pc._resetPlan();
+      await pc._searchOrigin('alsó');
+      return [await pick('#phits .hit', detail), await pick('#pdhits .hit', detail)].join();
+    };
+    const byKey = await run(0);
+    const byTap = await run(1);
+    check('a planner pick by keyboard goes on at the next step, a tap opens no on-screen keyboard',
+      byKey === 'pdq,edit' && byTap === 'none,none' && pc._config.destName === 'Felső tér', JSON.stringify({ byKey, byTap }));
+    pc._resetPlan();
+    pc._historyList = [a];
+    pc._paintFav();
+    const fav = pc.shadowRoot.querySelector('.suggest-stop');
+    if (fav) fav.focus();
+    pc._syncPickerLabels();
+    check('a repaint of the pickers keeps the focus on a suggested stop',
+      !!fav && pc.shadowRoot.activeElement === fav, String(!!fav));
+  } finally {
+    ed.remove();
+    pc.remove();
+    Object.assign(Lib, keep);
+  }
+}
+
 process.exit(failed ? 1 : 0);
