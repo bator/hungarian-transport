@@ -1,5 +1,5 @@
 import './alerts.js';
-import { tzDow, tzParts } from '../config.js';
+import { tzDow } from '../config.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* GTFS-Realtime delays and vehicle positions from the integration's
@@ -21,9 +21,6 @@ const RT_ROUTE_MAX = 32;
 const RT_START_MAX = 2880;
 const RT_SCHED_MAX = 4102444800;
 const RT_STOP_ID_MAX = 64;
-/* Minutes after midnight until which a train leaving today may be last
-   night's run. */
-const RT_NIGHT_END_MIN = 6 * 60;
 const RT_CALLS_MAX = 1000;
 /* Feeds whose live stop ids are not the index's while the trip ids are: the
    request says where in the trip its stops are (first, calls), and the
@@ -213,18 +210,13 @@ register({
     if (!/^\d{1,6}$/.test(num)) return null;
     const req = { key: ('t:' + num + ':' + String(row.tripId)).slice(0, RT_KEY_MAX), train: num };
     /* Which day's run of the number: the planner's rows name their service
-       date. Another source's train is today's run, which the integration
-       takes first without a word; one leaving on another day (a board past
-       midnight, or a night train of yesterday running late) says when, and
-       so does one leaving in the small hours: it may be last night's run,
-       while the next night's already has a prediction or is cancelled. */
+       date. Another source's train says when it leaves: it may be last
+       night's run, still on its way in the morning, while the next night's
+       already has a prediction or is cancelled. */
     const day = /^mavplusz:.*:(\d{8})$/.exec(String(row.tripId));
     const sched = Math.round(Number(row.sched || row.dep || 0));
     if (day) req.date = day[1];
-    else if (sched > 0 && sched <= RT_SCHED_MAX) {
-      const at = tzParts(new Date(sched * 1000));
-      if (at.mins < RT_NIGHT_END_MIN || at.ymd !== tzParts(new Date()).ymd) req.sched = sched;
-    }
+    else if (sched > 0 && sched <= RT_SCHED_MAX) req.sched = sched;
     const from = BkkLib.elviraStationCode(ctx.stopId);
     const to = BkkLib.elviraStationCode(ctx.destStopId);
     if (from) {

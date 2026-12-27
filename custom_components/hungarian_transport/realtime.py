@@ -169,6 +169,12 @@ ROUTES = "_routes"
 # And a train request's with a sched: the runs, (trip id without the prefix,
 # service date), the planner's times show to be another day's than the row's.
 OTHER_RUNS = "_other_runs"
+# And a train request's sched that tells only whose alerts are the row's
+# (_split_sched).
+ALERT_SCHED = "_alert_sched"
+# Minutes after midnight up to which a train of today may be last night's run
+# for its live data as well.
+NIGHT_END_MIN = 6 * 60
 # A route's trip list on mavplusz.hu (for route + start) is kept this long:
 # it is the day's timetable, not live data.
 ROUTE_INTERVAL = 3 * 3600
@@ -234,6 +240,7 @@ _START_IN_TRIP_ID = re.compile(r"^[^_]+_[^_]+_(\d{2})(\d{2})(\d{2})(?:_|$)")
 # 2026-11-09, no pattern on two routes).
 _PATTERN_IN_TRIP_ID = re.compile(r"^([^_]+_[^_]+)_\d{6}(?:_|$)")
 _DIGITS = re.compile(r"\d+")
+_GTFS_TIME = re.compile(r"([0-9]{1,3}):([0-5][0-9]):([0-5][0-9])")
 # What a stop id begins with, up to its number: SP of Veszprém's SP1826,
 # nothing of Miskolc's 638590 (_calls_elsewhere).
 _STOP_KIND = re.compile(r"\D*")
@@ -846,11 +853,13 @@ def _read_calendar(zf: zipfile.ZipFile, trains: TrainMap) -> None:
 
 
 def _gtfs_seconds(value: str) -> int | None:
-    """HH:MM:SS (the hours may be 24 or more) in seconds."""
-    parts = value.split(":")
-    if len(parts) != 3 or not all(p.isdecimal() for p in parts):
+    """H:MM:SS (the hours may be 24 or more) in seconds, None for anything
+    else: an hour of hundreds of digits is no time to calculate with."""
+    match = _GTFS_TIME.fullmatch(value)
+    if match is None:
         return None
-    return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+    hours, minutes, seconds = map(int, match.groups())
+    return hours * 3600 + minutes * 60 + seconds
 
 
 def _read_times(zf: zipfile.ZipFile, trains: TrainMap, prefix: str) -> None:
@@ -1556,6 +1565,7 @@ class RealtimeHub:
         if cfg is None:
             return error_answer({"feed": feed_id, "trips": {}}, RT_NO_FEED)
         now = self._wall()
+        trips = [_split_sched(r, now) for r in trips]
         if self._use_planner() and any(s.mavplusz for s in cfg.sources) and any(_planner_request(cfg, r) for r in trips):
             return await self._query_mavplusz(feed_id, cfg, trips, now)
         # Every source at once: MÁV has two, each up to FETCH_TIMEOUT cold.
@@ -3037,6 +3047,22 @@ def _request_routes(cfg: FeedConfig, loaded, req: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def _split_sched(req: dict[str, Any], now: float) -> dict[str, Any]:
+    """A train request whose sched is today from NIGHT_END_MIN on, with the
+    sched kept for its alerts only (_train_run): a night train still on its
+    way is not tonight's canceled one. Its live data is matched as without a
+    sched, today's run first: a run of last night missing among the
+    planner's answers then sends no daytime train to the feeds."""
+    if not req.get("train") or req.get("date") or not req.get("sched"):
+        return req
+    at = datetime.fromtimestamp(req["sched"], mavplusz.BUDAPEST)
+    if at.hour * 60 + at.minute < NIGHT_END_MIN or at.date() != datetime.fromtimestamp(now, mavplusz.BUDAPEST).date():
+        return req
+    out = {k: v for k, v in req.items() if k != "sched"}
+    out[ALERT_SCHED] = req["sched"]
+    return out
+
+
 def _train_run(
     loaded, req: dict[str, Any], now: float
 ) -> tuple[list[str], tuple[float, float] | None]:
@@ -3052,7 +3078,7 @@ def _train_run(
     today's "does not run" off tomorrow's run of the same trip id."""
     number = _train_number(req["train"])
     others = req.get(OTHER_RUNS) or ()
-    sched = None if req.get("date") else req.get("sched")
+    sched = None if req.get("date") else req.get("sched") or req.get(ALERT_SCHED)
     for day in (req["date"],) if req.get("date") else _run_days(req, now):
         if not mavplusz.valid_date(day):
             continue

@@ -543,9 +543,11 @@ under the train's number or, as an international train's coach groups are,
 under one of its own: 462 KÁLMÁN IMRE, 40462 and 50462) once, by its lowest
 number (groups with numbers of their own are told by a name in common, the
 minute and the platform; where the planner gives no platform, by the minute
-they reach the destination, or without a destination by their headsign, as
-two trains of one name may leave a station both ways in one minute), and so is a city run listed several times under ids alike but for their
-last part (Miskolc's line 14): its live trip, else the first. Over the row cap, the departures of a station's
+they reach the destination, or without a destination by one headsign or
+numbers both even or both odd, as two trains of one name may leave a station
+both ways in one minute, and those have one of each), and so is a city run
+listed several times under ids alike but for their last part (Miskolc's line
+14): its live trip, else the first. Over the row cap, the departures of a station's
 poles that are not the card's stop (the card leaves them out) give way
 first. The answer is kept 30 seconds for every card asking the same, and
 stands in for up to three minutes when there are more boards than the rate
@@ -1011,8 +1013,10 @@ A trip may also be asked by `route` and `start` (minutes after the service
 day's midnight, up to 2880) or by `train` (digits). A `train` without a
 `date` may carry `sched`, its scheduled departure at `stops[from]` as an
 epoch: the run of that day, or of the night before, is meant instead of
-today's. The card sends it for a row that does not leave today, and for one
-leaving before 6:00, which may be last night's run. An integration updated
+today's. The card sends it for every such row: a night train is still on its
+way in the morning. For a row leaving today from 6:00 on it only picks the
+run whose alerts are shown; the live data is today's run's, if it has any. An
+integration updated
 but not restarted yet refuses `sched`, `first` and `calls`: the card then
 repeats the call without them, so until the restart such a row may get
 another night's run, and a Debrecen row the vehicle's current delay. A

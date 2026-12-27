@@ -1752,6 +1752,58 @@ async def test_a_night_trains_alerts_past_midnight_are_its_own_runs(aioclient_mo
     assert morning == [["dawn-off", "station"]] * 2
 
 
+@pytest.mark.alerts_feeds
+@pytest.mark.parametrize("planner_up", [True, False], ids=["planner", "feeds"])
+async def test_a_night_train_still_on_its_way_in_the_morning_is_not_tonights(aioclient_mock, planner_up) -> None:
+    """3311 leaves daily at 18:30 and arrives at 08:50. Asked at 05:50 for
+    its row at 07:56: tonight's "does not run" is not about it. The same day's
+    evening row is tonight's, and its live data is asked as without a sched."""
+    trip = "36322788"
+    midnight = TRAIN_DAY + 86400
+    planner = TrainPlanner({})
+    if planner_up:
+        aioclient_mock.post(mavplusz.URL, side_effect=planner)
+    else:
+        aioclient_mock.post(mavplusz.URL, status=503)
+    _statics(
+        aioclient_mock, {"3311": [trip]}, runs_on={trip: [YESTERDAY, TODAY, TOMORROW]},
+        hours={trip: ("18:30:00", "32:50:00")},
+    )
+    alerts = _alerts_pb(("off-tonight", _ld(4, _ld(1, "1:" + trip)), midnight, midnight + 86340))
+    for src in (MAV_SRC, GYSEV_SRC):
+        aioclient_mock.get(src.alerts, content=alerts)
+        for url in (src.trip_updates, src.vehicle_positions):
+            aioclient_mock.get(url, content=_ld(1, _ld(1, "2.0")))
+    hub, session, _clock = await _train_hub(aioclient_mock, wall=midnight + 5 * 3600 + 3000)
+
+    async def shown(sched: int) -> list[str]:
+        resp = await hub.query("mav", [{"key": "k", "train": "3311", "sched": sched}])
+        return [a["id"] for a in resp["trips"].get("k", {}).get("alerts", [])]
+
+    morning = await shown(midnight + 7 * 3600 + 3360)
+    evening = await shown(midnight + 18 * 3600 + 1800)
+    await session.close()
+    assert (morning, evening) == ([], ["off-tonight"])
+
+
+def test_a_daytime_trains_sched_is_for_its_alerts_only() -> None:
+    """Its live data is matched as before, today's run first; a small-hours
+    row, one of another day and one with a date keep what they say."""
+    midnight = TRAIN_DAY
+    now = midnight + 12 * 3600
+
+    def split(**req) -> dict:
+        return realtime._split_sched({"key": "k", **req}, now)
+
+    six = midnight + 6 * 3600
+    assert split(train="1", sched=six) == {"key": "k", "train": "1", realtime.ALERT_SCHED: six}
+    for req in (
+        {"train": "1", "sched": six - 1}, {"train": "1", "sched": six + 86400}, {"train": "1", "sched": six - 86400},
+        {"train": "1", "sched": six, "date": TODAY}, {"train": "1"}, {"trip_id": "x", "sched": six},
+    ):
+        assert split(**req) == {"key": "k", **req}
+
+
 @pytest.mark.parametrize("change", [lambda t: t, _all_canceled], ids=["late", "canceled"])
 async def test_a_night_trains_row_past_midnight_is_tonights_run(aioclient_mock, change) -> None:
     """3311 five and a half hours later calls at 23:39 and at its end past

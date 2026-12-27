@@ -13414,15 +13414,15 @@ const review5Planner = async (now) => {
     };
     const got = [ask('elvira:IC822', noon), ask('elvira:IC822', noon + 86400), ask('elvira:IC822', noon - 86400),
       ask('mavplusz:1:36322592:20261206', noon + 86400), ask('mavplusz:1:36322592:', noon + 86400)];
-    check('a train row says its service date when it knows it, else its scheduled time when that is not today',
-      JSON.stringify(got) === JSON.stringify([['822', '', 0], ['822', '', noon + 86400], ['822', '', noon - 86400],
+    check('a train row says its service date when it knows it, else its scheduled time',
+      JSON.stringify(got) === JSON.stringify([['822', '', noon], ['822', '', noon + 86400], ['822', '', noon - 86400],
         ['822', '20261206', 0], ['822', '', noon + 86400]]),
       JSON.stringify(got));
-    /* 00:51 and 05:59 today may be last night's run, 06:00 is today's. */
-    const small = [51, 359, 360].map((m) => ask('elvira:IC822', tzEpochSec(today.ymd, m)));
-    check('a train row leaving in the small hours says its scheduled time, today too',
+    /* 00:51 today may be last night's run, and so may 07:56. */
+    const small = [51, 476].map((m) => ask('elvira:IC822', tzEpochSec(today.ymd, m)));
+    check('a train row leaving at night or in the morning says its scheduled time, today too',
       JSON.stringify(small) === JSON.stringify([['822', '', tzEpochSec(today.ymd, 51)],
-        ['822', '', tzEpochSec(today.ymd, 359)], ['822', '', 0]])
+        ['822', '', tzEpochSec(today.ymd, 476)]])
         && ask('mavplusz:1:36322592:20261206', tzEpochSec(today.ymd, 51))[2] === 0,
       JSON.stringify(small));
 

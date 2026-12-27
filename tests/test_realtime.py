@@ -335,6 +335,23 @@ def test_train_numbers_know_the_hours_of_their_trips(monkeypatch) -> None:
     assert trains.times == {} and trains["4510"] == ["7", "8"]
 
 
+@pytest.mark.parametrize(
+    "value", ["9" * 400 + ":00:00", "9" * 5000 + ":00:00", "1000:00:00", "08:60:00", "08:00", "-1:00:00", "٠٨:00:00", ""],
+    ids=["400 digits", "5000 digits", "1000 h", "60 min", "no seconds", "negative", "arabic digits", "empty"],
+)
+def test_a_time_that_is_none_leaves_the_other_trains_theirs(value) -> None:
+    """One trip's hour of 400 digits broke every alert request of its train,
+    one of 5000 the whole static feed."""
+    buf = io.BytesIO(_calendar_zip(None, None))
+    with zipfile.ZipFile(buf, "a") as zf:
+        zf.writestr(
+            "stop_times.txt",
+            f"trip_id,arrival_time,departure_time,stop_sequence\n1:7,{value},{value},1\n1:8,8:05:00,08:06:00,1\n",
+        )
+    trains = realtime.train_numbers_from_static(buf.getvalue(), "1:")
+    assert trains.times == {"8": (8 * 3600 + 300, 8 * 3600 + 360)}
+
+
 def test_a_date_outside_the_calendar_is_not_known() -> None:
     """A copy kept from an older download (its last day past) or a calendar
     that starts later says nothing of today: runs is None, so the train is
