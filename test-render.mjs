@@ -12052,6 +12052,34 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       && Array.isArray(downDepart5) && downDepart5[1] === at5(14, 10),
     JSON.stringify({ depart5, arrive5, downDepart5 }));
 
+  /* An arrive-by search goes back in time until it has enough itineraries
+     (Transitous): the ones that have left are not listed for a moment still
+     ahead, and nothing else means no route. A past moment lists them. */
+  const keepBy = { transitousJourneysResult: Lib.transitousJourneysResult, withGtfsCoords: Lib.withGtfsCoords,
+    timedCityRailJourney: Lib.timedCityRailJourney };
+  let leaving = [[7, 30, 9, 40], [8, 16, 9, 50], [8, 17, 9, 55], [6, 0, 8, 0], [8, 40, 10, 0]];
+  const by = {};
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.timedCityRailJourney = async () => null;
+  Lib.transitousJourneysResult = async () => ({ failed: false, answered: true, list: leaving.map(([h, m, h2, m2]) => ({
+    startMs: at5(h, m), endMs: at5(h2, m2), transfers: 0, legs: [{ walk: false, label: 'X' }] })) });
+  Date.now = () => at5(8, 17) + 20000;
+  try {
+    const starts = async (o) => (await Lib.planJourneys(IX, '', {}, {}, null, o)).map((j) => Lib.hm(j.startMs / 1000));
+    by.ahead = await starts({ time: at5(10, 0), arriveBy: true });
+    by.past = await starts({ time: at5(8, 0), arriveBy: true });
+    by.depart = await starts({ time: at5(6, 0) });
+    leaving = leaving.slice(0, 2);
+    by.none = await starts({ time: at5(10, 0), arriveBy: true });
+  } finally {
+    Date.now = realNow5;
+    Object.assign(Lib, keepBy);
+  }
+  check('arrive by a moment still ahead lists no itinerary that has left',
+    JSON.stringify(by) === JSON.stringify({ ahead: ['08:40', '08:17'],
+      past: ['08:40', '08:17', '08:16', '07:30', '06:00'], depart: ['06:00', '07:30', '08:16', '08:17', '08:40'], none: [] }),
+    JSON.stringify(by));
+
   /* 6. More cards raise the FUTÁR gate's limit: the waiters it now has
      room for start at once. */
   const keep6 = { active: Lib._gateActive, cards: Lib._gateCards, bg: Lib._gateWaiters, fg: Lib._gateFgWaiters };

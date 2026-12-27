@@ -227,7 +227,12 @@ register({
     if (!list.length && failed && !answered) throw new Error('route search unavailable');
     list.forEach((j) => BkkLib.nameJourneyEnds(j, origin, dest));
     list = BkkLib.dropDominatedJourneys(list);
-    const at = Number(opts.time) || Date.now();
+    const now = Date.now();
+    const at = Number(opts.time) || now;
+    /* An arrive-by search goes back in time until it has enough
+       itineraries: those that have left by now are no answer to a moment
+       still ahead. A time already past lists what ran then. */
+    if (opts.arriveBy && at > now) list = list.filter((j) => !j.startMs || j.startMs >= now - 60000);
     const key = opts.arriveBy ? 'endMs' : 'startMs';
     list.sort((a, b) => (a[key] || at) - (b[key] || at));
     if (opts.arriveBy) {

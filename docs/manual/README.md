@@ -663,8 +663,9 @@ of transfers, walking and waiting, a small map and the timeline:
 
 ![One itinerary opened with its map and timeline](images/en/planner-itinerary.webp)
 
-**Arrive** works the same way, counting back from the time you set. The
-itinerary that arrives closest to your time comes first:
+**Arrive** works the same way, counting back from the time you set; for a
+time still ahead it lists only what you can still catch. The itinerary that
+arrives closest to your time comes first:
 
 ![Itineraries arriving in Esztergom by 18:00](images/en/planner-arrive.webp)
 

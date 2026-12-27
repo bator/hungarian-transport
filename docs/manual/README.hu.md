@@ -697,7 +697,8 @@ a kis térképet és az idővonalat:
 
 ![Egy kinyitott útvonal térképpel és idővonallal](images/hu/planner-itinerary.webp)
 
-Az **Érkezés** ugyanígy működik, a megadott időponttól visszafelé számolva.
+Az **Érkezés** ugyanígy működik, a megadott időponttól visszafelé számolva;
+jövőbeli időpontnál csak azt sorolja fel, amit még elérsz.
 Az az útvonal áll elöl, amelyik a legközelebb ér oda a megadott időhöz:
 
 ![Esztergomba 18:00-ig érkező útvonalak](images/hu/planner-arrive.webp)
