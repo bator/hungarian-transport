@@ -479,7 +479,9 @@ async def fetch_station(
     decoding = asyncio.ensure_future(_in_executor(executor, _parse_board, body))
     del body
     try:
-        return await asyncio.shield(decoding)
+        # Not shield(): the cache's reason (SharedTTLCache.get).
+        await asyncio.wait([decoding])
+        return decoding.result()
     except asyncio.CancelledError:
         while not decoding.done():
             with contextlib.suppress(asyncio.CancelledError):

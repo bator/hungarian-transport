@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import timedelta
+import sys
 
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
@@ -13,6 +14,57 @@ from homeassistant.util.async_ import get_scheduled_timer_handles
 
 from custom_components.hungarian_transport import cache as cache_mod
 from custom_components.hungarian_transport.cache import SharedTTLCache
+
+
+def loop_errors(monkeypatch) -> list[str]:
+    """What the event loop's exception handler gets from now on (Home
+    Assistant logs each as an ERROR with its traceback), with asyncio.shield
+    as Python 3.14 has it on an older one too: the error of a future whose
+    waiter was cancelled goes to that handler."""
+    loop = asyncio.get_running_loop()
+    errors: list[str] = []
+    loop.set_exception_handler(lambda _loop, context: errors.append(context["message"]))
+    if sys.version_info < (3, 14):
+        shield = asyncio.shield
+
+        def log(inner: asyncio.Future) -> None:
+            if not inner.cancelled() and inner.exception() is not None:
+                loop.call_exception_handler({"message": f"{type(inner.exception()).__name__} exception in shielded future"})
+
+        def shield_314(arg):
+            inner = asyncio.ensure_future(arg)
+            outer = shield(inner)
+            outer.add_done_callback(lambda _outer: None if inner.done() else inner.add_done_callback(log))
+            return outer
+
+        monkeypatch.setattr(asyncio, "shield", shield_314)
+    return errors
+
+
+async def test_a_request_failing_after_its_caller_gave_up_is_not_logged(monkeypatch) -> None:
+    """ELVIRA hanging, its boards' waits over before the request's own
+    timeout: the outage log says it once, the event loop must not."""
+    errors = loop_errors(monkeypatch)
+    cache = SharedTTLCache(ttl=10, max_entries=8)
+    gate = asyncio.Event()
+
+    async def fetch():
+        await gate.wait()
+        raise ValueError("down")
+
+    gone, stays = (asyncio.ensure_future(cache.get("k", fetch)) for _ in range(2))
+    await asyncio.sleep(0)
+    gone.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await gone
+    # The request goes on for the other caller.
+    assert cache.pending("k") and not stays.done()
+    gate.set()
+    with pytest.raises(ValueError, match="down"):
+        await stays
+    assert not cache.pending("k")
+    await asyncio.sleep(0)
+    assert errors == []
 
 
 async def test_concurrent_misses_share_one_fetch() -> None:

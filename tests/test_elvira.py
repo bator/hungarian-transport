@@ -46,6 +46,8 @@ from custom_components.hungarian_transport.elvira import (
     settle,
 )
 
+from .test_cache import loop_errors
+
 TZ = zoneinfo.ZoneInfo("Europe/Budapest")
 ORIGIN = "005510009"
 DEST = "005501016"
@@ -938,6 +940,22 @@ async def test_fetch_station_failures_are_elvira_errors(response, detail) -> Non
     with pytest.raises(ElviraError) as err:
         await fetch_station(_Session(response), ORIGIN, date(2026, 10, 19))
     assert type(err.value) is ElviraError and str(err.value) == detail
+
+
+async def test_a_decoding_failing_after_its_timeout_is_not_logged(monkeypatch) -> None:
+    errors = loop_errors(monkeypatch)
+    decoding = asyncio.get_running_loop().create_future()
+    session = _Session(_Response(body={"stationSchedulerDetails": {}}))
+    task = asyncio.ensure_future(fetch_station(session, ORIGIN, date(2026, 10, 19), executor=lambda *_args: decoding))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    await asyncio.sleep(0.01)
+    # It holds its turn until the decoding ends.
+    assert not task.done()
+    decoding.set_exception(ElviraError("JSONDecodeError"))
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert errors == []
 
 
 async def test_an_oversized_board_is_an_elvira_error_and_not_read_whole(monkeypatch) -> None:

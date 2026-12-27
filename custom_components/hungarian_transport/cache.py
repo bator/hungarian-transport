@@ -103,8 +103,12 @@ class SharedTTLCache:
             self._inflight[key] = task
             task.add_done_callback(partial(self._store, key))
         # One caller giving up (a card detached) must not cancel the request
-        # the other callers are waiting for.
-        return await asyncio.shield(task)
+        # the other callers are waiting for: wait() leaves it running. So does
+        # shield(), but from Python 3.14 on it hands the error of a request
+        # its caller gave up on to the event loop, and Home Assistant logs it
+        # as an ERROR with a traceback, once per caller.
+        await asyncio.wait([task])
+        return task.result()
 
     def fresh(self, key: Hashable, lasting: float = 0.0) -> tuple[bool, Any]:
         """(True, the value) when get(key) would answer from the cache now
