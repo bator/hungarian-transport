@@ -489,6 +489,34 @@ test('GTFS rows painted before FUTÁR answers keep the last poll’s FUTÁR rows
   assert.equal(ids(card.board.rows), 'BKK_800,gtfs:820');
 });
 
+test('the timetable is painted while mavplusz.hu answers on a first load only, not over its rows still due', async () => {
+  const late = (extra) => bus('gtfs:2', 0, Object.assign({
+    label: '2', source: 'mavplusz', sched: T0 - 270, dep: T0 + 30, delay: 300, plannerLive: true,
+  }, extra));
+  const timetable = () => [bus('gtfs:27', 3, { label: '27', source: 'gtfs' })];
+  const run = async (board, planned) => {
+    const { src } = sources({
+      timetables: async (_k, _s, _r, _d, o) => {
+        o.onPartial(timetable());
+        return planned || timetable();
+      },
+    });
+    const card = screen(Object.assign({ helyi: true, city: 'pecs' }, KELENFOLD), { board });
+    await card.poll(src);
+    return card;
+  };
+  /* The late 2 leaves the timetable (its time is past), not the card. */
+  const next = await run({ rows: [late()] }, [late(), ...timetable()]);
+  assert.ok(!next.phases().includes('partial'), JSON.stringify(next.phases()));
+  assert.ok(next.shown.every((b) => ids(b.rows).startsWith('gtfs:2')), JSON.stringify(next.shown.map((b) => ids(b.rows))));
+  assert.equal(next.board.rows[0].delay, 300);
+  /* A planner that cannot answer this time leaves the timetable. */
+  assert.equal(ids((await run({ rows: [late()] })).board.rows), 'gtfs:27');
+  for (const board of [{ rows: [], loading: true }, { rows: [late({ dep: T0 - 3600 })] }, { rows: [late()], filled: true }]) {
+    assert.equal((await run(board)).phases()[0], 'partial', JSON.stringify(board));
+  }
+});
+
 test('each poll carries the last list’s ride time and coach position over to the new rows', async () => {
   const fix = T0 - 30;
   const before = [
