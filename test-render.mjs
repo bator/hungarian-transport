@@ -5143,7 +5143,7 @@ const deferred = () => {
   Lib.transitousFetch = async (path, params) => {
     if (/geocode/.test(path)) {
       asked.geocode += 1;
-      return [{ id: 'hu-szeged_' + params.text, name: params.text, lat: 46.25, lon: 20.15 }];
+      return [{ id: 'hu-szeged_' + params.text, name: params.text, lat: 46.25, lon: 20.15, areas: [{ name: 'Szeged' }] }];
     }
     if (/plan/.test(path)) asked.plan += 1;
     return { itineraries: [] };
@@ -7036,6 +7036,31 @@ const settle = async (el) => {
     loadingShown && !ed._destsLoading && JSON.stringify(names) === '["Pápa","Tata"]'
     && !box.textContent.includes('betöltése'),
     JSON.stringify({ loadingShown, names, box: box && box.textContent }));
+  Lib.reachableDests = keepReach;
+  ed.remove();
+}
+
+/* fold() drops a closing "vasútállomás", so the editor's destination list
+   had the station for no word of it, and past its 50 rows for its name. */
+{
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  ed.hass = { states: {}, language: 'hu' };
+  ed._probeKey = () => {};
+  const keepReach = Lib.reachableDests;
+  const dests = Array.from({ length: 60 }, (_x, i) => ({ key: `eger, ${i}. utca`, name: `Eger, ${10 + i}. utca` }))
+    .concat({ key: 'eger', name: 'Eger, vasútállomás' });
+  Lib.reachableDests = async () => ({ dests, destRoutes: {} });
+  ed.setConfig({ volan: true, language: 'hu', stopId: 'volan_1', stopName: 'Eger, autóbusz-állomás' });
+  await settleTicks();
+  const listed = (q) => {
+    ed._paintDestHits(q);
+    return [...ed.querySelectorAll('#destHits button.hit')].map((b) => b.textContent);
+  };
+  const got = ['Eger, vasútállomás', 'Eger, vasút', 'vasútállomás'].map((q) => listed(q)[0]);
+  check('the editor destination list finds a town\u2019s railway station by its name and by a word of it',
+    got.every((n) => n === 'Eger, vasútállomás') && listed('Eger')[0] === 'Eger, 10. utca',
+    JSON.stringify(got));
   Lib.reachableDests = keepReach;
   ed.remove();
 }
@@ -12715,7 +12740,7 @@ const review5Planner = async (now) => {
   /* The next poll's rows come from the timetable again: the known delay is on
      them at once, and a trip four minutes late stays after its timetable time. */
   const lateIdx = { ...volanIdx, t: [[0, '1000', [0, 1, 2], [nowMin - 2, nowMin + 43, nowMin + 48], 3, -1, 'hkir_1000_9-1']] };
-  const lateKey = 'gtfs:1000:' + day.ymd + ':' + (nowMin - 2) + ':0';
+  const lateKey = 'gtfs:1000:' + day.ymd + ':' + (nowMin - 2) + ':0:hkir_1000_9-1';
   const before = Lib.gtfsDepartures(lateIdx, 'hkir_1', { key: Lib.norm('Tata, autóbusz-állomás'), name: 'Tata' },
     'Budapest, Népliget', null, '', '', 'coach', 'COACH', 120);
   Lib._rtRemember(lateKey, 240);

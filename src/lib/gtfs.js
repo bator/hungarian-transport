@@ -7,6 +7,13 @@ import { INDEX_SCHEMA } from '../tags.js';
 /* A destination stop of a trip lies no farther than this from the picked
    destination's own coordinates. */
 const DEST_NEAR_M = 1500;
+/* A coach stop farther than this from another source's stop is not in that
+   stop's town (_coachStopTest). */
+const TOWN_FAR_M = 5000;
+/* A loop trip calling at the stop again this many minutes after its last
+   listed call is another departure, sooner the same one (LOOP_GAP in
+   timetable_departure.py). */
+const LOOP_GAP_MIN = 10;
 
 /* The index worker's whole program (BkkLib._startIndexWorker): its
    source text is the worker's script, so it uses nothing from outside
@@ -324,6 +331,8 @@ register({
     await BkkLib._sliced(rows.length, (i) => {
       const row = rows[i];
       const key = BkkLib.norm(row[1]);
+      /* fold() of the name, from its norm() already at hand. */
+      const fold = BkkLib.foldNormed(key);
       const st = {
         i,
         id: row[0],
@@ -331,8 +340,8 @@ register({
         num: String(row[2] || ''),
         op: row.length > 3 ? Number(row[3]) : 0,
         key,
-        /* fold() of the name, from its norm() already at hand. */
-        fold: BkkLib.foldNormed(key),
+        fold,
+        whole: BkkLib.wholeFoldOf(row[1], fold),
         lat: g && (g[2 * i] || g[2 * i + 1]) ? g[2 * i] / 1e5 : null,
         lon: g && (g[2 * i] || g[2 * i + 1]) ? g[2 * i + 1] / 1e5 : null,
       };
@@ -612,13 +621,16 @@ register({
       return out;
     });
   },
+  /* A city's operator in the index, -1 when the index has none: a feed whose
+     calendar ended is left out of it (Kaposvár, December 2026). No stop is
+     that city's then; null, not -1, is the Volán index without operators. */
   opIx(idx, city) {
     if (!idx || !city) return -1;
     const hit = (idx.ops || []).find((o) => o.id === city);
     return hit ? hit.i : -1;
   },
   cityStops(idx, opIx) {
-    if (opIx < 0) return idx.stops || [];
+    if (opIx < 0) return [];
     return (idx.stops || []).filter((s) => s.op === opIx);
   },
   /* One GTFS service day. GTFS times count from noon minus 12 h, not from
@@ -665,34 +677,47 @@ register({
     const op = (idx.ops || []).find((o) => o.id === prefix);
     return op ? op.id : '';
   },
+  /* A city card's stop with its same-named poles. By the whole name: the
+     "X vasútállomás" fold() makes "X" is another stop (Debrecen's Nagymacs,
+     1.3 km from Nagymacs. vasútállomás). */
   cityStopIndexes(idx, stop, opIx) {
     const origin = BkkLib.volanMatchStop(idx, stop, opIx);
     if (!origin) return [];
     const pool = BkkLib.cityStops(idx, opIx);
     const out = [];
     pool.forEach((s) => {
-      if (s.fold === origin.fold && s.op === origin.op) out.push(s.i);
+      if (s.fold === origin.fold && s.whole === origin.whole && s.op === origin.op) out.push(s.i);
     });
     return out.length ? out : [origin.i];
   },
   volanMatchStop(idx, stop, opIx) {
-    if (!idx || !stop) return null;
+    if (!idx || !stop || (opIx != null && opIx < 0)) return null;
     const op = (opIx == null) ? 0 : opIx;
     const pool = opIx == null ? idx.stops : BkkLib.cityStops(idx, op);
     /* A stop the feed renumbered, by its old id ("al"): before the number,
        which a renumbered feed may have given another stop. */
     const moved = idx.byAlias && stop.id ? idx.byAlias.get(String(stop.id)) : null;
     if (moved && (opIx == null || moved.op === op)) return moved;
-    const num = BkkLib.stopNum(stop.id);
+    const whole = BkkLib.wholeFold(stop.name);
+    /* A city's stop by its id, while the name is still the saved one. */
+    const own = opIx == null ? null : BkkLib.gtfsStopById(idx, stop.id);
+    if (own && own.op === op && (!whole || own.whole === whole)) return own;
+    const coach = opIx == null ? BkkLib._coachStopTest(idx, stop) : null;
+    /* Volán's own numbers are the hkir_ ones: BKK's 105196 is another stop
+       than hkir_105196, in Eger. */
+    const num = coach && !/(?:^|:)(?:hkir_|volan_)/i.test(String(stop.id)) ? '' : BkkLib.stopNum(stop.id);
     if (num && idx.byNum.has(op + ':' + num)) {
       const hit = idx.byNum.get(op + ':' + num);
       if (opIx == null || hit.op === op) return hit;
     }
     const key = BkkLib.norm(stop.name || '');
-    if (key && idx.byKey.has(op + ':' + key)) return idx.byKey.get(op + ':' + key);
+    const named = key ? idx.byKey.get(op + ':' + key) : null;
+    /* The key drops a closing "vasútállomás": the stop of that very name
+       before the one it is the key of. */
+    if (named && (!coach || coach(named))) return named.whole === whole ? named : pool.find((s) => s.whole === whole) || named;
     const f = BkkLib.fold(stop.name || '');
     if (!f || f.length < 4) return null;
-    const exact = pool.find((s) => s.fold === f);
+    const exact = pool.find((s) => s.fold === f && (!coach || coach(s)));
     if (exact) return exact;
     /* A stop picked from this city's own index (its id carries the
        operator's prefix) that the index no longer has: only its own name
@@ -701,7 +726,9 @@ register({
        so the card finds none and the stop is picked again. A stop saved by
        name alone still matches part of a name. */
     if (BkkLib._goneOwnStop(idx, stop.id, opIx)) return null;
-    const hits = pool.filter((s) => s.fold.indexOf(f) >= 0);
+    let hits = pool.filter((s) => s.fold.indexOf(f) >= 0 && (!coach || coach(s, true)));
+    const near = coach ? hits.filter((s) => coach.off(s) <= DEST_NEAR_M) : [];
+    if (near.length) hits = near;
     if (!hits.length) return null;
     hits.sort((a, b) => {
       const ah = BkkLib.isCoachStationFold(a.fold) ? 0 : 1;
@@ -710,6 +737,66 @@ register({
       return a.fold.length - b.fold.length;
     });
     return hits[0];
+  },
+  /* Whether a Volán stop is the place of another source's stop (a card of
+     every operator: a city's, a BKK or a MÁV stop), as a test of a stop with
+     the same name or (`part`) one the name is a part of. The coaches name
+     their stops with the town, the others mostly without it: Pécs's
+     "Autóbusz-állomás" is no "Fót, autóbusz-állomás". With the stop's
+     coordinates one that far off is another place, and one near it is the
+     stop also under a neighbouring place's name (Tatabánya's "AGC üveggyár"
+     is "Környe, AGC üveggyár"). Else a part of a name counts in the stop's
+     own town, or where the name itself starts with the place ("Szentendre");
+     a city's stop without coordinates is looked up in its own town only.
+     Null for Volán's own stops and a stop saved by name alone. */
+  _coachStopTest(idx, stop) {
+    const family = BkkLib.stopIdFamily(stop);
+    if (family === 'volan' || family === 'other') return null;
+    const at = BkkLib.mapGpsLatLon(stop.lat, stop.lon);
+    const f = BkkLib.fold(stop.name || '') + ' ';
+    const town = BkkLib._feedTown(idx, stop.id, family);
+    const off = (s) => {
+      const here = at && BkkLib.mapGpsLatLon(s.lat, s.lon);
+      return here ? BkkLib.haversineMeters(at, here) : NaN;
+    };
+    const test = (s, part) => {
+      const d = off(s);
+      if (d <= DEST_NEAR_M) return true;
+      if (d > TOWN_FAR_M) return false;
+      const name = s.fold + ' ';
+      const own = !!town && name.startsWith(town + ' ') && (' ' + name).indexOf(' ' + f) >= 0;
+      /* A city's stop without coordinates is one of a city the index lacks. */
+      if (own || (family === 'city' && town && Number.isNaN(d))) return own;
+      return !part || name.startsWith(f);
+    };
+    return Object.assign(test, { off });
+  },
+  /* An index resolver that asks for the city index once: a failed one is not
+     kept, and a second use would fetch it again. */
+  cityIndexOnce(ix) {
+    let p = null;
+    return Object.assign({}, ix, { city: () => (p = p || ix.city()) });
+  },
+  /* Where a card's stop is, for its coaches: the card's own coordinates, or a
+     city stop's from the city index. */
+  async coachStopAt(ix, stop) {
+    let at = stop;
+    if (!BkkLib.finiteLatLon(stop.lat, stop.lon) && BkkLib.stopIdFamily(stop) === 'city') {
+      try { at = BkkLib.gtfsStopById(await ix.city(), stop.id) || stop; } catch (_e) { /* it goes by its town then */ }
+    }
+    return { lat: at.lat, lon: at.lon };
+  },
+  /* The folded town of a stop's source: the town its feed's id starts with
+     ("volan-szeged", "budapest-villamos-kiallas"), Budapest for BKK and MÁV
+     (whose stations in other towns carry the town's name). */
+  _feedTown(idx, id, family) {
+    if (family === 'bkk' || family === 'mav') return 'budapest';
+    const feed = BkkLib.fold(BkkLib.indexFeed(id).replace(/^volan-/i, '')) + ' ';
+    let town = '';
+    BkkLib.gtfsTowns(idx).forEach((t) => {
+      if (t.length > town.length && feed.startsWith(t + ' ')) town = t;
+    });
+    return town;
   },
   /* Whether `id` is a city stop id of operator `opIx` ("szeged:…" for
      Szeged's) that the index has neither as a stop nor as an alias. */
@@ -805,14 +892,16 @@ register({
   citySearchAll(idx, q) {
     const f = BkkLib.fold(q);
     if (!f || !idx) return [];
+    const rank = BkkLib.nameSearch(q);
     const best = new Map();
     (idx.stops || []).forEach((s) => {
       const fold = s.fold || BkkLib.fold(s.name);
-      if (!fold || fold.indexOf(f) < 0) return;
+      const at = fold ? rank(s.name, fold, s.whole) : -1;
+      if (at < 0) return;
       const op = (idx.ops || [])[s.op];
       if (!op) return;
       const prev = best.get(op.id);
-      const start = fold.startsWith(f) ? 0 : 1;
+      const start = 2 * at + (fold.startsWith(f) ? 0 : 1);
       if (!prev || start < prev.start || (start === prev.start && s.name.localeCompare(prev.stop.name, 'hu') < 0)) {
         best.set(op.id, { stop: s, start: start });
       }
@@ -823,7 +912,9 @@ register({
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsSearchStops(idx, q, BkkLib.opIx(idx, city), limit);
+    /* No operator (-1) is a city the index lacks, not the national pool. */
+    const op = BkkLib.opIx(idx, city);
+    return op < 0 ? [] : BkkLib.gtfsSearchStops(idx, q, op, limit);
   },
   /* An empty query lists one city's every stop (the editor shows them on
      focus, so nobody has to know a name first); the national pool needs a
@@ -833,8 +924,15 @@ register({
     const city = !(opIx == null || opIx < 0);
     if (!f && !city) return [];
     const pool = city ? BkkLib.cityStops(idx, opIx) : idx.stops;
-    const hits = f ? pool.filter((s) => s.fold.indexOf(f) >= 0) : pool.slice();
+    const rank = BkkLib.nameSearch(q);
+    const at = new Map();
+    pool.forEach((s) => {
+      const r = f ? rank(s.name, s.fold, s.whole) : 0;
+      if (r >= 0) at.set(s, r);
+    });
+    const hits = Array.from(at.keys());
     hits.sort((a, b) => {
+      if (at.get(a) !== at.get(b)) return at.get(a) - at.get(b);
       const ah = BkkLib.isCoachStationFold(a.fold) ? 0 : 1;
       const bh = BkkLib.isCoachStationFold(b.fold) ? 0 : 1;
       if (ah !== bh) return ah - bh;
@@ -912,10 +1010,11 @@ register({
     dests.sort((a, b) => a.name.localeCompare(b.name, 'hu'));
     return { dests, destRoutes };
   },
-  async volanDepartures(ix, stopId, dest, originName, minutesAfter) {
+  /* `at` ({lat, lon}): where a stop of another source is, if known. */
+  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at) {
     needIndexes(ix);
     const idx = await ix.volan();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, '#F9AB13', '#000000', 'coach', 'COACH', minutesAfter);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, '#F9AB13', '#000000', 'coach', 'COACH', minutesAfter, at);
   },
   async cityDepartures(ix, stopId, dest, originName, city, minutesAfter) {
     needIndexes(ix);
@@ -1073,16 +1172,19 @@ register({
     };
   },
   /* City name of a local operator ("Székesfehérvár — helyi" → Székesfehérvár),
-     so Transitous stop lookups stay inside that city. */
+     so Transitous stop lookups stay inside that city. One the index cannot
+     name (its feed left out, the download failed) is named by its feed's id,
+     which the lookups compare folded ("kaposvar"). */
   async stopArea(ix, cfg) {
     needIndexes(ix);
     if (BkkLib.mode(cfg || {}) !== 'helyi' || !cfg.city) return '';
+    const byId = String(cfg.city).replace(/^volan-/i, '');
     try {
       const idx = await ix.city();
       const op = (idx.ops || []).find((o) => o.id === cfg.city);
-      return op ? String(op.name || '').split(' \u2014 ')[0].trim() : '';
+      return op ? String(op.name || '').split(' \u2014 ')[0].trim() : byId;
     } catch (_e) {
-      return '';
+      return byId;
     }
   },
   /* The index stop a destination was picked as, by its id: the index's own,
@@ -1144,8 +1246,9 @@ register({
     };
     return { destKey, destFold, destOpts };
   },
-  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter) {
-    const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx == null ? null : opIx);
+  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter, at) {
+    const { lat, lon } = at || {};
+    const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '', lat, lon }, opIx == null ? null : opIx);
     if (!origin) return [];
     const indexes = opIx == null
       ? [origin.i]
@@ -1154,14 +1257,17 @@ register({
     const horizon = clampMinutesAfter(minutesAfter);
     const rowCap = maxDepartureRows(horizon);
     const rows = [];
+    /* Each row's trip and the base of its service day (_sameRun). */
+    const runs = new Map();
     const trips = idx.t || [];
     const wanted = new Set(indexes);
     const hasDest = !!(destKey || destFold);
     /* Where each trip can be boarded, and the first destination stop after
        each boarding: once, not again for every day offset. A loop line passes a
-       same-named stop twice (both sides of the street): every visit that
-       takes on is a boarding, and the one in the window that still reaches
-       the destination is the ride. */
+       same-named stop twice: every visit that takes on is a boarding, and
+       one in the window that still reaches the destination is a ride. Within
+       LOOP_GAP_MIN of the last one listed it is the same departure (both
+       sides of the street). */
     const cands = [];
     for (let i = 0; i < trips.length; i++) {
       const ps = trips[i][2] || [];
@@ -1213,65 +1319,77 @@ register({
         const route = t[1];
         const ps = t[2] || [];
         const ms = t[3] || [];
-        let oidx = -1;
-        let didx = -1;
-        let depMin = null;
-        let depTs = 0;
-        let late = 0;
+        let lastMin = null;
         for (let v = 0; v < cands[c].visits.length; v++) {
-          const at = ms[cands[c].visits[v][0]];
-          if (at == null || at < earliest || at > latest) continue;
-          const ts = day.base + at * 60;
-          const known = knownDelay('gtfs:' + route + ':' + day.ymd + ':' + at + ':' + origin.i);
-          if (!departureStillDue(ts + known)) continue;
-          oidx = cands[c].visits[v][0];
-          didx = cands[c].visits[v][1];
-          depMin = at;
-          depTs = ts;
-          late = known;
-          break;
+          const [oidx, didx] = cands[c].visits[v];
+          const depMin = ms[oidx];
+          if (depMin == null || depMin < earliest || depMin > latest) continue;
+          if (lastMin != null && depMin - lastMin < LOOP_GAP_MIN) continue;
+          const depTs = day.base + depMin * 60;
+          const late = knownDelay(BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i));
+          if (!departureStillDue(depTs + late)) continue;
+          lastMin = depMin;
+          const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
+          const arrMin = didx >= 0 ? BkkLib.gtfsArrMin(t, didx) : null;
+          const travel = (arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440) ? (arrMin - depMin) : null;
+          const kind = BkkLib.gtfsRouteKind(t[4], vehicle, rawType);
+          const boardStop = idx.stops[ps[oidx]];
+          const op = opIx == null ? null : (idx.ops || [])[boardStop ? boardStop.op : -1];
+          const feed = opIx == null ? 'volan' : (op && op.id) || '';
+          const row = {
+            gtfs: BkkLib.gtfsTripGeo(idx, t, oidx, didx, day.base),
+            rt: BkkLib.rtGtfsDescriptor(feed, idx, t, oidx, didx, day.ymd),
+            tripId: BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i),
+            source: 'gtfs',
+            label: route,
+            color: color,
+            text: text,
+            vehicle: kind.vehicle,
+            rawType: kind.rawType,
+            dep: depTs + late,
+            sched: depTs,
+            delay: late,
+            rtDelay: late !== 0,
+            head: (dest && dest.name) || (destStop && destStop.name) || '',
+            platform: '',
+            wheelchair: false,
+            bikesAllowed: false,
+            trainNumber: '',
+            travel,
+          };
+          rows.push(row);
+          runs.set(row, { t, base: day.base });
         }
-        if (oidx < 0) continue;
-        const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
-        const arrMin = didx >= 0 ? BkkLib.gtfsArrMin(t, didx) : null;
-        const travel = (arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440) ? (arrMin - depMin) : null;
-        const kind = BkkLib.gtfsRouteKind(t[4], vehicle, rawType);
-        const boardStop = idx.stops[ps[oidx]];
-        const op = opIx == null ? null : (idx.ops || [])[boardStop ? boardStop.op : -1];
-        const feed = opIx == null ? 'volan' : (op && op.id) || '';
-        rows.push({
-          gtfs: BkkLib.gtfsTripGeo(idx, t, oidx, didx, day.base),
-          rt: BkkLib.rtGtfsDescriptor(feed, idx, t, oidx, didx, day.ymd),
-          tripId: 'gtfs:' + route + ':' + day.ymd + ':' + depMin + ':' + origin.i,
-          source: 'gtfs',
-          label: route,
-          color: color,
-          text: text,
-          vehicle: kind.vehicle,
-          rawType: kind.rawType,
-          dep: depTs + late,
-          sched: depTs,
-          delay: late,
-          rtDelay: late !== 0,
-          head: (dest && dest.name) || (destStop && destStop.name) || '',
-          platform: '',
-          wheelchair: false,
-          bikesAllowed: false,
-          trainNumber: '',
-          travel,
-        });
       }
     }
     rows.sort((a, b) => a.dep - b.dep);
+    /* Two trips of a line in one minute are two buses (the two ways round a
+       loop), unless every call of theirs is the same: one bus filed under
+       two calendars. */
     const uniq = [];
-    const seen = new Set();
+    const seen = new Map();
     rows.forEach((row) => {
       const k = row.label + '|' + row.sched;
-      if (seen.has(k)) return;
-      seen.add(k);
+      const same = seen.get(k) || [];
+      const run = runs.get(row);
+      if (same.some((other) => BkkLib._sameRun(run, other))) return;
+      seen.set(k, same.concat(run));
       uniq.push(row);
     });
     return uniq.slice(0, rowCap);
+  },
+  /* A timetable departure's row id: its line, service day, minute and stop,
+     and its trip, as two of a line can leave in one minute (an index
+     without trip ids: the trip's last minute). */
+  gtfsRowId(t, ymd, min, stop) {
+    const trip = typeof t[6] === 'string' && t[6] ? t[6] : (t[3] || [])[(t[3] || []).length - 1];
+    return 'gtfs:' + t[1] + ':' + ymd + ':' + min + ':' + stop + ':' + trip;
+  },
+  /* Whether two trips ({t, base}) call at the same stops at the same times. */
+  _sameRun(a, b) {
+    const [ps, qs, ms, ns] = [a.t[2] || [], b.t[2] || [], a.t[3] || [], b.t[3] || []];
+    return ps.length === qs.length
+      && ps.every((p, i) => p === qs[i] && a.base + ms[i] * 60 === b.base + ns[i] * 60);
   },
   mergeDestIndex(a, b) {
     const byKey = new Map();

@@ -119,6 +119,29 @@ register({
   wholeFold(name) {
     return BkkLib.foldNormed(String(name || '').normalize('NFC').toLowerCase());
   },
+  /* wholeFold() of a name with its fold() at hand: the same but for the
+     closing word norm() drops. */
+  wholeFoldOf(name, fold) {
+    return /vas\u00fat\u00e1llom\u00e1s|p\u00e1lyaudvar|pu\./i.test(String(name || '').normalize('NFC'))
+      ? BkkLib.wholeFold(name) : fold;
+  },
+  /* A picker's typed text as a search of stop names: how good a hit a name
+     is, the lower the better, -1 none. A name holds the text by fold()
+     ("Keleti pu." finds "Keleti pályaudvar") or as written: fold() drops a
+     closing "vasútállomás", which leaves "vasút" nowhere in "Eger,
+     vasútállomás", and makes that name typed in full every stop of Eger.
+     So where the text ends so, the names that hold it as written come first. */
+  nameSearch(q) {
+    const f = BkkLib.fold(q);
+    const whole = BkkLib.wholeFold(q);
+    return (name, fold, wholeName) => {
+      const nf = fold == null ? BkkLib.fold(name) : fold;
+      const nw = wholeName == null ? BkkLib.wholeFoldOf(name, nf) : wholeName;
+      const written = !!whole && nw.indexOf(whole) >= 0;
+      if (written && whole !== f) return nw === whole ? 0 : 1;
+      return written || (!!f && nf.indexOf(f) >= 0) ? 2 : -1;
+    };
+  },
   foldTokens(s) {
     const stop = /^(a|az|es|palyaudvar|vasutallomas|allomas|pu|megallo|ter|utca|ut|varos|budapest)$/;
     return BkkLib.fold(s).split(' ').filter((tok) => tok.length >= 4 && !stop.test(tok));
@@ -141,11 +164,13 @@ register({
     if (stop.locationType === 1) return true;
     return /_CS/i.test(String(stop.id || ''));
   },
-  groupStops(stops) {
+  /* One hit per place. `whole`: per name, where "X vasútállomás" and "X" are
+     two stops (a city's own list). */
+  groupStops(stops, whole) {
     const byName = new Map();
     (stops || []).forEach((s) => {
       if (!s || !s.id || !s.name) return;
-      const key = BkkLib.stationKey(s.name) || BkkLib.norm(s.name);
+      const key = whole ? BkkLib.wholeFold(s.name) : BkkLib.stationKey(s.name) || BkkLib.norm(s.name);
       if (!key) return;
       if (!byName.has(key)) byName.set(key, []);
       byName.get(key).push(s);
@@ -432,6 +457,7 @@ register({
      destination's routes; `routeKeys` holds every merged source's key. */
   destHitsForQuery(dests, q, extras) {
     const f = BkkLib.fold(q || '');
+    const rank = BkkLib.nameSearch(q || '');
     const out = [];
     const seen = new Map();
     const add = (d) => {
@@ -495,15 +521,16 @@ register({
       out.push(row);
     };
     (extras || []).forEach(add);
-    (dests || []).forEach((d) => {
-      if (f) {
-        const dn = BkkLib.fold(d.name);
-        /* The query inside the name, or the whole name as words of a longer
-           query ("kelenfold vasutallomas"); "eger" must not pull Egerszalók. */
-        if (dn.indexOf(f) < 0 && (' ' + f + ' ').indexOf(' ' + dn + ' ') < 0) return;
-      }
-      add(d);
-    });
+    const found = (dests || []).map((d) => {
+      if (!f) return { d, at: 0 };
+      const dn = BkkLib.fold(d.name);
+      const at = rank(d.name, dn);
+      /* The query inside the name, or the whole name as words of a longer
+         query ("kelenfold vasutallomas"); "eger" must not pull Egerszalók. */
+      return { d, at: at < 0 && (' ' + f + ' ').indexOf(' ' + dn + ' ') >= 0 ? 2 : at };
+    }).filter((x) => x.at >= 0);
+    found.sort((a, b) => a.at - b.at);
+    found.forEach((x) => add(x.d));
     return out;
   },
   isMavRoute(rt) {

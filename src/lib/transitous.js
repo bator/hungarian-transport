@@ -404,7 +404,9 @@ register({
        only when that answer has nothing in the town. A town query that
        failed is no answer: if the bare name has nothing in the town
        either, the plan says "try again", not a stop in another town. An
-       area that is no town asks the bare name only. */
+       area that is no town asks the bare name only. A stop to be found in
+       its town or not at all (townOnly: a city board's own stop) is no
+       other town's. */
     const area = BkkLib.transitousTown(stop);
     const foldedArea = BkkLib.fold(area);
     const inArea = (hit) => ((hit && hit.areas) || []).some((a) => BkkLib.fold(a && a.name) === foldedArea);
@@ -421,6 +423,7 @@ register({
     }
     const hits = await BkkLib.transitousGeocode(name);
     if (townFailed && !(hits || []).some(inArea)) throw townFailed;
+    if (stop.townOnly && !(foldedArea && (hits || []).some(inArea))) return '';
     return BkkLib.transitousCoord(BkkLib.pickTransitousHit(hits, stop, kind));
   },
   async transitousStopRef(stop, kind) {

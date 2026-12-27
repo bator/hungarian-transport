@@ -841,7 +841,7 @@ register({
     const feed = (op && op.id) || '';
     if (!feed || !timed.ymd) return null;
     return {
-      tripId: 'gtfs:' + t[1] + ':' + timed.ymd + ':' + ms[timed.o] + ':' + ps[timed.o],
+      tripId: BkkLib.gtfsRowId(t, timed.ymd, ms[timed.o], ps[timed.o]),
       rt: BkkLib.rtGtfsDescriptor(feed, idx, t, timed.o, timed.d, timed.ymd),
       trip: t,
       alight: ps[timed.d],

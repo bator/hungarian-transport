@@ -1475,6 +1475,293 @@ test('a city board without stop coordinates fills from its GTFS stop’s coordin
   }
 });
 
+/* A feed whose calendar ended is left out of the index (Kaposvár, December
+   2026), and a card of that city stays: its board looked its stop up in
+   every city, and showed Pécs's buses. */
+const GONE_CITY = {
+  v: 29,
+  s: [['pecs:38401', 'Autóbusz-állomás', '38401', 0], ['pecs:2', 'Kertváros', '2', 0], ['szeged:3', 'Autóbusz-állomás', '3', 1]],
+  g: [4606000, 1823000, 4604000, 1821000, 4625000, 2014000],
+  o: [['pecs', 'Pécs — Tüke Busz'], ['szeged', 'Szeged — SZKT']],
+  c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+  t: [[0, '3', [0, 1], [0, 5], 3, -1, 'p1']],
+};
+const kaposvarBoard = async (raw, run) => {
+  const keep = { fetch: BkkLib._fetchIndexBytes, geo: BkkLib.transitousGeocode, get: BkkLib.transitousFetch };
+  BkkLib._fetchIndexBytes = async () => ({ status: 200, bytes: new TextEncoder().encode(JSON.stringify(raw)) });
+  try {
+    const idx = await BkkLib._loadGtfsIndex('http://x/city-index.json?v=20261227', 'errCityHttp', 'errCityGunzip');
+    await run(idx, Object.assign({}, NO_INDEXES, { city: async () => idx }));
+  } finally {
+    Object.assign(BkkLib, { _fetchIndexBytes: keep.fetch, transitousGeocode: keep.geo, transitousFetch: keep.get });
+  }
+};
+
+test('a card of a city the index lacks finds no stop, departure or destination of another city', async () => {
+  const day = BkkLib.volanDay(0);
+  const at = Math.max(0, day.mins + 10);
+  const raw = Object.assign({}, GONE_CITY, { t: [[0, '3', [0, 1], [at, at + 5], 3, -1, 'p1']] });
+  await kaposvarBoard(raw, async (idx, ix) => {
+    const gone = { id: 'kaposvar:720886', name: 'Autóbusz-állomás' };
+    assert.equal(BkkLib.opIx(idx, 'kaposvar'), -1);
+    assert.equal(BkkLib.volanMatchStop(idx, gone, -1), null);
+    assert.deepEqual(BkkLib.cityStopIndexes(idx, gone, -1), []);
+    assert.deepEqual(await BkkLib.departures(ix, '', gone.id, [], null,
+      { mode: 'helyi', city: 'kaposvar', originName: gone.name, minutesAfter: 60, deferGps: true }), []);
+    assert.deepEqual((await BkkLib.cityReachableDests(ix, gone, 'kaposvar')).dests, []);
+    /* The other city's own card is as it was. */
+    assert.deepEqual((await BkkLib.departures(ix, '', 'pecs:38401', [], null,
+      { mode: 'helyi', city: 'pecs', originName: gone.name, minutesAfter: 60, deferGps: true })).map((r) => r.label), ['3']);
+  });
+});
+
+test('the stop search of a city the index lacks offers no other city’s stops', async () => {
+  await kaposvarBoard(GONE_CITY, async (_idx, ix) => {
+    const names = async (q, city) => (await BkkLib.searchStops(ix, '', q, 'helyi', city)).map((s) => s.id);
+    assert.deepEqual(await names('Autóbusz', 'kaposvar'), []);
+    assert.deepEqual(await names('', 'kaposvar'), []);
+    assert.deepEqual(await names('Autóbusz', 'pecs'), ['pecs:38401']);
+  });
+});
+
+test('a city board Transitous fills is looked up in its own town only, also one the index lacks', async () => {
+  await kaposvarBoard(GONE_CITY, async (_idx, ix) => {
+    const cfg = { helyi: true, city: 'kaposvar', stopId: 'kaposvar:720886', stopName: 'Autóbusz-állomás', routeIds: [] };
+    const src = BkkLib.boardSources(BkkLib.cardContext({ cfg: () => cfg, indexes: () => ix }));
+    const queries = [];
+    const plans = [];
+    let hits = [{ id: 'hu-pecs_38401', name: 'Autóbusz-állomás', lat: 46.06, lon: 18.23, areas: [{ name: 'Pécs' }] }];
+    BkkLib.transitousGeocode = async (q) => { queries.push(q); return hits; };
+    BkkLib.transitousFetch = async (_path, params) => { plans.push(params.fromPlace); return { itineraries: [] }; };
+    const from = { id: cfg.stopId, name: cfg.stopName };
+    const to = { id: 'kaposvar:632229', key: 'kórház', name: 'Kórház' };
+    assert.deepEqual(await src.transitous([], from, to, { mode: 'helyi', minutesAfter: 61 }), []);
+    assert.deepEqual(plans, []);
+    assert.ok(queries.indexOf('Autóbusz-állomás kaposvar') >= 0);
+    hits = hits.concat({ id: 'hu-kaposvar_1', name: 'Autóbusz-állomás', lat: 46.35416, lon: 17.79016, areas: [{ name: 'Kaposvár' }] });
+    await src.transitous([], from, to, { mode: 'helyi', minutesAfter: 62 });
+    assert.deepEqual(plans, ['46.35416,17.79016']);
+  });
+});
+
+test('on a card of every operator a city stop is a coach stop of its own town only', async () => {
+  const volan = (names) => Object.assign({}, GONE_CITY, {
+    s: names.map((name, i) => [`hkir_10000${i}`, name, `10000${i}`]), g: names.flatMap(() => [4600000, 1800000]), o: undefined, t: [],
+  });
+  const pecs = { id: 'pecs:38401', name: 'Autóbusz-állomás' };
+  await kaposvarBoard(volan(['Fót, autóbusz-állomás', 'Pécs, autóbusz-állomás']), async (idx) => {
+    assert.equal((BkkLib.volanMatchStop(idx, pecs, null) || {}).name, 'Pécs, autóbusz-állomás');
+    /* A stop saved by name alone has no town to go by. */
+    assert.equal((BkkLib.volanMatchStop(idx, { name: pecs.name }, null) || {}).name, 'Fót, autóbusz-állomás');
+  });
+  await kaposvarBoard(volan(['Fót, autóbusz-állomás']), async (idx) => {
+    assert.equal(BkkLib.volanMatchStop(idx, pecs, null), null);
+  });
+});
+
+/* Debrecen, December 2026: line 33 calls at "Nagymacs. vasútállomás" and
+   three minutes on at "Nagymacs", 1.3 km away. Both fold to "nagymacs". */
+test('a city stop and its "… vasútállomás" namesake are two stops, on the board and in the editor', async () => {
+  const at = Math.max(0, BkkLib.volanDay(0).mins + 10);
+  const raw = {
+    v: 29,
+    s: [['debrecen:SP428', 'Nagymacs', 'SP428', 0], ['debrecen:SP431', 'Nagymacs. vasútállomás', 'SP431', 0],
+      ['debrecen:SP432', 'Nagymacs. vasútállomás', 'SP432', 0], ['debrecen:SP9', 'Segner tér', 'SP9', 0]],
+    g: [4760000, 2150000, 4761000, 2151000, 4761010, 2151010, 4753000, 2162000],
+    o: [['debrecen', 'Debrecen — DKV']],
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+    t: [[0, '33', [0, 2, 3], [at, at + 3, at + 28], 3, -1, 'in'], [0, '33', [1, 0, 3], [at + 5, at + 8, at + 40], 3, -1, 'out']],
+  };
+  await kaposvarBoard(raw, async (idx, ix) => {
+    const deps = (id, name) => BkkLib.cityDepartures(ix, id, { key: 'segner tér', name: 'Segner tér' }, name, 'debrecen', 60)
+      .then((rows) => rows.map((r) => [r.gtfs.fromName, Number(r.tripId.split(':')[3]) - at, r.travel]));
+    const station = [['Nagymacs. vasútállomás', 3, 25], ['Nagymacs. vasútállomás', 5, 35]];
+    assert.deepEqual(await deps('debrecen:SP428', 'Nagymacs'), [['Nagymacs', 0, 28], ['Nagymacs', 8, 32]]);
+    assert.deepEqual(await deps('debrecen:SP431', 'Nagymacs. vasútállomás'), station);
+    assert.deepEqual(await deps('debrecen:SP432', 'Nagymacs. vasútállomás'), station);
+    assert.deepEqual(await deps('', 'Nagymacs. vasútállomás'), station);
+    assert.equal(BkkLib.volanMatchStop(idx, { id: 'debrecen:SP432', name: 'Nagymacs. vasútállomás' }, 0), idx.stops[2]);
+    assert.deepEqual((await BkkLib.searchStops(ix, '', '', 'helyi', 'debrecen')).map((s) => s.id),
+      ['debrecen:SP428', 'debrecen:SP431', 'debrecen:SP9']);
+  });
+});
+
+/* Kiskunhalas, line 4: Szénás u. at 05:30 and again at 06:12, the school at
+   06:29. The board had the 05:30 alone until it had left. */
+test('a loop trip is listed at each of its departures from the stop, once for both sides of a street', async () => {
+  const at = Math.max(0, BkkLib.volanDay(0).mins + 10);
+  const raw = {
+    v: 29,
+    s: [['kiskunhalas:A1', 'Szénás u.', 'A1', 0], ['kiskunhalas:A2', 'Szénás u.', 'A2', 0], ['kiskunhalas:B', 'Kórház', 'B', 0],
+      ['kiskunhalas:C', 'Felsővárosi Iskola', 'C', 0], ['kiskunhalas:D', 'Buszállomás', 'D', 0]],
+    g: [4643000, 1948000, 4643010, 1948010, 4644000, 1949000, 4645000, 1950000, 4642000, 1947000],
+    o: [['kiskunhalas', 'Kiskunhalas — helyi']],
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+    t: [[0, '4', [0, 1, 2, 0, 3, 0, 4], [at, at + 2, at + 20, at + 42, at + 59, at + 70, at + 80], 3, -1, 'KHL_T_4']],
+  };
+  await kaposvarBoard(raw, async (_idx, ix) => {
+    const listed = (dest) => BkkLib.cityDepartures(ix, 'kiskunhalas:A1', dest, 'Szénás u.', 'kiskunhalas', 120);
+    const minutes = (rows) => rows.map((r) => [Math.round((r.sched - rows[0].sched) / 60), r.travel]);
+    const school = await listed({ key: 'felsővárosi iskola', name: 'Felsővárosi Iskola' });
+    assert.deepEqual(minutes(school), [[0, 59], [42, 17]]);
+    assert.equal(new Set(school.map((r) => r.tripId)).size, 2);
+    assert.deepEqual(minutes(await listed(null)), [[0, null], [42, null], [70, null]]);
+    /* mavplusz.hu lists the trip at each call too: each on its own row, a
+       call the timetable lists as one with the first on none. */
+    const planned = [0, 2, 42].map((min) => ({
+      trip_id: 'kiskunhalas:KHL_T_4', date: school[0].rt.date, route: '4', sched: school[0].sched + min * 60,
+      dep: school[0].sched + min * 60, stop: 'kiskunhalas:A1', at_origin: true,
+    }));
+    const look = { color: '', text: '', vehicle: 'bus', rawType: 'BUS' };
+    const joined = (list) => BkkLib.mergePlannerGtfs(list, school, look, null, 40).map((r) => r.tripId);
+    assert.deepEqual([joined(planned)[0], joined(planned)[2]], school.map((r) => r.tripId));
+    assert.deepEqual(joined(planned.slice(2)), [school[1].tripId]);
+  });
+});
+
+/* Székesfehérvár, line 37 at 07:08: one bus is at the hospital in 12 minutes,
+   the other goes round first and takes 57. The board had the one the index
+   lists first. */
+test('two trips of one line in the same minute are two departures, one trip under two calendars is one', async () => {
+  const at = Math.max(0, BkkLib.volanDay(0).mins + 10);
+  const slow = [[0, 1, 2], [at, at + 20, at + 57]];
+  const raw = {
+    v: 29,
+    s: [['hkir_100001', 'Székesfehérvár, autóbusz-állomás', '100001'], ['hkir_100002', 'Székesfehérvár, Fő utca', '100002'],
+      ['hkir_100003', 'Székesfehérvár, Kórház', '100003']],
+    g: [4718000, 1841000, 4719000, 1842000, 4720000, 1843000],
+    c: [['1111111', '20200101', '20991231'], ['1111111', '20200101', '20991231']], a: [[], []], r: [[], []],
+    t: [[0, '37', ...slow, 3, -1, '669'], [1, '37', ...slow, 3, -1, '669b'], [0, '37', [0, 2], [at, at + 12], 3, -1, '737']],
+  };
+  await kaposvarBoard(raw, async (volan) => {
+    const ix = Object.assign({}, NO_INDEXES, { volan: async () => volan });
+    const dest = { key: 'székesfehérvár, kórház', name: 'Székesfehérvár, Kórház' };
+    const rows = await BkkLib.departures(ix, '', 'hkir_100001', [], dest,
+      { mode: 'volan', originName: 'Székesfehérvár, autóbusz-állomás', minutesAfter: 60, deferGps: true });
+    assert.deepEqual(rows.map((r) => [r.label, r.travel, r.rt.trip]), [['37', 57, '669'], ['37', 12, '737']]);
+    assert.equal(new Set(rows.map((r) => r.tripId)).size, 2);
+    /* mavplusz.hu's rows each join the timetable row of their own trip. */
+    const planned = ['737', '669'].map((id, i) => ({
+      trip_id: 'hkir:' + id, date: rows[0].rt.date, route: '37', sched: rows[0].sched, dep: rows[0].sched, travel: [12, 57][i],
+    }));
+    const joined = BkkLib.mergePlannerGtfs(planned, rows, { color: '', text: '', vehicle: 'coach', rawType: 'COACH' }, dest, 40);
+    assert.deepEqual(joined.map((r) => [r.travel, r.rt.trip]), [[12, '737'], [57, '669']]);
+  });
+});
+
+/* fold() drops a closing "vasútállomás": the station was "eger" to the
+   search, behind every other stop of the town and the cut at 20. */
+test('the stop search finds a town’s railway station by its name and by a word of it', async () => {
+  const names = Array.from({ length: 30 }, (_x, i) => `Eger, ${10 + i}. utca`).concat('Eger, autóbusz-állomás', 'Eger, vasútállomás');
+  const stops = (id, op) => names.map((name, i) => [`${id}10000${i}`, name, `10000${i}`].concat(op));
+  const base = { v: 29, g: names.flatMap(() => [4790000, 2037000]), c: [], a: [], r: [], t: [] };
+  const queries = ['Eger, vasútállomás', 'Eger, vasút', 'vasútállomás', 'Eger vasutallomas'];
+  const keep = BkkLib.addTransitousVolanStops;
+  /* Transitous names more of the town's stops: another cut at 20. */
+  BkkLib.addTransitousVolanStops = async (_ix, byId) => {
+    for (let i = 0; i < 9; i++) byId.set(`volan_9${i}`, { id: `volan_9${i}`, name: `Eger, ${i}. tér` });
+  };
+  try {
+    await kaposvarBoard(Object.assign({}, base, { s: stops('hkir_', []) }), async (volan, ix) => {
+      const nat = Object.assign({}, ix, { volan: async () => volan });
+      for (const q of queries) {
+        assert.equal((await BkkLib.searchStops(nat, '', q, 'volan'))[0].name, 'Eger, vasútállomás', q);
+      }
+      /* The town alone is still its coach station first. */
+      assert.equal(BkkLib.gtfsSearchStops(volan, 'Eger', null)[0].name, 'Eger, autóbusz-állomás');
+    });
+    await kaposvarBoard(Object.assign({}, base, { s: stops('volan-eger:hkir_', [0]), o: [['volan-eger', 'Eger — helyi']] }), async (idx, ix) => {
+      for (const q of queries) {
+        assert.equal((await BkkLib.searchStops(ix, '', q, 'helyi', 'volan-eger'))[0].name, 'Eger, vasútállomás', q);
+        assert.deepEqual(BkkLib.citySearchAll(idx, q).map((s) => s.name), ['Eger, vasútállomás'], q);
+        assert.equal(BkkLib.destHitsForQuery(names.map((name) => ({ key: BkkLib.norm(name), name })), q, [])[0].name, 'Eger, vasútállomás', q);
+      }
+    });
+  } finally {
+    BkkLib.addTransitousVolanStops = keep;
+  }
+});
+
+/* A card of every operator: the coaches of its stop, by the stop's place. */
+const coachIndexes = async (run) => {
+  const at = Math.max(0, BkkLib.volanDay(0).mins + 10);
+  const stops = [
+    ['Budapest, Budagyöngye', 47.5208, 19.0031], ['Zsámbék, autóbusz-állomás', 47.5480, 18.7180],
+    ['Környe, AGC üveggyár', 47.5627, 18.3491], ['Tatabánya, AGC üveggyár porta', 47.5900, 18.4300],
+    ['Halászcsárda', 46.7600, 18.9900], ['Fót, Vörösmarty utca', 47.6180, 19.1890],
+    ['Eger, Homok utca', 47.9000, 20.3700], ['Szentendre, autóbusz-állomás', 47.6600, 19.0760],
+  ];
+  const calendar = { c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]] };
+  const load = (raw) => {
+    BkkLib._fetchIndexBytes = async () => ({ status: 200, bytes: new TextEncoder().encode(JSON.stringify(raw)) });
+    return BkkLib._loadGtfsIndex('http://x/index.json?v=20261228', 'errVolanHttp', 'errVolanGunzip');
+  };
+  const points = (list) => list.flatMap((p) => p.slice(1).map((x) => Math.round(x * 1e5)));
+  const keep = BkkLib._fetchIndexBytes;
+  try {
+    const volan = await load(Object.assign({
+      v: 29,
+      s: stops.map(([name], i) => [`hkir_10000${i}`, name, `10000${i}`]),
+      g: points(stops),
+      t: stops.map((_s, i) => [0, `80${i}`, [i, i === 1 ? 0 : 1], [at, at + 30], 3, -1, `v${i}`]),
+    }, calendar));
+    const own = [['Budagyöngye', 47.5212, 19.0036], ['AGC üveggyár', 47.5627, 18.3492], ['Halászcsárda', 46.6200, 18.8600]];
+    const city = await load(Object.assign({
+      v: 29,
+      s: [['budapest-villamos-kiallas:008003', own[0][0], '008003', 0], ['tatabanya:SP17353', own[1][0], '17353', 1], ['paks:SP843', own[2][0], '843', 2]],
+      g: points(own),
+      o: [['budapest-villamos-kiallas', 'Budapest — kiálló villamosok'], ['tatabanya', 'Tatabánya — helyi'], ['paks', 'Paks — helyi']],
+      t: [],
+    }, calendar));
+    await run(volan, Object.assign({}, NO_INDEXES, { volan: async () => volan, city: async () => city }));
+  } finally {
+    BkkLib._fetchIndexBytes = keep;
+  }
+};
+
+test('a city stop on a card of every operator keeps the coaches of a stop by its side, whatever its feed or the place is called', async () => {
+  await coachIndexes(async (volan, ix) => {
+    const board = async (id, name) => (await BkkLib.departures(ix, '', id, [], null,
+      { mode: 'all', originName: name, minutesAfter: 60, deferGps: true })).map((r) => r.label);
+    /* The feed's id is more than its town's name. */
+    assert.deepEqual(await board('budapest-villamos-kiallas:008003', 'Budagyöngye'), ['800']);
+    /* The coach stop is filed under the next village; the town's own stop
+       of that name in part is 7 km off. */
+    assert.deepEqual(await board('tatabanya:SP17353', 'AGC üveggyár'), ['802']);
+    assert.equal((await BkkLib.reachableDests(ix, '', null, { id: 'tatabanya:SP17353', name: 'AGC üveggyár' }, 'all')).dests.length, 1);
+    /* The very same name 18 km off is another place. */
+    assert.deepEqual(await board('paks:SP843', 'Halászcsárda'), []);
+    /* Without the city index the feed's town is all there is to go by. */
+    const name = (id, own) => (BkkLib.volanMatchStop(volan, { id, name: own }, null) || {}).name;
+    assert.equal(name('budapest-villamos-kiallas:1', 'Budagyöngye'), 'Budapest, Budagyöngye');
+    assert.equal(name('volan-tatabanya:1', 'AGC üveggyár'), 'Tatabánya, AGC üveggyár porta');
+    assert.equal(name('tatabanya:1', 'Budagyöngye'), undefined);
+  });
+});
+
+test('a board hands its stop’s saved coordinates to the timetables', async () => {
+  let at = null;
+  const { src } = sources({ timetables: async (_k, _s, _r, _d, o) => { at = [o.originLat, o.originLon]; return []; } });
+  await screen({ stopId: 'BKK_F00002', stopName: 'Budagyöngye', stopLat: 47.5211, stopLon: 19.0035 }).poll(src);
+  assert.deepEqual(at, [47.5211, 19.0035]);
+});
+
+test('a BKK stop on a card of every operator takes no other town’s coaches', async () => {
+  await coachIndexes(async (_volan, ix) => {
+    const board = async (id, name, at) => (await BkkLib.departures(ix, '', id, [], null, Object.assign(
+      { mode: 'all', originName: name, minutesAfter: 60, deferGps: true, skipFutar: true }, at,
+    ))).map((r) => r.label);
+    const near = { originLat: 47.5211, originLon: 19.0035 };
+    assert.deepEqual(await board('BKK_F00001', 'Vörösmarty utca', near), []);
+    assert.deepEqual(await board('BKK_F00001', 'Vörösmarty utca'), []);
+    /* Its number is BKK's own, not the Volán stop's. */
+    assert.deepEqual(await board('BKK_100006', 'Béke utca', near), []);
+    assert.deepEqual(await board('BKK_F00002', 'Budagyöngye', near), ['800']);
+    assert.deepEqual(await board('BKK_F00002', 'Budagyöngye'), ['800']);
+    assert.deepEqual(await board('BKK_F00003', 'Szentendre'), ['807']);
+  });
+});
+
 /* Loading a GTFS index (gtfs.js _loadGtfsIndex): its stops and lookup
    maps are built in slices, the page getting the event loop back in
    between. */
@@ -1504,12 +1791,14 @@ test('an index’s stops are built in slices that hand the event loop back, into
       assert.deepEqual([...sliced[m].keys()], [...whole[m].keys()]);
       assert.deepEqual([...sliced[m].values()].map((st) => st.i), [...whole[m].values()].map((st) => st.i));
     }
-    /* Each stop as the index always had it: its name's norm() and fold(). */
+    /* Each stop as the index always had it: its name's norm(), fold() and
+       wholeFold(). */
     whole.stops.forEach((st, i) => {
       const g = raw.g[2 * i] || raw.g[2 * i + 1];
       assert.deepEqual(st, {
         i, id: raw.s[i][0], name: raw.s[i][1], num: raw.s[i][2], op: raw.s[i][3],
         key: BkkLib.norm(raw.s[i][1]), fold: BkkLib.fold(raw.s[i][1]),
+        whole: BkkLib.wholeFold(raw.s[i][1]),
         lat: g ? raw.g[2 * i] / 1e5 : null, lon: g ? raw.g[2 * i + 1] / 1e5 : null,
       });
     });
@@ -1591,7 +1880,7 @@ test('a saved city stop the index dropped matches its own name only, not a stop 
     assert.equal(BkkLib.volanMatchStop(idx, { id: '', name: 'Töltés utca' }, 0), idx.stops[0]);
     assert.equal(BkkLib.volanMatchStop(idx, { id: 'pecs:9', name: 'Töltés utca' }, 0), idx.stops[0]);
     /* The Volán index (no operator) keeps matching a name in part. */
-    assert.equal(BkkLib.volanMatchStop(idx, { id: gone.id, name: 'Körtöltés' }, null), idx.stops[0]);
+    assert.equal(BkkLib.volanMatchStop(idx, { id: 'hkir_334999', name: 'Körtöltés' }, null), idx.stops[0]);
   } finally {
     BkkLib._fetchIndexBytes = keep;
   }

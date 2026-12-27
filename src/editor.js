@@ -926,8 +926,10 @@ export class BKKHopCardEditor extends HTMLElement {
       return;
     }
     const f = BkkLib.fold(q || '');
+    const rank = BkkLib.nameSearch(q || '');
     const hits = f
-      ? this._dests.filter((d) => BkkLib.fold(d.name).indexOf(f) >= 0)
+      ? this._dests.map((d) => ({ d, at: rank(d.name) })).filter((x) => x.at >= 0)
+        .sort((a, b) => a.at - b.at).map((x) => x.d)
       : this._dests;
     if (!hits.length) {
       /* A stop can exist and still be unreachable from this origin, so name a
@@ -972,7 +974,7 @@ export class BKKHopCardEditor extends HTMLElement {
         this._ctx.indexes(),
         this._apiKey(),
         this._cache,
-        { id: this._config.stopId, name: this._config.stopName },
+        { id: this._config.stopId, name: this._config.stopName, lat: this._config.stopLat, lon: this._config.stopLon },
         this._mode(),
         this._config.city,
       );

@@ -363,6 +363,38 @@ test('a city card asks the planner for the picked stop, not for every stop of it
   });
 });
 
+test('a card of a city the index lacks takes the planner’s rows of its own stop ids, and none of another town’s', async () => {
+  const { idx: raw, day, ts } = smallIndex([
+    ['pecs:38401', 'Autóbusz-állomás', 46.0600, 18.2300],
+    ['pecs:2', 'Kórház', 46.0400, 18.2100],
+  ], [['3', [0, 1], 10, 'p1']], 'pecs');
+  await withIndex(raw, async (ix) => {
+    let departures = [
+      { trip_id: 'kaposvar:2506631', date: day.ymd, route: '31', route_type: 3, headsign: 'Egyenesi út, forduló',
+        sched: ts(20), dep: ts(22), delay: 120, realtime: true, stop: 'kaposvar:720886', at_origin: true, travel: 9 },
+    ];
+    const { hass, calls } = plannerHass(() => ({ feed: 'kaposvar', departures }));
+    const board = (dest) => BkkLib.departures(Object.assign({}, ix, { volan: async () => null }), '', 'kaposvar:720886', [], dest, {
+      mode: 'helyi', city: 'kaposvar', originName: 'Autóbusz-állomás', minutesAfter: 90, hass, deferGps: true,
+    });
+    const rows = await board(null);
+    assert.deepEqual(calls[0].service_data, {
+      feed: 'kaposvar', origin: { stops: ['kaposvar:720886'], name: 'Autóbusz-állomás' },
+      minutes_after: 90, limit: maxDepartureRows(90),
+    });
+    assert.deepEqual(rows.map((r) => [r.label, r.source, r.dep, r.head]), [['31', 'mavplusz', ts(22), 'Egyenesi út, forduló']]);
+    await board({ key: 'kórház', name: 'Kórház', id: 'kaposvar:632229' });
+    assert.deepEqual(calls[1].service_data.dest, { stops: ['kaposvar:632229'], name: 'Kórház' });
+    /* A destination without an id of the city's cannot be asked for by its
+       name, and a planner with nothing leaves the board empty. */
+    assert.deepEqual(await board({ key: 'kórház', name: 'Kórház' }), []);
+    assert.equal(calls.length, 2);
+    departures = [];
+    BkkLib._plannerReset();
+    assert.deepEqual(await board(null), []);
+  });
+});
+
 test('a picked stop is not its namesake at another cross street, but is its pole at the same spot', async () => {
   const op = 'volan-bekescsaba';
   const idx = await readIndex(smallIndex([

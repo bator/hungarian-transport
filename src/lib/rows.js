@@ -138,14 +138,18 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
      Budapest-Déli leaves Kelenföld in the same minute as 8738 to Siófok. */
   const numbersOf = (row) => [BkkLib.rowTrainNumber(row), looseNumber(row)]
     .map(numberKey).filter(Boolean);
-  /* Two trips of FUTÁR or of mavplusz.hu are two departures, whatever their
-     label and minute: paired, one row would carry one's trip id under the
-     other's headsign, or one of a line's two buses would be gone (Miskolc). */
+  /* Two trips of FUTÁR, of mavplusz.hu or of one timetable feed are two
+     departures, whatever their label and minute: paired, one row would carry
+     one's trip id under the other's headsign, or one of a line's two buses
+     would be gone (Miskolc). The Volán and a city timetable can both have the
+     same bus. */
+  const feedOf = (row) => String((row && row.rt && row.rt.feed) || '');
   const otherTrain = (a, b) => {
     const ta = String((a && a.tripId) || '');
     const tb = String((b && b.tripId) || '');
     const source = BkkLib.rowSource(a);
-    if (ta && tb && ta !== tb && source === BkkLib.rowSource(b) && (source === 'futar' || source === 'mavplusz')) return true;
+    if (ta && tb && ta !== tb && source === BkkLib.rowSource(b) && (source === 'futar' || source === 'mavplusz'
+      || (source === 'gtfs' && feedOf(a) && feedOf(a) === feedOf(b)))) return true;
     const x = numbersOf(a);
     const y = numbersOf(b);
     return !!x.length && !!y.length && !x.some((n) => y.indexOf(n) >= 0);

@@ -94,7 +94,7 @@ register({
       try {
         (await BkkLib.citySearchStops(ix, q, city, limit)).forEach((s) => byId.set(s.id, s));
       } catch (_e) { /* GTFS index optional */ }
-      const grouped = BkkLib.groupStops(Array.from(byId.values()));
+      const grouped = BkkLib.groupStops(Array.from(byId.values()), true);
       if (!q) grouped.sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, 'hu'));
       return grouped.slice(0, limit);
     }
@@ -161,10 +161,16 @@ register({
       return Object.assign({}, h, { label: label });
     });
     const foldedQ = BkkLib.fold(q);
+    /* Before the cut: a "…, vasútállomás" typed in full comes first, and what
+       only the geocoder or FUTÁR takes for the text comes last. */
+    const rank = BkkLib.nameSearch(q);
+    const asTyped = (h) => { const r = rank(h.name); return r < 0 ? 3 : r; };
     hits.sort((a, b) => {
       const as = (foldedQ.includes('arpad hid') && BkkLib.fold(a.name).includes('goncz arpad')) ? 0 : 1;
       const bs = (foldedQ.includes('arpad hid') && BkkLib.fold(b.name).includes('goncz arpad')) ? 0 : 1;
       if (as !== bs) return as - bs;
+      const typed = asTyped(a) - asTyped(b);
+      if (typed) return typed;
       return (a.label || a.name).localeCompare(b.label || b.name, 'hu');
     });
     if (mode === 'all') hits = BkkLib.collapseSameNameStops(hits);
@@ -567,14 +573,16 @@ register({
         futarFailed = !FUTAR_LASTING_ERRORS.has(code);
       }
     }
+    const cityIx = BkkLib.cityIndexOnce(ix);
     if (gtfsModes) {
       try {
-        out = BkkLib.mergeDestIndex(await BkkLib.volanReachableDests(ix, stop), out);
+        const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, stop) : null;
+        out = BkkLib.mergeDestIndex(await BkkLib.volanReachableDests(ix, Object.assign({}, stop, at)), out);
       } catch (_e) { /* GTFS index optional */ }
     }
     if (mode === 'all') {
       try {
-        const idx = await ix.city();
+        const idx = await cityIx.city();
         const cityId = BkkLib.cityOpId(idx, stop);
         if (cityId) out = BkkLib.mergeDestIndex(await BkkLib.cityReachableDests(ix, stop, cityId), out);
       } catch (_e) { /* city index optional */ }
@@ -980,9 +988,11 @@ register({
     const gtfsTask = (async () => {
       let extraVolan = [];
       let extraCity = [];
+      const cityIx = BkkLib.cityIndexOnce(ix);
       if (mode === 'volan' || mode === 'all') {
         try {
-          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon);
+          const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, { id: stopId, lat: opts.originLat, lon: opts.originLon }) : null;
+          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at);
           if (mode === 'all' && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has('gtfs:' + row.label));
           }
@@ -1010,7 +1020,7 @@ register({
       }
       if (mode === 'all') {
         try {
-          const idx = await ix.city();
+          const idx = await cityIx.city();
           const cityId = BkkLib.cityOpId(idx, { id: stopId, name: opts.originName || '' });
           if (cityId) {
             extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon);

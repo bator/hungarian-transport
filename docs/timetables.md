@@ -1270,7 +1270,11 @@ railway out of season, or a feed published for a few weeks at a time
 (Miskolc) whose next zip is late. It comes back with the
 rebuild that finds the publisher's next zip: on GitHub Pages one of the looks
 on the days after its end, or the weekly one
-([above](#the-volán-and-city-indexes)). A Volán index whose calendar has ended is refused outright, and so is
+([above](#the-volán-and-city-indexes)). Until then a card of that city lists
+what mavplusz.hu or Transitous has for its own stop, and no departures
+otherwise: never those of a stop of the same name in another city.
+
+A Volán index whose calendar has ended is refused outright, and so is
 one whose timetable starts after today while the index in place still runs
 (the publisher put the next one up early, also when a small part of it runs
 already, told as for a city feed above): the index in place stays, and the
