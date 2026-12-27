@@ -597,6 +597,19 @@ async def test_options_form_has_the_notification_fields(hass) -> None:
     assert selector.config["options"][0] == {"value": NO_SERVICE, "label": "— none —"}
 
 
+@pytest.mark.parametrize(("lang", "above"), [("en", "the service above"), ("hu", "a fenti szolgáltatást")])
+async def test_daily_installs_help_points_where_the_service_field_is(hass, lang, above) -> None:
+    """The help said "the service below"; the field is above it."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    order = [str(key) for key in result["data_schema"].schema]
+    assert order.index(CONF_NOTIFY_SERVICE) < order.index(CONF_NOTIFY_DAILY)
+    folder = Path(integration.__file__).parent / "translations"
+    init = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"]
+    assert above in init["data_description"][CONF_NOTIFY_DAILY]
+
+
 def _options(result) -> list[dict[str, str]]:
     return result["data_schema"].schema[_field(result, CONF_NOTIFY_SERVICE)].config["options"]
 

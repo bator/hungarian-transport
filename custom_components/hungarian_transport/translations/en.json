@@ -245,7 +245,7 @@
           "daily_time": "Local time of the daily check for a new MÁV route index (up to 5 minutes later, to spread the requests). It also runs once 10–20 minutes after Home Assistant starts or these options are saved; a failed check is tried again every 20 minutes, up to 6 times. The weekly Volán and city timetables are checked at the same time.",
           "notify_updates": "A persistent notification when a new daily MÁV route index is installed, when an update of the integration ships new Volán, city or MÁV timetables, and once when the daily MÁV index fails on 3 consecutive days (a site not rebuilt for 3 days counts as failing). Also when new weekly Volán or city timetables from GitHub are installed.",
           "notify_service": "Optional. Pick a script or notify service from the list, or type another one as domain.service (for example script.ertesit or notify.mobile_app_iphone). Called with title and message along with each persistent notification. “— none —” or an empty field: persistent notifications only. A stored service that no longer exists is marked (missing) and kept until you pick another.",
-          "notify_daily_installs": "MÁV publishes a new timetable almost every day. Off (default): a new daily MÁV route index only creates the persistent notification. On: the service below is called for it too. Shipped timetables and the failure notice always call it."
+          "notify_daily_installs": "MÁV publishes a new timetable almost every day. Off (default): a new daily MÁV route index only creates the persistent notification. On: the service above is called for it too. Shipped timetables and the failure notice always call it."
         }
       }
     },
