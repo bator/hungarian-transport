@@ -220,6 +220,34 @@ test('a destination of a whole town is not asked for: the card stays on its time
   });
 });
 
+test('a planner coach takes the map of the trip it can be boarded on, not of one that only sets down there', () => {
+  const day = BkkLib.volanDay(0);
+  const stop = (i, id, name) => ({ i, id, name, op: 0, key: BkkLib.norm(name), fold: BkkLib.fold(name), lat: 47 + i / 10, lon: 19 });
+  const vidx = {
+    stops: [stop(0, 'hkir_1', 'Eger'), stop(1, 'hkir_2', 'Gyöngyös'), stop(2, 'hkir_3', 'Hatvan')],
+    ops: [], byNum: new Map(), byKey: new Map(),
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+    t: [
+      /* Only sets down at Gyöngyös; then the trip that takes on there. */
+      [0, '1010', [0, 1, 2], [600, 660, 700], 3, -1, 'A', [[], [1]]],
+      [0, '1010', [1, 2], [662, 710], 3, -1, 'B'],
+      /* Only takes on at Hatvan. */
+      [0, '1020', [1, 2, 0], [660, 700, 760], 3, -1, 'C', [[], [], [1]]],
+    ],
+  };
+  const row = (label) => ({ source: 'mavplusz', tripId: 'mavplusz:' + label, label, sched: day.base + 660 * 60 });
+  const rows = [row('1010'), row('1020')];
+  const out = BkkLib.plannerRowsGeo(vidx, rows, { id: 'hkir_2', name: 'Gyöngyös' }, { key: BkkLib.norm('Hatvan'), name: 'Hatvan' });
+  assert.deepEqual(rows[0].gtfs && [rows[0].gtfs.from, rows[0].gtfs.mins[0]], [0, 662]);
+  /* The line never sets down at the destination: not a ride there. */
+  assert.equal(rows[1].gtfs, undefined);
+  const hit = (p) => p === 2;
+  assert.equal(BkkLib._lineRides(vidx, '1020', new Set([1]), hit), false);
+  assert.equal(BkkLib._lineRides(vidx, '1010', new Set([1]), hit), true);
+  assert.equal(BkkLib._lineRides({ ...vidx, t: [vidx.t[0]] }, '1010', new Set([1]), hit), null);
+  assert.ok(out.includes(rows[0]));
+});
+
 test('the planner’s train text: kind, name and number', () => {
   assert.deepEqual(BkkLib.plannerTrain('746 BÉKÉS InterCity'), { number: '746', kind: 'IC', name: 'BÉKÉS' });
   assert.deepEqual(BkkLib.plannerTrain('3316 személyvonat'), { number: '3316', kind: 'Sz', name: '' });

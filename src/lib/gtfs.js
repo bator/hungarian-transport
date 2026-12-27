@@ -846,6 +846,31 @@ register({
     const idx = await ix.city();
     return BkkLib.gtfsReachableDests(idx, stop, BkkLib.opIx(idx, city));
   },
+  /* What a trip's stops and minutes (elements 2 and 3) do not say of its
+     calls, from its optional element 7 (gtfs_compact.py _trip_calls):
+     [[position, minutes, ...] of the calls it reaches that long before
+     their minute, positions nobody boards at, positions nobody alights at].
+     An index built before it has none: every call takes on and sets down,
+     and arrives at its minute. The last call is never boarded. */
+  gtfsArrMin(t, i) {
+    const at = (t[3] || [])[i];
+    const waits = (t[7] && t[7][0]) || [];
+    for (let k = 0; k + 1 < waits.length; k += 2) if (waits[k] === i) return at - waits[k + 1];
+    return at;
+  },
+  gtfsBoards(t, i) {
+    return i < (t[2] || []).length - 1 && !(t[7] && t[7][1] && t[7][1].indexOf(i) >= 0);
+  },
+  gtfsAlights(t, i) {
+    return !(t[7] && t[7][2] && t[7][2].indexOf(i) >= 0);
+  },
+  /* The first call at stop `p` after call `o` that sets down; -1 none. */
+  gtfsAlightAfter(t, p, o) {
+    const ps = t[2] || [];
+    let d = ps.indexOf(p, o + 1);
+    while (d >= 0 && !BkkLib.gtfsAlights(t, d)) d = ps.indexOf(p, d + 1);
+    return d;
+  },
   gtfsReachableDests(idx, stop, opIx) {
     const origin = BkkLib.volanMatchStop(idx, stop, opIx == null ? null : opIx);
     if (!origin) return { dests: [], destRoutes: {} };
@@ -861,9 +886,10 @@ register({
       const t = trips[i];
       const route = t[1];
       const ps = t[2] || [];
-      const oidx = ps.findIndex((p) => wanted.has(p));
+      const oidx = ps.findIndex((p, o) => wanted.has(p) && BkkLib.gtfsBoards(t, o));
       if (oidx < 0) continue;
       for (let j = oidx + 1; j < ps.length; j++) {
+        if (!BkkLib.gtfsAlights(t, j)) continue;
         const st = idx.stops[ps[j]];
         if (!st || !st.key) continue;
         if (opIx != null && st.op !== opIx) continue;
@@ -931,6 +957,9 @@ register({
       /* The trip's minutes past the service day's base, for the position
          the timetable gives when no vehicle reports one. */
       mins: Array.isArray(t && t[3]) ? t[3] : null,
+      /* When it reaches them, where it waits at one (gtfsArrMin). */
+      arrs: Array.isArray(t && t[3]) && t[7] && t[7][0] && t[7][0].length
+        ? t[3].map((_m, i) => BkkLib.gtfsArrMin(t, i)) : null,
       base: Number.isFinite(base) && base > 0 ? base : null,
     };
   },
@@ -941,7 +970,8 @@ register({
     geo.stops.forEach((pt, i) => {
       const m = Number(geo.mins[i]);
       if (!pt || !Number.isFinite(m)) return;
-      out.push({ pt, arr: geo.base + m * 60, dep: geo.base + m * 60 });
+      const arr = geo.arrs ? Number(geo.arrs[i]) : m;
+      out.push({ pt, arr: geo.base + (Number.isFinite(arr) ? arr : m) * 60, dep: geo.base + m * 60 });
     });
     return out;
   },
@@ -1089,15 +1119,15 @@ register({
     const hasDest = !!(destKey || destFold);
     /* Where each trip can be boarded, and the first destination stop after
        each boarding: once, not again for every day offset. A loop line passes a
-       same-named stop twice (both sides of the street): every visit is a
-       boarding, and the one in the window that still reaches the
-       destination is the ride. */
+       same-named stop twice (both sides of the street): every visit that
+       takes on is a boarding, and the one in the window that still reaches
+       the destination is the ride. */
     const cands = [];
     for (let i = 0; i < trips.length; i++) {
       const ps = trips[i][2] || [];
       let first = -1;
       for (let o = 0; o < ps.length; o++) {
-        if (wanted.has(ps[o])) {
+        if (wanted.has(ps[o]) && BkkLib.gtfsBoards(trips[i], o)) {
           first = o;
           break;
         }
@@ -1106,14 +1136,15 @@ register({
       const hits = [];
       if (hasDest) {
         for (let j = first + 1; j < ps.length; j++) {
-          if (BkkLib.volanDestHit(idx.stops[ps[j]], destKey, destFold, destOpts)) hits.push(j);
+          if (BkkLib.gtfsAlights(trips[i], j)
+            && BkkLib.volanDestHit(idx.stops[ps[j]], destKey, destFold, destOpts)) hits.push(j);
         }
         if (!hits.length) continue;
       }
       const visits = [];
       let h = 0;
       for (let o = first; o < ps.length; o++) {
-        if (!wanted.has(ps[o])) continue;
+        if (!wanted.has(ps[o]) || !BkkLib.gtfsBoards(trips[i], o)) continue;
         if (!hasDest) {
           visits.push([o, -1]);
           continue;
@@ -1162,7 +1193,7 @@ register({
         }
         if (oidx < 0) continue;
         const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
-        const arrMin = didx >= 0 ? ms[didx] : null;
+        const arrMin = didx >= 0 ? BkkLib.gtfsArrMin(t, didx) : null;
         const travel = (arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440) ? (arrMin - depMin) : null;
         const kind = BkkLib.gtfsRouteKind(t[4], vehicle, rawType);
         const boardStop = idx.stops[ps[oidx]];

@@ -99,7 +99,9 @@ register({
   rtGtfsDescriptor(feed, idx, t, oidx, didx, ymd) {
     if (!feed || !t) return null;
     const ps = t[2] || [];
-    const ms = t[3] || [];
+    /* The trip's first departure (a first call boarded from two stands is
+       stored at the later one's). */
+    const start = Number(BkkLib.gtfsArrMin(t, 0));
     const hi = didx >= 0 && didx - oidx < RT_MAX_STOPS - RT_STOPS_BEFORE ? didx : oidx;
     const lo = Math.max(0, oidx - RT_STOPS_BEFORE);
     const pre = feed + ':';
@@ -119,7 +121,7 @@ register({
     const out = {
       feed,
       route: String(t[1] || ''),
-      start: Number.isFinite(Number(ms[0])) ? Number(ms[0]) : null,
+      start: Number.isFinite(start) ? start : null,
       date: String(ymd || ''),
       stops,
       from: oidx - lo,

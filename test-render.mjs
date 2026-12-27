@@ -11296,6 +11296,47 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       && !!back && back.o === 3 && back.d === 4 && back.arr === base + (nowMin + 12) * 60,
     JSON.stringify({ later: later && [later.o, later.d], back: back && [back.o, back.d] }));
 
+  /* A trip row's element 7: at Korhaz (1) the bus arrives 6 minutes before
+     it leaves, at Lakotelep (2) it only sets down, at Korhaz (3) it only
+     takes on. */
+  const calls = [0, 'N', [0, 1, 2, 3, 4], [nowMin + 5, nowMin + 20, nowMin + 25, nowMin + 30, nowMin + 40], 3, -1, 'T', [[1, 6], [2], [3]]];
+  const callIdx = { ...loopIdx, stops: loopStops.map((s) => ({ ...s })), t: [calls] };
+  callIdx.stops[3].name = 'Rendelo';
+  callIdx.stops[3].fold = 'rendelo';
+  callIdx.stops[3].key = Lib.norm('Rendelo');
+  const toStop = (i) => ({ id: 'x:' + i, key: callIdx.stops[i].key, name: callIdx.stops[i].name });
+  const board = (from, dest) => Lib.gtfsDepartures(callIdx, 'x:' + from, dest, callIdx.stops[from].name, 0, '', '', 'bus', 'BUS', 60);
+  const wait = board(0, toStop(1));
+  const onward = board(1, toStop(4));
+  check('a ride ends when the bus reaches a stop it waits at, and leaves it after the wait',
+    wait.length === 1 && wait[0].travel === 9 && onward.length === 1 && onward[0].sched === base + (nowMin + 20) * 60
+      && onward[0].travel === 20,
+    JSON.stringify({ wait: wait.map((r) => r.travel), onward: onward.map((r) => [(r.sched - base) / 60 - nowMin, r.travel]) }));
+  check('no departure is listed from a stop the bus only sets down at, nor from its last one',
+    board(2, null).length === 0 && board(2, toStop(4)).length === 0 && board(3, null).length === 1
+      && Lib.gtfsDepartures({ ...callIdx, t: [[0, 'N', [0, 1], [nowMin + 5, nowMin + 20], 3]] }, 'x:1', null, 'Korhaz', 0, '', '', 'bus', 'BUS', 60).length === 0,
+    JSON.stringify([board(2, null).length, board(2, toStop(4)).length, board(3, null).length]));
+  const reachable = Lib.gtfsReachableDests(callIdx, { id: 'x:0', name: 'Belvaros' }, 0).dests.map((d) => d.name).sort();
+  check('a stop the bus only takes on at is no destination',
+    board(0, toStop(3)).length === 0 && JSON.stringify(reachable) === '["Belvaros","Korhaz","Lakotelep"]'
+      && Lib.gtfsReachableDests(callIdx, { id: 'x:2', name: 'Lakotelep' }, 0).dests.length === 0,
+    JSON.stringify(reachable));
+  const rideTo = (o, d) => Lib.nextCityRide(callIdx, o, d, 'N', nowSec);
+  const between = (o, d) => Lib.cityRidesBetween(callIdx, o, d, 'N', nowSec, nowSec + 3600).length;
+  check('a planned city ride keeps to the calls that take on and set down, and to the arrival before a wait',
+    !!rideTo(0, 1) && rideTo(0, 1).arr === base + (nowMin + 14) * 60 && rideTo(2, 4) === null && rideTo(0, 3) === null
+      && between(0, 1) === 1 && between(2, 4) === 0 && between(0, 3) === 0,
+    JSON.stringify([rideTo(0, 1) && (rideTo(0, 1).arr - base) / 60 - nowMin, rideTo(2, 4), rideTo(0, 3)]));
+  const edges = Lib._cityHubGraph(callIdx, 0, Lib.volanDay(0).ymd).rideAt;
+  const edge = (o, d) => (edges.get(o) || []).find((e) => e.to === d);
+  check('the city ride graph has no edge from a set-down-only call or to a take-on-only one',
+    !!edge(0, 1) && edge(0, 1).ride === 9 && !edge(2, 4) && !edge(0, 3) && !!edge(3, 4),
+    JSON.stringify([...edges.values()].flat().map((e) => [e.from, e.to, e.ride])));
+  check('a vehicle waiting at a stop stands there in the timetable position',
+    JSON.stringify(Lib.gtfsTimedStops(Lib.gtfsTripGeo(callIdx, calls, 0, 1, 1000)).slice(0, 2).map((s) => s.dep - s.arr)) === '[0,360]');
+  check('a realtime request names the trip by its first departure',
+    Lib.rtGtfsDescriptor('x', callIdx, [0, 'N', [0, 1], [364, 390], 3, -1, 'T', [[0, 4]]], 0, 1, '20261102').start === 360);
+
   /* 2. A geocoder outage for a stop without coordinates is "try again"
      (rejects), not "no route for this time". */
   const keep2 = { transitousGeocode: Lib.transitousGeocode, withGtfsCoords: Lib.withGtfsCoords };
