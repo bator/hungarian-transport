@@ -487,8 +487,14 @@ of a bus station answers the station's board). MÁV stations are the
 planner's `1:` and their nine-digit code. The lookup is kept 12 hours (one
 that found nothing 30 minutes, one the planner answered in part 10
 minutes). A destination is named the same way, when
-it is at most eight index stops; a destination of a whole town is not
-asked for, and the card stays on its timetable.
+it is at most eight index stops. One picked as a stop of the index (its
+saved id) is that stop and its poles, on the timetable and in the request
+alike: the stops of its very name, or of the same place within 150 m
+("Honvéd tér" and "Honvéd tér (Tisza Lajos körút)"). So is a station saved
+by its whole name without an id ("Csorna, vasútállomás"), as older cards
+did. A town's name ("Csorna") saved without a stop of the index is any stop
+of that town; more than eight stops are not asked for, and the card stays
+on its timetable.
 
 **The board.** One request asks the origin's departures over the card's
 look-ahead, its row cap a pattern, and the destination's calls over the
@@ -529,8 +535,10 @@ option is off; not asked again for five minutes), `planner_no_feed`,
 or `planner_unavailable` (mavplusz.hu down, backing off, Home Assistant
 starting), when the destination is more than eight stops or the stop not in
 the index, and when the call throws or takes over 20 seconds (three in a row
-pause it for two minutes). The timetable's rows are painted while the
-planner answers.
+pause it for two minutes). A Volán or city card also stays on its timetable
+when the planner answered but none of its rows is a ride from the card's
+stop to its destination. The timetable's rows are painted while the planner
+answers.
 
 ## BKK boards when FUTÁR fails
 

@@ -69,11 +69,15 @@ export function destRouteIds(ids, mode) {
 }
 
 /* A stop name without its town ("Székesfehérvár, Vasútállomás" →
-   "vasútállomás"), lowercase, for a saved destination key. */
-function retiredNameKey(name) {
+   "vasútállomás"), lowercase, for a saved destination key. Only the feed's
+   own town (`city`, its id) goes: the old feed's names carry none, and
+   "Kórház, Rendelőintézet" is whole. The Volán feed's "lakóngyed" is
+   "lakónegyed". */
+function retiredNameKey(name, city) {
   const t = String(name || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
   const at = t.indexOf(', ');
-  return (at >= 0 ? t.slice(at + 2) : t).replace(/\s*\/\s*/g, '/').replace(/\.$/, '');
+  const town = at >= 0 && t.slice(0, at).normalize('NFD').replace(/[\u0300-\u036f]/g, '') === city;
+  return (town ? t.slice(at + 2) : t).replace(/\s*\/\s*/g, '/').replace(/\.$/, '').replace('lakóngyed', 'lakónegyed');
 }
 
 /* The stop of `stops` ([id, name, lat, lon]) nearest to lat, lon within
@@ -103,7 +107,8 @@ function retiredNearest(stops, lat, lon) {
    place, and its boarding and alighting stops the stops that took theirs:
    id, name and place, and the destination key the editor saves for that
    stop. A destination saved without its stop id is found by its name, else
-   by its saved place. A stop the table does not know keeps what it has. */
+   by its saved place, and gets that stop's id, as a picked one has (gtfs.js
+   _pickedDestStop). A stop the table does not know keeps what it has. */
 export function migrateRetiredCity(cfg) {
   const city = String((cfg && cfg.city) || '');
   if (!city || !Object.prototype.hasOwnProperty.call(RETIRED_CITIES, city)) return cfg;
@@ -129,15 +134,15 @@ export function migrateRetiredCity(cfg) {
   }
   let to = stopOf(cfg.destStopId);
   if (!to && !cfg.destStopId && (cfg.destKey || cfg.destName)) {
-    const want = retiredNameKey(cfg.destName || cfg.destKey);
-    const hits = ret.to.filter((s) => retiredNameKey(s[1]) === want);
+    const want = retiredNameKey(cfg.destName || cfg.destKey, city);
+    const hits = ret.to.filter((s) => retiredNameKey(s[1], city) === want);
     /* Two poles of one name are one destination (gtfs.js volanDestHit
-       matches by name): either gives it. A name the new feed spells
-       otherwise ("Tóvárosi lakóngyed") is found by the saved place. */
+       takes its poles): either gives it. A name the new feed spells
+       otherwise is found by the saved place. */
     to = hits.length ? hits[0] : retiredNearest(ret.to, cfg.destLat, cfg.destLon);
   }
   if (to) {
-    if (cfg.destStopId) cfg.destStopId = newPre + to[0];
+    cfg.destStopId = newPre + to[0];
     cfg.destName = to[1];
     cfg.destKey = String(to[1]).normalize('NFC').toLowerCase();
     if ('destLat' in cfg || 'destLon' in cfg) {
@@ -182,6 +187,12 @@ export function refreshSeconds(value) {
   if (!Number.isFinite(n) || n <= 0) return DEFAULT_REFRESH_S;
   return Math.min(3600, Math.max(MIN_REFRESH_S, Math.round(n)));
 }
+
+/* Two stops of one place that a feed names by their own cross streets
+   ("Honvéd tér" and "Honvéd tér (Tisza Lajos körút)", 44 m apart) are poles
+   of one stop within this many metres. Farther off the bracket is what
+   tells two stops apart (Békéscsaba's two "Rózsa utca", 843 m). */
+export const SAME_SPOT_M = 150;
 
 export function maxDepartureRows(horizon) {
   const h = clampMinutesAfter(horizon);
