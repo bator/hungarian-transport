@@ -5340,6 +5340,8 @@ register({
       const liveNext = got && Array.isArray(got.alerts) ? liveAlertsAfter(leg.liveAlerts, got) : null;
       if (liveNext && BkkLib.alertsText(liveNext) !== BkkLib.alertsText(leg.liveAlerts)) {
         at.liveAlerts = liveNext;
+      } else if (liveNext && liveNext.length) {
+        leg.liveAlerts = liveNext;
       }
       const hit = got && !got.timeless && !got.gone ? got : null;
       at.startMs = hit ? hit.startMs : leg.startMs;
@@ -8926,7 +8928,7 @@ register({
      where the planner gave none, its booking, pass and bike flags, and
      whether it is cancelled (the planner may list such a train as running).
      No row is added or removed. */
-  enrichPlannerFromElvira(rows, elviraRows) {
+  enrichPlannerFromElvira(rows, elviraRows, canceledOnly) {
     const byNum = /* @__PURE__ */ new Map();
     (elviraRows || []).forEach((e) => {
       const num = String(e && e.trainNumber || "").replace(/^0+/, "");
@@ -8947,6 +8949,7 @@ register({
         }
       });
       if (!best) return row;
+      if (canceledOnly) return best.canceled ? Object.assign({}, row, { canceled: true }) : row;
       const out = Object.assign({}, row);
       const lab = String(best.label || "").trim();
       if (lab && !/^\d+$/.test(lab) && lab !== out.label) {
@@ -11520,9 +11523,8 @@ async function runBoard(poll, src, knownElvira) {
       clearTimeout(timer);
       if (!live()) return;
       const enrich = (answer) => {
-        if (answer.error) return;
-        BkkLib.rememberTrainLines(answer.rows);
-        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows);
+        elviraRows = BkkLib.enrichPlannerFromElvira(elviraRows, answer.rows, !!answer.error);
+        if (!answer.error) BkkLib.rememberTrainLines(answer.rows);
       };
       if (early) {
         enrich(early);
