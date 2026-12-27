@@ -76,6 +76,34 @@ test('now: a reload plans once per pair and horizon; the answer lands with its s
   assert.equal(calls.length, 2);
 });
 
+test('a change of the card’s language plans again, once, and only what was planned', async () => {
+  const { plan, calls, answer } = setup();
+  const hu = Object.assign({ lang: 'hu' }, PAIR);
+  const en = Object.assign({ lang: 'en' }, PAIR);
+  plan.relang(en);
+  assert.equal(calls.length, 0, 'nothing planned yet: the reload asks');
+  plan.begin();
+  plan.consider(hu);
+  await answer(0, null);
+  plan.relang(hu);
+  assert.equal(calls.length, 1, 'the same language');
+  plan.relang(en);
+  plan.relang(en);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].args, [en]);
+  const j = ride('7');
+  await answer(1, j);
+  plan.relang(hu);
+  assert.equal(plan.shown, j, 'the plan on screen stays until the new one lands');
+  /* A chosen time's itineraries too. */
+  plan.setWhen(DEPART);
+  plan.begin();
+  plan.consider(hu);
+  await answer(3, [j]);
+  plan.relang(en);
+  assert.deepEqual(calls.slice(3).map((c) => [c.kind, c.args[0].lang]), [['at', 'hu'], ['at', 'en']]);
+});
+
 test('now: a stop pair is required', () => {
   const { plan, calls } = setup();
   plan.consider({ origin: { id: '' }, dest: { id: 'B', name: 'Beta' }, horizon: 60 });

@@ -211,6 +211,7 @@ export class BKKPlannerCard extends BKKHopCard {
       this._editRoute = false;
     }
     super.setConfig(config);
+    this._plan.relang(this._planPair());
   }
 
   /* A new origin, destination or a swap: whatever the running reload or
@@ -283,6 +284,7 @@ export class BKKPlannerCard extends BKKHopCard {
       origin: { id: cfg.stopId, name: cfg.stopName || '', lat: cfg.stopLat, lon: cfg.stopLon },
       dest: { id: cfg.destStopId || '', name: cfg.destName || '', lat: cfg.destLat, lon: cfg.destLon },
       horizon: clampMinutesAfter(cfg.minutesAfter),
+      lang: this._lang(),
     };
   }
 
@@ -310,6 +312,7 @@ export class BKKPlannerCard extends BKKHopCard {
   _langChanged() {
     if (this._pickersMounted) this._syncPickerLabels();
     super._langChanged();
+    this._plan.relang(this._planPair());
   }
 
   /* A hint under a search field keeps its i18n key, so a language change

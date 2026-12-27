@@ -11101,6 +11101,49 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
       soon: ['today'], board: ['today'], riding: ['night', 'during'], edge: 24 }), JSON.stringify(got));
 }
 
+/* The planner asks Transitous for the alerts of a plan in the card's
+   language (without one they came in English), again when it changes. */
+{
+  const keep = { transitousFetch: Lib.transitousFetch, withGtfsCoords: Lib.withGtfsCoords,
+    futarPlanTrip: Lib.futarPlanTrip, cityRailJourney: Lib.cityRailJourney };
+  const asked = [];
+  const leg = { mode: 'BUS', routeShortName: '7', from: { name: 'A' }, to: { name: 'B' },
+    startTime: new Date(Date.now() + 600000).toISOString(), endTime: new Date(Date.now() + 1200000).toISOString(), duration: 600 };
+  Lib.withGtfsCoords = async (_ix, stops) => stops;
+  Lib.futarPlanTrip = async () => null;
+  Lib.cityRailJourney = async () => null;
+  Lib.transitousFetch = async (_path, params) => {
+    if (!params || !params.searchWindow || params.timetableView) return null;
+    asked.push(`${params.time ? 'at' : 'now'} ${params.language}`);
+    return { itineraries: [{ startTime: leg.startTime, endTime: leg.endTime, duration: 600, legs: [leg] }] };
+  };
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  document.body.appendChild(pc);
+  const cfg = { language: 'auto', stopId: 'X_1', stopName: 'A', stopLat: 47.5, stopLon: 19, destStopId: 'X_2',
+    destName: 'B', destKey: 'b', destLat: 47.6, destLon: 19.1 };
+  const settled = async () => { for (let i = 0; i < 100 && (pc._plan.loading || pc._reloadActive); i++) await new Promise((r) => setTimeout(r, 10)); };
+  try {
+    pc.hass = { states: {}, language: 'hu', services: {} };
+    pc.setConfig(cfg);
+    await new Promise((r) => setTimeout(r, 30));
+    await settled();
+    pc.hass = { states: {}, language: 'en', services: {} };
+    await settled();
+    pc.hass = { states: { a: {} }, language: 'en', services: {} };
+    pc.setConfig(Object.assign({}, cfg, { name: 'Title' }));
+    await settled();
+    pc.setConfig(Object.assign({}, cfg, { language: 'hu' }));
+    await settled();
+    await Lib.planJourneys(IX, '', { name: 'A', lat: 47.5, lon: 19 }, { name: 'B', lat: 47.6, lon: 19.1 }, null,
+      { time: Date.now() + 300000, lang: 'en' });
+  } finally {
+    pc.remove();
+    Object.assign(Lib, keep);
+  }
+  check('the planner’s alerts are asked for in the card’s language, once per language',
+    asked.join(',') === 'now hu,now en,now hu,at en', asked.join(','));
+}
+
 /* A one-stop ride whose stops share a timetable minute has no duration: it
    stays in the itinerary (a dropped ride read as a bare walk), a walk of a
    few steps does not. Both planners. */

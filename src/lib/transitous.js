@@ -1203,7 +1203,9 @@ register({
     };
   },
   /* MOTIS plan between two places. opts.time (epoch ms) plans for that
-     moment instead of now; opts.arriveBy makes it the arrival time. */
+     moment instead of now; opts.arriveBy makes it the arrival time.
+     opts.lang ('hu' unless 'en') is the language of its alerts: without
+     one Transitous answers in English. */
   async transitousPlan(origin, dest, opts) {
     opts = opts || {};
     const places = await Promise.all([
@@ -1218,6 +1220,7 @@ register({
       toPlace,
       numItineraries: String(opts.numItineraries || 12),
       searchWindow: String(clampMinutesAfter(opts.minutesAfter) * 60),
+      language: opts.lang === 'en' ? 'en' : 'hu',
     };
     if (Number(opts.time) > 0) planParams.time = new Date(Number(opts.time)).toISOString();
     if (opts.arriveBy) planParams.arriveBy = 'true';
