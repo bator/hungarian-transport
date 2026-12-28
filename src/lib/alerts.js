@@ -15,12 +15,22 @@ const MAX_TEXT = 600;
 
 /* Some feeds write HTML (BKK's descriptions, by way of Transitous): its
    text. A block's tag parts words, an inline one does not; the entities
-   come after the tags, so an escaped "<" stays a character. */
+   come after the tags, so an escaped "<" stays a character. Tags are taken
+   out until none is left: removing one can join the pieces around it into
+   another ("<scr<b>ipt>"). The cards escape the text on top of this. */
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…' };
 const MARKS = { acute: '\u0301', uml: '\u0308' };
-const plain = (s) => String(s == null ? '' : s)
-  .replace(/<\/?(?:p|br|div|li|ul|ol|h[1-6]|t[dhr]|table)\b[^<>]*>/gi, ' ')
-  .replace(/<\/?[a-z][^<>]*>/gi, '')
+const stripTags = (s) => {
+  let text = s;
+  let before;
+  do {
+    before = text;
+    text = text.replace(/<\/?[a-z][^<>]*>/gi, '');
+  } while (text !== before);
+  return text;
+};
+const plain = (s) => stripTags(String(s == null ? '' : s)
+  .replace(/<\/?(?:p|br|div|li|ul|ol|h[1-6]|t[dhr]|table)\b[^<>]*>/gi, ' '))
   .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z])(acute|uml)|([a-z]+));/gi, (all, dec, hex, letter, mark, name) => {
     if (letter) return (letter + MARKS[mark.toLowerCase()]).normalize('NFC');
     if (name) return ENTITIES[name.toLowerCase()] || all;

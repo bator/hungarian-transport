@@ -57,7 +57,6 @@ jobs:
     outputs:
       tag: ${{ steps.ver.outputs.tag }}
       create: ${{ steps.ver.outputs.create }}
-      ref: ${{ steps.ver.outputs.ref }}
       baseline: ${{ steps.ver.outputs.baseline }}
       target: ${{ steps.ver.outputs.target }}
     steps:
@@ -169,12 +168,13 @@ jobs:
             echo "${major:-0} ${minor:-0} ${patch:-0}"
           }
 
-          # tag to publish, the code to build (ref), the release whose
-          # indexes the new ones replace (baseline) and the commit the new
-          # tag points at (target). A tag that is not vX.Y.Z or
-          # vX.Y.Z-rev.N or vX.Y.Z-rc.N (a pushed v1.10, or a computed one gone wrong)
-          # stops the run here, before anything is built; an empty tag is a
-          # skip.
+          # tag to publish, the release whose indexes the new ones replace
+          # (baseline) and the commit the new tag points at (target). The
+          # code built is always the run's own commit (github.sha, checked to
+          # be on main above). A tag that is not vX.Y.Z,
+          # vX.Y.Z-rev.N or vX.Y.Z-rc.N (a pushed v1.10, or a computed one
+          # gone wrong) stops the run here, before anything is built; an
+          # empty tag is a skip.
           emit() {
             if [ -n "$1" ] && [[ ! "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(rev|rc)\.[0-9]+)?$ ]]; then
               echo "::error title=Bad tag::'${1}' is not vX.Y.Z, vX.Y.Z-rev.N or vX.Y.Z-rc.N; nothing is built or published."
@@ -183,9 +183,8 @@ jobs:
             {
               echo "tag=${1}"
               echo "create=${2}"
-              echo "ref=${3:-$GITHUB_SHA}"
-              echo "baseline=${4:-}"
-              echo "target=${5:-$GITHUB_SHA}"
+              echo "baseline=${3:-}"
+              echo "target=${GITHUB_SHA}"
             } >> "$GITHUB_OUTPUT"
           }
 
@@ -210,7 +209,7 @@ jobs:
 
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             baseline=$(baseline_for "${GITHUB_REF_NAME}")
-            emit "${GITHUB_REF_NAME}" true "" "$baseline"
+            emit "${GITHUB_REF_NAME}" true "$baseline"
             exit 0
           fi
 
@@ -277,7 +276,7 @@ jobs:
             exit 1
           fi
           baseline=$(baseline_for "$tag")
-          emit "$tag" true "" "$baseline"
+          emit "$tag" true "$baseline"
 
   test:
     name: Tests
@@ -287,7 +286,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -371,7 +370,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -409,7 +408,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -417,9 +416,9 @@ jobs:
           python-version: "3.12"
 
       # The MÁV pipeline and its shrink guard run from the workflow's own
-      # commit (github.sha). Every run builds that same commit (resolve's
-      # ref); the separate checkout keeps the scripts that run here apart
-      # from the tree being built and packed.
+      # commit (github.sha), the one being built too; the separate checkout
+      # keeps the scripts that run here apart from the tree being built and
+      # packed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}

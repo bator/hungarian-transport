@@ -11492,10 +11492,11 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   const got = [
     said('M4 &amp; 7-es', '<p><strong>Buses</strong> <strong>7,</strong> run <em>M</em>4&#39;s line.</p><ul><li>one&nbsp;two</li><li>&#x151;r &ouml;t &lt;b&gt;</li></ul>line<br/>end'),
     said('5 < 6 & 7 > 6', 'a &foo; b'),
+    said('a<scr<b>ipt>b</scr</b>ipt>', '<<i>b>c'),
   ];
   check('an alert written in HTML is shown as plain text',
     JSON.stringify(got) === JSON.stringify([['M4 & 7-es', "Buses 7, run M4's line. one two őr öt <b> line end"],
-      ['5 < 6 & 7 > 6', 'a &foo; b']]), JSON.stringify(got));
+      ['5 < 6 & 7 > 6', 'a &foo; b'], ['ab', 'c']]), JSON.stringify(got));
   const blank = Lib.motisAlerts([
     { headerText: '', descriptionText: '<p>&nbsp;</p>' },
     { headerText: '<p></p>', descriptionText: '<b>text</b>' },

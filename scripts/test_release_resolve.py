@@ -139,15 +139,15 @@ tie = [rel("v1.9.14", T, "2026-10-21T07:40:10Z"), rel("v1.9.15", T, "2026-10-26T
 code, o, log = run(tie)
 check("rev dispatch: tie on createdAt numbers from the higher stable",
       code == 0 and o.get("tag") == "v1.9.17-rev.1" and o.get("baseline") == "v1.9.15"
-      and o.get("ref") == "f" * 40 and o.get("target") == "f" * 40, f"{code} {o} {log}")
+      and o.get("target") == "f" * 40, f"{code} {o} {log}")
 code, o, log = run(tie, bump="patch")
 check("patch dispatch: tie on createdAt picks the higher stable", code == 0 and o.get("tag") == "v1.9.16"
       and o.get("baseline") == "v1.9.15", f"{code} {o} {log}")
 code, o, log = run(tie, event="push", ref_type="tag", ref_name="v1.9.16")
 check("tag push: baseline is the last published release", code == 0 and o.get("tag") == "v1.9.16"
       and o.get("baseline") == "v1.9.15", f"{code} {o} {log}")
-check("the resolve step emits only tag, create, ref, baseline and target (no timetable-release outputs)",
-      set(o) == {"tag", "create", "ref", "baseline", "target"}, repr(o))
+check("the resolve step emits only tag, create, baseline and target (no timetable-release outputs)",
+      set(o) == {"tag", "create", "baseline", "target"}, repr(o))
 
 # An older version tagged (and published) after the newest one.
 late = [rel("v1.8.9", "2026-10-21T09:00:00Z"), rel("v1.9.14", T), rel("v1.9.13", "2026-10-20T05:39:11Z")]
