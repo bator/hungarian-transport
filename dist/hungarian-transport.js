@@ -1677,10 +1677,11 @@ register({
 // src/lib/alerts.js
 var MAX_ROW_ALERTS = 4;
 var MAX_TEXT = 600;
+var MAX_RAW = 2e4;
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…" };
 var MARKS = { acute: "́", uml: "̈" };
 var stripTags = (s) => {
-  let text = s;
+  let text = s.slice(0, MAX_RAW);
   let before;
   do {
     before = text;

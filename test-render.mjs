@@ -11497,6 +11497,8 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   check('an alert written in HTML is shown as plain text',
     JSON.stringify(got) === JSON.stringify([['M4 & 7-es', "Buses 7, run M4's line. one two őr öt <b> line end"],
       ['5 < 6 & 7 > 6', 'a &foo; b'], ['ab', 'c']]), JSON.stringify(got));
+  check('only the start of an oversized alert text is read',
+    said(`${'<em> </em>'.repeat(2000)}late`, 'x')[0] === 'x');
   const blank = Lib.motisAlerts([
     { headerText: '', descriptionText: '<p>&nbsp;</p>' },
     { headerText: '<p></p>', descriptionText: '<b>text</b>' },

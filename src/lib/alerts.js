@@ -12,6 +12,8 @@ import { BkkLib, register } from '../lib/core.js';
    A row keeps at most MAX_ROW_ALERTS; the card shows the distinct ones. */
 const MAX_ROW_ALERTS = 4;
 const MAX_TEXT = 600;
+/* What of a text is read at all: bounds the passes of stripTags. */
+const MAX_RAW = 20000;
 
 /* Some feeds write HTML (BKK's descriptions, by way of Transitous): its
    text. A block's tag parts words, an inline one does not; the entities
@@ -21,7 +23,7 @@ const MAX_TEXT = 600;
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…' };
 const MARKS = { acute: '\u0301', uml: '\u0308' };
 const stripTags = (s) => {
-  let text = s;
+  let text = s.slice(0, MAX_RAW);
   let before;
   do {
     before = text;
