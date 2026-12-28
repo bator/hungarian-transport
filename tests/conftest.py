@@ -3,9 +3,19 @@
 import base64
 from unittest.mock import patch
 
+import pycares
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+
+@pytest.fixture(scope="session", autouse=True)
+def pycares_shutdown_thread():
+    """Start pycares' shutdown thread before the first test. Since 4.9 the
+    first closed channel starts one daemon thread for the whole process, and
+    the harness of the oldest supported release (CI job "Integration tests
+    (oldest HA)") reports it as left behind by the test it started in."""
+    pycares.Channel().close()
 
 
 @pytest.fixture(autouse=True)

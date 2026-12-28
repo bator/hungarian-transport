@@ -4,7 +4,8 @@
 pytest-homeassistant-custom-component==0.13.171
 home-assistant-frontend==20241002.2
 # Left unpinned by Home Assistant 2024.10 and broken by later releases:
-# josepy 2 removed ComparableX509 (acme, via hass_nabucasa, fails to import),
-# pycares 4.9 leaves a shutdown thread the harness reports after each test.
+# josepy 2 removed ComparableX509 (acme, via hass_nabucasa, fails to import).
 josepy==1.15.0
-pycares==4.4.0
+# 4.9.0 fixes a use-after-free. It keeps a shutdown thread, which
+# tests/conftest.py starts before the harness counts the threads.
+pycares==4.9.0
