@@ -1677,9 +1677,19 @@ register({
 // src/lib/alerts.js
 var MAX_ROW_ALERTS = 4;
 var MAX_TEXT = 600;
+var MAX_RAW = 2e4;
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…" };
 var MARKS = { acute: "́", uml: "̈" };
-var plain = (s) => String(s == null ? "" : s).replace(/<\/?(?:p|br|div|li|ul|ol|h[1-6]|t[dhr]|table)\b[^<>]*>/gi, " ").replace(/<\/?[a-z][^<>]*>/gi, "").replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z])(acute|uml)|([a-z]+));/gi, (all, dec, hex, letter, mark, name) => {
+var stripTags = (s) => {
+  let text = s.slice(0, MAX_RAW);
+  let before;
+  do {
+    before = text;
+    text = text.replace(/<\/?[a-z][^<>]*>/gi, "");
+  } while (text !== before);
+  return text;
+};
+var plain = (s) => stripTags(String(s == null ? "" : s).replace(/<\/?(?:p|br|div|li|ul|ol|h[1-6]|t[dhr]|table)\b[^<>]*>/gi, " ")).replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z])(acute|uml)|([a-z]+));/gi, (all, dec, hex, letter, mark, name) => {
   if (letter) return (letter + MARKS[mark.toLowerCase()]).normalize("NFC");
   if (name) return ENTITIES[name.toLowerCase()] || all;
   const code = dec ? Number(dec) : parseInt(hex, 16);

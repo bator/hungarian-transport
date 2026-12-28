@@ -1786,6 +1786,7 @@ def tls_checks(fake_gai, answers: list[str]) -> bool:
                         "-addext", "subjectAltName=DNS:pinned.test", "-keyout", str(key), "-out", str(cert)],
                        check=True, capture_output=True, timeout=60)
         server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         server_ctx.load_cert_chain(cert, key)
         srv = _serve("127.0.0.1", tls=server_ctx)
         port = srv.server_address[1]
