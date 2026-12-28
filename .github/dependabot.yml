@@ -1,0 +1,39 @@
+# Dependabot version updates: one pull request a week per ecosystem, npm majors apart.
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+#
+# Left out on purpose:
+# - pip: requirements_test*.txt pin a matching Home Assistant harness and frontend (and the
+#   oldest supported pair), raised together by hand; pr_agent_requirements.txt is a uv export.
+# - dist/leaflet: vendored, guarded by .github/vendored.sha256.
+version: 2
+updates:
+  # An esbuild update can change dist/: run `npm run build` on the branch if validate.yml says so.
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /docs/manual/tools
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Budapest
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Budapest
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]

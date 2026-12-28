@@ -118,6 +118,13 @@ def job(name: str) -> str:
     return "\n".join(lines[start:end])
 
 
+def step_heads(block: str) -> list[str]:
+    """The first line of each step. A full commit pin with its version reads
+    "@<sha>", so a Dependabot bump passes and a tag or a branch does not."""
+    heads = [ln.strip() for ln in block.splitlines() if re.match(r"^      - ", ln)]
+    return [re.sub(r"@[0-9a-f]{40} # v\d+(\.\d+)*$", "@<sha>", head) for head in heads]
+
+
 def step(block: str, marker: str) -> str:
     lines = block.splitlines()
     at = next((i for i, ln in enumerate(lines) if marker in ln), None)
@@ -1445,13 +1452,13 @@ with tempfile.TemporaryDirectory() as tmp_name:
               and "repos/Bator/hungarian-transport/releases" in gh_args and "--paginate" in gh_args
               and "select((.draft or .prerelease) | not)" in stable_step,
               repr((done.returncode, done.stdout, done.stderr, outputs, gh_args)))
-    tt_steps_all = [ln.strip() for ln in job("timetables").splitlines() if re.match(r"^      - ", ln)]
+    tt_steps_all = step_heads(job("timetables"))
     root_co = step(job("timetables"), "ref: ${{ steps.stable.outputs.tag }}")
     tools_co = step(job("timetables"), "path: .pages-tools")
     check("the stable release is checked out at the root first, then the workflow commit's scripts in"
           " .pages-tools (the root checkout would clean them away), only with a stable tag",
-          tt_steps_all[:3] == ["- name: Latest stable release", "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
-                               "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"]
+          tt_steps_all[:3] == ["- name: Latest stable release", "- uses: actions/checkout@<sha>",
+                               "- uses: actions/checkout@<sha>"]
           and "path:" not in root_co and "ref: ${{ github.sha }}" in tools_co and "scripts\n" in tools_co + "\n"
           and "custom_components/hungarian_transport" in tools_co
           and all("if: steps.stable.outputs.tag != ''" in b for b in (root_co, tools_co))
@@ -1727,17 +1734,17 @@ check("the MÁV secrets reach only the MÁV build step's env (and the job's yes/
       and "secrets.MAV" not in tt_job
       and re.search(r"^        env:\n          PAGES_SIGNING_KEY: \$\{\{ secrets\.PAGES_SIGNING_KEY \}\}\n        run:",
                     sign_step, re.M) is not None, repr(secret_lines))
-sign_steps = [ln.strip() for ln in sign_job.splitlines() if re.match(r"^      - ", ln)]
+sign_steps = step_heads(sign_job)
 sign_co = step(sign_job, "actions/checkout@")
 check("every deploy signs timetables.json: the sign job, bound to the github-pages environment (whose secret"
       " the key is, main only), checks out only sign_manifest.py without credentials, signs the downloaded site"
       " and only then makes the Pages artifact; a failure stops the deploy",
       re.search(r"^    environment:\n      name: github-pages\n", sign_job, re.M) is not None
-      and sign_steps == ["- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
-                         "- uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
+      and sign_steps == ["- uses: actions/checkout@<sha>",
+                         "- uses: actions/download-artifact@<sha>",
                          "- name: No newer site on GitHub Pages",
                          "- name: Sign the manifest",
-                         "- uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0"]
+                         "- uses: actions/upload-pages-artifact@<sha>"]
       and "persist-credentials: false" in sign_co and "scripts/sign_manifest.py" in sign_co
       and "sparse-checkout-cone-mode: false" in sign_co
       and 'run: python3 scripts/sign_manifest.py sign --site "$RUNNER_TEMP/site"' in sign_step
