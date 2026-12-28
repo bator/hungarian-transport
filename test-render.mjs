@@ -139,12 +139,12 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('departure board is a named inline-size container',
     /^ht-deps\s*\/\s*inline-size$/.test(prop(ruleFor(hopRules, '.body'), 'container')),
     prop(ruleFor(hopRules, '.body'), 'container'));
-  const narrow = hopRules.find((r) => /^ht-deps\s*\(max-width:\s*\d+px\)$/.test(r.containerText || ''));
-  const breakpoint = narrow ? Number(/(\d+)px/.exec(narrow.containerText)[1]) : 0;
+  const narrow = hopRules.find((r) => /^ht-deps\s*\(max-width:\s*\d+px\)$/.test(r.conditionText || ''));
+  const breakpoint = narrow ? Number(/(\d+)px/.exec(narrow.conditionText)[1]) : 0;
   /* A 320-400 px card leaves a 296-376 px board; a 500 px desktop section
      column leaves 476 px and keeps the table layout. */
   check('narrow rows cover phone cards and spare a desktop column',
-    breakpoint >= 376 && breakpoint < 476, narrow ? narrow.containerText : 'no @container ht-deps rule');
+    breakpoint >= 376 && breakpoint < 476, narrow ? narrow.conditionText : 'no @container ht-deps rule');
   const inner = narrow ? [...narrow.cssRules] : [];
   const tracks = prop(ruleFor(inner, 'tbody'), 'grid-template-columns').split(/\s+(?![^(]*\))/);
   const flexible = tracks.map((tr, i) => (/\dfr\b/.test(tr) ? i + 1 : 0)).filter(Boolean);
@@ -158,7 +158,7 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
     area.length === 4 && area[0] === 1 && area[1] === flexible[0] && area[3] > area[1] + 1,
     prop(narrowDest, 'grid-area'));
   check('narrow headsign may shrink, wraps once and then ellipsizes',
-    prop(narrowDest, 'min-width') === '0' && prop(narrowDest, 'max-width') === 'none'
+    /^0(px)?$/.test(prop(narrowDest, 'min-width')) && prop(narrowDest, 'max-width') === 'none'
       && prop(narrowDest, 'white-space') === 'normal'
       && prop(narrowDest, '-webkit-line-clamp') === '2',
     narrowDest ? narrowDest.style.cssText : 'no narrow td.dest rule');
@@ -169,7 +169,7 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
     ['td.flags', 'td.when', 'td.in'].map((s) => prop(ruleFor(inner, s), 'grid-area')).join(' | '));
   const wideDest = ruleFor(hopRules, 'td.dest');
   check('wide headsign keeps the one-line ellipsis table cell',
-    prop(wideDest, 'max-width') === '0' && prop(wideDest, 'white-space') === 'nowrap'
+    /^0(px)?$/.test(prop(wideDest, 'max-width')) && prop(wideDest, 'white-space') === 'nowrap'
       && prop(wideDest, 'text-overflow') === 'ellipsis');
   /* An alert's tooltip holds its whole text: it wraps, takes no room (the
      page scrolled sideways) until it is shown, and stays inside a narrow card. */
@@ -188,11 +188,11 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
 
   /* Half a section on a phone (a 144-230 px card): the time columns alone are
      wider than what the badge leaves, so the row wraps onto lines of its own. */
-  const tiny = hopRules.find((r) => /^ht-deps\s*\(max-width:/.test(r.containerText || '') && r !== narrow);
+  const tiny = hopRules.find((r) => /^ht-deps\s*\(max-width:/.test(r.conditionText || '') && r !== narrow);
   const tinyInner = tiny ? [...tiny.cssRules] : [];
   const order = (sel) => Number(prop(ruleFor(tinyInner, sel), 'order')) || 0;
   check('a half-width card wraps its rows and gives the headsign a line of its own',
-    Number(/(\d+)px/.exec(tiny ? tiny.containerText : '0px')[1]) >= 206
+    Number(/(\d+)px/.exec(tiny ? tiny.conditionText : '0px')[1]) >= 206
       && hopRules.indexOf(tiny) > hopRules.indexOf(narrow)
       && prop(ruleFor(tinyInner, 'tr'), 'display') === 'flex' && prop(ruleFor(tinyInner, 'tr'), 'flex-wrap') === 'wrap'
       && /100%$/.test(prop(ruleFor(tinyInner, 'td.dest'), 'flex')),
@@ -242,12 +242,12 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
   check('planner rows render departure cells', cells.length >= 7, String(cells.length));
   check('planner picker rules do not style departure cells',
     plannerRules.length > 20 && leaks.length === 0, leaks.map((r) => r.selectorText).join(', '));
-  const plannerNarrow = plannerRules.find((r) => r.containerText === narrow?.containerText);
+  const plannerNarrow = plannerRules.find((r) => r.conditionText === narrow?.conditionText);
   const plannerCellPad = prop(ruleFor([...(plannerNarrow ? plannerNarrow.cssRules : [])], 'ha-card.is-planner td'), 'padding');
   check('planner drops its roomy cell padding on the narrow board',
     ['0', '0px'].includes(plannerCellPad),
     plannerNarrow ? plannerNarrow.cssText.slice(0, 160) : 'no matching planner @container rule');
-  const planTiny = plannerRules.filter((r) => /^ht-plan\s*\(max-width:/.test(r.containerText || ''))[1];
+  const planTiny = plannerRules.filter((r) => /^ht-plan\s*\(max-width:/.test(r.conditionText || ''))[1];
   const planInner = planTiny ? [...planTiny.cssRules] : [];
   check('a half-width planner puts the rides under the times',
     prop(ruleFor(planInner, '.itin-legs'), 'grid-row').startsWith('2')
@@ -4881,6 +4881,9 @@ const waitForPoll = async (hop, ms) => {
     disconnect() {}
   };
   new Function(await rf('./dist/leaflet/leaflet.js', 'utf8'))();
+  /* jsdom knows the CSS transforms, so Leaflet would animate a zoom and reach
+     it a frame later; the checks read where the map arrives. */
+  window.L.Map.mergeOptions({ zoomAnimation: false });
   const restoreBubi = () => {
     delete proto.clientWidth;
     delete proto.clientHeight;
