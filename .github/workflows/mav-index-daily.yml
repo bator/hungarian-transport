@@ -683,7 +683,7 @@ jobs:
       # Kept 3 days, not the action's 1: the attest job reads this artifact,
       # and "Re-run failed jobs" after a Sigstore outage finds it over a
       # weekend (after 1 day the re-run failed with "artifact not found").
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ${{ runner.temp }}/site
           retention-days: 3
@@ -879,6 +879,6 @@ jobs:
           echo "${#subjects[@]} files to attest"
           ls -l "$site"
 
-      - uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.files.outputs.subjects }}

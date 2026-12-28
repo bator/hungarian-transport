@@ -88,7 +88,7 @@ jobs:
       # uv: works the same on GitHub-hosted and self-hosted runners. uv itself
       # is pinned by version and by the sha256 GitHub lists for its x86_64
       # Linux archive: bump the two together.
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.key.outputs.present == 'true'
         with:
           enable-cache: false
