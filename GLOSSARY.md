@@ -46,7 +46,7 @@ planner rows (mavplusz.hu) rather than FUTÁR, with ELVIRA rows as the board
 when the planner cannot answer and ELVIRA's platform, booking marks and
 cancellation joined by train number.
 
-**Scheduled board**: the departures of a mavplusz.hu operator from the
+**Scheduled board**: the departures of a mavplusz.hu operator or BKK from the
 timetables stored in Home Assistant (`fallback_departure.py`), shown only
 while the live sources cannot be reached; its rows have no live times
 (`timetable`, `timetable_only`).

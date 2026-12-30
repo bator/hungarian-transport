@@ -38,7 +38,7 @@ _TIME = re.compile(r"^(\d{1,3}):(\d{2})(?::\d{2})?$")
 _COLOR = re.compile(r"^[0-9A-Fa-f]{6}$")
 
 
-def _minutes(value: str) -> int | None:
+def minutes(value: str) -> int | None:
     match = _TIME.match(value or "")
     return int(match.group(1)) * 60 + int(match.group(2)) if match else None
 
@@ -89,7 +89,7 @@ class Collector:
 
     def call(self, row: dict[str, str]) -> None:
         """A stop_times.txt row; one without a time is no call to board at."""
-        arr, dep = _minutes(row.get("arrival_time") or ""), _minutes(row.get("departure_time") or "")
+        arr, dep = minutes(row.get("arrival_time") or ""), minutes(row.get("departure_time") or "")
         if arr is None and dep is None:
             return
         arr, dep = dep if arr is None else arr, arr if dep is None else dep
@@ -124,6 +124,10 @@ class Collector:
         elif row.get("exception_type") == "2":
             days.discard(day)
 
+    def services(self) -> dict[str, list[Any] | None]:
+        """Each service's days as a "tc" row; None for one that never runs."""
+        return {sid: _service(days) for sid, days in self._days.items()}
+
     def tables(self) -> dict[str, list[Any]]:
         """The index's timetable lists, the same for the same feed."""
         out: dict[str, list[Any]] = {key: [] for key in KEYS}
@@ -135,7 +139,7 @@ class Collector:
                 out[key].append(value)
             return at
 
-        services = {sid: _service(days) for sid, days in self._days.items()}
+        services = self.services()
         for tid in sorted(self._trips):
             route, sid, short, headsign = self._trips[tid]
             service = services.get(sid)

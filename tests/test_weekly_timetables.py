@@ -212,7 +212,8 @@ async def _until(condition, ticks: int = 1000) -> None:
 async def _round(hass: HomeAssistant, www: Path) -> dict[str, str]:
     done = await wt.async_update(hass, www)
     await hass.async_block_till_done()
-    return {name: res.result for name, res in done.results.items()}
+    # BKK's index has a test of its own (test_bkk_index_comes_from_pages_only).
+    return {name: res.result for name, res in done.results.items() if name != "bkk"}
 
 
 # --- the schema the cards read ---------------------------------------------
@@ -344,6 +345,29 @@ async def test_a_missing_index_installs(hass: HomeAssistant, aioclient_mock, car
     site.serve(aioclient_mock)
     assert await _round(hass, card_assets) == {"volan": wt.NOT_PUBLISHED, "city": wt.INSTALLED}
     assert (card_assets / timetables.CITY_INDEX).read_bytes() == raw
+
+
+async def test_bkk_index_comes_from_pages_only(hass: HomeAssistant, aioclient_mock, card_assets) -> None:
+    """No release ships bkk-index.json.gz: the first round installs it, a
+    later timetable replaces it, and the same one is left alone."""
+    async def bkk_round(feed: str) -> tuple[bytes, str]:
+        site = Site()
+        raw, _, _ = site.publish("bkk", feed)
+        aioclient_mock.clear_requests()
+        site.serve(aioclient_mock)
+        done = await wt.async_update(hass, card_assets)
+        await hass.async_block_till_done()
+        return raw, done.results["bkk"].result
+
+    path = card_assets / wt.INDEXES["bkk"]
+    raw, result = await bkk_round("bkk:2928.20261110")
+    assert result == wt.INSTALLED and path.read_bytes() == raw
+    assert (await bkk_round("bkk:2928.20261110"))[1] == wt.UP_TO_DATE
+    assert (await bkk_round("bkk:2920.20261103"))[1] == wt.SUPERSEDED
+    later, result = await bkk_round("bkk:2931.20261117")
+    assert result == wt.INSTALLED and path.read_bytes() == later
+    text = timetable_notify.TEXT["en"]
+    assert timetable_notify._pages_name("bkk", "bkk:2931.20261117", text).startswith("BKK lines (2026-11-17")
 
 
 @pytest.mark.parametrize(

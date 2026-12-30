@@ -596,7 +596,7 @@ it is at once for `planner_off`, `planner_no_feed` and `planner_no_stop`.
 
 ## Without internet
 
-While mavplusz.hu cannot be reached, the departures come from the
+While mavplusz.hu or FUTÁR cannot be reached, the departures come from the
 timetables stored in Home Assistant (`www/`). Nothing has to be switched:
 every poll asks the live source first, so its first answer after the outage
 is the board again.
@@ -609,22 +609,30 @@ is the board again.
   trains known from the last live board stay with their delays; for the first
   three minutes they stand alone. The trains are in `mav-index.json.gz`,
   beside the routes ([its timetable](timetables.md#máv-train-routes)).
-- **Next departure sensors and `get_departures`** of mavplusz.hu's operators
-  read the same three indexes in Home Assistant (`fallback_departure.py`): a
+- **BKK cards** ask FUTÁR, then, for an empty board, Transitous, then the
+  integration for BKK's scheduled departures, the same way as MÁV's: at once
+  for an empty board, else three minutes after FUTÁR's last answer, beside
+  the departures known. They are in `bkk-index.json.gz`.
+- **Next departure sensors and `get_departures`**
+  read the same four indexes in Home Assistant (`fallback_departure.py`): a
   sensor three minutes after the last answer, or at once when it knows no
   departure still to come. The scheduled departures have
   `timetable_only: true`, `realtime: false` and no delay.
 
-Only an outage (`planner_unavailable`, `elvira_unavailable`, a call that
-failed or timed out) switches to the timetable, not a refusal (a rate limit,
-an unknown stop, the option off). A timetable whose last day has passed is
+Only an outage (`planner_unavailable`, `elvira_unavailable`, FUTÁR out of
+reach, a call that failed or timed out) switches to the timetable, not a refusal (a rate limit,
+an unknown stop, a refused API key, the option off). A timetable whose last day has passed is
 not used. The first scheduled board reads a whole index, which takes up to
 200 MB of memory for a moment; afterwards only the trips of the stops asked
 for are kept.
 
-BKK cards and sensors have no stored timetable: a card shows the last known
-departures while they are due. The planner card's journeys come from
-Transitous and need a connection.
+`bkk-index.json.gz` is in no release: the weekly timetables from GitHub bring
+it ([the Volán and city indexes](timetables.md#the-volán-and-city-indexes)),
+10–20 minutes after Home Assistant starts, and again after an update of the
+integration, which replaces `www/`. Without it (the *Weekly Volán and city
+timetables from GitHub* option off, or its timetable over) a BKK card shows
+the last known departures while they are due. The planner card's journeys come
+from Transitous and need a connection.
 
 ## BKK boards when FUTÁR fails
 

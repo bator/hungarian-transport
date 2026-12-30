@@ -44,7 +44,7 @@ Honnan jönnek az adatok:
 
 | Szolgáltatás | Forrás | Élő? |
 | --- | --- | --- |
-| Budapesti busz, villamos, troli, metró, HÉV, elővárosi vonat | BKK FUTÁR; ha a FUTÁR nem válaszol, a MÁV útvonaltervezője (mavplusz.hu, bekapcsolt mavplusz beállítással) | Igen, valós idejű pozíció és késés |
+| Budapesti busz, villamos, troli, metró, HÉV, elővárosi vonat | BKK FUTÁR; ha a FUTÁR nem válaszol, a MÁV útvonaltervezője (mavplusz.hu, bekapcsolt mavplusz beállítással); ha egyik sem válaszol, a BKK menetrendje, hetente frissítve a GitHubról | Igen, valós idejű pozíció és késés; internet nélkül menetrend |
 | MÁV vonatok | Elsőként a MÁV útvonaltervezője (mavplusz.hu): indulások, élő idők és vágányok; a MÁV ELVIRA hozzáadja a helyjegyet (és a vágányt, ha az útvonaltervezőnél nincs), és ő a tábla, ha az útvonaltervező nem válaszol (BKK FUTÁR csak az integráció nélkül); ha egyik sem válaszol, a MÁV menetrendje az integráció saját indexéből | Késés és vágány; internet nélkül menetrend |
 | Volán buszok | Elsőként a MÁV útvonaltervezője (mavplusz.hu); ha nem válaszol, az országos Volán GTFS (opendata.utas.hu, tartalékként KTI), a kártyával együtt települ, és hetente frissül a GitHubról | Élő idő az útvonaltervezőből, késés és pozíció a GTFS-Realtime adatból, egyébként menetrend |
 | Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, a kecskeméti kisvasút, a Sikló, a dunakeszi, a szentendrei és a Szántód–Tihany komp, valamint a BKV villamosok be- és kiállásai) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
@@ -57,11 +57,12 @@ járműpozíciót is kapnak nyilvános GTFS-Realtime adatokból, az integráció
 marad. Források, feltételek, és milyen gyakran kérdezi le:
 [Live delays and positions](../realtime.md).
 
-**Internet nélkül** a Volán-, helyi és MÁV-kártyák, a hozzájuk tartozó
+**Internet nélkül** a BKK-, Volán-, helyi és MÁV-kártyák, a hozzájuk tartozó
 következő indulás szenzorok és a `get_departures` művelet a Home Assistantban
 tárolt menetrendekből folytatják, késések nélkül; amint újra van kapcsolat,
-az első válasszal maguktól visszaállnak az élő táblára. A BKK-kártyákhoz és
--szenzorokhoz még nincs tárolt menetrend, a tervezőhöz pedig kapcsolat kell.
+az első válasszal maguktól visszaállnak az élő táblára. A BKK
+menetrendje a GitHubról érkező heti menetrendekkel jön, ezért ahhoz az a
+beállítás legyen bekapcsolva. A tervezőhöz kapcsolat kell.
 Részletek: [Without internet](../realtime.md#without-internet).
 
 ---

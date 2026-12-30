@@ -985,6 +985,43 @@ register({
     if (!payload || payload.error || !Array.isArray(payload.departures)) return null;
     return BkkLib.plannerMavRows(payload.departures.filter((r) => r && typeof r === 'object'), nowSec, data.limit);
   },
+  /* A BKK card's departures from the BKK timetable the integration keeps
+     (planner_board with timetable), or null. routeIds: the card's own. */
+  async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec) {
+    if (!BkkLib.hasPlannerBoard(hass)) return null;
+    const end = (id, name) => {
+      const out = {};
+      if (/^BKK_/i.test(String(id || ''))) out.stops = [String(id)];
+      const text = String(name || '').trim().slice(0, 100);
+      if (text) out.name = text;
+      return out.stops || text ? out : null;
+    };
+    const origin = end(originId, originName);
+    if (!origin) return null;
+    const limit = maxDepartureRows(minutesAfter);
+    const data = { feed: 'bkk', origin, minutes_after: minutesAfter, limit, timetable: true };
+    if (dest && (dest.id || dest.name || dest.key)) data.dest = end(dest.id, dest.name || dest.key);
+    if (data.dest === null) return null;
+    if (routeIds && routeIds.length) data.routes = routeIds.slice(0, 32).map(String);
+    const payload = BkkLib.servicePayload(await BkkLib._plannerCall(hass, data));
+    if (!payload || payload.error || !Array.isArray(payload.departures)) return null;
+    return payload.departures
+      .filter((p) => p && typeof p === 'object' && departureStillDue(Number(p.dep), nowSec))
+      .map((p) => Object.assign({
+        tripId: String(p.trip_id || ''),
+        source: 'gtfs',
+        label: String(p.route || '') || '?',
+        head: String(p.headsign || ''),
+        pole: String(p.stop || ''),
+        dep: Number(p.dep),
+        sched: Number(p.sched),
+        delay: 0,
+        platform: '',
+        travel: p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null,
+        color: `#${p.color || '4477aa'}`,
+        text: `#${p.text_color || 'ffffff'}`,
+      }, BkkLib.gtfsRouteKind(p.route_type, 'bus', 'BUS')));
+  },
   /* A MÁV card's planner request: its stations' codes. */
   plannerMavRequest(originCode, destCode, minutesAfter, at) {
     if (!/^\d{9}$/.test(String(originCode || ''))) return null;

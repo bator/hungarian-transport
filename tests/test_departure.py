@@ -19,6 +19,8 @@ from homeassistant.util import dt as dt_util
 from custom_components.hungarian_transport import departure, planner_board as pb
 from custom_components.hungarian_transport.const import CONF_MAVPLUSZ, DOMAIN
 from custom_components.hungarian_transport.responses import (
+    FUTAR_RATE_LIMITED,
+    FUTAR_UNAVAILABLE,
     PLANNER_NO_STOP,
     PLANNER_OFF,
     PLANNER_RATE_LIMITED,
@@ -502,3 +504,20 @@ def test_departure_strings_are_translated(lang) -> None:
     assert {"not_loaded", "mavplusz_off", "already_configured"} <= set(sub["abort"])
     assert set(data["selector"]["departure_feed"]["options"]) == set(departure.FEED_OPTIONS)
     assert data["entity"]["sensor"]["next_departure"]["name"]
+
+
+async def test_bkk_goes_on_from_its_timetable_only_while_futar_is_down(hass) -> None:
+    asked = []
+
+    class Fallback:
+        async def query(self, feed, origin, dest, minutes, **kwargs):
+            asked.append((feed, origin.name, dest and dest.name))
+            return {"feed": feed, "departures": [_row(4)], "timetable": True}
+
+    hass.data.setdefault(DOMAIN, {})[departure.FALLBACK] = Fallback()
+    data = {departure.CONF_FEED: departure.FEED_BKK, departure.CONF_ORIGIN: "Oktogon M"}
+    rows = await departure.async_timetable(hass, data, FUTAR_UNAVAILABLE)
+    assert [row["timetable"] for row in rows] == [True]
+    assert asked == [("bkk", "Oktogon M", None)]
+    for error in (PLANNER_UNAVAILABLE, FUTAR_RATE_LIMITED, None):
+        assert await departure.async_timetable(hass, data, error) is None

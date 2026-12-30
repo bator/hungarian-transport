@@ -39,7 +39,7 @@ Where the data comes from:
 
 | Service | Source | Live? |
 | --- | --- | --- |
-| Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR; when FUTÁR fails, MÁV's journey planner (mavplusz.hu, with the mavplusz option on) | Yes, real-time positions and delays |
+| Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR; when FUTÁR fails, MÁV's journey planner (mavplusz.hu, with the mavplusz option on); when neither answers, BKK's timetable, updated weekly from GitHub | Yes, real-time positions and delays; without internet the timetable |
 | MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration); when neither answers, MÁV's timetable in the integration's own index | Delays and platforms; without internet the timetable |
 | Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
 | City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
@@ -52,11 +52,12 @@ vehicle positions from public GTFS-Realtime feeds, through the integration
 timetable. Sources, terms and how often the feeds are asked:
 [Live delays and positions](../realtime.md).
 
-**Without internet** the Volán, city and MÁV cards, their next departure
+**Without internet** the BKK, Volán, city and MÁV cards, their next departure
 sensors and the `get_departures` action go on from the timetables stored in
 Home Assistant, without delays; the live boards are back by themselves with
-the first answer after the outage. BKK cards and sensors have no stored
-timetable yet, and the planner needs a connection. Details:
+the first answer after the outage. BKK's timetable arrives with the weekly
+timetables from GitHub, so that option has to be on ([3.1](#31-settings)). The
+planner needs a connection. Details:
 [Without internet](../realtime.md#without-internet).
 
 ---
@@ -170,7 +171,9 @@ key** checkbox.
   same daily check, right after the MÁV index, the integration reads which
   Volán and city timetables `bator.github.io` has (rebuilt there every
   week) and installs those that are newer than the ones in use, so new
-  timetables arrive without an update of the integration. A timetable you
+  timetables arrive without an update of the integration. BKK's timetable
+  comes the same way (0.6 MB), only for the departures shown without
+  internet; releases do not ship it. A timetable you
   built yourself from newer feeds stays. Untick it to stay on the
   release's timetables; Home Assistant then makes no such request. See
   [The Volán and city indexes](../timetables.md#the-volán-and-city-indexes).

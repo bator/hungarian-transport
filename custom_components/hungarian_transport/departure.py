@@ -25,8 +25,8 @@ Székesfehérvár, Hódmezővásárhely, Budaörs and others) read the city
 timetable index instead, stops named as the index names them; their rows
 have no live times.
 
-While mavplusz.hu cannot be reached (no internet) its operators' sensors go
-on from the timetables on this Home Assistant (fallback_departure.py): the
+While mavplusz.hu (for BKK, FUTÁR) cannot be reached (no internet) its
+operators' sensors go on from the timetables on this Home Assistant (fallback_departure.py): the
 rows already known first, with their delays, then the scheduled ones after
 them, marked timetable_only. Every refresh asks the planner first, so the
 live board is back with its first answer.
@@ -185,12 +185,14 @@ async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
 async def async_timetable(
     hass: HomeAssistant, data: Mapping[str, Any], error: Any
 ) -> list[dict[str, Any]] | None:
-    """The scheduled departures for a sensor's data while the planner cannot
-    be reached (error, its answer's code), each marked "timetable"; None when
-    the error is another or no timetable here has them."""
+    """The scheduled departures for a sensor's data while the planner (for
+    BKK, FUTÁR) cannot be reached (error, its answer's code), each marked
+    "timetable"; None when the error is another or no timetable here has
+    them."""
     fallback = hass.data.get(DOMAIN, {}).get(FALLBACK)
     feed = str(data.get(CONF_FEED) or "")
-    if error != PLANNER_UNAVAILABLE or feed not in planner_board.FEEDS or fallback is None:
+    down = FUTAR_UNAVAILABLE if feed == FEED_BKK else PLANNER_UNAVAILABLE
+    if error != down or not (feed == FEED_BKK or feed in planner_board.FEEDS) or fallback is None:
         return None
     origin, dest = endpoints(data)
     answer = await fallback.query(

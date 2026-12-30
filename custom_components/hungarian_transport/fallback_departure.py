@@ -4,13 +4,14 @@ operators mavplusz.hu answers for, while it cannot be reached (no internet).
 The indexes in www/ hold every operator's timetable (kept current by the
 weekly and daily updates while there is a connection): Volán's
 volan-index.json.gz and the Volánbusz town networks of city-index.json.gz,
-the city networks' part of the latter, and MÁV's in mav-index.json.gz
-(mav_timetable.py). query() answers with the rows planner_board gives, all
+the city networks' part of the latter, MÁV's in mav-index.json.gz
+(mav_timetable.py) and BKK's in bkk-index.json.gz
+(scripts/build_bkk_index.py), for while FUTÁR does not answer. query() answers with the rows planner_board gives, all
 of them scheduled: realtime False, delay 0.
 
 Who asks: the next departure sensors and get_departures (departure.py) once
 the planner is unavailable, and a MÁV card (planner_board with timetable)
-when ELVIRA does not answer either. The Volán and city cards read the same
+when ELVIRA does not answer either, or a BKK card. The Volán and city cards read the same
 indexes in the browser. Every caller goes on asking the live source first,
 each time, so live times are back with the first answer after an outage.
 
@@ -28,7 +29,7 @@ import time
 import zlib
 from typing import Any, NamedTuple
 
-from . import mav_index, mav_timetable, planner_board
+from . import bkk_departure, mav_index, mav_timetable, planner_board
 from .responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE, error_answer
 from .stop_names import CITY_INDEX, MAV_INDEX, VOLAN_INDEX
 from .timetable_departure import (
@@ -46,6 +47,7 @@ from .timetable_departure import (
 _LOGGER = logging.getLogger(__name__)
 
 RAIL_FEEDS = ("mav", "gysev")
+BKK_INDEX = "bkk-index.json.gz"
 
 
 class _Dated(NamedTuple):
@@ -179,9 +181,6 @@ def _extract_rail(
     if dest and not at_dest:
         return None, "destination"
     services = [mav_timetable.service_days(row) for row in index["tc"]]
-    last = max(
-        (first + timedelta(days=mask.bit_length() - 1) for first, mask in filter(None, services)), default=None
-    )
     # Per pattern: the positions at the origin and at the destination.
     calls = [
         (
@@ -212,16 +211,136 @@ def _extract_rail(
             trips.append(
                 _RailTrip(services[service], index["tr"][route], str(trip_id), " ".join(train.split()), end, found)
             )
-    return _RailBoard(trips, last.strftime("%Y%m%d") if last else ""), None
+    return _RailBoard(trips, _last_run(services)), None
+
+
+class _BkkTrips(NamedTuple):
+    """The trips of one route, headsign, stops, times and days."""
+
+    service: tuple[Any, int]
+    route: list[Any]
+    headsign: str
+    # (stop id, departure, arrival at the destination or None), in minutes
+    # after a trip's first departure.
+    calls: list[tuple[str, int, int | None]]
+    starts: list[int]
+
+
+class _BkkBoard(NamedTuple):
+    groups: list[_BkkTrips]
+    last: str
+
+    def rows(self, now: float, minutes: int, limit: int, routes: Sequence[str]) -> list[dict[str, Any]]:
+        """The departures within minutes from now, one a trip (its first
+        call still to come), as bkk_departure's rows. routes: short names or
+        FUTÁR's route ids."""
+        wanted = planner_board.route_filter(routes)
+        today = datetime.fromtimestamp(now, TZ).date()
+        rows: list[dict[str, Any]] = []
+        for off in (-1, 0, 1):
+            day = today + timedelta(days=off)
+            base = day_base(day)
+            for group in self.groups:
+                rid, name, kind, color, text = group.route
+                if wanted and not wanted & {planner_board.fold(name), planner_board.fold(f"BKK_{rid}")}:
+                    continue
+                if not mav_timetable.runs(group.service, day):
+                    continue
+                for start in group.starts:
+                    for stop, dep_min, arr_min in group.calls:
+                        dep = base + (start + dep_min) * 60
+                        if dep < now:
+                            continue
+                        if dep <= now + minutes * 60:
+                            row = {
+                                "trip_id": f"gtfs:bkk:{rid}:{day:%Y%m%d}:{start}:{stop}:{group.headsign}",
+                                "route": name,
+                                "route_id": f"BKK_{rid}",
+                                "route_type": kind,
+                                "color": color,
+                                "text_color": text,
+                                "headsign": group.headsign,
+                                "stop": f"BKK_{stop}",
+                                "platform": "",
+                                "sched": dep,
+                                "dep": dep,
+                                "delay": 0,
+                                "realtime": False,
+                            }
+                            if arr_min is not None:
+                                row["arrival"] = base + (start + arr_min) * 60
+                                row["travel"] = arr_min - dep_min
+                            rows.append(row)
+                        break
+        rows.sort(key=lambda row: row["dep"])
+        return rows[:limit]
+
+
+def _bkk_stops(stops: list[Any], ids: tuple[str, ...], name: str, dest: bool = False) -> set[int]:
+    """The stops of FUTÁR's ids (a stop's or its station's), else of the
+    name, as bkk_departure finds them: exactly it, else but for a trailing
+    " M"; a destination is any stop of the ids or of the name so."""
+    if bkk_departure.is_id(name):
+        ids, name = (*ids, name), ""
+    own = {sid.upper().removeprefix("BKK_") for sid in ids}
+    found = {i for i, s in enumerate(stops) if own & {str(s[0]).upper(), str(s[2]).upper()}}
+    if not name or (found and not dest):
+        return found
+    want = planner_board.fold(name)
+    exact = {i for i, s in enumerate(stops) if planner_board.fold(s[1]) == want}
+    if exact and not dest:
+        return exact
+    same = bkk_departure.name_matcher(name)
+    return found | {i for i, s in enumerate(stops) if same(s[1])}
+
+
+def _extract_bkk(
+    index: dict[str, Any], origin: tuple[tuple[str, ...], str], dest: tuple[tuple[str, ...], str] | None
+) -> tuple[_BkkBoard | None, str | None]:
+    """The BKK trips calling at origin (FUTÁR ids, name) and after it at dest."""
+    stops, patterns, times = index["s"], index["p"], index["m"]
+    at_origin = _bkk_stops(stops, *origin)
+    if not at_origin:
+        return None, "origin"
+    at_dest = _bkk_stops(stops, *dest, dest=True) if dest else set()
+    if dest and not at_dest:
+        return None, "destination"
+    services = [mav_timetable.service_days(row) for row in index["c"]]
+    # Per pattern: the positions to board at, each with the one to alight at.
+    rides: list[list[tuple[int, int | None]]] = []
+    for pattern in patterns:
+        path, no_board, no_alight = (pattern[0], pattern[1], pattern[2]) if len(pattern) > 2 else (pattern[0], (), ())
+        found: list[tuple[int, int | None]] = []
+        for o, p in enumerate(path[:-1]):
+            if p not in at_origin or o in no_board:
+                continue
+            to = next((j for j in range(o + 1, len(path)) if path[j] in at_dest and j not in no_alight), None)
+            if dest is None or to is not None:
+                found.append((o, to))
+        rides.append(found)
+    groups = []
+    for route, headsign, pattern, profile, service, starts in index["t"]:
+        if rides[pattern] and services[service] is not None:
+            path, mins = patterns[pattern][0], times[profile]
+            calls = [(str(stops[path[o]][0]), mins[o], None if to is None else mins[to]) for o, to in rides[pattern]]
+            groups.append(_BkkTrips(services[service], index["r"][route], str(index["h"][headsign]), calls, starts))
+    return _BkkBoard(groups, _last_run(services)), None
+
+
+def _last_run(services: list[tuple[Any, int] | None]) -> str:
+    """The last day (YYYYMMDD) any of the services runs on, "" for none."""
+    days = [first + timedelta(days=mask.bit_length() - 1) for first, mask in filter(None, services)]
+    return max(days).strftime("%Y%m%d") if days else ""
 
 
 class FallbackDepartures:
-    """The planner operators' boards from the indexes in www/."""
+    """The planner operators' and BKK's boards from the indexes in www/."""
 
     def __init__(self, www: Path, run: Callable[..., Any], clock: Callable[[], float] | None = None) -> None:
         self._volan = IndexBoards(www / VOLAN_INDEX, run, _extract_dated)
         self._city = IndexBoards(www / CITY_INDEX, run, _extract_dated)
         self._mav = IndexBoards(www / MAV_INDEX, run, _extract_rail)
+        self._bkk = IndexBoards(www / BKK_INDEX, run, _extract_bkk)
         self._clock = clock
 
     async def query(
@@ -238,12 +357,14 @@ class FallbackDepartures:
         "timetable": True; an error when this Home Assistant has no timetable
         of the operator that is still valid, or not the stop."""
         empty: dict[str, Any] = {"feed": feed, "departures": []}
-        if planner_board.planner_feed(feed) is None:
-            return error_answer(empty, PLANNER_NO_FEED, f"{feed} is not one of mavplusz.hu's operators")
+        if feed != bkk_departure.FEED and planner_board.planner_feed(feed) is None:
+            return error_answer(empty, PLANNER_NO_FEED, f"{feed} has no timetable to fall back to")
         asked: list[tuple[IndexBoards, tuple[Any, ...]]]
         if feed in RAIL_FEEDS:
             end = (dest.code, dest.name) if dest else None
             asked = [(self._mav, ((origin.code, origin.name), end))]
+        elif feed == bkk_departure.FEED:
+            asked = [(self._bkk, ((origin.stops, origin.name), (dest.stops, dest.name) if dest else None))]
         else:
             key = (feed, origin.name, dest.name if dest else "")
             asked = [(self._volan, key), (self._city, key)] if feed == "volan" else [(self._city, key)]
@@ -270,7 +391,7 @@ class FallbackDepartures:
             # A town's coach may be in both of Volán's timetables.
             once: dict[tuple[str, int, str], dict[str, Any]] = {}
             for row in rows:
-                same = row["trip_id"] if feed in RAIL_FEEDS else row["headsign"]
+                same = row["trip_id"] if feed in (*RAIL_FEEDS, bkk_departure.FEED) else row["headsign"]
                 once.setdefault((row["route"], row["dep"], same), row)
             departures = sorted(once.values(), key=lambda row: row["dep"])[:limit]
             return {**empty, "departures": departures, "timetable": True}

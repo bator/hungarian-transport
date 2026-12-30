@@ -25,7 +25,10 @@ const ELVIRA_FAIL_ROUND_MS = 15000;
    before the timetable on this Home Assistant fills the board beside the
    trains already known. */
 const MAV_OUTAGE = ['elvira_unavailable', 'elvira_timeout', 'elvira_call_failed', 'code_search_failed'];
-const MAV_OUTAGE_AFTER_MS = 3 * 60000;
+const OUTAGE_AFTER_MS = 3 * 60000;
+/* FUTÁR not answering, not a refusal (a key, its rate limit): an error of
+   this code, or one without any (the browser's own failed request). */
+const futarOutage = (err) => !err || !err.i18nKey || err.i18nKey === 'errFutarDown';
 /* The service schema's own limit on dest_name. */
 const ELVIRA_DEST_NAME_MAX = 100;
 /* How long a MÁV board's planner trains wait for ELVIRA before they are
@@ -185,7 +188,7 @@ function elviraBanner(answer) {
    poll: ctx (the card's context, context.js: its config is read once per
    poll, hass() and apiKey() when used, as both change during a poll),
    mode, state (the card's memory across polls: {viaFutarUntil,
-   mavDownSince}), board(),
+   mavDownSince, futarDownSince}), board(),
    show(snapshot), current(), and sources (boardSources(ctx) when left
    out). */
 async function runBoard(poll, src, knownElvira) {
@@ -658,6 +661,7 @@ async function runBoard(poll, src, knownElvira) {
       },
     );
     if (!live()) return;
+    poll.state.futarDownSince = 0;
     show('listed', { quiet: true });
     earlyRows = rows || [];
     const planned = mavBoard ? await plannerP : null;
@@ -713,7 +717,7 @@ async function runBoard(poll, src, knownElvira) {
            they lack. An empty board asks Transitous first (below). */
         mavDown = MAV_OUTAGE.includes(answer.error) && !answer.rows.length;
         poll.state.mavDownSince = mavDown ? (poll.state.mavDownSince || src.now()) : 0;
-        if (mavDown && elviraRows.length && src.now() - poll.state.mavDownSince >= MAV_OUTAGE_AFTER_MS) {
+        if (mavDown && elviraRows.length && src.now() - poll.state.mavDownSince >= OUTAGE_AFTER_MS) {
           await addScheduled();
           if (!live()) return;
         }
@@ -840,6 +844,8 @@ async function runBoard(poll, src, knownElvira) {
     const cur = shown();
     const keepRows = !cur.filled
       && (cur.rows || []).some((row) => row && departureStillDue(row.dep, now));
+    const bkkDown = mode === 'bkk' && futarOutage(err) && !!src.bkkTimetable;
+    poll.state.futarDownSince = bkkDown ? (poll.state.futarDownSince || src.now()) : 0;
     if ((mode === 'bkk' || mode === 'mav') && !keepRows) {
       let filled = [];
       try {
@@ -853,6 +859,28 @@ async function runBoard(poll, src, knownElvira) {
       if (!live()) return;
       if (filled.length) {
         listed('failed', filled, { banner: err || '', filled: true });
+        return;
+      }
+    }
+    /* Nothing on the board, or FUTÁR away for longer than a blip: BKK's
+       timetable on this Home Assistant lists what the departures still
+       known, with their delays, lack. The next poll asks FUTÁR first. */
+    if (bkkDown && (!keepRows || src.now() - poll.state.futarDownSince >= OUTAGE_AFTER_MS)) {
+      const scheduled = await Promise.resolve().then(() => src.bkkTimetable(hass(), {
+        stopId: cfg.stopId,
+        stopName: cfg.stopName || '',
+        dest: { id: cfg.destStopId || '', name: cfg.destName || '', key: cfg.destKey || '' },
+        routeIds: cfg.routeIds || [],
+        minutesAfter: clampMinutesAfter(cfg.minutesAfter),
+      })).catch(() => null);
+      if (!live()) return;
+      if (scheduled && scheduled.length) {
+        const kept = (keepRows ? cur.rows : []).filter((row) => row && departureStillDue(row.dep, now))
+          .map((row) => Object.assign({}, row));
+        const listedToo = (row) => kept.some((old) => old.label === row.label
+          && Math.abs(Number(old.sched || old.dep) - row.sched) < 60 && BkkLib.nameEq(old.head, row.head));
+        const rows = byDeparture(kept.concat(scheduled.filter((row) => !listedToo(row)))).slice(0, cap);
+        listed('failed', rows, { banner: codedError('errBkkTimetable') });
         return;
       }
     }
@@ -881,6 +909,9 @@ register({
          while neither the planner nor ELVIRA answers. */
       mavTimetable: (hass, originId, destId, minutesAfter, opts) => (
         BkkLib.mavTimetableBoard(hass, originId, destId, minutesAfter, opts, Math.floor(ctx.now() / 1000))),
+      /* A BKK card's departures from the timetable, while FUTÁR is away. */
+      bkkTimetable: (hass, ask) => BkkLib.bkkTimetableBoard(hass, ask.stopId, ask.dest, ask.routeIds,
+        ask.minutesAfter, ask.stopName, Math.floor(ctx.now() / 1000)),
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
          one not in the index (a destination by name) the board's town: by

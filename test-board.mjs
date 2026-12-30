@@ -57,6 +57,7 @@ function sources(over) {
     elvira: async () => ({ rows: [], error: '', detail: '' }),
     transitous: async (rows) => rows,
     mavTimetable: async () => null,
+    bkkTimetable: async () => null,
     coachGps: async (_hass, rows) => rows,
     realtime: async () => null,
     rideTime: async () => null,
@@ -2747,5 +2748,53 @@ test('an empty MÁV board without internet asks Transitous, then the timetable a
     await none.poll(sources(Object.assign({}, over, own)).src);
     assert.equal(ids(none.board.rows), '');
     assert.equal(errKey(none.board.banner), 'errElviraDown');
+  }
+});
+
+test('a BKK board without internet goes on from the timetable, and FUTÁR’s again once it answers', async () => {
+  const planned = (id, depMin, label = '7') => bus(`gtfs:bkk:${id}`, depMin, { source: 'gtfs', label });
+  const live = bus('BKK_1', 10, { source: 'futar', dep: T0 + 720, delay: 120 });
+  let answer = async () => [Object.assign({}, live)];
+  const { src, clock, count, calls } = sources({
+    timetables: async () => answer(),
+    transitous: async () => null,
+    bkkTimetable: async () => [planned('a', 10), planned('b', 10, '8'), planned('c', 25)],
+  });
+  const cfg = { stopId: 'BKK_F00941', stopName: 'Oktogon M', destKey: 'zuglo', destName: 'Zugló', destStopId: 'BKK_F1', routeIds: ['BKK_0070'] };
+  const card = screen(cfg, { mode: 'bkk', apiKey: 'k' });
+  await card.poll(src);
+  assert.equal(ids(card.board.rows), 'BKK_1');
+  /* A blip: FUTÁR's banner over the departures known. */
+  answer = async () => { throw new TypeError('Failed to fetch'); };
+  await card.poll(src);
+  assert.equal(ids(card.board.rows), 'BKK_1');
+  assert.equal(count('bkkTimetable'), 0);
+  /* A longer outage: the timetable's other departures, once each. */
+  clock.ms += 3 * 60000;
+  for (let i = 0; i < 2; i += 1) {
+    await card.poll(src);
+    assert.equal(ids(card.board.rows), 'gtfs:bkk:b,BKK_1,gtfs:bkk:c');
+    assert.equal(errKey(card.board.banner), 'errBkkTimetable');
+    assert.equal(card.board.loading, false);
+  }
+  assert.deepEqual(calls.find((c) => c[0] === 'bkkTimetable')[1][1], {
+    stopId: 'BKK_F00941', stopName: 'Oktogon M', dest: { id: 'BKK_F1', name: 'Zugló', key: 'zuglo' }, routeIds: ['BKK_0070'], minutesAfter: 180,
+  });
+  answer = async () => [Object.assign({}, live)];
+  await card.poll(src);
+  assert.equal(ids(card.board.rows), 'BKK_1');
+  assert.equal(card.board.banner, '');
+  assert.equal(card.state.futarDownSince, 0);
+  /* A first poll without internet; a refused key is no outage. */
+  const outage = { i18nKey: 'errFutarDown' };
+  for (const [err, rows] of [[outage, 3], [{ i18nKey: 'errApiKeyBad' }, 0]]) {
+    const first = screen(cfg, { mode: 'bkk', apiKey: 'k', board: { loading: true } });
+    await first.poll(sources({
+      timetables: async () => { throw err; },
+      transitous: async () => null,
+      bkkTimetable: async () => [planned('a', 10), planned('b', 10, '8'), planned('c', 25)],
+    }).src);
+    assert.equal(first.board.rows.length, rows);
+    assert.equal(first.board.loading, false);
   }
 });

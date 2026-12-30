@@ -452,6 +452,14 @@ hold back the other feeds. Volán and city are independent: a builder that
 fails, or whose guard refuses its index, leaves only that index as it is on
 the site, with a warning on the run.
 
+BKK's timetable (`bkk-index.json.gz`) is a third index of the same rebuild and
+the same `timetables.json`: built once a week by the stable release's
+`scripts/build_bkk_index.py` in a step of its own, so nothing that happens to
+it holds back the other two. It is in no release and has no shapes: the
+integration reads it only [without internet](realtime.md#without-internet).
+The builder refuses a feed with fewer than 50,000 trips and one that has
+ended.
+
 Every deploy replaces the whole site, so the run's `site` job puts it
 together from both parts: the MÁV files of this run, else the ones already
 published (every file `mav-index.json` names, when its signature verifies);
@@ -809,7 +817,7 @@ not announce them as new timetables.
 
 **Opting out.** Settings → Devices & services → Hungarian transport →
 Configure: *Daily MÁV route index from GitHub* for the MÁV index, *Weekly
-Volán and city timetables from GitHub* for the other two; both are on by
+Volán and city timetables from GitHub* for the other two and BKK's; both are on by
 default. Off, Home Assistant makes no request to GitHub Pages for those
 indexes and uses the ones it has: the release's, one installed from Pages
 before (until an update of the integration replaces it), or the ones it
@@ -1488,7 +1496,11 @@ These feeds still need a form or login:
 - National Access Point (BAHART's keyed URL and others): <https://napportal.kozut.hu/>
 
 BKK static GTFS is public, but Budapest already uses live FUTÁR, so that zip
-is not folded into `city-index.json.gz`. The BKK Open Data key is only for
+is not folded into `city-index.json.gz`. Its timetable has an index of its
+own, `bkk-index.json.gz`, read only for the departures shown [without
+internet](realtime.md#without-internet): the weekly Pages rebuild makes it
+(`scripts/build_bkk_index.py`) from
+<https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip>. The BKK Open Data key is only for
 FUTÁR / GTFS-RT.
 
 ## Card-only install and building the indexes

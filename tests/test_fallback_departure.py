@@ -5,6 +5,8 @@ import gzip
 import io
 import json
 from pathlib import Path
+import subprocess
+import sys
 import zipfile
 
 import pytest
@@ -180,3 +182,93 @@ async def test_an_index_without_the_timetable_or_no_index(tmp_path) -> None:
     old = {k: v for k, v in _mav(tmp_path).items() if k not in mav_timetable.KEYS}
     mav_index.write(old, tmp_path / MAV_INDEX)
     assert (await empty.query("mav", Endpoint(code=SZF), None, 180, limit=5))["error"] == PLANNER_UNAVAILABLE
+
+
+# Tram 4: two alike trips a day and one past midnight; bus 7 on 30 December
+# only, nobody boards it at the last stop but one.
+BKK_FEED = {
+    "feed_info.txt": "feed_publisher_name,feed_version\nBKK,2928.20261230\n",
+    "routes.txt": (
+        "route_id,route_short_name,route_type,route_color,route_text_color\n"
+        "3040,4,0,ffd800,000000\n0070,7,3,009ee3,FFFFFF\n"
+    ),
+    "trips.txt": (
+        "route_id,service_id,trip_id,trip_headsign\n"
+        "3040,D,A1,Újbuda-központ M\n3040,D,A2,Újbuda-központ M\n3040,D,A3,Újbuda-központ M\n"
+        "0070,X,B1,Bosnyák tér\n0070,NEVER,B2,Bosnyák tér\n"
+    ),
+    "stops.txt": (
+        "stop_id,stop_name,parent_station\n"
+        "F1,Széll Kálmán tér M,CSF1\nCSF1,Széll Kálmán tér M,\nF2,Oktogon M,CSF2\nF3,Újbuda-központ M,\n"
+    ),
+    "stop_times.txt": (
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n"
+        "A1,10:00:00,10:00:00,F1,1,0,0\nA1,10:11:00,10:11:00,F2,2,0,0\nA1,10:30:00,10:30:00,F3,3,0,0\n"
+        "A2,10:20:00,10:20:00,F1,1,0,0\nA2,10:31:00,10:31:00,F2,2,0,0\nA2,10:50:00,10:50:00,F3,3,0,0\n"
+        "A3,24:05:00,24:05:00,F1,1,0,0\nA3,24:16:00,24:16:00,F2,2,0,0\nA3,24:35:00,24:35:00,F3,3,0,0\n"
+        "B1,10:10:00,10:10:00,F1,1,0,0\nB1,10:15:00,10:15:00,F2,2,1,0\nB1,10:25:00,10:25:00,F3,3,0,0\n"
+        "B2,10:12:00,10:12:00,F1,1,0,0\nB2,10:15:00,10:15:00,F2,2,0,0\n"
+    ),
+    "calendar_dates.txt": "service_id,date,exception_type\nD,20261230,1\nD,20261231,1\nX,20261230,1\n",
+}
+BUILD_BKK = """
+import sys
+from datetime import date
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import build_bkk_index as b
+feed, out = Path(sys.argv[2]), Path(sys.argv[3])
+b.write(b.build(feed, min_trips=1, today=date(2026, 12, 30)), out)
+for refused in ({"min_trips": 5, "today": date(2026, 12, 30)}, {"min_trips": 1, "today": date(2027, 1, 1)}):
+    try:
+        b.build(feed, **refused)
+    except b.IndexGuardError as err:
+        print(err)
+"""
+
+
+async def test_bkk_from_the_index_its_builder_writes(tmp_path) -> None:
+    feed = tmp_path / "bkk.zip"
+    with zipfile.ZipFile(feed, "w") as z:
+        for name, text in BKK_FEED.items():
+            z.writestr(name, text)
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    done = subprocess.run(
+        [sys.executable, "-c", BUILD_BKK, str(scripts), str(feed), str(tmp_path / fb.BKK_INDEX)],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    # Too few trips, and a timetable that is over: no index.
+    assert "4 trips, expected at least 5" in done.stdout and "the timetable has ended" in done.stdout
+    index = json.loads(gzip.decompress((tmp_path / fb.BKK_INDEX).read_bytes()))
+    assert index["feed"] == "bkk:2928.20261230"
+    assert [group[5] for group in index["t"]] == [[600, 620, 1445], [610]]
+
+    async def run(func, *args):
+        return func(*args)
+
+    def at(*when: int) -> fb.FallbackDepartures:
+        now = datetime(*when, tzinfo=fb.TZ).timestamp()
+        return fb.FallbackDepartures(tmp_path, run, lambda: now)
+
+    now = at(2026, 12, 30, 9, 55)
+    both = [("4", "30 10:00"), ("7", "30 10:10"), ("4", "30 10:20")]
+    # By name, by a pole's id, by the stop area's, and by an id typed as the name.
+    for origin in (by_name("Széll Kálmán tér M"), Endpoint(stops=("BKK_F1",)), Endpoint(stops=("BKK_CSF1",)),
+                   by_name("BKK_F1")):
+        answer = await now.query("bkk", origin, None, 180, limit=5)
+        assert answer["timetable"] is True and _hours(answer["departures"]) == both
+    first = answer["departures"][0]
+    assert (first["route_id"], first["stop"], first["color"], first["headsign"], first["realtime"]) == (
+        "BKK_3040", "BKK_F1", "FFD800", "Újbuda-központ M", False)
+    # A destination, a line by its name or its id; no boarding at Oktogon.
+    to = await now.query("bkk", by_name("Széll Kálmán tér M"), by_name("Oktogon"), 180, limit=5, routes=["4"])
+    assert [(r["route"], r["travel"]) for r in to["departures"]] == [("4", 11), ("4", 11)]
+    lines = await now.query("bkk", by_name("Oktogon M"), None, 60, limit=5, routes=["BKK_0070", "BKK_3040"])
+    assert _hours(lines["departures"]) == [("4", "30 10:11"), ("4", "30 10:31")]
+    # Past midnight it is still the day before's trip.
+    night = await at(2026, 12, 31, 0, 1).query("bkk", by_name("Széll Kálmán tér M"), None, 60, limit=5)
+    assert _hours(night["departures"]) == [("4", "31 00:05")]
+    assert (await now.query("bkk", by_name("Sehol"), None, 60, limit=5))["error"] == PLANNER_NO_STOP
+    over = await at(2027, 1, 3, 10, 0).query("bkk", by_name("Oktogon M"), None, 60, limit=5)
+    assert over["error"] == PLANNER_UNAVAILABLE
