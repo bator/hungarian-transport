@@ -2805,6 +2805,16 @@ test('a BKK board without internet goes on from the timetable, and FUTÁR’s ag
   assert.deepEqual(calls.find((c) => c[0] === 'bkkTimetable')[1][1], {
     stopId: 'BKK_F00941', stopName: 'Oktogon M', dest: { id: 'BKK_F1', name: 'Zugló', key: 'zuglo' }, routeIds: ['BKK_0070'], minutesAfter: 180,
   });
+  /* The timetable ends or FUTÁR refuses: its rows go, the known one stays. */
+  const both = { rows: card.board.rows, banner: card.board.banner };
+  for (const [err, timetable] of [[new TypeError('Failed to fetch'), null], [{ i18nKey: 'errApiKeyBad' }, [planned('a', 10)]]]) {
+    Object.assign(card.board, both);
+    await card.poll(sources({
+      now: () => clock.ms, timetables: async () => { throw err; }, transitous: async () => null, bkkTimetable: async () => timetable,
+    }).src);
+    assert.equal(ids(card.board.rows), 'BKK_1');
+    assert.notEqual(errKey(card.board.banner), 'errBkkTimetable');
+  }
   answer = async () => [Object.assign({}, live)];
   await card.poll(src);
   assert.equal(ids(card.board.rows), 'BKK_1');

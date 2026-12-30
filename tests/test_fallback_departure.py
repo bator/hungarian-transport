@@ -264,7 +264,7 @@ async def test_an_index_without_the_timetable_or_no_index(tmp_path) -> None:
 
 
 # Tram 4: two alike trips a day and one past midnight; bus 7 on 30 December
-# only, nobody boards it at the last stop but one.
+# only, nobody boards it at the last stop but one. A1 waits at Oktogon.
 BKK_FEED = {
     "feed_info.txt": "feed_publisher_name,feed_version\nBKK,2928.20261230\n",
     "routes.txt": (
@@ -282,7 +282,7 @@ BKK_FEED = {
     ),
     "stop_times.txt": (
         "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n"
-        "A1,10:00:00,10:00:00,F1,1,0,0\nA1,10:11:00,10:11:00,F2,2,0,0\nA1,10:30:00,10:30:00,F3,3,0,0\n"
+        "A1,10:00:00,10:00:00,F1,1,0,0\nA1,10:09:00,10:11:00,F2,2,0,0\nA1,10:30:00,10:30:00,F3,3,0,0\n"
         "A2,10:20:00,10:20:00,F1,1,0,0\nA2,10:31:00,10:31:00,F2,2,0,0\nA2,10:50:00,10:50:00,F3,3,0,0\n"
         "A3,24:05:00,24:05:00,F1,1,0,0\nA3,24:16:00,24:16:00,F2,2,0,0\nA3,24:35:00,24:35:00,F3,3,0,0\n"
         "B1,10:10:00,10:10:00,F1,1,0,0\nB1,10:15:00,10:15:00,F2,2,1,0\nB1,10:25:00,10:25:00,F3,3,0,0\n"
@@ -321,7 +321,9 @@ async def test_bkk_from_the_index_its_builder_writes(tmp_path) -> None:
     assert "4 trips, expected at least 5" in done.stdout and "the timetable has ended" in done.stdout
     index = json.loads(gzip.decompress((tmp_path / fb.BKK_INDEX).read_bytes()))
     assert index["feed"] == "bkk:2928.20261230"
-    assert [group[5] for group in index["t"]] == [[600, 620, 1445], [610]]
+    assert [group[5] for group in index["t"]] == [[600], [620, 1445], [610]]
+    # The arrivals beside the departures only where a trip waits.
+    assert index["m"] == [[[0, 11, 30], [0, 9, 30]], [[0, 11, 30]], [[0, 5, 15]]]
 
     async def run(func, *args):
         return func(*args)
@@ -342,7 +344,7 @@ async def test_bkk_from_the_index_its_builder_writes(tmp_path) -> None:
         "BKK_3040", "BKK_F1", "FFD800", "Újbuda-központ M", False)
     # A destination, a line by its name or its id; no boarding at Oktogon.
     to = await now.query("bkk", by_name("Széll Kálmán tér M"), by_name("Oktogon"), 180, limit=5, routes=["4"])
-    assert [(r["route"], r["travel"]) for r in to["departures"]] == [("4", 11), ("4", 11)]
+    assert [(r["route"], r["travel"]) for r in to["departures"]] == [("4", 9), ("4", 11)]
     lines = await now.query("bkk", by_name("Oktogon M"), None, 60, limit=5, routes=["BKK_0070", "BKK_3040"])
     assert _hours(lines["departures"]) == [("4", "30 10:11"), ("4", "30 10:31")]
     # Past midnight it is still the day before's trip.

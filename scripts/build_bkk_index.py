@@ -14,7 +14,9 @@ about half a megabyte:
                     days after the first] (mav_timetable.py)
   "p": patterns    [[stop index, …]] and, only where there are any, the
                     positions nobody may board at and alight at
-  "m": times       [minutes after the trip's first departure, …] per call
+  "m": times       [[departure, …]] per call, in minutes after the trip's
+                    first one, and, only where the trip waits at a stop, the
+                    arrivals
   "t": groups      [route, headsign, pattern, times, service, [first
                     departures, in minutes from noon minus 12 hours, …]]
 
@@ -110,9 +112,10 @@ def build(zpath: Path, *, schema: int = INDEX_SCHEMA, min_trips: int = MIN_TRIPS
             calls = []
             for row in rows:
                 dep = mav_timetable.minutes(row.get("departure_time") or row.get("arrival_time") or "")
-                if dep is not None and row.get("stop_id") in names:
+                arr = mav_timetable.minutes(row.get("arrival_time") or row.get("departure_time") or "")
+                if dep is not None and arr is not None and row.get("stop_id") in names:
                     calls.append((int(row.get("stop_sequence") or 0), row["stop_id"], dep,
-                                  row.get("pickup_type") == "1", row.get("drop_off_type") == "1"))
+                                  row.get("pickup_type") == "1", row.get("drop_off_type") == "1", arr))
             calls.sort(key=lambda call: call[0])
             if len(calls) < 2:
                 continue
@@ -120,11 +123,15 @@ def build(zpath: Path, *, schema: int = INDEX_SCHEMA, min_trips: int = MIN_TRIPS
             # Nobody boards at the last stop or alights at the first anyway.
             no_board = tuple(i for i, call in enumerate(calls[:-1]) if call[3])
             no_alight = tuple(i for i, call in enumerate(calls) if call[4] and i)
+            # Nor does it matter when a trip came to its first stop or leaves
+            # its last.
+            leaves = (*(call[2] - start for call in calls[:-1]), calls[-1][5] - start)
+            comes = (0, *(call[5] - start for call in calls[1:]))
             key = (
                 routes.ref(kinds[route]),
                 headsigns.ref(headsign),
                 patterns.ref((tuple(stops.ref(names[call[1]]) for call in calls), no_board, no_alight)),
-                times.ref(tuple(call[2] - start for call in calls)),
+                times.ref((leaves,) if comes == leaves else (leaves, comes)),
                 days.ref(services[sid]),
             )
             groups.setdefault(key, []).append(start)
@@ -141,7 +148,7 @@ def build(zpath: Path, *, schema: int = INDEX_SCHEMA, min_trips: int = MIN_TRIPS
         "r": [list(route) for route in routes],
         "c": [list(service) for service in days],
         "p": [[list(p) for p in (pattern if pattern[1] or pattern[2] else pattern[:1])] for pattern in patterns],
-        "m": [list(profile) for profile in times],
+        "m": [[list(row) for row in profile] for profile in times],
         "t": [[*key, sorted(starts)] for key, starts in groups.items()],
     }
 

@@ -9071,7 +9071,9 @@ register({
     return BkkLib.plannerMavRows(payload.departures.filter((r) => r && typeof r === "object"), nowSec, data.limit);
   },
   /* A BKK card's departures from the BKK timetable the integration keeps
-     (planner_board with timetable), or null. routeIds: the card's own. */
+     (planner_board with timetable), or null. routeIds: the card's own, a
+     filter only without a destination (keepFutarCandidate): with one they
+     are the lines found when the card was set up, by night the night ones. */
   async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec) {
     if (!BkkLib.hasPlannerBoard(hass)) return null;
     const end = (id, name) => {
@@ -9087,7 +9089,7 @@ register({
     const data = { feed: "bkk", origin, minutes_after: minutesAfter, limit, timetable: true };
     if (dest && (dest.id || dest.name || dest.key)) data.dest = end(dest.id, dest.name || dest.key);
     if (data.dest === null) return null;
-    if (routeIds && routeIds.length) data.routes = routeIds.slice(0, 32).map(String);
+    if (!data.dest && routeIds && routeIds.length) data.routes = routeIds.slice(0, 32).map(String);
     const payload = BkkLib.servicePayload(await BkkLib._plannerCall(hass, data));
     if (!payload || payload.error || !Array.isArray(payload.departures)) return null;
     return payload.departures.filter((p) => p && typeof p === "object" && departureStillDue(Number(p.dep), nowSec)).map((p) => Object.assign({
@@ -11809,6 +11811,10 @@ async function runBoard(poll, src, knownElvira) {
         listed("failed", rows, { banner: codedError("errBkkTimetable") });
         return;
       }
+    }
+    if ((cur.rows || []).some((row) => row && row.fromTimetable)) {
+      listed("failed", known.map((row) => Object.assign({}, row)), { banner: err || "" });
+      return;
     }
     show("failed", { banner: err || "" });
   }

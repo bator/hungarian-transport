@@ -370,6 +370,21 @@ async def test_bkk_index_comes_from_pages_only(hass: HomeAssistant, aioclient_mo
     assert timetable_notify._pages_name("bkk", "bkk:2931.20261117", text).startswith("BKK lines (2026-11-17")
 
 
+async def test_a_bkk_only_round_names_it_in_the_notification(hass: HomeAssistant, monkeypatch) -> None:
+    """BKK's index is in no release, but its weekly install is news too."""
+    created = []
+
+    async def notify(_self, _nid, _title, message):
+        created.append(message)
+
+    monkeypatch.setattr(timetable_notify.UpdateNotifier, "async_notify", notify)
+    notifier = timetable_notify.UpdateNotifier(hass, {CONF_NOTIFY_UPDATES: True})
+    await notifier.async_pages_result(wt.TimetablesRound({
+        "volan": wt.IndexResult(wt.UP_TO_DATE, VOLAN_NEW), "bkk": wt.IndexResult(wt.INSTALLED, "bkk:2931.20261117"),
+    }))
+    assert len(created) == 1 and "installed: BKK lines (2026-11-17 timetable)" in created[0]
+
+
 @pytest.mark.parametrize(
     ("installed", "result"),
     [(VOLAN_NEW, wt.UP_TO_DATE), ("volan:01716.20261109", wt.SUPERSEDED), ("volan:01716.20261102b", wt.SUPERSEDED)],

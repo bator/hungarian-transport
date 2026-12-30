@@ -327,8 +327,9 @@ def _extract_bkk(
     groups = []
     for route, headsign, pattern, profile, service, starts in index["t"]:
         if rides[pattern] and services[service] is not None:
-            path, mins = patterns[pattern][0], times[profile]
-            calls = [(str(stops[path[o]][0]), mins[o], None if to is None else mins[to]) for o, to in rides[pattern]]
+            # The arrivals are a list of their own only where the trip waits.
+            path, leaves, comes = patterns[pattern][0], times[profile][0], times[profile][-1]
+            calls = [(str(stops[path[o]][0]), leaves[o], None if to is None else comes[to]) for o, to in rides[pattern]]
             groups.append(_BkkTrips(services[service], index["r"][route], str(index["h"][headsign]), calls, starts))
     return _BkkBoard(groups, _last_run(services)), None
 

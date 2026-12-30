@@ -990,8 +990,11 @@ test('a BKK card’s scheduled departures come from planner_board with timetable
     ['4', 'tram', '#FFD800', '#000000', 11, 'gtfs']);
   assert.deepEqual(calls[0].service_data, {
     feed: 'bkk', origin: { stops: ['BKK_CSF02477'], name: 'Széll Kálmán tér M' }, dest: { name: 'Oktogon M' },
-    routes: ['BKK_3040'], minutes_after: 60, limit: maxDepartureRows(60), timetable: true,
+    minutes_after: 60, limit: maxDepartureRows(60), timetable: true,
   });
+  /* The card's routes are its filter only without a destination. */
+  await BkkLib.bkkTimetableBoard(hass, 'BKK_CSF02477', { id: '', name: '', key: '' }, ['BKK_3040'], 60, '', T0);
+  assert.deepEqual([calls[1].service_data.routes, calls[1].service_data.dest], [['BKK_3040'], undefined]);
   const none = plannerHass(() => ({ feed: 'bkk', departures: [], error: 'planner_unavailable' }));
   assert.equal(await BkkLib.bkkTimetableBoard(none.hass, 'BKK_F1', null, [], 60, '', T0), null);
 });

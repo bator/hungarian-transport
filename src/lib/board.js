@@ -888,6 +888,12 @@ async function runBoard(poll, src, knownElvira) {
         return;
       }
     }
+    /* The timetable's rows of an earlier poll go with it: they are listed
+       only while it answers, under its own banner. */
+    if ((cur.rows || []).some((row) => row && row.fromTimetable)) {
+      listed('failed', known.map((row) => Object.assign({}, row)), { banner: err || '' });
+      return;
+    }
     show('failed', { banner: err || '' });
   }
 }

@@ -368,7 +368,7 @@ class UpdateNotifier:
         if not self.enabled or not news or not await self._take_news_day(state, "timetables from GitHub Pages"):
             return
         text = _text(hass)
-        names = ", ".join(_pages_name(name, done.results[name].feed, text) for name in SHIPPED if name in news)
+        names = ", ".join(_pages_name(name, done.results[name].feed, text) for name in weekly_timetables.INDEXES if name in news)
         await self.async_notify(
             NOTIFICATION_PAGES, text["pages_title"], text["pages_message"].format(names=names)
         )
