@@ -70,6 +70,9 @@ const PLANNER_RETRY_MS = 2 * 60 * 1000;
 /* plannerBoard's answer for one the planner did not give this time (a
    failed, refused or paused call): no rows, but not that it has none. */
 const PLANNER_FAILED = Object.freeze([]);
+/* The same while the planner is reachable but limits the requests: no
+   outage (plannerMavBoard). */
+const PLANNER_BUSY = Object.freeze([]);
 /* What the planner last told of a Volán or city departure (its delay, a
    late one still to come) stands this long while it does not answer:
    longer than PLANNER_FAIL_LIMIT failed polls and the pause after them.
@@ -280,6 +283,7 @@ register({
             BkkLib._plannerNoStop.delete(BkkLib._plannerNoStop.keys().next().value);
           }
         }
+        if (error === 'planner_rate_limited') return PLANNER_BUSY;
         if (error) return ['planner_no_feed', 'planner_off', 'planner_no_stop'].includes(error) ? null : PLANNER_FAILED;
         const rows = Array.isArray(payload.departures) ? payload.departures.filter((r) => r && typeof r === 'object') : [];
         BkkLib._plannerCache.set(sig, { at: Date.now(), rows });
@@ -774,7 +778,7 @@ register({
         opts.minutesAfter, opts.routes);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
-    if (rows === PLANNER_FAILED && opts.onFailed) opts.onFailed();
+    if ((rows === PLANNER_FAILED || rows === PLANNER_BUSY) && opts.onFailed) opts.onFailed();
     if (!rows || !rows.length) return null;
     const look = opts.city
       ? { color: '#0F6FC6', text: '#ffffff', vehicle: 'bus', rawType: 'BUS' }
@@ -940,9 +944,10 @@ register({
     const hit = num ? trainLinesStored()[num] : null;
     return hit ? hit.label : null;
   },
-  /* A MÁV card's trains from the planner, or null: the stations' codes
-     as ELVIRA's (names.js elviraResolveCode, memoised), its window, its
-     row cap. */
+  /* A MÁV card's trains from the planner: the stations' codes as ELVIRA's
+     (names.js elviraResolveCode, memoised), its window, its row cap. null
+     when it could not be asked or did not answer, [] when it is reachable
+     but gave no train (none runs, all cancelled, its rate limit). */
   async plannerMavBoard(ix, hass, originId, destId, minutesAfter, opts, nowSec) {
     if (!BkkLib.hasPlannerBoard(hass)) return null;
     opts = opts || {};
@@ -955,9 +960,8 @@ register({
     const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
-    if (!rows || !rows.length) return null;
-    const out = BkkLib.plannerMavRows(rows, nowSec, data.limit);
-    return out.length ? out : null;
+    if (!rows || rows === PLANNER_FAILED) return null;
+    return BkkLib.plannerMavRows(rows, nowSec, data.limit);
   },
   /* A MÁV card's trains from the timetable in the integration's MÁV index
      (planner_board with timetable: no request leaves Home Assistant), or

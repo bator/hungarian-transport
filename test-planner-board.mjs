@@ -995,3 +995,20 @@ test('a BKK card’s scheduled departures come from planner_board with timetable
   const none = plannerHass(() => ({ feed: 'bkk', departures: [], error: 'planner_unavailable' }));
   assert.equal(await BkkLib.bkkTimetableBoard(none.hass, 'BKK_F1', null, [], 60, '', T0), null);
 });
+
+test('a MÁV card tells a planner that answered without a train from one that did not answer', async () => {
+  /* A window of its own each: an answer is cached by its request. */
+  let minutes = 60;
+  for (const [answer, want] of [
+    [{ feed: 'mav', departures: [] }, []],
+    [{ feed: 'mav', departures: [], error: 'planner_rate_limited' }, []],
+    [{ feed: 'mav', departures: [], error: 'planner_unavailable' }, null],
+    [{ feed: 'mav', departures: [], error: 'planner_off' }, null],
+  ]) {
+    const { hass } = plannerHass(() => answer);
+    const rows = await BkkLib.plannerMavBoard(null, hass, 'BKK_005510017', 'BKK_005513748', minutes, {}, T0);
+    minutes += 60;
+    assert.deepEqual(rows, want, JSON.stringify(answer));
+  }
+  BkkLib._plannerSkip.delete('mav');
+});

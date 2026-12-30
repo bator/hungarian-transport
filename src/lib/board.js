@@ -29,6 +29,9 @@ const OUTAGE_AFTER_MS = 3 * 60000;
 /* FUTÁR not answering, not a refusal (a key, its rate limit): an error of
    this code, or one without any (the browser's own failed request). */
 const futarOutage = (err) => !err || !err.i18nKey || err.i18nKey === 'errFutarDown';
+/* Rows of a stored timetable: read again at every poll of the outage, so
+   none is kept over as a departure a live source told of. */
+const fromTimetable = (rows) => rows.map((row) => Object.assign({}, row, { fromTimetable: true }));
 /* The service schema's own limit on dest_name. */
 const ELVIRA_DEST_NAME_MAX = 100;
 /* How long a MÁV board's planner trains wait for ELVIRA before they are
@@ -330,7 +333,7 @@ async function runBoard(poll, src, knownElvira) {
     const listedToo = listedIn(fresh);
     const now = nowSec();
     const kept = (cur.rows || [])
-      .filter((row) => BkkLib.rowRole(row) === 'elvira' && !listedToo(row)
+      .filter((row) => BkkLib.rowRole(row) === 'elvira' && !row.fromTimetable && !listedToo(row)
         && departureStillDue(row.dep, now))
       .map((row) => Object.assign({}, row));
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));
@@ -558,7 +561,7 @@ async function runBoard(poll, src, knownElvira) {
       )).catch(() => null);
       if (!live() || !scheduled || !scheduled.length) return;
       const known = listedIn(elviraRows);
-      elviraRows = elviraRows.concat(keepPlannerLines(scheduled.filter((row) => !known(row))).rows)
+      elviraRows = elviraRows.concat(fromTimetable(keepPlannerLines(scheduled.filter((row) => !known(row))).rows))
         .sort((a, b) => (a.dep || 0) - (b.dep || 0)).slice(0, cap);
       mavErr = codedError('errMavTimetable');
     };
@@ -710,12 +713,13 @@ async function runBoard(poll, src, knownElvira) {
       if (answer.error) {
         mavErr = elviraBanner(answer);
         elviraRows = keepMavRows(elviraRows);
-        /* Neither mavplusz.hu nor ELVIRA told anything (no internet). A
+        /* Neither mavplusz.hu (null: [] is an answer without trains) nor
+           ELVIRA told anything (no internet). A
            short outage is waited out with the trains known, which have
            their delays: Home Assistant reads its whole MÁV index for the
            first scheduled board. After it the timetable lists the trains
            they lack. An empty board asks Transitous first (below). */
-        mavDown = MAV_OUTAGE.includes(answer.error) && !answer.rows.length;
+        mavDown = !planned && MAV_OUTAGE.includes(answer.error) && !answer.rows.length;
         poll.state.mavDownSince = mavDown ? (poll.state.mavDownSince || src.now()) : 0;
         if (mavDown && elviraRows.length && src.now() - poll.state.mavDownSince >= OUTAGE_AFTER_MS) {
           await addScheduled();
@@ -842,8 +846,9 @@ async function runBoard(poll, src, knownElvira) {
        kept rows must not leave only the banner. */
     const now = nowSec();
     const cur = shown();
-    const keepRows = !cur.filled
-      && (cur.rows || []).some((row) => row && departureStillDue(row.dep, now));
+    const known = cur.filled ? []
+      : (cur.rows || []).filter((row) => row && !row.fromTimetable && departureStillDue(row.dep, now));
+    const keepRows = known.length > 0;
     const bkkDown = mode === 'bkk' && futarOutage(err) && !!src.bkkTimetable;
     poll.state.futarDownSince = bkkDown ? (poll.state.futarDownSince || src.now()) : 0;
     if ((mode === 'bkk' || mode === 'mav') && !keepRows) {
@@ -875,11 +880,10 @@ async function runBoard(poll, src, knownElvira) {
       })).catch(() => null);
       if (!live()) return;
       if (scheduled && scheduled.length) {
-        const kept = (keepRows ? cur.rows : []).filter((row) => row && departureStillDue(row.dep, now))
-          .map((row) => Object.assign({}, row));
+        const kept = known.map((row) => Object.assign({}, row));
         const listedToo = (row) => kept.some((old) => old.label === row.label
           && Math.abs(Number(old.sched || old.dep) - row.sched) < 60 && BkkLib.nameEq(old.head, row.head));
-        const rows = byDeparture(kept.concat(scheduled.filter((row) => !listedToo(row)))).slice(0, cap);
+        const rows = byDeparture(kept.concat(fromTimetable(scheduled.filter((row) => !listedToo(row))))).slice(0, cap);
         listed('failed', rows, { banner: codedError('errBkkTimetable') });
         return;
       }

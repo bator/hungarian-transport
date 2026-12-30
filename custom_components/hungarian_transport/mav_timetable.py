@@ -29,6 +29,11 @@ from datetime import date, timedelta
 import re
 from typing import Any
 
+try:
+    from . import gtfs_feed
+except ImportError:  # as mav_index, which has put this folder on sys.path
+    import gtfs_feed  # type: ignore[no-redef]
+
 # A service's days run at most this long after its first one: a feed covers
 # a year, a wrong date must not make a number of a million bits.
 MAX_SERVICE_DAYS = 800
@@ -59,6 +64,9 @@ class Collector:
 
     def __init__(self) -> None:
         self._routes: dict[str, list[Any]] = {}
+        # route_id -> the train number in a train route's name, for a trip
+        # without one of its own (as mav_index reads it).
+        self._numbers: dict[str, str] = {}
         self._trips: dict[str, tuple[str, str, str, str]] = {}
         self._stops: dict[str, str] = {}
         # trip_id -> (stop_sequence, stop_id, arrival, departure, flags)
@@ -67,12 +75,15 @@ class Collector:
 
     def route(self, row: dict[str, str]) -> None:
         kind = row.get("route_type") or ""
+        kind = int(kind) if kind.isdecimal() and len(kind) <= 4 else None
+        short, long_name = row.get("route_short_name") or "", row.get("route_long_name") or ""
         self._routes[row.get("route_id") or ""] = [
-            row.get("route_short_name") or row.get("route_long_name") or "",
-            int(kind) if kind.isdecimal() and len(kind) <= 4 else None,
-            _color(row.get("route_color") or ""),
-            _color(row.get("route_text_color") or ""),
+            short or long_name, kind, _color(row.get("route_color") or ""), _color(row.get("route_text_color") or ""),
         ]
+        if kind == 2 or (kind is not None and 100 <= kind < 200):
+            self._numbers[row.get("route_id") or ""] = (
+                gtfs_feed.train_number(long_name) or gtfs_feed.train_number(short)
+            )
 
     def trip(self, row: dict[str, str]) -> None:
         if row.get("trip_id"):
@@ -152,7 +163,7 @@ class Collector:
                 ref("tc", service),
                 ref("tr", self._routes[route]),
                 tid,
-                short,
+                short or self._numbers.get(route, ""),
                 headsign,
                 ref("tp", [ref("ts", [call[1], self._stops[call[1]]]) for call in calls]),
                 ref("tm", times),

@@ -56,6 +56,7 @@ function sources(over) {
     timetables: async () => [],
     elvira: async () => ({ rows: [], error: '', detail: '' }),
     transitous: async (rows) => rows,
+    planner: async () => null,
     mavTimetable: async () => null,
     bkkTimetable: async () => null,
     coachGps: async (_hass, rows) => rows,
@@ -2691,6 +2692,7 @@ const scheduledTrain = (n, depMin) => rail({
   tripId: `mavplusz:1:${n}:20261230`, label: 'Sz', trainNumber: String(n), head: 'Budapest-Déli', source: 'mavplusz',
   dep: T0 + depMin * 60, sched: T0 + depMin * 60, travel: 39,
 });
+const PLANNER_HASS = { states: {}, services: { hungarian_transport: { elvira_between: {}, planner_board: {} } } };
 const ELVIRA_DOWN = { rows: [], error: 'elvira_unavailable', detail: 'no network' };
 
 test('a MÁV board without internet lists the timetable’s trains, and ELVIRA’s again once it answers', async () => {
@@ -2718,6 +2720,20 @@ test('a MÁV board without internet lists the timetable’s trains, and ELVIRA�
     assert.equal(errKey(card.board.banner), 'errMavTimetable');
     assert.equal(card.board.filled, false);
   }
+  /* mavplusz.hu answers again, without a train, and ELVIRA does not: no
+     outage, and the timetable's trains go; the one known stays. */
+  const back = sources({
+    elvira: async () => ELVIRA_DOWN, planner: async () => [], transitous: async () => null,
+    mavTimetable: async () => [scheduledTrain(849, 20)],
+  });
+  back.clock.ms = clock.ms;
+  const half = screen(Object.assign({ mav: true }, KELENFOLD), {
+    hass: PLANNER_HASS, board: { rows: card.board.rows.map((row) => Object.assign({}, row)) },
+  });
+  await half.poll(back.src);
+  assert.equal(ids(half.board.rows), 'elvira:849');
+  assert.equal(errKey(half.board.banner), 'errElviraDown');
+  assert.equal(back.count('mavTimetable'), 0);
   /* The connection is back: the live board alone. */
   answer = { rows: [ic('871', '871', 'BALATON', 45)], error: '', detail: '' };
   await card.poll(src);
@@ -2733,6 +2749,15 @@ test('an empty MÁV board without internet asks Transitous, then the timetable a
   assert.equal(ids(card.board.rows), 'mavplusz:1:849:20261230');
   assert.equal(errKey(card.board.banner), 'errMavTimetable');
   assert.equal(card.board.loading, false);
+  /* The next poll reads it again, under the same banner. */
+  await card.poll(sources(Object.assign({}, over, { mavTimetable: async () => [scheduledTrain(849, 20), scheduledTrain(871, 45)] })).src);
+  assert.equal(ids(card.board.rows), 'mavplusz:1:849:20261230,mavplusz:1:871:20261230');
+  assert.equal(errKey(card.board.banner), 'errMavTimetable');
+  /* Every train cancelled at the planner: none from the timetable. */
+  const cancelled = screen(Object.assign({ mav: true }, KELENFOLD), { hass: PLANNER_HASS, board: { loading: true } });
+  await cancelled.poll(sources(Object.assign({}, over, { planner: async () => [] })).src);
+  assert.equal(ids(cancelled.board.rows), '');
+  assert.equal(errKey(cancelled.board.banner), 'errElviraDown');
   /* Transitous answers: its rows have live times. */
   const fill = sources(Object.assign({}, over, {
     transitous: async () => [rail({ tripId: 'motis:hu-mav_9702', label: '9702', trainNumber: '9702', dep: T0 + 1200, sched: T0 + 1200 })],
@@ -2789,12 +2814,17 @@ test('a BKK board without internet goes on from the timetable, and FUTÁR’s ag
   const outage = { i18nKey: 'errFutarDown' };
   for (const [err, rows] of [[outage, 3], [{ i18nKey: 'errApiKeyBad' }, 0]]) {
     const first = screen(cfg, { mode: 'bkk', apiKey: 'k', board: { loading: true } });
-    await first.poll(sources({
-      timetables: async () => { throw err; },
-      transitous: async () => null,
-      bkkTimetable: async () => [planned('a', 10), planned('b', 10, '8'), planned('c', 25)],
-    }).src);
-    assert.equal(first.board.rows.length, rows);
-    assert.equal(first.board.loading, false);
+    /* The second poll reads the timetable again: its rows are not kept as
+       FUTÁR's. */
+    for (let i = 0; i < 2; i += 1) {
+      await first.poll(sources({
+        timetables: async () => { throw err; },
+        transitous: async () => null,
+        bkkTimetable: async () => [planned('a', 10), planned('b', 10, '8'), planned('c', 25)],
+      }).src);
+      assert.equal(first.board.rows.length, rows);
+      assert.equal(first.board.loading, false);
+      assert.equal(errKey(first.board.banner), rows ? 'errBkkTimetable' : 'errApiKeyBad');
+    }
   }
 });

@@ -122,6 +122,26 @@ def test_the_index_carries_every_trip_that_runs(tmp_path) -> None:
     assert not mav_timetable.runs(weekdays, datetime(2026, 11, 30).date())
 
 
+def test_a_train_without_a_number_of_its_own_takes_its_routes(tmp_path) -> None:
+    """Without one a scheduled train would stand beside the live row of the
+    same train."""
+    def number(**route: str) -> str:
+        timetable = mav_timetable.Collector()
+        timetable.route({"route_id": "R", "route_type": "2", **route})
+        timetable.trip({"route_id": "R", "service_id": "S", "trip_id": "T"})
+        for seq, stop in enumerate("AB"):
+            timetable.stop({"stop_id": stop, "stop_name": stop})
+            timetable.call({"trip_id": "T", "stop_id": stop, "stop_sequence": str(seq), "departure_time": f"1{seq}:00:00"})
+        timetable.calendar_date({"service_id": "S", "date": "20261230", "exception_type": "1"})
+        return timetable.tables()["tt"][0][3]
+
+    assert number(route_long_name="IC 905 BAKONY") == "905"
+    assert number(route_short_name="rjx 62") == "62"
+    assert number(route_short_name="G43") == ""
+    # A replacement bus's line number is no train.
+    assert number(route_short_name="1808", route_type="3") == ""
+
+
 async def test_trains_by_code_and_by_name(boards) -> None:
     now = boards(2026, 12, 30, 9, 50)
     by_code = await now.query("mav", Endpoint(code=SZF), Endpoint(code=KEL), 180, limit=5)
