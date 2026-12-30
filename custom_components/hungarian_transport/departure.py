@@ -50,7 +50,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import bkk_departure, fallback_departure, planner_board, timetable_departure
+from . import bkk_departure, planner_board, timetable_departure
 from .const import CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ, DOMAIN
 from .responses import (
     FUTAR_AUTH,
