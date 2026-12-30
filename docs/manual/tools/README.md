@@ -30,7 +30,7 @@ curl -o docs/manual/tools/www/mav-index.json.gz http://homeassistant.local:8123/
 BKK_API_KEY=... HA_URL=http://homeassistant.local:8123 HA_TOKEN=... \
   .venv/bin/python docs/manual/tools/server.py
 
-# 3. Shots, in another shell.
+# 3. Shots, in another shell (Node.js 22.12 or newer).
 cd docs/manual/tools && npm install
 node shoot.mjs en
 node shoot.mjs hu

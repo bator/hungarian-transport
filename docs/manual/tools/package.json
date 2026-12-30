@@ -8,6 +8,6 @@
     "shots:hu": "node shoot.mjs hu"
   },
   "dependencies": {
-    "puppeteer-core": "24.43.1"
+    "puppeteer-core": "26.3.0"
   }
 }
