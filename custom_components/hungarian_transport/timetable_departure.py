@@ -276,6 +276,12 @@ def board_rows(
     return rows[:limit]
 
 
+# One index in memory at a time, whichever file it is: an outage makes the
+# sensors and cards of every operator read theirs in the same minute, and one
+# takes up to 200 MB. Always taken after an IndexBoards' own lock.
+_READING = threading.Lock()
+
+
 class IndexBoards:
     """Boards extracted from one index in www/, kept until its file changes."""
 
@@ -317,13 +323,14 @@ class IndexBoards:
                 return {k: self._boards[k] for k in keys if k in self._boards}
             if stamp[1] > MAX_INDEX_BYTES:
                 raise ValueError(f"{self._path.name} is over {MAX_INDEX_BYTES} bytes")
-            with gzip.open(self._path, "rt", encoding="utf-8") as fh:
-                index = loads_by_row(fh.read())
-            # copy() is one step: the event loop adds to the set meanwhile.
-            missing += [k for k in self._wanted.copy() if k not in self._boards and k not in missing]
-            for key in missing:
-                self._boards[key] = self._extract(index, *key)
-            del index
+            with _READING:
+                with gzip.open(self._path, "rt", encoding="utf-8") as fh:
+                    index = loads_by_row(fh.read())
+                # copy() is one step: the event loop adds to the set meanwhile.
+                missing += [k for k in self._wanted.copy() if k not in self._boards and k not in missing]
+                for key in missing:
+                    self._boards[key] = self._extract(index, *key)
+                del index
             got = {k: self._boards[k] for k in keys}
             while len(self._boards) > MAX_BOARDS:
                 self._boards.pop(next(iter(self._boards)))

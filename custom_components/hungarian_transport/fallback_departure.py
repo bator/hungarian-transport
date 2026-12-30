@@ -340,9 +340,9 @@ def _last_run(services: list[tuple[Any, int] | None]) -> str:
 
 
 # What the actions may read: any user may call planner_board (timetable) and
-# get_departures with any stop, and a board not extracted yet reads a whole index (seconds and up to
-# 200 MB on a small machine). A dashboard's cards opened together fit in the
-# burst; the boards extracted are free.
+# get_departures with any stop, and a board not extracted yet reads a whole
+# index (seconds and up to 200 MB on a small machine). A dashboard's cards
+# opened together fit in the burst; the boards extracted are free.
 READ_BURST = 20
 READ_EVERY = 10.0
 

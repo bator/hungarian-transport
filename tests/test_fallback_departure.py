@@ -1,5 +1,6 @@
 """The planner operators' boards from the timetables in www/, without internet."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import gzip
 import io
@@ -7,11 +8,12 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 import zipfile
 
 import pytest
 
-from custom_components.hungarian_transport import fallback_departure as fb, mav_index, mav_timetable
+from custom_components.hungarian_transport import fallback_departure as fb, mav_index, mav_timetable, timetable_departure
 from custom_components.hungarian_transport.planner_board import Endpoint, by_name
 from custom_components.hungarian_transport.responses import (
     PLANNER_NO_FEED,
@@ -225,6 +227,28 @@ async def test_new_boards_of_the_service_are_limited(tmp_path) -> None:
     ticks[0] += fb.READ_EVERY
     assert await ask("Harmadik") == PLANNER_NO_STOP
     assert await ask("Negyedik") == PLANNER_RATE_LIMITED
+
+
+def test_one_index_is_read_at_a_time(tmp_path) -> None:
+    """Two files, so two locks of their own: still one index in memory."""
+    reading, most = 0, 0
+
+    def extract(_index, _key):
+        nonlocal reading, most
+        reading += 1
+        most = max(most, reading)
+        time.sleep(0.05)
+        reading -= 1
+        return "board", None
+
+    boards = []
+    for name in "ab":
+        _write(tmp_path / name, {})
+        boards.append(timetable_departure.IndexBoards(tmp_path / name, None, extract))
+    with ThreadPoolExecutor(2) as pool:
+        got = list(pool.map(lambda b: b._load([("key",)]), boards))
+    assert got == [{("key",): ("board", None)}] * 2
+    assert most == 1
 
 
 async def test_an_index_without_the_timetable_or_no_index(tmp_path) -> None:
