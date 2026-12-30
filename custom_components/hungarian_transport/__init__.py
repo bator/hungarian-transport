@@ -620,6 +620,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 call.data["minutes_after"],
                 limit=call.data["limit"],
                 routes=call.data["routes"],
+                limited=True,
             )
         if not _mavplusz_enabled(hass):
             return error_answer(
@@ -698,7 +699,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         departure.start_reauth_if_rejected(hass, entry, call.data["feed"], board, answer)
         found = list(answer.get("departures") or [])
         if answer.get("error"):
-            scheduled = await departure.async_timetable(hass, settings, answer["error"])
+            scheduled = await departure.async_timetable(hass, settings, answer["error"], limited=True)
             if scheduled is None:
                 return error_answer(empty, str(answer["error"]), answer.get("detail"))
             found = scheduled

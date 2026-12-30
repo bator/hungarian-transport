@@ -183,12 +183,12 @@ async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 async def async_timetable(
-    hass: HomeAssistant, data: Mapping[str, Any], error: Any
+    hass: HomeAssistant, data: Mapping[str, Any], error: Any, *, limited: bool = False
 ) -> list[dict[str, Any]] | None:
     """The scheduled departures for a sensor's data while the planner (for
     BKK, FUTÁR) cannot be reached (error, its answer's code), each marked
     "timetable"; None when the error is another or no timetable here has
-    them."""
+    them. limited: asked by an action (FallbackDepartures.query)."""
     fallback = hass.data.get(DOMAIN, {}).get(FALLBACK)
     feed = str(data.get(CONF_FEED) or "")
     down = FUTAR_UNAVAILABLE if feed == FEED_BKK else PLANNER_UNAVAILABLE
@@ -202,6 +202,7 @@ async def async_timetable(
         int(data.get(CONF_MINUTES_AFTER) or DEFAULT_MINUTES_AFTER),
         limit=LIMIT,
         routes=routes_list(data.get(CONF_ROUTES)),
+        limited=limited,
     )
     if answer.get("error"):
         _LOGGER.debug("No timetable for %s: %s", title(data), answer.get("detail"))

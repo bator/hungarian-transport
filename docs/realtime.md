@@ -1096,7 +1096,9 @@ data:
 With `timetable: true` no request leaves Home Assistant ([Without
 internet](#without-internet)): the answer has `timetable: true` and only
 scheduled rows, whatever the mavplusz.hu option is, or `planner_unavailable`
-when no valid timetable of the operator is stored. `at` is ignored. A stop is
+when no valid timetable of the operator is stored, or `planner_rate_limited`
+after 20 stops not asked for before in a short time (one more every 10
+seconds): each reads a whole index. `at` is ignored. A stop is
 found by its `name`, a MÁV station by its `code`, else by its `name`.
 
 The answer is `feed` and its `departures`, at most `limit`. A departure

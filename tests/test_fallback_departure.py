@@ -13,7 +13,12 @@ import pytest
 
 from custom_components.hungarian_transport import fallback_departure as fb, mav_index, mav_timetable
 from custom_components.hungarian_transport.planner_board import Endpoint, by_name
-from custom_components.hungarian_transport.responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE
+from custom_components.hungarian_transport.responses import (
+    PLANNER_NO_FEED,
+    PLANNER_NO_STOP,
+    PLANNER_RATE_LIMITED,
+    PLANNER_UNAVAILABLE,
+)
 from custom_components.hungarian_transport.stop_names import CITY_INDEX, MAV_INDEX, VOLAN_INDEX
 
 SZF, KEL = "005503269", "005501024"
@@ -190,6 +195,36 @@ async def test_a_city_network_and_what_has_no_answer(boards) -> None:
     later = boards(2027, 3, 1, 10, 0)
     assert await error(later, "mav", Endpoint(code=SZF)) == PLANNER_UNAVAILABLE
     assert await error(later, "pecs", by_name("Árkád")) == PLANNER_UNAVAILABLE
+
+
+async def test_new_boards_of_the_service_are_limited(tmp_path) -> None:
+    """Any user may call planner_board, and a new stop reads a whole index."""
+    mav_index.write(_mav(tmp_path), tmp_path / MAV_INDEX)
+    reads = 0
+
+    async def run(func, *args):
+        nonlocal reads
+        reads += 1
+        return func(*args)
+
+    ticks = [0.0]
+    now = datetime(2026, 12, 30, 9, 50, tzinfo=fb.TZ).timestamp()
+    boards = fb.FallbackDepartures(tmp_path, run, lambda: now, lambda: ticks[0])
+
+    async def ask(name: str, limited: bool = True) -> str | None:
+        return (await boards.query("mav", by_name(name), None, 180, limit=5, limited=limited)).get("error")
+
+    assert await ask("Székesfehérvár") is None
+    for n in range(fb.READ_BURST - 1):
+        assert await ask(f"Sehol {n}") == PLANNER_NO_STOP
+    assert await ask("Máshol") == PLANNER_RATE_LIMITED
+    assert reads == fb.READ_BURST
+    # A board already extracted, and a sensor's, are not refused.
+    assert await ask("Székesfehérvár") is None
+    assert await ask("Máshol", limited=False) == PLANNER_NO_STOP
+    ticks[0] += fb.READ_EVERY
+    assert await ask("Harmadik") == PLANNER_NO_STOP
+    assert await ask("Negyedik") == PLANNER_RATE_LIMITED
 
 
 async def test_an_index_without_the_timetable_or_no_index(tmp_path) -> None:

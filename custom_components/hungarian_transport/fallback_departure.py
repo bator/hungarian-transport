@@ -30,7 +30,13 @@ import zlib
 from typing import Any, NamedTuple
 
 from . import bkk_departure, mav_index, mav_timetable, planner_board
-from .responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE, error_answer
+from .responses import (
+    PLANNER_NO_FEED,
+    PLANNER_NO_STOP,
+    PLANNER_RATE_LIMITED,
+    PLANNER_UNAVAILABLE,
+    error_answer,
+)
 from .stop_names import CITY_INDEX, MAV_INDEX, VOLAN_INDEX
 from .timetable_departure import (
     TZ,
@@ -333,15 +339,42 @@ def _last_run(services: list[tuple[Any, int] | None]) -> str:
     return max(days).strftime("%Y%m%d") if days else ""
 
 
+# What the actions may read: any user may call planner_board (timetable) and
+# get_departures with any stop, and a board not extracted yet reads a whole index (seconds and up to
+# 200 MB on a small machine). A dashboard's cards opened together fit in the
+# burst; the boards extracted are free.
+READ_BURST = 20
+READ_EVERY = 10.0
+
+
 class FallbackDepartures:
     """The planner operators' and BKK's boards from the indexes in www/."""
 
-    def __init__(self, www: Path, run: Callable[..., Any], clock: Callable[[], float] | None = None) -> None:
+    def __init__(
+        self,
+        www: Path,
+        run: Callable[..., Any],
+        clock: Callable[[], float] | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._volan = IndexBoards(www / VOLAN_INDEX, run, _extract_dated)
         self._city = IndexBoards(www / CITY_INDEX, run, _extract_dated)
         self._mav = IndexBoards(www / MAV_INDEX, run, _extract_rail)
         self._bkk = IndexBoards(www / BKK_INDEX, run, _extract_bkk)
         self._clock = clock
+        self._monotonic = monotonic
+        self._reads = float(READ_BURST)
+        self._reads_at = monotonic()
+
+    def _may_read(self) -> bool:
+        """Take one index read of READ_BURST, one more every READ_EVERY s."""
+        now = self._monotonic()
+        self._reads = min(READ_BURST, self._reads + (now - self._reads_at) / READ_EVERY)
+        self._reads_at = now
+        if self._reads < 1:
+            return False
+        self._reads -= 1
+        return True
 
     async def query(
         self,
@@ -352,10 +385,13 @@ class FallbackDepartures:
         *,
         limit: int,
         routes: Sequence[str] = (),
+        limited: bool = False,
     ) -> dict[str, Any]:
         """The scheduled departures as PlannerDepartures.query answers, with
         "timetable": True; an error when this Home Assistant has no timetable
-        of the operator that is still valid, or not the stop."""
+        of the operator that is still valid, or not the stop. limited: an
+        action any user may call (planner_board, get_departures), whose index
+        reads are counted (READ_BURST); a sensor's are not."""
         empty: dict[str, Any] = {"feed": feed, "departures": []}
         if feed != bkk_departure.FEED and planner_board.planner_feed(feed) is None:
             return error_answer(empty, PLANNER_NO_FEED, f"{feed} has no timetable to fall back to")
@@ -374,6 +410,8 @@ class FallbackDepartures:
         valid = False
         why: list[str] = []
         for boards, board_key in asked:
+            if limited and not boards.has(board_key) and not self._may_read():
+                return error_answer(empty, PLANNER_RATE_LIMITED, "too many new timetable boards at once")
             try:
                 board, missing = await boards.board(board_key)
             except (OSError, ValueError, EOFError, zlib.error, LookupError, TypeError) as err:

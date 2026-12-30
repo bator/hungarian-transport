@@ -329,6 +329,11 @@ class IndexBoards:
                 self._boards.pop(next(iter(self._boards)))
             return got
 
+    def has(self, key: tuple[Any, ...]) -> bool:
+        """Whether the board of key is extracted: asking for it reads no
+        index, unless the file has changed."""
+        return key in self._boards
+
     async def board(self, key: tuple[Any, ...]) -> tuple[Any, str | None]:
         """The board of key, or None and why not ("index": there is no such
         file). OSError, ValueError or EOFError for an index not readable."""
