@@ -303,6 +303,19 @@ with tempfile.TemporaryDirectory() as tmp_name:
           sorted(names) == ["bkk", "city", "volan"] and names["bkk"] == be
           and (tmp / "site-bkk" / "bkk-index.json.gz").read_bytes() == bkk.read_bytes(), repr((rc, out, err)))
 
+    unread = tmp / "live-unread"
+    unread.mkdir()
+    (unread / "timetables.json").write_text("{not json")
+    for label, names_, want in (("both new", ("volan", "city"), 0), ("only the Volán index new", ("volan",), 1)):
+        folder = tmp / f"p-unread-{len(names_)}"
+        make_part(tmp / "b1", folder, names_)
+        rc, out, err, outputs = run("assemble", "--out", str(tmp / f"site-unread-{len(names_)}"), "--commit", COMMIT,
+                                    "--live-dir", str(unread), "--timetables-part", str(folder), "--settle", "0",
+                                    "--now", NOW.isoformat(), signed=False)
+        check(f"a published timetables.json that does not read, {label}: "
+              + ("no site" if want else "deployed without BKK's index"),
+              (rc != 0) == bool(want) and (outputs.get("deploy") == "true") == (not want), repr((rc, out, err, outputs)))
+
     # ---- assemble: a first site, nothing published yet ----------------------
     empty = tmp / "live-empty"
     empty.mkdir()
@@ -1213,18 +1226,17 @@ with tempfile.TemporaryDirectory() as tmp_name:
               and not any(n.startswith(("volan-", "city-")) for n in tree(folder.parent / (folder.name + "-site"))),
               repr((rc, out[-600:], err, outputs)))
         if bad:
-            # Both indexes new: nothing to carry, the manifest's signature is
-            # checked all the same.
+            # Both indexes new: only BKK's could be carried, and nothing is.
             both = tmp / f"both-{folder.name}"
             make_part(tmp / "rel", both)
             rc, out, err, outputs = run("assemble", "--out", str(folder.parent / (folder.name + "-site2")),
                                         "--commit", COMMIT, "--live-dir", str(folder), "--timetables-part",
                                         str(both), "--settle", "0", "--now", NOW.isoformat(), signed=False)
             check(f"assemble with both indexes new, the published manifest with {label}: deployed, untrusted"
-                  " names it all the same, the error says the deploy replaces it",
+                  " names it all the same, the error says this run's indexes are published",
                   rc == 0 and outputs.get("deploy") == "true"
                   and outputs.get("untrusted") == "timetables.json"
-                  and "and the deploy replaces it with a signed one." in out, repr((rc, out[-400:], outputs)))
+                  and "the indexes built in this run are published" in out, repr((rc, out[-400:], outputs)))
             rc, out, err, outputs = run("assemble", "--out", str(folder.parent / (folder.name + "-site3")),
                                         "--commit", COMMIT, "--live-dir", str(folder), "--settle", "0",
                                         "--now", NOW.isoformat(), signed=False)

@@ -1411,10 +1411,21 @@ def timetables_from_live(source: Source, out: Path, skip: set[str], schema: int 
     Source.signed) is left out with a warning, not the whole site: the integration then finds it not published and
     keeps its own, and the next run's due check finds it missing and builds
     it again. The MÁV files are never left out that way (mav_from_live).
-    not_before: live_timetables."""
+    not_before: live_timetables. A published manifest that does not read
+    raises, except when only an EXTRA index could come from it."""
     if skip >= set(ALL_INDEXES):
         return {}, schema
-    live = live_timetables(source, sig_settle, not_before)
+    try:
+        live = live_timetables(source, sig_settle, not_before)
+    except SiteError as err:
+        # Only BKK's could be carried: it is not worth the deploy of the
+        # indexes this run built, nor of the manifest that replaces one
+        # that does not read.
+        if not skip >= set(INDEXES):
+            raise
+        print(f"::warning title=Published timetables.json not read::{str(err)[:300]}; the site goes without the"
+              f" {', '.join(sorted(set(EXTRA) - skip))} index until the next build.")
+        return {}, schema
     if live is None:
         return {}, schema
     if schema is None:
@@ -1447,8 +1458,14 @@ def timetables_from_live(source: Source, out: Path, skip: set[str], schema: int 
                 print(f"{err}; fetching the {name} index again in {wait:.0f} s (GitHub Pages may still serve the"
                       f" previous deploy's copy: it caches each file for up to {PAGES_MAX_AGE} s)")
                 time.sleep(wait)
-                if reread is None:
-                    reread = live_timetables(source, sig_settle, not_before) or {"indexes": {}}
+                try:
+                    if reread is None:
+                        reread = live_timetables(source, sig_settle, not_before) or {"indexes": {}}
+                except SiteError as again:
+                    if name not in EXTRA:
+                        raise
+                    problem = again
+                    break
                 entry = reread["indexes"].get(name)
                 if reread.get("schema") != schema or entry is None:
                     problem = SiteError(f"the published {name} index changed while it was fetched")
