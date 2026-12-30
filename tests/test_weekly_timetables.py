@@ -2384,9 +2384,9 @@ async def test_a_manifest_past_its_cap_fails_as_too_large_not_a_mismatch(
     for _ in range(2):
         done = await _real_update(hass, card_assets)
         assert not done.settling
-        assert {name: (res.result, res.reason) for name, res in done.results.items()} == {
-            "volan": (wt.FAILED, mav_daily.REASON_TOO_LARGE), "city": (wt.FAILED, mav_daily.REASON_TOO_LARGE),
-        }
+        assert {name: (res.result, res.reason) for name, res in done.results.items()} == dict.fromkeys(
+            wt.INDEXES, (wt.FAILED, mav_daily.REASON_TOO_LARGE)
+        )
 
 
 async def test_an_index_longer_than_its_manifest_says_is_a_mismatch(
