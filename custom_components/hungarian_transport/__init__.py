@@ -33,6 +33,7 @@ from . import (
     bkk_departure,
     bubi,
     departure,
+    fallback_departure,
     lovelace_resource,
     mav,
     mav_daily,
@@ -270,6 +271,9 @@ PLANNER_SERVICE_SCHEMA = vol.Schema(
             [vol.All(cv.string, vol.Length(min=1, max=32))],
         ),
         vol.Optional("at"): _elvira_at,
+        # The scheduled departures from this Home Assistant's own timetables
+        # (fallback_departure.py), from now: what a MÁV card shows offline.
+        vol.Optional("timetable", default=False): cv.boolean,
     }
 )
 # get_departures: a next departure sensor's settings (departure.py), asked
@@ -585,6 +589,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[DOMAIN][departure.TIMETABLE] = timetable_departure.TimetableDepartures(
         www_path, hass.async_add_executor_job
     )
+    # The planner's operators from the timetables in www/, while mavplusz.hu
+    # (and for a MÁV card ELVIRA) cannot be reached.
+    fallback = fallback_departure.FallbackDepartures(www_path, hass.async_add_executor_job)
+    hass.data[DOMAIN][departure.FALLBACK] = fallback
     # The stop names the next departure sensor's form offers, from the same
     # indexes in www/.
     hass.data[DOMAIN][departure.STOP_NAMES] = stop_names.StopNames(www_path, hass.async_add_executor_job)
@@ -601,12 +609,23 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     async def handle_planner_board(call: ServiceCall) -> dict[str, Any]:
         feed = call.data["feed"]
+        origin = planner_board.endpoint(call.data["origin"]) or planner_board.Endpoint()
+        dest = planner_board.endpoint(call.data["dest"]) if "dest" in call.data else None
+        if call.data["timetable"]:
+            # No request goes anywhere: also with the option off.
+            return await fallback.query(
+                feed,
+                origin,
+                dest,
+                call.data["minutes_after"],
+                limit=call.data["limit"],
+                routes=call.data["routes"],
+                limited=True,
+            )
         if not _mavplusz_enabled(hass):
             return error_answer(
                 {"feed": feed, "departures": []}, PLANNER_OFF, "the Ask mavplusz.hu option is off"
             )
-        origin = planner_board.endpoint(call.data["origin"]) or planner_board.Endpoint()
-        dest = planner_board.endpoint(call.data["dest"]) if "dest" in call.data else None
         return await planner.query(
             feed,
             origin,
@@ -678,9 +697,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         }
         answer = await departure.async_board(board, settings)
         departure.start_reauth_if_rejected(hass, entry, call.data["feed"], board, answer)
+        found = list(answer.get("departures") or [])
         if answer.get("error"):
-            return error_answer(empty, str(answer["error"]), answer.get("detail"))
-        rows = departure.upcoming(list(answer.get("departures") or []), time.time())
+            scheduled = await departure.async_timetable(hass, settings, answer["error"], limited=True)
+            if scheduled is None:
+                return error_answer(empty, str(answer["error"]), answer.get("detail"))
+            found = scheduled
+        rows = departure.upcoming(found, time.time())
         out = {**empty, "departures": [departure.describe(row) for row in rows[: call.data["limit"]]]}
         if settings[departure.CONF_DESTINATION]:
             out["destination"] = settings[departure.CONF_DESTINATION]

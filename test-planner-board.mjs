@@ -946,3 +946,72 @@ test('a BKK card never asks the planner: its FUTÁR rows and calls are as withou
   assert.equal(card.count('elvira'), 0);
   assert.equal(ids(card.board.rows), 'BKK_T1');
 });
+
+test('a MÁV card’s scheduled trains come from planner_board with timetable, by code or by name', async () => {
+  const row = {
+    trip_id: '1:T849', date: '20261230', route: 'IC', route_type: 2, train: '849 TÓPART', headsign: 'Budapest-Déli',
+    trip_headsign: 'Budapest-Déli', stop: '1:005503269_1', platform: '', sched: T0 + 1200, dep: T0 + 1200, delay: 0,
+    realtime: false, arrival: T0 + 3300, travel: 35, at_origin: true, color: '', text_color: '',
+  };
+  const { hass, calls } = plannerHass(() => ({ feed: 'mav', departures: [row], timetable: true }));
+  const rows = await BkkLib.mavTimetableBoard(hass, 'BKK_005503269', 'BKK_005501024', 120,
+    { originName: 'Székesfehérvár', destName: 'Budapest-Kelenföld' }, T0);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].trainNumber, '849');
+  assert.equal(rows[0].dep, T0 + 1200);
+  assert.deepEqual(calls[0].service_data, {
+    feed: 'mav', origin: { code: '005503269', name: 'Székesfehérvár' }, dest: { code: '005501024', name: 'Budapest-Kelenföld' },
+    minutes_after: 120, limit: maxDepartureRows(120), timetable: true,
+  });
+  /* A stop without a station code goes by its name; one with neither is not asked. */
+  await BkkLib.mavTimetableBoard(hass, 'BKK_F01', '', 120, { originName: 'Sehonnai' }, T0);
+  assert.deepEqual(calls[1].service_data.origin, { name: 'Sehonnai' });
+  assert.equal('dest' in calls[1].service_data, false);
+  assert.equal(await BkkLib.mavTimetableBoard(hass, 'BKK_F01', '', 120, {}, T0), null);
+  assert.equal(calls.length, 2);
+  /* An error, or an integration without planner_board: null. */
+  const none = plannerHass(() => ({ feed: 'mav', departures: [], error: 'planner_unavailable' }));
+  assert.equal(await BkkLib.mavTimetableBoard(none.hass, 'BKK_005503269', '', 120, {}, T0), null);
+  const old = plannerHass(() => null, { planner: false });
+  assert.equal(await BkkLib.mavTimetableBoard(old.hass, 'BKK_005503269', '', 120, {}, T0), null);
+});
+
+test('a BKK card’s scheduled departures come from planner_board with timetable', async () => {
+  const row = {
+    trip_id: 'gtfs:bkk:3040:20261230:994:F02477:Újbuda-központ M', route: '4', route_id: 'BKK_3040', route_type: 0,
+    color: 'FFD800', text_color: '000000', headsign: 'Újbuda-központ M', stop: 'BKK_F02477', platform: '',
+    sched: T0 + 600, dep: T0 + 600, delay: 0, realtime: false, arrival: T0 + 1260, travel: 11,
+  };
+  const { hass, calls } = plannerHass(() => ({ feed: 'bkk', departures: [row, { ...row, dep: T0 - 600 }], timetable: true }));
+  const rows = await BkkLib.bkkTimetableBoard(hass, 'BKK_CSF02477', { id: '', name: 'Oktogon M', key: 'oktogon m' },
+    ['BKK_3040'], 60, 'Széll Kálmán tér M', T0);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].label, rows[0].vehicle, rows[0].color, rows[0].text, rows[0].travel, rows[0].source],
+    ['4', 'tram', '#FFD800', '#000000', 11, 'gtfs']);
+  assert.deepEqual(calls[0].service_data, {
+    feed: 'bkk', origin: { stops: ['BKK_CSF02477'], name: 'Széll Kálmán tér M' }, dest: { name: 'Oktogon M' },
+    minutes_after: 60, limit: maxDepartureRows(60), timetable: true,
+  });
+  /* The card's routes are its filter only without a destination. */
+  await BkkLib.bkkTimetableBoard(hass, 'BKK_CSF02477', { id: '', name: '', key: '' }, ['BKK_3040'], 60, '', T0);
+  assert.deepEqual([calls[1].service_data.routes, calls[1].service_data.dest], [['BKK_3040'], undefined]);
+  const none = plannerHass(() => ({ feed: 'bkk', departures: [], error: 'planner_unavailable' }));
+  assert.equal(await BkkLib.bkkTimetableBoard(none.hass, 'BKK_F1', null, [], 60, '', T0), null);
+});
+
+test('a MÁV card tells a planner that answered without a train from one that did not answer', async () => {
+  /* A window of its own each: an answer is cached by its request. */
+  let minutes = 60;
+  for (const [answer, want] of [
+    [{ feed: 'mav', departures: [] }, []],
+    [{ feed: 'mav', departures: [], error: 'planner_rate_limited' }, []],
+    [{ feed: 'mav', departures: [], error: 'planner_unavailable' }, null],
+    [{ feed: 'mav', departures: [], error: 'planner_off' }, null],
+  ]) {
+    const { hass } = plannerHass(() => answer);
+    const rows = await BkkLib.plannerMavBoard(null, hass, 'BKK_005510017', 'BKK_005513748', minutes, {}, T0);
+    minutes += 60;
+    assert.deepEqual(rows, want, JSON.stringify(answer));
+  }
+  BkkLib._plannerSkip.delete('mav');
+});

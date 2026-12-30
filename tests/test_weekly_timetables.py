@@ -212,7 +212,8 @@ async def _until(condition, ticks: int = 1000) -> None:
 async def _round(hass: HomeAssistant, www: Path) -> dict[str, str]:
     done = await wt.async_update(hass, www)
     await hass.async_block_till_done()
-    return {name: res.result for name, res in done.results.items()}
+    # BKK's index has a test of its own (test_bkk_index_comes_from_pages_only).
+    return {name: res.result for name, res in done.results.items() if name != "bkk"}
 
 
 # --- the schema the cards read ---------------------------------------------
@@ -344,6 +345,44 @@ async def test_a_missing_index_installs(hass: HomeAssistant, aioclient_mock, car
     site.serve(aioclient_mock)
     assert await _round(hass, card_assets) == {"volan": wt.NOT_PUBLISHED, "city": wt.INSTALLED}
     assert (card_assets / timetables.CITY_INDEX).read_bytes() == raw
+
+
+async def test_bkk_index_comes_from_pages_only(hass: HomeAssistant, aioclient_mock, card_assets) -> None:
+    """No release ships bkk-index.json.gz: the first round installs it, a
+    later timetable replaces it, and the same one is left alone."""
+    async def bkk_round(feed: str) -> tuple[bytes, str]:
+        site = Site()
+        raw, _, _ = site.publish("bkk", feed)
+        aioclient_mock.clear_requests()
+        site.serve(aioclient_mock)
+        done = await wt.async_update(hass, card_assets)
+        await hass.async_block_till_done()
+        return raw, done.results["bkk"].result
+
+    path = card_assets / wt.INDEXES["bkk"]
+    raw, result = await bkk_round("bkk:2928.20261110")
+    assert result == wt.INSTALLED and path.read_bytes() == raw
+    assert (await bkk_round("bkk:2928.20261110"))[1] == wt.UP_TO_DATE
+    assert (await bkk_round("bkk:2920.20261103"))[1] == wt.SUPERSEDED
+    later, result = await bkk_round("bkk:2931.20261117")
+    assert result == wt.INSTALLED and path.read_bytes() == later
+    text = timetable_notify.TEXT["en"]
+    assert timetable_notify._pages_name("bkk", "bkk:2931.20261117", text).startswith("BKK lines (2026-11-17")
+
+
+async def test_a_bkk_only_round_names_it_in_the_notification(hass: HomeAssistant, monkeypatch) -> None:
+    """BKK's index is in no release, but its weekly install is news too."""
+    created = []
+
+    async def notify(_self, _nid, _title, message):
+        created.append(message)
+
+    monkeypatch.setattr(timetable_notify.UpdateNotifier, "async_notify", notify)
+    notifier = timetable_notify.UpdateNotifier(hass, {CONF_NOTIFY_UPDATES: True})
+    await notifier.async_pages_result(wt.TimetablesRound({
+        "volan": wt.IndexResult(wt.UP_TO_DATE, VOLAN_NEW), "bkk": wt.IndexResult(wt.INSTALLED, "bkk:2931.20261117"),
+    }))
+    assert len(created) == 1 and "installed: BKK lines (2026-11-17 timetable)" in created[0]
 
 
 @pytest.mark.parametrize(
@@ -2360,9 +2399,9 @@ async def test_a_manifest_past_its_cap_fails_as_too_large_not_a_mismatch(
     for _ in range(2):
         done = await _real_update(hass, card_assets)
         assert not done.settling
-        assert {name: (res.result, res.reason) for name, res in done.results.items()} == {
-            "volan": (wt.FAILED, mav_daily.REASON_TOO_LARGE), "city": (wt.FAILED, mav_daily.REASON_TOO_LARGE),
-        }
+        assert {name: (res.result, res.reason) for name, res in done.results.items()} == dict.fromkeys(
+            wt.INDEXES, (wt.FAILED, mav_daily.REASON_TOO_LARGE)
+        )
 
 
 async def test_an_index_longer_than_its_manifest_says_is_a_mismatch(

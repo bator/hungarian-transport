@@ -116,6 +116,9 @@ planner_board:
         number:
           min: 0
           max: 4102444800
+    timetable:
+      selector:
+        boolean:
 planner_trip:
   fields:
     trip_id:

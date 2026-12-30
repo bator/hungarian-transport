@@ -113,6 +113,7 @@ TEXT = {
         "pages_message": "New weekly timetables from GitHub Pages are installed: {names}.",
         "pages_volan": "Volán buses ({date} timetable)",
         "pages_city": "city lines (newest feed: {date})",
+        "pages_bkk": "BKK lines ({date} timetable)",
         "failed_title": "Hungarian transport: daily MÁV index not updating",
         "failed_message": "The daily MÁV route index could not be updated on {days} days in a row "
                           "(last error: {error}). The current index stays in use.",
@@ -132,6 +133,7 @@ TEXT = {
         "pages_message": "Friss heti menetrendek települtek a GitHub Pagesről: {names}.",
         "pages_volan": "Volán buszok ({date} menetrend)",
         "pages_city": "városi járatok (legfrissebb feed: {date})",
+        "pages_bkk": "BKK járatok ({date} menetrend)",
         "failed_title": "Hungarian transport: a napi MÁV index nem frissül",
         "failed_message": "A napi MÁV útvonal-index {days} egymást követő napon nem frissült "
                           "(utolsó hiba: {error}). A jelenlegi index marad használatban.",
@@ -182,7 +184,7 @@ def _pages_name(name: str, feed: str | None, text: dict[str, str]) -> str:
         days = [d for v in timetables.city_feeds(feed).values() if (d := served_index.feed_date(v)) is not None]
         day = max(days).isoformat() if days else text["unknown"]
         return text["pages_city"].format(date=day)
-    return text["pages_volan"].format(date=_feed_day(feed, text))
+    return text["pages_bkk" if name == "bkk" else "pages_volan"].format(date=_feed_day(feed, text))
 
 
 def shipped_feeds(www: Path) -> dict[str, str | None]:
@@ -366,7 +368,7 @@ class UpdateNotifier:
         if not self.enabled or not news or not await self._take_news_day(state, "timetables from GitHub Pages"):
             return
         text = _text(hass)
-        names = ", ".join(_pages_name(name, done.results[name].feed, text) for name in SHIPPED if name in news)
+        names = ", ".join(_pages_name(name, done.results[name].feed, text) for name in weekly_timetables.INDEXES if name in news)
         await self.async_notify(
             NOTIFICATION_PAGES, text["pages_title"], text["pages_message"].format(names=names)
         )

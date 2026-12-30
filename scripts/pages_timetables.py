@@ -28,6 +28,9 @@ site. The integration reads timetables.json
                               the indexes byte for byte as
                               build_volan_index.py / build_city_index.py
                               wrote them
+  bkk-index.json.gz           BKK's timetable (build_bkk_index.py), listed
+                              in timetables.json as bkk, without shapes; in
+                              no release (EXTRA)
   volan-shapes-<hash>/NN.json.gz, city-shapes-<hash>/NN.json.gz
                               the shapes shards each index names in its head
 
@@ -57,7 +60,8 @@ gtfs_compact.INDEX_SCHEMA), not this checkout's:
            stale=NAME,...: the published manifest names them built
            STALE_AFTER ago or longer, or not at all, so the weekly rebuild
            has failed for days (the workflow's freshness job fails the run
-           on those it did not build either). Both
+           on those it did not build either), and extra=bkk when BKK's
+           index is due (EXTRA). Both
            are due when the published timetables.json is missing or does
            not read, names another format or a schema other than N, and
            with --force true; else each index on its own, when it is not
@@ -194,6 +198,11 @@ MAX_SIG = 1024
 PART_NAME = "part.json"
 # Index name -> its file, in the manifest's order.
 INDEXES = {"volan": "volan-index.json.gz", "city": "city-index.json.gz"}
+# Published beside them, but in no release: BKK's timetable, read only for the
+# departures shown without internet (build_bkk_index.py). Due by its age
+# alone; a failed build never holds back the others.
+EXTRA = {"bkk": "bkk-index.json.gz"}
+ALL_INDEXES = {**INDEXES, **EXTRA}
 # A week less the spread of GitHub's late cron starts: an index built on one
 # day's run is due on the same weekday a week later, whichever of that
 # day's runs (04:45, 14:20 UTC, a dispatch) comes first, even when it
@@ -585,9 +594,9 @@ def build_entry(index: Path, built_at: str, schema: int, now: datetime | None = 
     to it), refusing one not of schema (the index format of the code that
     built it, which the release of that code reads) and one whose feed is
     dated more than MAX_FEED_AHEAD after now (far_feed; default built_at)."""
-    name = next((k for k, v in INDEXES.items() if v == index.name), None)
+    name = next((k for k, v in ALL_INDEXES.items() if v == index.name), None)
     if name is None:
-        raise SiteError(f"{index.name} is none of " + ", ".join(INDEXES.values()))
+        raise SiteError(f"{index.name} is none of " + ", ".join(ALL_INDEXES.values()))
     data = read_index(index)
     if data.get("v") != schema:
         raise SiteError(f"{index.name} has schema {data.get('v')!r}, not {schema}")
@@ -601,9 +610,11 @@ def build_entry(index: Path, built_at: str, schema: int, now: datetime | None = 
     trips, stops = data.get("t"), data.get("s")
     if not isinstance(trips, list) or not trips or not isinstance(stops, list):
         raise SiteError(f"{index.name} has no trips")
+    # BKK's are grouped, each group's first departures last in it.
+    count = sum(len(group[-1]) for group in trips) if name == "bkk" else len(trips)
     size, sha = file_digest(index)
     entry: dict = {"url": index.name, "size": size, "sha256": sha, "feed": feed, "built_at": built_at,
-                   "trips": len(trips), "stops": len(stops)}
+                   "trips": count, "stops": len(stops)}
     if isinstance(data.get("o"), list):
         entry["operators"] = len(data["o"])
         day = (now or parse_time(built_at) or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -637,12 +648,12 @@ def check_entry(name: str, entry: object) -> dict:
     """A manifest entry (published or from a part) whose files can be
     fetched and checked: the expected url, a size and sha256 for the index
     and every shard."""
-    if not isinstance(entry, dict) or entry.get("url") != INDEXES[name]:
-        raise SiteError(f"the {name} entry names no {INDEXES[name]}")
+    if not isinstance(entry, dict) or entry.get("url") != ALL_INDEXES[name]:
+        raise SiteError(f"the {name} entry names no {ALL_INDEXES[name]}")
     shapes = entry.get("shapes")
     if shapes is None:
         return entry
-    if not isinstance(shapes, dict) or not _shapes_dir_ok(shapes.get("dir"), INDEXES[name]) \
+    if not isinstance(shapes, dict) or not _shapes_dir_ok(shapes.get("dir"), ALL_INDEXES[name]) \
             or not isinstance(shapes.get("n"), int) or not 1 <= shapes["n"] <= MAX_SHARDS \
             or not isinstance(shapes.get("files"), dict) \
             or sorted(shapes["files"]) != shard_names(shapes["n"]) \
@@ -819,6 +830,26 @@ def stale(live: dict | None, now: datetime) -> list[str]:
         entry = indexes.get(name)
         built = parse_time(entry.get("built_at")) if isinstance(entry, dict) else None
         if built is None or now - built >= STALE_AFTER:
+            names.append(name)
+    for name in EXTRA:
+        # One not published yet is no news: until a stable release has its
+        # builder there is none.
+        entry = indexes.get(name)
+        built = parse_time(entry.get("built_at")) if isinstance(entry, dict) else None
+        if built is not None and now - built >= STALE_AFTER:
+            names.append(name)
+    return names
+
+
+def extra_due(live: dict | None, now: datetime, schema: int, force: bool = False) -> list[str]:
+    """The EXTRA indexes to build in this run: not published, of another
+    schema, or built DUE_AFTER ago."""
+    indexes = live.get("indexes") if live is not None and live.get("schema") == schema else None
+    names = []
+    for name in EXTRA:
+        entry = indexes.get(name) if isinstance(indexes, dict) else None
+        built = parse_time(entry.get("built_at")) if isinstance(entry, dict) else None
+        if force or built is None or now - built >= DUE_AFTER:
             names.append(name)
     return names
 
@@ -1142,7 +1173,7 @@ def cmd_part(args: argparse.Namespace, now: datetime) -> int:
     except (OSError, SiteError) as err:
         print(f"::warning title=Index not published::{args.index.name}: {err}")
         return 1
-    name = next(k for k, v in INDEXES.items() if v == args.index.name)
+    name = next(k for k, v in ALL_INDEXES.items() if v == args.index.name)
     look = read_ends(args.release_feeds, "look", name)
     if look and not any(entry.get("ends", {}).get(op, "") > end for op, end in look.items()):
         print(f"::notice title=No new timetable yet::The {name} index was built to look for the next zip of"
@@ -1283,7 +1314,7 @@ def part_names(part: Path | None) -> list[str]:
     except (OSError, ValueError):
         return []
     indexes = data.get("indexes") if isinstance(data, dict) else None
-    return [n for n in INDEXES if isinstance(indexes, dict) and n in indexes]
+    return [n for n in ALL_INDEXES if isinstance(indexes, dict) and n in indexes]
 
 
 def part_schema(part: Path | None) -> int | None:
@@ -1309,7 +1340,7 @@ def timetables_from_part(part: Path, out: Path, schema: int) -> dict[str, dict]:
     if not isinstance(indexes, dict):
         raise SiteError(f"the timetables part's {PART_NAME} lists no indexes")
     new = {}
-    for name in INDEXES:
+    for name in ALL_INDEXES:
         if name not in indexes:
             continue
         entry = check_entry(name, indexes[name])
@@ -1357,7 +1388,7 @@ def _remove_entry_files(out: Path, entry: object) -> None:
     """What copy_entry may have left of a carry that failed."""
     if not isinstance(entry, dict):
         return
-    if entry.get("url") in INDEXES.values():
+    if entry.get("url") in ALL_INDEXES.values():
         (out / entry["url"]).unlink(missing_ok=True)
     shapes = entry.get("shapes")
     if isinstance(shapes, dict) and _shapes_dir_ok(shapes.get("dir"), str(entry.get("url"))):
@@ -1380,10 +1411,21 @@ def timetables_from_live(source: Source, out: Path, skip: set[str], schema: int 
     Source.signed) is left out with a warning, not the whole site: the integration then finds it not published and
     keeps its own, and the next run's due check finds it missing and builds
     it again. The MÁV files are never left out that way (mav_from_live).
-    not_before: live_timetables."""
-    if skip >= set(INDEXES):
+    not_before: live_timetables. A published manifest that does not read
+    raises, except when only an EXTRA index could come from it."""
+    if skip >= set(ALL_INDEXES):
         return {}, schema
-    live = live_timetables(source, sig_settle, not_before)
+    try:
+        live = live_timetables(source, sig_settle, not_before)
+    except SiteError as err:
+        # Only BKK's could be carried: it is not worth the deploy of the
+        # indexes this run built, nor of the manifest that replaces one
+        # that does not read.
+        if not skip >= set(INDEXES):
+            raise
+        print(f"::warning title=Published timetables.json not read::{str(err)[:300]}; the site goes without the"
+              f" {', '.join(sorted(set(EXTRA) - skip))} index until the next build.")
+        return {}, schema
     if live is None:
         return {}, schema
     if schema is None:
@@ -1391,7 +1433,7 @@ def timetables_from_live(source: Source, out: Path, skip: set[str], schema: int 
         schema = published if isinstance(published, int) and not isinstance(published, bool) else None
     carried = {}
     reread = None
-    for name in INDEXES:
+    for name in ALL_INDEXES:
         if name in skip or name not in live["indexes"]:
             continue
         if schema is None or live.get("schema") != schema:
@@ -1416,8 +1458,14 @@ def timetables_from_live(source: Source, out: Path, skip: set[str], schema: int 
                 print(f"{err}; fetching the {name} index again in {wait:.0f} s (GitHub Pages may still serve the"
                       f" previous deploy's copy: it caches each file for up to {PAGES_MAX_AGE} s)")
                 time.sleep(wait)
-                if reread is None:
-                    reread = live_timetables(source, sig_settle, not_before) or {"indexes": {}}
+                try:
+                    if reread is None:
+                        reread = live_timetables(source, sig_settle, not_before) or {"indexes": {}}
+                except SiteError as again:
+                    if name not in EXTRA:
+                        raise
+                    problem = again
+                    break
                 entry = reread["indexes"].get(name)
                 if reread.get("schema") != schema or entry is None:
                     problem = SiteError(f"the published {name} index changed while it was fetched")
@@ -1444,7 +1492,7 @@ def city_sources() -> list[str]:
 
 def timetables_attribution(indexes: dict[str, dict]) -> list[str]:
     lines = []
-    volan, city = indexes.get("volan"), indexes.get("city")
+    volan, city, bkk = indexes.get("volan"), indexes.get("city"), indexes.get("bkk")
     if volan:
         lines += [
             "volan-index.json.gz" + (f", {volan['shapes']['dir']}/" if volan.get("shapes") else ""),
@@ -1467,6 +1515,15 @@ def timetables_attribution(indexes: dict[str, dict]) -> list[str]:
             "  Máté Gyöngyösi's (https://github.com/gy-mate/gtfs-feeds), licensed CC BY 4.0",
             "  (https://creativecommons.org/licenses/by/4.0/): credit them when you publish",
             "  anything built on them. The other feeds are the operators' own, under their terms.",
+            "",
+        ]
+    if bkk:
+        lines += [
+            "bkk-index.json.gz",
+            "  The integration's BKK timetable for the departures it shows without internet:",
+            f"  GTFS feed {bkk.get('feed')}, built {bkk.get('built_at')}, its trips grouped.",
+            "  Source: BKK Centre for Budapest Transport (BKK Budapesti Közlekedési Központ),",
+            "  https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip, under its terms.",
             "",
         ]
     if indexes:
@@ -1498,7 +1555,8 @@ def site_html(mav: dict | None, indexes: dict[str, dict]) -> str:
                  + "<ul>\n" + "\n".join(mav_site.html_items(mav)) + "\n</ul>\n" + mav_site.HTML_LICENCES)
     if indexes:
         items = [mav_site.html_row(MANIFEST_NAME, "manifest: feeds, sizes, sha256 digests, shapes shards")]
-        for name, label in (("volan", "Volán coach timetable"), ("city", "city and local timetables")):
+        for name, label in (("volan", "Volán coach timetable"), ("city", "city and local timetables"),
+                            ("bkk", "BKK timetable")):
             entry = indexes.get(name)
             if entry:
                 items.append(mav_site.html_row(entry["url"], f"the integration's {label}, feed {entry.get('feed')},"
@@ -1539,7 +1597,7 @@ def assemble(args: argparse.Namespace, source: Source, now: datetime) -> tuple[d
                                            getattr(args, "timetables_built_at", None))
     if schema is None:
         schema = args.schema if args.schema is not None else INDEX_SCHEMA
-    indexes = {name: (new.get(name) or carried[name]) for name in INDEXES if name in new or name in carried}
+    indexes = {name: (new.get(name) or carried[name]) for name in ALL_INDEXES if name in new or name in carried}
     manifest = {"format": MANIFEST_FORMAT, "schema": schema, "built_at": utc_text(now),
                 "commit": args.commit, "indexes": indexes}
     (out / MANIFEST_NAME).write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -1596,7 +1654,7 @@ def cmd_assemble(args: argparse.Namespace, source: Source, now: datetime) -> int
             return _refuse(args, err, source)
     mav_how = "none" if mav is None else ("new" if args.mav_part is not None else "carried")
     print(f"MÁV: {mav_how}" + (f", feed {mav.get('feed')}" if mav is not None else ""))
-    for name in INDEXES:
+    for name in ALL_INDEXES:
         entry = new.get(name) or carried.get(name)
         how = "new" if name in new else "carried" if name in carried else "none"
         print(f"{name}: {how}" + (f", feed {entry.get('feed')}, built {entry.get('built_at')}" if entry else ""))
@@ -1804,6 +1862,7 @@ def main(argv: list[str]) -> int:
         # (--timetables-built-at): it never carries an older one.
         built = parse_time(live_man.get("built_at")) if live_man is not None else None
         lines = (f"due={'true' if names else 'false'}\nindexes={','.join(names)}\n"
+                 f"extra={','.join(extra_due(live_man, now, args.schema, args.force == 'true'))}\n"
                  f"stale={','.join(stale(live_man, now))}\n"
                  f"live_built={utc_text(built) if built is not None else ''}\n")
         print(lines, end="")

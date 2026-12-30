@@ -278,6 +278,44 @@ with tempfile.TemporaryDirectory() as tmp_name:
     rc, out, err, _ = run("part", "--schema", S, "--index", str(city_new), "--out", str(tmp / "p-new"), "--baseline", str(city))
     check("no notice for an index whose content changed", rc == 0 and "unchanged" not in out, out)
 
+    # ---- BKK's index: in no release, without shapes, its trips grouped ------
+    bkk = tmp / "b-bkk" / "bkk-index.json.gz"
+    bkk.parent.mkdir()
+    bkk.write_bytes(gzip.compress(json.dumps(
+        {"v": gtfs_compact.INDEX_SCHEMA, "feed": "bkk:2928.20261110", "s": [["F1", "A", ""], ["F2", "B", ""]],
+         "h": [""], "r": [["3040", "4", 0, "", ""]], "c": [["20261110", "ff"]], "p": [[[0, 1]]], "m": [[0, 5]],
+         "t": [[0, 0, 0, 0, 0, [600, 620, 640]]]}, separators=(",", ":")).encode(), mtime=0))
+    rc, out, err, _ = run("part", "--schema", S, "--index", str(bkk), "--out", str(tmp / "p-bkk"), "--now", NOW.isoformat())
+    live_bkk, no_site = tmp / "live-bkk", tmp / "live-none"
+    no_site.mkdir()
+    rc2, out2, err2, _ = run("assemble", "--out", str(live_bkk), "--commit", COMMIT, "--live-dir", str(no_site),
+                             "--timetables-part", str(tmp / "p-bkk"), "--now", NOW.isoformat())
+    be = json.loads((live_bkk / "timetables.json").read_text())["indexes"].get("bkk", {}) if rc2 == 0 else {}
+    check("BKK's index makes a part and a site: three departures in one group, no shapes, its source named",
+          rc == 0 and be.get("trips") == 3 and be.get("shapes", "") is None and be.get("feed") == "bkk:2928.20261110"
+          and (live_bkk / "bkk-index.json.gz").read_bytes() == bkk.read_bytes()
+          and "budapest_gtfs.zip" in (live_bkk / "ATTRIBUTION.txt").read_text()
+          and "bkk-index.json.gz" in (live_bkk / "index.html").read_text(), repr((rc, out, err, rc2, out2, err2)))
+    rc, out, err, _ = run("assemble", "--out", str(tmp / "site-bkk"), "--commit", COMMIT, "--live-dir", str(live_bkk),
+                          "--timetables-part", str(tmp / "p1"), "--now", NOW.isoformat())
+    names = json.loads((tmp / "site-bkk" / "timetables.json").read_text())["indexes"] if rc == 0 else {}
+    check("a new Volán and city part carries the published BKK index over",
+          sorted(names) == ["bkk", "city", "volan"] and names["bkk"] == be
+          and (tmp / "site-bkk" / "bkk-index.json.gz").read_bytes() == bkk.read_bytes(), repr((rc, out, err)))
+
+    unread = tmp / "live-unread"
+    unread.mkdir()
+    (unread / "timetables.json").write_text("{not json")
+    for label, names_, want in (("both new", ("volan", "city"), 0), ("only the Volán index new", ("volan",), 1)):
+        folder = tmp / f"p-unread-{len(names_)}"
+        make_part(tmp / "b1", folder, names_)
+        rc, out, err, outputs = run("assemble", "--out", str(tmp / f"site-unread-{len(names_)}"), "--commit", COMMIT,
+                                    "--live-dir", str(unread), "--timetables-part", str(folder), "--settle", "0",
+                                    "--now", NOW.isoformat(), signed=False)
+        check(f"a published timetables.json that does not read, {label}: "
+              + ("no site" if want else "deployed without BKK's index"),
+              (rc != 0) == bool(want) and (outputs.get("deploy") == "true") == (not want), repr((rc, out, err, outputs)))
+
     # ---- assemble: a first site, nothing published yet ----------------------
     empty = tmp / "live-empty"
     empty.mkdir()
@@ -572,6 +610,22 @@ with tempfile.TemporaryDirectory() as tmp_name:
     check("the due CLI: the dispatch input makes them due", rc == 0 and outputs.get("due") == "true", repr((rc, out)))
     rc, out, err, outputs = run("due", "--schema", S, "--live-dir", str(due_live), "--now", NOW.isoformat(), "--force", "")
     check("the due CLI: an empty input (a scheduled run) is not forcing", outputs.get("due") == "false", out)
+    # BKK's index (EXTRA) has an output of its own and leaves the others be.
+    bkk_entry = {**fresh["indexes"]["volan"], "url": "bkk-index.json.gz", "shapes": None}
+    for label, age, force, want_extra, want_stale in (
+        ("not published yet", None, "false", "bkk", ""), ("a day old", day, "false", "", ""),
+        ("a day old, the dispatch input set", day, "true", "bkk", ""),
+        ("7 days old", timedelta(days=7), "false", "bkk", ""), ("9 days old", timedelta(days=9), "false", "bkk", "bkk"),
+    ):
+        man_ = aged(day, day)
+        if age is not None:
+            man_["indexes"]["bkk"] = {**bkk_entry, "built_at": pt.utc_text(NOW - age)}
+        (due_live / "timetables.json").write_text(json.dumps(man_))
+        rc, out, err, outputs = run("due", "--schema", S, "--live-dir", str(due_live), "--now", NOW.isoformat(),
+                                    "--force", force)
+        check(f"the due CLI, BKK's index {label}: extra={want_extra or 'nothing'}, stale={want_stale or 'nothing'}",
+              rc == 0 and outputs.get("extra") == want_extra and outputs.get("stale") == want_stale
+              and outputs.get("indexes") == ("volan,city" if force == "true" else ""), repr((rc, outputs, err)))
     (due_live / "timetables.json").write_text("garbage")
     rc, out, err, outputs = run("due", "--schema", S, "--live-dir", str(due_live), "--now", NOW.isoformat())
     check("the due CLI: an unreadable timetables.json is due", rc == 0 and outputs.get("due") == "true", out)
@@ -1172,18 +1226,17 @@ with tempfile.TemporaryDirectory() as tmp_name:
               and not any(n.startswith(("volan-", "city-")) for n in tree(folder.parent / (folder.name + "-site"))),
               repr((rc, out[-600:], err, outputs)))
         if bad:
-            # Both indexes new: nothing to carry, the manifest's signature is
-            # checked all the same.
+            # Both indexes new: only BKK's could be carried, and nothing is.
             both = tmp / f"both-{folder.name}"
             make_part(tmp / "rel", both)
             rc, out, err, outputs = run("assemble", "--out", str(folder.parent / (folder.name + "-site2")),
                                         "--commit", COMMIT, "--live-dir", str(folder), "--timetables-part",
                                         str(both), "--settle", "0", "--now", NOW.isoformat(), signed=False)
             check(f"assemble with both indexes new, the published manifest with {label}: deployed, untrusted"
-                  " names it all the same, the error says the deploy replaces it",
+                  " names it all the same, the error says this run's indexes are published",
                   rc == 0 and outputs.get("deploy") == "true"
                   and outputs.get("untrusted") == "timetables.json"
-                  and "and the deploy replaces it with a signed one." in out, repr((rc, out[-400:], outputs)))
+                  and "the indexes built in this run are published" in out, repr((rc, out[-400:], outputs)))
             rc, out, err, outputs = run("assemble", "--out", str(folder.parent / (folder.name + "-site3")),
                                         "--commit", COMMIT, "--live-dir", str(folder), "--settle", "0",
                                         "--now", NOW.isoformat(), signed=False)

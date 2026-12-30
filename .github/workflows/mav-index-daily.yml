@@ -33,6 +33,12 @@ name: Daily timetables (GitHub Pages)
 # from this run; the published one stays, and once it is 9 days old the run
 # is red (the freshness job).
 #
+# BKK's timetable (bkk-index.json.gz, scripts/build_bkk_index.py) is built
+# in the same job, also once a week and with the stable release's builder;
+# no release ships it, since the integration reads it only for the
+# departures it shows without internet. Until a stable release has the
+# builder there is none.
+#
 # Every Pages deploy replaces the whole site, so the site job assembles it
 # from this run's new parts and everything else carried over from the live
 # site, each file checked against its published manifest's size and sha256
@@ -312,12 +318,12 @@ jobs:
   timetables:
     name: Build the Volán and city indexes when due
     runs-on: ubuntu-latest
-    # Above the sum of its steps' limits (98 minutes): a job that runs out
+    # Above the sum of its steps' limits (115 minutes): a job that runs out
     # of time ends with nothing for the site job, which carries the
     # published indexes over in their place.
-    timeout-minutes: 110
+    timeout-minutes: 125
     outputs:
-      built: ${{ steps.indexes.outputs.built }}
+      built: ${{ steps.built.outputs.built }}
       schema: ${{ steps.due.outputs.schema }}
       # The published timetables.json's built_at, its signature verified
       # (pages_timetables.py due), "" without one: the site job never
@@ -405,7 +411,8 @@ jobs:
       # the manifest is missing or does not read, names another schema than
       # the stable release's, or the dispatch input asks for it. The release's feeds and its tag go to
       # the build step's part (release_feed, release_version) in
-      # release-feeds.json.
+      # release-feeds.json. extra: bkk when the published timetables.json
+      # has none, its index is as old, or the dispatch input asks for it.
       - name: Timetables due
         id: due
         if: steps.stable.outputs.tag != ''
@@ -519,8 +526,43 @@ jobs:
           echo "built=${built}" >> "$GITHUB_OUTPUT"
           if [ -d "$part" ]; then ls -l "$part"; fi
 
+      # A step of its own: whatever happens to BKK's download or builder,
+      # the Volán and city indexes above go up. About a minute; the builder
+      # refuses a truncated feed and one that has ended.
+      - name: Build the BKK timetable
+        id: bkk
+        if: steps.due.outputs.extra == 'bkk'
+        timeout-minutes: 16
+        env:
+          SCHEMA: ${{ steps.due.outputs.schema }}
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/build_bkk_index.py ]; then
+            echo "The stable release has no scripts/build_bkk_index.py; no BKK timetable is built."
+            exit 0
+          fi
+          rc=0
+          timeout --kill-after=1m 14m python3 "scripts/build_bkk_index.py" || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::warning title=bkk index not built::build_bkk_index.py failed (exit ${rc}, see this step's log); GitHub Pages keeps the published bkk index."
+            exit 0
+          fi
+          if python3 .pages-tools/scripts/pages_timetables.py part --schema "$SCHEMA" \
+              --index bkk-index.json.gz --out "$RUNNER_TEMP/timetables-part"; then
+            echo "built=bkk" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Indexes built
+        id: built
+        timeout-minutes: 1
+        env:
+          INDEXES: ${{ steps.indexes.outputs.built }}
+          BKK: ${{ steps.bkk.outputs.built }}
+        run: |
+          echo "built=${INDEXES}${INDEXES:+${BKK:+,}}${BKK}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.indexes.outputs.built != ''
+        if: steps.built.outputs.built != ''
         timeout-minutes: 10
         with:
           name: timetables-part
@@ -762,7 +804,7 @@ jobs:
           exit 1
 
   # Red when a published Volán or city index is 9 days old or older, or is
-  # not there, and this run did not build it either: a builder that fails or
+  # not there (BKK's: only when it is there and as old), and this run did not build it either: a builder that fails or
   # whose guard refuses its index is only a warning in the timetables job,
   # and the published index stays, which is right for a day or two and
   # leaves every install with timetables that run out when it goes on (as
@@ -786,7 +828,7 @@ jobs:
           IFS=, read -r -a names <<< "$STALE"
           old=0
           for name in "${names[@]}"; do
-            case "$name" in volan|city) ;; *) echo "::error::unexpected index name"; exit 1 ;; esac
+            case "$name" in volan|city|bkk) ;; *) echo "::error::unexpected index name"; exit 1 ;; esac
             if [[ ",$BUILT," == *",$name,"* ]]; then continue; fi
             old=1
             echo "::error title=Published ${name} index out of date::The ${name} index on GitHub Pages is 9 days old or older, or not there, and this run did not build it either. The timetables job's log says why (a feed its guard refuses, a download that fails)."
@@ -833,7 +875,7 @@ jobs:
           path: ${{ runner.temp }}/pages
 
       # The attested files, one per line: only what this run built (the MÁV
-      # part when the build job made one, each Volán or city index the
+      # part when the build job made one, each Volán, city or BKK index the
       # timetables job built with its shapes folder) and the timetables.json
       # it wrote. A file carried over from the live site keeps the
       # attestation of the run that built it: attesting it again here would
@@ -859,7 +901,7 @@ jobs:
           fi
           IFS=, read -r -a built <<< "$BUILT"
           for name in "${built[@]}"; do
-            case "$name" in volan|city) ;; *) echo "::error::unexpected index name"; exit 1 ;; esac
+            case "$name" in volan|city|bkk) ;; *) echo "::error::unexpected index name"; exit 1 ;; esac
             test -f "$site/${name}-index.json.gz" || { echo "::error::${name}-index.json.gz is not in the deployed site"; exit 1; }
             subjects+=("$site/${name}-index.json.gz")
             dir=$(python3 -c 'import json,sys; e=json.load(open(sys.argv[1]))["indexes"][sys.argv[2]]; print((e.get("shapes") or {}).get("dir") or "")' \

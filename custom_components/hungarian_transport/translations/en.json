@@ -89,7 +89,7 @@
     },
     "planner_board": {
       "name": "Get a departure board from mavplusz.hu",
-      "description": "The departures of a Volán, city or MÁV card's stop from MÁV's journey planner (mavplusz.hu), with live times and, with a destination, only the trips that reach it and their ride time. Used by the dashboard card before its own timetables; only the card's stops, its window and its row cap are asked. When there is no board, the response has no departures and an error: planner_off (the Ask mavplusz.hu option is off), planner_no_feed (the operator is not in the journey planner), planner_no_stop (the origin or destination is not a stop of the journey planner), planner_rate_limited (too many requests from this Home Assistant; the next refresh tries again) or planner_unavailable (mavplusz.hu cannot be reached now or Hungarian transport is starting; the card reads its timetables).",
+      "description": "The departures of a Volán, city or MÁV card's stop from MÁV's journey planner (mavplusz.hu), with live times and, with a destination, only the trips that reach it and their ride time. Used by the dashboard card before its own timetables; only the card's stops, its window and its row cap are asked. When there is no board, the response has no departures and an error: planner_off (the Ask mavplusz.hu option is off), planner_no_feed (the operator is not in the journey planner), planner_no_stop (the origin or destination is not a stop of the journey planner), planner_rate_limited (too many requests from this Home Assistant; the next refresh tries again) or planner_unavailable (mavplusz.hu cannot be reached now or Hungarian transport is starting; the card reads its timetables). With timetable, planner_unavailable means that there is no valid timetable of the operator here.",
       "fields": {
         "feed": {
           "name": "Operator",
@@ -118,6 +118,10 @@
         "at": {
           "name": "Start",
           "description": "Optional: the window's start in epoch seconds, within a day before and eight days after now."
+        },
+        "timetable": {
+          "name": "Timetable only",
+          "description": "Optional: the scheduled departures from the timetables on this Home Assistant, from now, without asking mavplusz.hu. The dashboard card uses it for a MÁV card while neither mavplusz.hu nor ELVIRA answers."
         }
       }
     },
@@ -137,7 +141,7 @@
     },
     "get_departures": {
       "name": "Get the next departures",
-      "description": "The next departures between two stops, once, as a next departure sensor would show them: for scripts, notifications and voice assistants. BKK's from FUTÁR (needs a BKK key), the city networks mavplusz.hu does not carry from their timetable, the others from mavplusz.hu (needs the Ask mavplusz.hu option). Each departure has departure, scheduled, delay (minutes), realtime, line, headsign, platform, arrival, travel_time and, for BKK, alerts (FUTÁR's service changes). When there is no board, the response has no departures and an error: planner_off (the Ask mavplusz.hu option is off), no_futar_key (BKK without a BKK key), planner_no_feed (the operator has no board), planner_no_stop (the origin or destination is not a stop of that name), planner_rate_limited or futar_rate_limited (too many requests; try again shortly), planner_unavailable or futar_unavailable (the source cannot be reached now, or Hungarian transport is starting), futar_auth (BKK rejects the key) or futar_bad_request (FUTÁR refused the request).",
+      "description": "The next departures between two stops, once, as a next departure sensor would show them: for scripts, notifications and voice assistants. BKK's from FUTÁR (needs a BKK key), the city networks mavplusz.hu does not carry from their timetable, the others from mavplusz.hu (needs the Ask mavplusz.hu option), and while it cannot be reached from the timetables on this Home Assistant (timetable_only on such a departure). Each departure has departure, scheduled, delay (minutes), realtime, line, headsign, platform, arrival, travel_time and, for BKK, alerts (FUTÁR's service changes). When there is no board, the response has no departures and an error: planner_off (the Ask mavplusz.hu option is off), no_futar_key (BKK without a BKK key), planner_no_feed (the operator has no board), planner_no_stop (the origin or destination is not a stop of that name), planner_rate_limited or futar_rate_limited (too many requests; try again shortly), planner_unavailable or futar_unavailable (the source cannot be reached now, or Hungarian transport is starting), futar_auth (BKK rejects the key) or futar_bad_request (FUTÁR refused the request).",
       "fields": {
         "feed": {
           "name": "Operator",
@@ -241,7 +245,7 @@
         "data_description": {
           "mavplusz": "While a card is shown, MÁV's journey planner at mavplusz.hu is asked for what it shows; each next departure sensor of an operator it carries asks for its own stops every minute. The departure boards of Volán, city and MÁV cards come from it first (the stops of the card, its window and its row cap only; the timetables and ELVIRA when it cannot answer), and the trips shown are asked for live delays and vehicle positions: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses, Paks, Debrecen, Veszprém and Miskolc buses; the boards of the other city networks carry the planner's live times where it has them. Sent: stop ids, their coordinates and names, trip ids, route ids and service dates, no personal data and no key. With a BKK key, and only while BKK FUTÁR does not answer, also the Budapest stop and trip ids of the boards the cards and the BKK sensors show. Off: nothing more is sent to mavplusz.hu (a request already sent gets its answer); the boards come from the timetables and ELVIRA, trains and buses read only the GTFS-Realtime feeds (jbb.ghsq.de, Orosháza: gpspositions.net), and a Budapest board FUTÁR cannot answer falls back to Transitous.",
           "daily_mav_index": "Once a day, fetch the train route index the project builds from MÁV's newest timetable (from bator.github.io) when it is newer than the one in use. A newer local MÁV feed still wins. Turn it off to keep the index the installed release shipped (or a local build) and make no such request.",
-          "pages_timetables": "At the daily check, after the MÁV index, fetch the Volán and city timetable indexes the project rebuilds every week (from bator.github.io) when their feeds are newer than the ones in use; it installs only from a signed manifest, and keeps the city index of a newer release until the site has rebuilt against it. Indexes the local updater script keeps newer stay. Turn it off to keep the release's indexes and make no such request.",
+          "pages_timetables": "At the daily check, after the MÁV index, fetch the Volán and city timetable indexes the project rebuilds every week (from bator.github.io) when their feeds are newer than the ones in use, and BKK's timetable for the departures shown without internet; it installs only from a signed manifest, and keeps the city index of a newer release until the site has rebuilt against it. Indexes the local updater script keeps newer stay. Turn it off to keep the release's indexes and make no such request.",
           "daily_time": "Local time of the daily check for a new MÁV route index (up to 5 minutes later, to spread the requests). It also runs once 10–20 minutes after Home Assistant starts or these options are saved; a failed check is tried again every 20 minutes, up to 6 times. The weekly Volán and city timetables are checked at the same time.",
           "notify_updates": "A persistent notification when a new daily MÁV route index is installed, when an update of the integration ships new Volán, city or MÁV timetables, and once when the daily MÁV index fails on 3 consecutive days (a site not rebuilt for 3 days counts as failing). Also when new weekly Volán or city timetables from GitHub are installed.",
           "notify_service": "Optional. Pick a script or notify service from the list, or type another one as domain.service (for example script.ertesit or notify.mobile_app_iphone). Called with title and message along with each persistent notification. “— none —” or an empty field: persistent notifications only. A stored service that no longer exists is marked (missing) and kept until you pick another.",
@@ -562,6 +566,9 @@
           },
           "alerts": {
             "name": "Service changes"
+          },
+          "timetable_only": {
+            "name": "Timetable only"
           }
         }
       },

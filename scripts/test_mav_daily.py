@@ -1413,6 +1413,26 @@ with tempfile.TemporaryDirectory() as tmp_name:
           and int(re.search(r"^        timeout-minutes: (\d+)$", step(job("timetables"), "- name: Build the Volán"),
                             re.M).group(1)) >= 2 * (20 + 1) + 2,
           repr((step_limits, tt_step_count, job_limit)))
+    # BKK's step: the stable release's builder when it has one; whatever
+    # happens to it, the step is green and the other indexes go up.
+    build_bkk = step_script("Build the BKK timetable")
+    for label, fail, pt_rc, want in (("built", "", "", "bkk"), ("its builder fails", "bkk", "", None),
+                                     ("the part refuses it", "", "fail", None),
+                                     ("a release without the builder", None, "", None)):
+        ws = tt_ws(f"bkk-{label.replace(' ', '-')}")
+        if fail is not None:
+            (ws / "scripts" / "build_bkk_index.py").write_text(stub_builder)
+        done, outputs = bash(build_bkk, ws, SCHEMA="28", STUB_FAIL=fail or "", STUB_PART=pt_rc, **gh_env)
+        check(f"the BKK step, {label}: {'built=bkk' if want else 'nothing built'}, green",
+              done.returncode == 0 and outputs.get("built") == want
+              and ("::warning title=bkk index not built::" in done.stdout) == (fail == "bkk"),
+              repr((done.returncode, done.stdout, done.stderr, outputs)))
+    for a, b, want in (("", "", ""), ("volan,city", "", "volan,city"), ("", "bkk", "bkk"), ("city", "bkk", "city,bkk")):
+        done, outputs = bash(step_script("Indexes built"), ws, INDEXES=a, BKK=b)
+        check(f"what the job built: {want or 'nothing'}", done.returncode == 0 and outputs.get("built") == want,
+              repr((done.returncode, done.stderr, outputs)))
+    check("the BKK step runs when its index is due, on its own",
+          "if: steps.due.outputs.extra == 'bkk'" in step(job("timetables"), "- name: Build the BKK timetable"))
     ws = tt_ws("part-fails")
     done, outputs = bash(build_tt, ws, DUE_INDEXES="volan,city", SCHEMA="28", ALLOW_MISSING_VAR="", STUB_PART="fail", **gh_env)
     check("an index the part refuses is not counted as built", done.returncode == 0 and outputs.get("built") == "",
@@ -1619,7 +1639,8 @@ check("the freshness job runs after the timetables job (failed or not) when a pu
 with tempfile.TemporaryDirectory() as _fresh_tmp:
     # (stale, built in this run, the indexes the run is red for)
     for stale_, built_, red in (("city", "", ["city"]), ("city", "volan", ["city"]), ("city", "volan,city", []),
-                                ("volan,city", "city", ["volan"]), ("volan,city", "", ["volan", "city"])):
+                                ("volan,city", "city", ["volan"]), ("volan,city", "", ["volan", "city"]),
+                                ("bkk", "volan,city", ["bkk"]), ("volan,bkk", "volan,bkk", [])):
         done, _ = bash(step_script("A published Volán or city index is out of date"), Path(_fresh_tmp),
                        STALE=stale_, BUILT=built_)
         check(f"the freshness step, stale {stale_}, built {built_ or 'nothing'}: "
@@ -1680,8 +1701,8 @@ check("the build job hands its site to the site job as the mav-part artifact, on
       "if: steps.site.outputs.deploy == 'true'" in mav_up and "path: ${{ runner.temp }}/site" in mav_up
       and "deploy: ${{ steps.site.outputs.deploy }}" in build, mav_up)
 check("the timetables job uploads what it built as timetables-part, only when it built an index",
-      "if: steps.indexes.outputs.built != ''" in tt_up and "path: ${{ runner.temp }}/timetables-part" in tt_up
-      and "built: ${{ steps.indexes.outputs.built }}" in tt_job, tt_up)
+      "if: steps.built.outputs.built != ''" in tt_up and "path: ${{ runner.temp }}/timetables-part" in tt_up
+      and "built: ${{ steps.built.outputs.built }}" in tt_job, tt_up)
 for label, up in (("mav-part", mav_up), ("timetables-part", tt_up)):
     check(f"the {label} artifact is kept 3 days and an upload with no files fails",
           re.search(r"^ +retention-days: 3$", up, re.M) is not None and "if-no-files-found: error" in up, up)

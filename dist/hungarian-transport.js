@@ -1936,6 +1936,8 @@ var I18N = {
     errFutarBadRequest: "A kérés túl hosszú, a BKK nem kapta meg.",
     errFutarDown: (why) => `A BKK FUTÁR nem érhető el (${why}). A kártya a következő frissítésnél újra próbálja.`,
     errElviraDown: (why) => `A MÁV ELVIRA most nem válaszolt (${why}). A kártya a következő frissítésnél újra próbálja.`,
+    errBkkTimetable: "A BKK FUTÁR most nem érhető el. A járatok menetrend szerint látszanak, késések nélkül.",
+    errMavTimetable: "A MÁV élő indulásai most nem érhetők el. A vonatok menetrend szerint látszanak, késések nélkül.",
     errElviraNoCode: (name) => `${name}: nincs MÁV állomáskód. Válaszd ki az állomást a kártyaszerkesztőben.`,
     errApiKeyProbe: "A BKK API kulcsot nem sikerült ellenőrizni.",
     errVolanHttp: (status) => `Volán menetrend HTTP ${status}`,
@@ -2165,6 +2167,8 @@ var I18N = {
     errFutarBadRequest: "The request was too long and was not sent to BKK.",
     errFutarDown: (why) => `BKK FUTÁR is unavailable (${why}). The card tries again on the next refresh.`,
     errElviraDown: (why) => `MÁV ELVIRA did not answer (${why}). The card tries again on the next refresh.`,
+    errBkkTimetable: "BKK FUTÁR cannot be reached now. The departures are shown from the timetable, without delays.",
+    errMavTimetable: "MÁV’s live departures cannot be reached now. The trains are shown from the timetable, without delays.",
     errElviraNoCode: (name) => `${name}: no MÁV station code. Pick the station in the card editor.`,
     errApiKeyProbe: "Could not verify the BKK API key.",
     errVolanHttp: (status) => `Volán timetable HTTP ${status}`,
@@ -8237,6 +8241,7 @@ var PLANNER_FAIL_LIMIT = 3;
 var PLANNER_FAIL_ROUND_MS = 15e3;
 var PLANNER_RETRY_MS = 2 * 60 * 1e3;
 var PLANNER_FAILED = Object.freeze([]);
+var PLANNER_BUSY = Object.freeze([]);
 var PLANNER_KNOWN_MS = 5 * 60 * 1e3;
 var PLANNER_EDGE_SEC = 3 * 60;
 var PLANNER_MAX_STOPS = 8;
@@ -8413,6 +8418,7 @@ register({
             BkkLib._plannerNoStop.delete(BkkLib._plannerNoStop.keys().next().value);
           }
         }
+        if (error === "planner_rate_limited") return PLANNER_BUSY;
         if (error) return ["planner_no_feed", "planner_off", "planner_no_stop"].includes(error) ? null : PLANNER_FAILED;
         const rows = Array.isArray(payload.departures) ? payload.departures.filter((r) => r && typeof r === "object") : [];
         BkkLib._plannerCache.set(sig, { at: Date.now(), rows });
@@ -8854,7 +8860,7 @@ register({
     );
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
-    if (rows === PLANNER_FAILED && opts.onFailed) opts.onFailed();
+    if ((rows === PLANNER_FAILED || rows === PLANNER_BUSY) && opts.onFailed) opts.onFailed();
     if (!rows || !rows.length) return null;
     const look = opts.city ? { color: "#0F6FC6", text: "#ffffff", vehicle: "bus", rawType: "BUS" } : { color: "#F9AB13", text: "#000000", vehicle: "coach", rawType: "COACH" };
     let merged = BkkLib.mergePlannerGtfs(
@@ -9017,9 +9023,10 @@ register({
     const hit = num ? trainLinesStored()[num] : null;
     return hit ? hit.label : null;
   },
-  /* A MÁV card's trains from the planner, or null: the stations' codes
-     as ELVIRA's (names.js elviraResolveCode, memoised), its window, its
-     row cap. */
+  /* A MÁV card's trains from the planner: the stations' codes as ELVIRA's
+     (names.js elviraResolveCode, memoised), its window, its row cap. null
+     when it could not be asked or did not answer, [] when it is reachable
+     but gave no train (none runs, all cancelled, its rate limit). */
   async plannerMavBoard(ix, hass, originId, destId, minutesAfter, opts, nowSec) {
     if (!BkkLib.hasPlannerBoard(hass)) return null;
     opts = opts || {};
@@ -9030,9 +9037,75 @@ register({
     const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
-    if (!rows || !rows.length) return null;
-    const out = BkkLib.plannerMavRows(rows, nowSec, data.limit);
-    return out.length ? out : null;
+    if (!rows || rows === PLANNER_FAILED) return null;
+    return BkkLib.plannerMavRows(rows, nowSec, data.limit);
+  },
+  /* A MÁV card's trains from the timetable in the integration's MÁV index
+     (planner_board with timetable: no request leaves Home Assistant), or
+     null. The stations go by code, else by name: the search that finds a
+     missing code needs FUTÁR. */
+  async mavTimetableBoard(hass, originId, destId, minutesAfter, opts, nowSec) {
+    if (!BkkLib.hasPlannerBoard(hass)) return null;
+    opts = opts || {};
+    const end = (id, name) => {
+      const out = {};
+      const code = BkkLib.elviraStationCode(id) || BkkLib.elviraCodeFromName(name);
+      const text = String(name || "").trim().slice(0, 100);
+      if (code) out.code = code;
+      if (text) out.name = text;
+      return code || text ? out : null;
+    };
+    const origin = end(originId, opts.originName);
+    if (!origin) return null;
+    const data = {
+      feed: "mav",
+      origin,
+      minutes_after: minutesAfter,
+      limit: maxDepartureRows(minutesAfter),
+      timetable: true
+    };
+    if (destId || opts.destName) data.dest = end(destId, opts.destName);
+    if (data.dest === null) return null;
+    const payload = BkkLib.servicePayload(await BkkLib._plannerCall(hass, data));
+    if (!payload || payload.error || !Array.isArray(payload.departures)) return null;
+    return BkkLib.plannerMavRows(payload.departures.filter((r) => r && typeof r === "object"), nowSec, data.limit);
+  },
+  /* A BKK card's departures from the BKK timetable the integration keeps
+     (planner_board with timetable), or null. routeIds: the card's own, a
+     filter only without a destination (keepFutarCandidate): with one they
+     are the lines found when the card was set up, by night the night ones. */
+  async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec) {
+    if (!BkkLib.hasPlannerBoard(hass)) return null;
+    const end = (id, name) => {
+      const out = {};
+      if (/^BKK_/i.test(String(id || ""))) out.stops = [String(id)];
+      const text = String(name || "").trim().slice(0, 100);
+      if (text) out.name = text;
+      return out.stops || text ? out : null;
+    };
+    const origin = end(originId, originName);
+    if (!origin) return null;
+    const limit = maxDepartureRows(minutesAfter);
+    const data = { feed: "bkk", origin, minutes_after: minutesAfter, limit, timetable: true };
+    if (dest && (dest.id || dest.name || dest.key)) data.dest = end(dest.id, dest.name || dest.key);
+    if (data.dest === null) return null;
+    if (!data.dest && routeIds && routeIds.length) data.routes = routeIds.slice(0, 32).map(String);
+    const payload = BkkLib.servicePayload(await BkkLib._plannerCall(hass, data));
+    if (!payload || payload.error || !Array.isArray(payload.departures)) return null;
+    return payload.departures.filter((p) => p && typeof p === "object" && departureStillDue(Number(p.dep), nowSec)).map((p) => Object.assign({
+      tripId: String(p.trip_id || ""),
+      source: "gtfs",
+      label: String(p.route || "") || "?",
+      head: String(p.headsign || ""),
+      pole: String(p.stop || ""),
+      dep: Number(p.dep),
+      sched: Number(p.sched),
+      delay: 0,
+      platform: "",
+      travel: p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null,
+      color: `#${p.color || "4477aa"}`,
+      text: `#${p.text_color || "ffffff"}`
+    }, BkkLib.gtfsRouteKind(p.route_type, "bus", "BUS")));
   },
   /* A MÁV card's planner request: its stations' codes. */
   plannerMavRequest(originCode, destCode, minutesAfter, at) {
@@ -11099,6 +11172,10 @@ register({
 var ELVIRA_RETRY_MS = 3 * 6e4;
 var ELVIRA_FAIL_LIMIT = 3;
 var ELVIRA_FAIL_ROUND_MS = 15e3;
+var MAV_OUTAGE = ["elvira_unavailable", "elvira_timeout", "elvira_call_failed", "code_search_failed"];
+var OUTAGE_AFTER_MS = 3 * 6e4;
+var futarOutage = (err) => !err || !err.i18nKey || err.i18nKey === "errFutarDown";
+var fromTimetable = (rows) => rows.map((row) => Object.assign({}, row, { fromTimetable: true }));
 var ELVIRA_DEST_NAME_MAX = 100;
 var ELVIRA_PAINT_GRACE_MS = 4e3;
 function elviraSource(deps) {
@@ -11300,17 +11377,20 @@ async function runBoard(poll, src, knownElvira) {
     });
     return { rows, known };
   };
+  const listedIn = (list) => {
+    const have = new Set(list.map((row) => String(row.tripId || "")));
+    const schedOf = (row) => Number(row.sched || row.dep || 0);
+    return (row) => {
+      const num = BkkLib.rowTrainNumber(row);
+      return have.has(String(row.tripId)) || !!num && list.some((other) => BkkLib.rowTrainNumber(other) === num && Math.abs(schedOf(other) - schedOf(row)) <= PLANNER_ELVIRA_JOIN_SEC);
+    };
+  };
   const keepMavRows = (fresh) => {
     const cur = shown();
     if (cur.filled) return fresh;
-    const have = new Set(fresh.map((row) => String(row.tripId || "")));
-    const schedOf = (row) => Number(row.sched || row.dep || 0);
-    const listedToo = (row) => {
-      const num = BkkLib.rowTrainNumber(row);
-      return have.has(String(row.tripId)) || !!num && fresh.some((other) => BkkLib.rowTrainNumber(other) === num && Math.abs(schedOf(other) - schedOf(row)) <= PLANNER_ELVIRA_JOIN_SEC);
-    };
+    const listedToo = listedIn(fresh);
     const now = nowSec();
-    const kept = (cur.rows || []).filter((row) => BkkLib.rowRole(row) === "elvira" && !listedToo(row) && departureStillDue(row.dep, now)).map((row) => Object.assign({}, row));
+    const kept = (cur.rows || []).filter((row) => BkkLib.rowRole(row) === "elvira" && !row.fromTimetable && !listedToo(row) && departureStillDue(row.dep, now)).map((row) => Object.assign({}, row));
     return fresh.concat(kept).sort((a, b) => (a.dep || 0) - (b.dep || 0));
   };
   const byDeparture = (list) => list.sort((a, b) => (a.dep || 0) - (b.dep || 0));
@@ -11459,6 +11539,21 @@ async function runBoard(poll, src, knownElvira) {
     let futarFull = null;
     let elviraRows = [];
     let mavErr = null;
+    let mavDown = false;
+    const addScheduled = async () => {
+      if (!src.mavTimetable) return;
+      const scheduled = await Promise.resolve().then(() => src.mavTimetable(
+        ctx.hass(),
+        cfg.stopId,
+        cfg.destStopId || "",
+        clampMinutesAfter(cfg.minutesAfter),
+        { originName: cfg.stopName || "", destName: cfg.destName || "" }
+      )).catch(() => null);
+      if (!live() || !scheduled || !scheduled.length) return;
+      const known = listedIn(elviraRows);
+      elviraRows = elviraRows.concat(fromTimetable(keepPlannerLines(scheduled.filter((row) => !known(row))).rows)).sort((a, b) => (a.dep || 0) - (b.dep || 0)).slice(0, cap);
+      mavErr = codedError("errMavTimetable");
+    };
     const addElvira = (row) => BkkLib.elviraBoardRows([row], nowSec())[0] || null;
     const ownRows = () => keepLost(futarFull ? BkkLib.mergeRows(earlyRows, futarFull, cap) : earlyRows.slice());
     const publish = () => {
@@ -11541,11 +11636,13 @@ async function runBoard(poll, src, knownElvira) {
       }
     );
     if (!live()) return;
+    poll.state.futarDownSince = 0;
     show("listed", { quiet: true });
     earlyRows = rows || [];
     const planned2 = mavBoard ? await plannerP : null;
     if (!live()) return;
     if (planned2 && planned2.length) {
+      poll.state.mavDownSince = 0;
       const kept = keepPlannerLines(planned2.slice(0, cap));
       elviraRows = kept.rows;
       let timer = null;
@@ -11580,6 +11677,14 @@ async function runBoard(poll, src, knownElvira) {
       if (answer.error) {
         mavErr = elviraBanner(answer);
         elviraRows = keepMavRows(elviraRows);
+        mavDown = !planned2 && MAV_OUTAGE.includes(answer.error) && !answer.rows.length;
+        poll.state.mavDownSince = mavDown ? poll.state.mavDownSince || src.now() : 0;
+        if (mavDown && elviraRows.length && src.now() - poll.state.mavDownSince >= OUTAGE_AFTER_MS) {
+          await addScheduled();
+          if (!live()) return;
+        }
+      } else {
+        poll.state.mavDownSince = 0;
       }
       elviraRows = elviraRows.slice(0, cap);
     }
@@ -11637,9 +11742,17 @@ async function runBoard(poll, src, knownElvira) {
         const now = nowSec();
         filled = (cur.filled ? cur.rows || [] : []).filter((row) => row && departureStillDue(row.dep, now)).map((row) => Object.assign({}, row));
       }
-      const merged = BkkLib.overlayRows(filled, elviraRows, cap, addElvira);
-      earlyRows = merged;
-      listed("filled", merged, { banner: mavErr || lostErr || "", filled: filled.length > 0 });
+      if (mavDown && !filled.length) {
+        await addScheduled();
+        if (!live()) return;
+      }
+      if (mavDown && elviraRows.length) {
+        publish();
+      } else {
+        const merged = BkkLib.overlayRows(filled, elviraRows, cap, addElvira);
+        earlyRows = merged;
+        listed("filled", merged, { banner: mavErr || lostErr || "", filled: filled.length > 0 });
+      }
     }
     show("settled", { quiet: true });
     await gpsTravel;
@@ -11662,7 +11775,10 @@ async function runBoard(poll, src, knownElvira) {
     show("failing", { loading: false, quiet: true });
     const now = nowSec();
     const cur = shown();
-    const keepRows = !cur.filled && (cur.rows || []).some((row) => row && departureStillDue(row.dep, now));
+    const known = cur.filled ? [] : (cur.rows || []).filter((row) => row && !row.fromTimetable && departureStillDue(row.dep, now));
+    const keepRows = known.length > 0;
+    const bkkDown = mode === "bkk" && futarOutage(err) && !!src.bkkTimetable;
+    poll.state.futarDownSince = bkkDown ? poll.state.futarDownSince || src.now() : 0;
     if ((mode === "bkk" || mode === "mav") && !keepRows) {
       let filled = [];
       try {
@@ -11678,6 +11794,27 @@ async function runBoard(poll, src, knownElvira) {
         listed("failed", filled, { banner: err || "", filled: true });
         return;
       }
+    }
+    if (bkkDown && (!keepRows || src.now() - poll.state.futarDownSince >= OUTAGE_AFTER_MS)) {
+      const scheduled = await Promise.resolve().then(() => src.bkkTimetable(hass(), {
+        stopId: cfg.stopId,
+        stopName: cfg.stopName || "",
+        dest: { id: cfg.destStopId || "", name: cfg.destName || "", key: cfg.destKey || "" },
+        routeIds: cfg.routeIds || [],
+        minutesAfter: clampMinutesAfter(cfg.minutesAfter)
+      })).catch(() => null);
+      if (!live()) return;
+      if (scheduled && scheduled.length) {
+        const kept = known.map((row) => Object.assign({}, row));
+        const listedToo = (row) => kept.some((old) => old.label === row.label && Math.abs(Number(old.sched || old.dep) - row.sched) < 60 && BkkLib.nameEq(old.head, row.head));
+        const rows = byDeparture(kept.concat(fromTimetable(scheduled.filter((row) => !listedToo(row))))).slice(0, cap);
+        listed("failed", rows, { banner: codedError("errBkkTimetable") });
+        return;
+      }
+    }
+    if ((cur.rows || []).some((row) => row && row.fromTimetable)) {
+      listed("failed", known.map((row) => Object.assign({}, row)), { banner: err || "" });
+      return;
     }
     show("failed", { banner: err || "" });
   }
@@ -11697,6 +11834,19 @@ register({
       /* A MÁV board's trains from mavplusz.hu (planner-board.js), null for
          none: the stations' codes as ELVIRA's, the card's window and cap. */
       planner: (hass, originId, destId, minutesAfter, opts) => BkkLib.plannerMavBoard(ix, hass, originId, destId, minutesAfter, opts, Math.floor(ctx.now() / 1e3)),
+      /* The same trains from the timetable on this Home Assistant, for
+         while neither the planner nor ELVIRA answers. */
+      mavTimetable: (hass, originId, destId, minutesAfter, opts) => BkkLib.mavTimetableBoard(hass, originId, destId, minutesAfter, opts, Math.floor(ctx.now() / 1e3)),
+      /* A BKK card's departures from the timetable, while FUTÁR is away. */
+      bkkTimetable: (hass, ask) => BkkLib.bkkTimetableBoard(
+        hass,
+        ask.stopId,
+        ask.dest,
+        ask.routeIds,
+        ask.minutesAfter,
+        ask.stopName,
+        Math.floor(ctx.now() / 1e3)
+      ),
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
          one not in the index (a destination by name) the board's town: by

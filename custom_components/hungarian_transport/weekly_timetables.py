@@ -1,4 +1,4 @@
-"""The weekly Volán and city indexes from GitHub Pages.
+"""The weekly Volán, city and BKK indexes from GitHub Pages.
 
 Releases are for code only; the timetable data moves on its own. The
 repository's daily Pages workflow (.github/workflows/mav-index-daily.yml,
@@ -27,8 +27,8 @@ when:
   INDEX_SCHEMA, the one the cards read (else it says so once and installs
   nothing: an older or newer integration publishes for other cards);
 - its feed is newer than the one of the index www/ serves (decide): for the
-  Volán index a later dated feed; for the city index, which joins one feed
-  per operator, no operator on both sides has an older dated feed on Pages,
+  Volán and the BKK index a later dated feed; for the city index, which
+  joins one feed per operator, no operator on both sides has an older dated feed on Pages,
   and at least one has a later one, a feed that changed and cannot be dated
   on both sides, or the operator set differs (city_newer). An index missing
   from www/ is always installed. A date more than MAX_FEED_AHEAD ahead is
@@ -140,6 +140,7 @@ from homeassistant.util import dt as dt_util
 
 from . import jsonsafe, mav, mav_daily, mav_index, served_index, storage, timetables
 from .const import DOMAIN, INDEX_SCHEMA
+from .fallback_departure import BKK_INDEX
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -157,7 +158,9 @@ PAGES_PUBLIC_KEY = PAGES_PUBLIC_KEYS[0]
 # as before.
 MANIFEST_FORMAT = 1
 # The indexes the manifest may name, and the file each is in www/.
-INDEXES = {"volan": timetables.VOLAN_INDEX, "city": timetables.CITY_INDEX}
+# BKK's comes only from here: no release ships it, and only the departures
+# shown without internet are read from it (fallback_departure.py).
+INDEXES = {"volan": timetables.VOLAN_INDEX, "city": timetables.CITY_INDEX, "bkk": BKK_INDEX}
 MAX_MANIFEST = 64 * 1024
 # The Volán index is about 8 MB gzipped; the city one 1.9 MB gzipped, 16.3 MB
 # unpacked (November 2026).
@@ -823,7 +826,7 @@ def _prune_served(www: Path, name: str) -> None:
 
 
 def prune_all(www: Path) -> None:
-    """prune for both indexes, keeping the folders the served ones name: at
+    """prune for every index, keeping the folders the served ones name: at
     setup, so retired folders go also with the weekly timetables off."""
     for name in INDEXES:
         _prune_served(www, name)

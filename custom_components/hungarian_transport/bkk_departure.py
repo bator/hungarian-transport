@@ -162,7 +162,13 @@ def matching_stops(stops: Iterable[Mapping[str, Any]], name: str) -> list[str]:
     return (exact or loose)[:MAX_ORIGINS]
 
 
-def _matcher(name: str) -> Callable[[Any], bool]:
+def is_id(name: Any) -> bool:
+    """Whether a stop is given by its FUTÁR id."""
+    return bool(_ID.match(str(name or "").strip()))
+
+
+def name_matcher(name: str) -> Callable[[Any], bool]:
+    """Whether another stop name is this one, but for a trailing " M"."""
     want = _bare(_fold(name))
     return lambda other: bool(want) and _bare(_fold(other)) == want
 
@@ -210,7 +216,7 @@ def reach(
     if not calls:
         return False, None
     start = min(calls, key=off_sched)
-    named = _matcher(dest)
+    named = name_matcher(dest)
 
     def is_dest(sid: str, stop: Mapping[str, Any]) -> bool:
         return sid in dest_ids or str(stop.get("parentStationId") or "") in dest_ids or named(stop.get("name"))

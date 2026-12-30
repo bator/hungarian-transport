@@ -96,6 +96,27 @@ def _stop_names(name: str) -> set[str]:
     return out
 
 
+def _full_name(name: str) -> set[str]:
+    """A stop name folded, town and all: a network of the whole country
+    (Volán) has an "autóbusz-állomás" in every town."""
+    folded = fold(name)
+    return {folded} if folded else set()
+
+
+def last_day(index: dict[str, Any], services: set[int]) -> str:
+    """The last day (YYYYMMDD) any of the services runs on, "" for none."""
+    out = ""
+    for si in services:
+        cal = index["c"][si] if 0 <= si < len(index.get("c") or []) else None
+        if not cal:
+            continue
+        if "1" in str(cal[0] or ""):
+            out = max(out, str(cal[2] or ""))
+        added = (index.get("a") or [])[si:si + 1]
+        out = max([out, *(str(day) for day in (added[0] if added else None) or ())])
+    return out
+
+
 def _service_ok(board: _Board, si: int, ymd: str, dow: int) -> bool:
     """gtfs.js volanServiceOk: the week pattern and range, then the added
     and removed dates."""
@@ -135,20 +156,32 @@ def extract(
 ) -> tuple[_Board | None, str | None]:
     """The trips of `feed` calling at the stop named origin (and after it at
     dest); (None, which end was not found) when a stop is not in the index."""
-    ops = index.get("o") or []
-    op = next((i for i, o in enumerate(ops) if isinstance(o, list) and o and o[0] == feed), None)
+    op = next((i for i, o in enumerate(index.get("o") or []) if isinstance(o, list) and o and o[0] == feed), None)
     if op is None:
         return None, "feed"
-    want = _stop_names(origin)
-    want_dest = _stop_names(dest) if dest else set()
+    return extract_trips(index, {op}, origin, dest)
+
+
+def extract_trips(
+    index: dict[str, Any],
+    ops: set[int] | None,
+    origin: str,
+    dest: str | None,
+    names_of: Callable[[str], set[str]] = _stop_names,
+) -> tuple[_Board | None, str | None]:
+    """extract's board of the operators ops (positions in the index's "o"),
+    None for an index of one network; names_of gives the names a stop
+    answers to."""
+    want = names_of(origin)
+    want_dest = names_of(dest) if dest else set()
     stops = index.get("s") or []
     names: dict[int, str] = {}
     at_origin: set[int] = set()
     at_dest: set[int] = set()
     for i, s in enumerate(stops):
-        if not isinstance(s, list) or len(s) < 4 or s[3] != op:
+        if not isinstance(s, list) or len(s) < 2 or (ops is not None and (len(s) < 4 or s[3] not in ops)):
             continue
-        folded = _stop_names(str(s[1] or ""))
+        folded = names_of(str(s[1] or ""))
         names[i] = str(s[1] or "")
         if want & folded or str(s[0]) == origin:
             at_origin.add(i)
@@ -243,25 +276,31 @@ def board_rows(
     return rows[:limit]
 
 
-class TimetableDepartures:
-    """The boards of the timetable feeds: query() as planner_board's
-    PlannerDepartures.query, read from the city index in www/."""
+# One index in memory at a time, whichever file it is: an outage makes the
+# sensors and cards of every operator read theirs in the same minute, and one
+# takes up to 200 MB. Always taken after an IndexBoards' own lock.
+_READING = threading.Lock()
+
+
+class IndexBoards:
+    """Boards extracted from one index in www/, kept until its file changes."""
 
     def __init__(
         self,
-        www: Path,
+        path: Path,
         run: Callable[..., Any],
-        clock: Callable[[], float] = time.time,
+        extract_board: Callable[..., tuple[Any, str | None]],
     ) -> None:
-        self._path = www / INDEX_NAME
+        self._path = path
+        # extract_board(index, *key): the board of key, or None and why not.
+        self._extract = extract_board
         # hass.async_add_executor_job: the index is read off the event loop.
         self._run = run
-        self._clock = clock
         self._lock = threading.Lock()
         self._stamp: tuple[int, int] | None = None
-        self._boards: dict[tuple[str, str, str], tuple[_Board | None, str | None]] = {}
+        self._boards: dict[tuple[Any, ...], tuple[Any, str | None]] = {}
         # The boards queries wait for: whichever reads the index extracts all.
-        self._wanted: set[tuple[str, str, str]] = set()
+        self._wanted: set[tuple[Any, ...]] = set()
 
     def _stat(self) -> tuple[int, int] | None:
         try:
@@ -270,9 +309,7 @@ class TimetableDepartures:
             return None
         return st.st_mtime_ns, st.st_size
 
-    def _load(
-        self, keys: list[tuple[str, str, str]]
-    ) -> dict[tuple[str, str, str], tuple[_Board | None, str | None]]:
+    def _load(self, keys: list[tuple[Any, ...]]) -> dict[tuple[Any, ...], tuple[Any, str | None]]:
         """The boards of keys, read from the index (in the executor) when
         not yet extracted, with those other queries wait for. Returned under the lock: a reload by another
         query after it cannot take them away."""
@@ -285,19 +322,50 @@ class TimetableDepartures:
             if not missing or stamp is None:
                 return {k: self._boards[k] for k in keys if k in self._boards}
             if stamp[1] > MAX_INDEX_BYTES:
-                raise ValueError(f"{INDEX_NAME} is over {MAX_INDEX_BYTES} bytes")
-            with gzip.open(self._path, "rt", encoding="utf-8") as fh:
-                index = loads_by_row(fh.read())
-            # copy() is one step: the event loop adds to the set meanwhile.
-            missing += [k for k in self._wanted.copy() if k not in self._boards and k not in missing]
-            for key in missing:
-                feed, origin, dest = key
-                self._boards[key] = extract(index, feed, origin, dest or None)
-            del index
+                raise ValueError(f"{self._path.name} is over {MAX_INDEX_BYTES} bytes")
+            with _READING:
+                with gzip.open(self._path, "rt", encoding="utf-8") as fh:
+                    index = loads_by_row(fh.read())
+                # copy() is one step: the event loop adds to the set meanwhile.
+                missing += [k for k in self._wanted.copy() if k not in self._boards and k not in missing]
+                for key in missing:
+                    self._boards[key] = self._extract(index, *key)
+                del index
             got = {k: self._boards[k] for k in keys}
             while len(self._boards) > MAX_BOARDS:
                 self._boards.pop(next(iter(self._boards)))
             return got
+
+    def has(self, key: tuple[Any, ...]) -> bool:
+        """Whether the board of key is extracted: asking for it reads no
+        index, unless the file has changed."""
+        return key in self._boards
+
+    async def board(self, key: tuple[Any, ...]) -> tuple[Any, str | None]:
+        """The board of key, or None and why not ("index": there is no such
+        file). OSError, ValueError or EOFError for an index not readable."""
+        self._wanted.add(key)
+        try:
+            boards = await self._run(self._load, [key])
+        finally:
+            self._wanted.discard(key)
+        return boards.get(key, (None, "index"))
+
+
+class TimetableDepartures(IndexBoards):
+    """The boards of the timetable feeds: query() as planner_board's
+    PlannerDepartures.query, read from the city index in www/."""
+
+    def __init__(
+        self,
+        www: Path,
+        run: Callable[..., Any],
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        super().__init__(
+            www / INDEX_NAME, run, lambda index, feed, origin, dest: extract(index, feed, origin, dest or None)
+        )
+        self._clock = clock
 
     async def query(
         self,
@@ -312,16 +380,11 @@ class TimetableDepartures:
         empty: dict[str, Any] = {"feed": feed, "departures": []}
         if feed not in FEEDS:
             return {**empty, "error": PLANNER_NO_FEED, "detail": f"{feed} has no timetable board"}
-        key = (feed, origin, dest or "")
-        self._wanted.add(key)
         try:
-            boards = await self._run(self._load, [key])
+            board, missing = await self.board((feed, origin, dest or ""))
         except (OSError, ValueError, EOFError) as err:
             _LOGGER.debug("City index not read: %s", err)
             return {**empty, "error": PLANNER_UNAVAILABLE, "detail": "the city timetable cannot be read"}
-        finally:
-            self._wanted.discard(key)
-        board, missing = boards.get(key, (None, "index"))
         if board is None:
             if missing in ("origin", "destination"):
                 return {**empty, "error": PLANNER_NO_STOP, "detail": f"the {missing} is not a stop of {feed}"}
