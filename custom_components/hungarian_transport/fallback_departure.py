@@ -218,7 +218,7 @@ def _extract_rail(
 class FallbackDepartures:
     """The planner operators' boards from the indexes in www/."""
 
-    def __init__(self, www: Path, run: Callable[..., Any], clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, www: Path, run: Callable[..., Any], clock: Callable[[], float] | None = None) -> None:
         self._volan = IndexBoards(www / VOLAN_INDEX, run, _extract_dated)
         self._city = IndexBoards(www / CITY_INDEX, run, _extract_dated)
         self._mav = IndexBoards(www / MAV_INDEX, run, _extract_rail)
@@ -247,7 +247,7 @@ class FallbackDepartures:
         else:
             key = (feed, origin.name, dest.name if dest else "")
             asked = [(self._volan, key), (self._city, key)] if feed == "volan" else [(self._city, key)]
-        now = self._clock()
+        now = self._clock() if self._clock else time.time()
         today = datetime.fromtimestamp(now, TZ).strftime("%Y%m%d")
         rows: list[dict[str, Any]] = []
         valid = False

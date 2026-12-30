@@ -274,7 +274,7 @@ async def test_sensor_shows_the_next_departure(hass, freezer, board) -> None:
     board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_RATE_LIMITED)]
     freezer.tick(departure.SCAN_INTERVAL.total_seconds() * 8)
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     state = hass.states.get(ENTITY_ID)
     assert state.state == dt_util.utc_from_timestamp(_epoch(20)).isoformat()
 
@@ -282,7 +282,7 @@ async def test_sensor_shows_the_next_departure(hass, freezer, board) -> None:
     board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_UNAVAILABLE)]
     freezer.tick(departure.STALE_FOR + 1)
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
 
@@ -317,7 +317,7 @@ async def test_sensor_without_internet_goes_on_from_the_timetable(hass, freezer,
     async def refresh(seconds: float) -> None:
         freezer.tick(seconds)
         async_fire_time_changed(hass)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
     live = {"feed": "volan", "departures": [_row(4, delay_s=360), _row(20, delay_s=120)]}
     board["answers"] = [live]
@@ -392,7 +392,7 @@ async def test_sensor_keeps_the_rows_of_a_failed_stop_area(hass, freezer, board)
     async def refresh(seconds: float) -> None:
         freezer.tick(seconds)
         async_fire_time_changed(hass)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
     both = {"trip_id": "both"}
     whole = [_row(4, area="A"), _row(8, area="A", **both), _row(14, area="B"), _row(40, area="B")]
@@ -443,7 +443,7 @@ async def test_sensor_an_outage_after_a_failed_stop_area(hass, freezer, board) -
     async def refresh(seconds: float) -> None:
         freezer.tick(seconds)
         async_fire_time_changed(hass)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
     a, b = _row(50, route="a", area="A"), _row(55, route="b", area="B")
     board["answers"] = [{"feed": "volan", "departures": [a, b]}]
