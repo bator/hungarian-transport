@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
 from typing import Any
 
 import pytest
@@ -18,6 +20,7 @@ from custom_components.hungarian_transport import departure, planner_board as pb
 from custom_components.hungarian_transport.const import CONF_MAVPLUSZ, DOMAIN
 from custom_components.hungarian_transport.responses import (
     PLANNER_NO_STOP,
+    PLANNER_OFF,
     PLANNER_RATE_LIMITED,
     PLANNER_UNAVAILABLE,
     error_answer,
@@ -281,6 +284,97 @@ async def test_sensor_shows_the_next_departure(hass, freezer, board) -> None:
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+
+
+def _volan_index(card_assets) -> None:
+    """Volán's index in www/: 7311 to Veszprém at 11:04, 11:20, 12:20 and
+    12:40 every day (NOW is 11:00 in Budapest), an hour's ride."""
+    index = {
+        "s": [["hkir_1", DATA[departure.CONF_ORIGIN], "1"], ["hkir_2", DATA[departure.CONF_DESTINATION], "2"]],
+        "c": [["1111111", "20261201", "20261231"]],
+        "a": [[]],
+        "r": [[]],
+        "t": [[0, "7311", [0, 1], [m, m + 60]] for m in (664, 680, 740, 760)],
+    }
+    with gzip.open(card_assets / "volan-index.json.gz", "wt", encoding="utf-8") as fh:
+        json.dump(index, fh)
+
+
+@needs_subentries
+async def test_sensor_without_internet_goes_on_from_the_timetable(hass, freezer, board, card_assets) -> None:
+    """The rows known stand in for a blip and come first in a longer outage;
+    the timetable goes on after them, and the live board is back at once."""
+    _volan_index(card_assets)
+    freezer.move_to(NOW)
+
+    def rows() -> list[tuple[float, bool]]:
+        listed = hass.states.get(ENTITY_ID).attributes["departures"]
+        return [
+            ((dt_util.parse_datetime(d["departure"]).timestamp() - _epoch(0)) / 60, d.get("timetable_only", False))
+            for d in listed
+        ]
+
+    async def refresh(seconds: float) -> None:
+        freezer.tick(seconds)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    live = {"feed": "volan", "departures": [_row(4, delay_s=360), _row(20, delay_s=120)]}
+    board["answers"] = [live]
+    await _setup(hass, [_subentry()])
+    assert rows() == [(10, False), (22, False)]
+
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_UNAVAILABLE)]
+    await refresh(61)
+    assert rows() == [(10, False), (22, False)]
+    await refresh(departure.OUTAGE_AFTER)
+    assert rows() == [(10, False), (22, False), (80, True)]
+    assert "timetable_only" not in hass.states.get(ENTITY_ID).attributes
+    # Longer than STALE_FOR: the timetable alone.
+    await refresh(departure.STALE_FOR)
+    assert rows() == [(20, True), (80, True), (100, True)]
+    assert hass.states.get(ENTITY_ID).attributes["timetable_only"] is True
+
+    # A connection again: its board.
+    board["answers"] = [{"feed": "volan", "departures": [_row(80, delay_s=60)]}]
+    await refresh(61)
+    assert rows() == [(81, False)]
+
+
+async def test_get_departures_without_internet(hass, freezer, board, card_assets) -> None:
+    _volan_index(card_assets)
+    freezer.move_to(NOW)
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_UNAVAILABLE)]
+    await _setup(hass)
+    data = {k: DATA[k] for k in (departure.CONF_FEED, departure.CONF_ORIGIN, departure.CONF_DESTINATION)}
+    answer = await hass.services.async_call(
+        DOMAIN, "get_departures", {**data, "limit": 2}, blocking=True, return_response=True
+    )
+    assert "error" not in answer
+    assert [(d["line"], d["timetable_only"], d["realtime"]) for d in answer["departures"]] == [("7311", True, False)] * 2
+    # A refusal that is no outage stays one.
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_NO_STOP)]
+    answer = await hass.services.async_call(DOMAIN, "get_departures", data, blocking=True, return_response=True)
+    assert answer["error"] == PLANNER_NO_STOP
+
+
+async def test_planner_board_with_timetable_asks_nobody(hass, freezer, card_assets) -> None:
+    """The scheduled board, also with the mavplusz.hu option off."""
+    _volan_index(card_assets)
+    freezer.move_to(NOW)
+    await _setup(hass, mavplusz_on=False)
+    data = {
+        "feed": "volan",
+        "origin": {"name": DATA[departure.CONF_ORIGIN]},
+        "dest": {"name": DATA[departure.CONF_DESTINATION]},
+    }
+    answer = await hass.services.async_call(
+        DOMAIN, "planner_board", {**data, "timetable": True}, blocking=True, return_response=True
+    )
+    assert answer["timetable"] is True
+    assert [(r["dep"] - _epoch(0)) / 60 for r in answer["departures"]] == [4, 20, 80, 100]
+    off = await hass.services.async_call(DOMAIN, "planner_board", data, blocking=True, return_response=True)
+    assert off["error"] == PLANNER_OFF
 
 
 @needs_subentries

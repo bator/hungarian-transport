@@ -946,3 +946,32 @@ test('a BKK card never asks the planner: its FUTÁR rows and calls are as withou
   assert.equal(card.count('elvira'), 0);
   assert.equal(ids(card.board.rows), 'BKK_T1');
 });
+
+test('a MÁV card’s scheduled trains come from planner_board with timetable, by code or by name', async () => {
+  const row = {
+    trip_id: '1:T849', date: '20261230', route: 'IC', route_type: 2, train: '849 TÓPART', headsign: 'Budapest-Déli',
+    trip_headsign: 'Budapest-Déli', stop: '1:005503269_1', platform: '', sched: T0 + 1200, dep: T0 + 1200, delay: 0,
+    realtime: false, arrival: T0 + 3300, travel: 35, at_origin: true, color: '', text_color: '',
+  };
+  const { hass, calls } = plannerHass(() => ({ feed: 'mav', departures: [row], timetable: true }));
+  const rows = await BkkLib.mavTimetableBoard(hass, 'BKK_005503269', 'BKK_005501024', 120,
+    { originName: 'Székesfehérvár', destName: 'Budapest-Kelenföld' }, T0);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].trainNumber, '849');
+  assert.equal(rows[0].dep, T0 + 1200);
+  assert.deepEqual(calls[0].service_data, {
+    feed: 'mav', origin: { code: '005503269', name: 'Székesfehérvár' }, dest: { code: '005501024', name: 'Budapest-Kelenföld' },
+    minutes_after: 120, limit: maxDepartureRows(120), timetable: true,
+  });
+  /* A stop without a station code goes by its name; one with neither is not asked. */
+  await BkkLib.mavTimetableBoard(hass, 'BKK_F01', '', 120, { originName: 'Sehonnai' }, T0);
+  assert.deepEqual(calls[1].service_data.origin, { name: 'Sehonnai' });
+  assert.equal('dest' in calls[1].service_data, false);
+  assert.equal(await BkkLib.mavTimetableBoard(hass, 'BKK_F01', '', 120, {}, T0), null);
+  assert.equal(calls.length, 2);
+  /* An error, or an integration without planner_board: null. */
+  const none = plannerHass(() => ({ feed: 'mav', departures: [], error: 'planner_unavailable' }));
+  assert.equal(await BkkLib.mavTimetableBoard(none.hass, 'BKK_005503269', '', 120, {}, T0), null);
+  const old = plannerHass(() => null, { planner: false });
+  assert.equal(await BkkLib.mavTimetableBoard(old.hass, 'BKK_005503269', '', 120, {}, T0), null);
+});

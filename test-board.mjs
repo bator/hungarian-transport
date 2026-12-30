@@ -56,6 +56,7 @@ function sources(over) {
     timetables: async () => [],
     elvira: async () => ({ rows: [], error: '', detail: '' }),
     transitous: async (rows) => rows,
+    mavTimetable: async () => null,
     coachGps: async (_hass, rows) => rows,
     realtime: async () => null,
     rideTime: async () => null,
@@ -2681,5 +2682,70 @@ test('a migrated Székesfehérvár card lists the Volán town trips, asked by th
   } finally {
     globalThis.fetch = keepFetch;
     BkkLib._idx.clear();
+  }
+});
+
+/* No internet: neither mavplusz.hu nor ELVIRA answers. */
+const scheduledTrain = (n, depMin) => rail({
+  tripId: `mavplusz:1:${n}:20261230`, label: 'Sz', trainNumber: String(n), head: 'Budapest-Déli', source: 'mavplusz',
+  dep: T0 + depMin * 60, sched: T0 + depMin * 60, travel: 39,
+});
+const ELVIRA_DOWN = { rows: [], error: 'elvira_unavailable', detail: 'no network' };
+
+test('a MÁV board without internet lists the timetable’s trains, and ELVIRA’s again once it answers', async () => {
+  let answer = ELVIRA_DOWN;
+  const { src, clock, count } = sources({
+    elvira: async () => answer,
+    transitous: async () => null,
+    mavTimetable: async () => [scheduledTrain(849, 20), scheduledTrain(871, 45), scheduledTrain(4711, 60)],
+  });
+  const card = screen(Object.assign({ mav: true }, KELENFOLD), {
+    hass: ELVIRA_HASS,
+    board: { rows: [ic('849', '849', 'TÓPART', 20, { source: 'elvira', delay: 4 })] },
+  });
+  /* A blip: the train known stays, the timetable is not read. */
+  await card.poll(src);
+  assert.equal(ids(card.board.rows), 'elvira:849');
+  assert.equal(errKey(card.board.banner), 'errElviraDown');
+  assert.equal(count('mavTimetable'), 0);
+  /* A longer outage: the timetable adds the trains not known, once. */
+  clock.ms += 3 * 60000;
+  for (let i = 0; i < 2; i += 1) {
+    await card.poll(src);
+    assert.equal(ids(card.board.rows), 'elvira:849,mavplusz:1:871:20261230,mavplusz:1:4711:20261230');
+    assert.equal(card.board.rows[0].delay, 4);
+    assert.equal(errKey(card.board.banner), 'errMavTimetable');
+    assert.equal(card.board.filled, false);
+  }
+  /* The connection is back: the live board alone. */
+  answer = { rows: [ic('871', '871', 'BALATON', 45)], error: '', detail: '' };
+  await card.poll(src);
+  assert.equal(ids(card.board.rows), 'elvira:871');
+  assert.equal(card.board.banner, '');
+  assert.equal(card.state.mavDownSince, 0);
+});
+
+test('an empty MÁV board without internet asks Transitous, then the timetable at once', async () => {
+  const over = { elvira: async () => ELVIRA_DOWN, transitous: async () => null, mavTimetable: async () => [scheduledTrain(849, 20)] };
+  const card = screen(Object.assign({ mav: true }, KELENFOLD), { hass: ELVIRA_HASS, board: { loading: true } });
+  await card.poll(sources(over).src);
+  assert.equal(ids(card.board.rows), 'mavplusz:1:849:20261230');
+  assert.equal(errKey(card.board.banner), 'errMavTimetable');
+  assert.equal(card.board.loading, false);
+  /* Transitous answers: its rows have live times. */
+  const fill = sources(Object.assign({}, over, {
+    transitous: async () => [rail({ tripId: 'motis:hu-mav_9702', label: '9702', trainNumber: '9702', dep: T0 + 1200, sched: T0 + 1200 })],
+  }));
+  const online = screen(Object.assign({ mav: true }, KELENFOLD), { hass: ELVIRA_HASS, board: { loading: true } });
+  await online.poll(fill.src);
+  assert.equal(ids(online.board.rows), 'motis:hu-mav_9702');
+  assert.equal(fill.count('mavTimetable'), 0);
+  /* No timetable either, or a refusal that is no outage: ELVIRA's banner. */
+  for (const own of [{ mavTimetable: async () => { throw new Error('gone'); } },
+    { elvira: async () => ({ rows: [], error: 'elvira_rate_limited', detail: '' }) }]) {
+    const none = screen(Object.assign({ mav: true }, KELENFOLD), { hass: ELVIRA_HASS, board: { loading: true } });
+    await none.poll(sources(Object.assign({}, over, own)).src);
+    assert.equal(ids(none.board.rows), '');
+    assert.equal(errKey(none.board.banner), 'errElviraDown');
   }
 });

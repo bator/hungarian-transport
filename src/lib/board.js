@@ -21,6 +21,11 @@ const ELVIRA_FAIL_LIMIT = 3;
    one round. A card polls every 20 s at the most, so failures closer than
    this to the last one counted are the same round. */
 const ELVIRA_FAIL_ROUND_MS = 15000;
+/* ELVIRA's answers a MÁV board takes for an outage, and how long one lasts
+   before the timetable on this Home Assistant fills the board beside the
+   trains already known. */
+const MAV_OUTAGE = ['elvira_unavailable', 'elvira_timeout', 'elvira_call_failed', 'code_search_failed'];
+const MAV_OUTAGE_AFTER_MS = 3 * 60000;
 /* The service schema's own limit on dest_name. */
 const ELVIRA_DEST_NAME_MAX = 100;
 /* How long a MÁV board's planner trains wait for ELVIRA before they are
@@ -179,7 +184,8 @@ function elviraBanner(answer) {
    more is shown or fetched.
    poll: ctx (the card's context, context.js: its config is read once per
    poll, hass() and apiKey() when used, as both change during a poll),
-   mode, state (the card's memory across polls: {viaFutarUntil}), board(),
+   mode, state (the card's memory across polls: {viaFutarUntil,
+   mavDownSince}), board(),
    show(snapshot), current(), and sources (boardSources(ctx) when left
    out). */
 async function runBoard(poll, src, knownElvira) {
@@ -306,16 +312,19 @@ async function runBoard(poll, src, knownElvira) {
      this answer did list, like a failed FUTÁR poll keeps its rows. The last
      one may be the planner's, whose trips have other ids: a train is listed
      when its number is, at its time. */
+  const listedIn = (list) => {
+    const have = new Set(list.map((row) => String(row.tripId || '')));
+    const schedOf = (row) => Number(row.sched || row.dep || 0);
+    return (row) => {
+      const num = BkkLib.rowTrainNumber(row);
+      return have.has(String(row.tripId)) || (!!num && list.some((other) => BkkLib.rowTrainNumber(other) === num
+        && Math.abs(schedOf(other) - schedOf(row)) <= PLANNER_ELVIRA_JOIN_SEC));
+    };
+  };
   const keepMavRows = (fresh) => {
     const cur = shown();
     if (cur.filled) return fresh;
-    const have = new Set(fresh.map((row) => String(row.tripId || '')));
-    const schedOf = (row) => Number(row.sched || row.dep || 0);
-    const listedToo = (row) => {
-      const num = BkkLib.rowTrainNumber(row);
-      return have.has(String(row.tripId)) || (!!num && fresh.some((other) => BkkLib.rowTrainNumber(other) === num
-        && Math.abs(schedOf(other) - schedOf(row)) <= PLANNER_ELVIRA_JOIN_SEC));
-    };
+    const listedToo = listedIn(fresh);
     const now = nowSec();
     const kept = (cur.rows || [])
       .filter((row) => BkkLib.rowRole(row) === 'elvira' && !listedToo(row)
@@ -530,6 +539,26 @@ async function runBoard(poll, src, knownElvira) {
     let elviraRows = [];
     /* Why this poll's MÁV board is not ELVIRA's whole answer: the banner. */
     let mavErr = null;
+    /* Neither mavplusz.hu nor ELVIRA could be asked this poll. */
+    let mavDown = false;
+    /* MÁV's timetable on this Home Assistant beside the trains still known,
+       under its own banner. The next poll asks the live sources first again,
+       and their answer replaces these. */
+    const addScheduled = async () => {
+      if (!src.mavTimetable) return;
+      const scheduled = await Promise.resolve().then(() => src.mavTimetable(
+        ctx.hass(),
+        cfg.stopId,
+        cfg.destStopId || '',
+        clampMinutesAfter(cfg.minutesAfter),
+        { originName: cfg.stopName || '', destName: cfg.destName || '' },
+      )).catch(() => null);
+      if (!live() || !scheduled || !scheduled.length) return;
+      const known = listedIn(elviraRows);
+      elviraRows = elviraRows.concat(keepPlannerLines(scheduled.filter((row) => !known(row))).rows)
+        .sort((a, b) => (a.dep || 0) - (b.dep || 0)).slice(0, cap);
+      mavErr = codedError('errMavTimetable');
+    };
     /* Beside FUTÁR's rows ELVIRA only overlays, except a train the
        destination's board confirms that FUTÁR lacks (IC TÓPART at :37
        from Székesfehérvár): that one is listed as on a MÁV card. */
@@ -637,6 +666,7 @@ async function runBoard(poll, src, knownElvira) {
       /* The planner's trains are the board: listed now, ELVIRA's
          platforms and booking on them once it answers. Its failure is no
          banner over them. */
+      poll.state.mavDownSince = 0;
       const kept = keepPlannerLines(planned.slice(0, cap));
       elviraRows = kept.rows;
       /* A train whose line is not known yet waits for ELVIRA's (within
@@ -676,6 +706,19 @@ async function runBoard(poll, src, knownElvira) {
       if (answer.error) {
         mavErr = elviraBanner(answer);
         elviraRows = keepMavRows(elviraRows);
+        /* Neither mavplusz.hu nor ELVIRA told anything (no internet). A
+           short outage is waited out with the trains known, which have
+           their delays: Home Assistant reads its whole MÁV index for the
+           first scheduled board. After it the timetable lists the trains
+           they lack. An empty board asks Transitous first (below). */
+        mavDown = MAV_OUTAGE.includes(answer.error) && !answer.rows.length;
+        poll.state.mavDownSince = mavDown ? (poll.state.mavDownSince || src.now()) : 0;
+        if (mavDown && elviraRows.length && src.now() - poll.state.mavDownSince >= MAV_OUTAGE_AFTER_MS) {
+          await addScheduled();
+          if (!live()) return;
+        }
+      } else {
+        poll.state.mavDownSince = 0;
       }
       elviraRows = elviraRows.slice(0, cap);
     }
@@ -748,11 +791,21 @@ async function runBoard(poll, src, knownElvira) {
           .filter((row) => row && departureStillDue(row.dep, now))
           .map((row) => Object.assign({}, row));
       }
-      const merged = BkkLib.overlayRows(filled, elviraRows, cap, addElvira);
-      earlyRows = merged;
-      /* Transitous rows, not this board's own: a failed poll replaces
-         them instead of keeping them as if FUTÁR had sent them. */
-      listed('filled', merged, { banner: mavErr || lostErr || '', filled: filled.length > 0 });
+      /* No internet at all: the trains by the timetable are this board's
+         own rows, no fill. */
+      if (mavDown && !filled.length) {
+        await addScheduled();
+        if (!live()) return;
+      }
+      if (mavDown && elviraRows.length) {
+        publish();
+      } else {
+        const merged = BkkLib.overlayRows(filled, elviraRows, cap, addElvira);
+        earlyRows = merged;
+        /* Transitous rows, not this board's own: a failed poll replaces
+           them instead of keeping them as if FUTÁR had sent them. */
+        listed('filled', merged, { banner: mavErr || lostErr || '', filled: filled.length > 0 });
+      }
     }
     show('settled', { quiet: true });
     await gpsTravel;
@@ -824,6 +877,10 @@ register({
          none: the stations' codes as ELVIRA's, the card's window and cap. */
       planner: (hass, originId, destId, minutesAfter, opts) => (
         BkkLib.plannerMavBoard(ix, hass, originId, destId, minutesAfter, opts, Math.floor(ctx.now() / 1000))),
+      /* The same trains from the timetable on this Home Assistant, for
+         while neither the planner nor ELVIRA answers. */
+      mavTimetable: (hass, originId, destId, minutesAfter, opts) => (
+        BkkLib.mavTimetableBoard(hass, originId, destId, minutesAfter, opts, Math.floor(ctx.now() / 1000))),
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
          one not in the index (a destination by name) the board's town: by

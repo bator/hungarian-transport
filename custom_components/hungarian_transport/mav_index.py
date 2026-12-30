@@ -14,6 +14,8 @@ sequence instead, so a train never draws a route that skips its stops.
 
 ``audit`` checks every trip of the feed against the index the way the card
 uses it. The feed is read by gtfs_feed, as the release scripts read it.
+The index also carries the feed's timetable (mav_timetable): the departures
+shown while MÁV's own services cannot be reached.
 Standard library only: it runs inside Home Assistant, and as its own process
 (``python mav_index.py FEED OUT``) so a minute of CPU on stop_times does not
 hold Home Assistant's GIL right after startup.
@@ -38,12 +40,13 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from . import gtfs_feed
+    from . import gtfs_feed, mav_timetable
 except ImportError:  # its own process (python -I mav_index.py), or imported by path (scripts)
     _HERE = str(Path(__file__).resolve().parent)
     if _HERE not in sys.path:
         sys.path.insert(0, _HERE)
     import gtfs_feed  # type: ignore[no-redef]
+    import mav_timetable  # type: ignore[no-redef]
 
 SCHEMA = 2
 SIMPLIFY_M = 10.0
@@ -179,13 +182,20 @@ class RouteGrid:
 # ---- build ----------------------------------------------------------------
 
 
-def _load(feed: gtfs_feed.Feed, unkeyed: Counter[str] | None = None):
+def _load(
+    feed: gtfs_feed.Feed,
+    unkeyed: Counter[str] | None = None,
+    timetable: mav_timetable.Collector | None = None,
+):
     """(trips, stops, trip_stops) of the feed's trains. A rail route whose
     name gives neither a train number nor a line code has no key for the card
-    to ask by: its trips are left out, and counted by route name in unkeyed."""
+    to ask by: its trips are left out, and counted by route name in unkeyed.
+    timetable is handed every row on the way: the feed is read once."""
     routes: dict[str, tuple[str, str]] = {}
     nameless: dict[str, str] = {}
     for row in feed.rows("routes.txt"):
+        if timetable is not None:
+            timetable.route(row)
         if (row.get("route_type") or "").strip() not in RAIL_ROUTE_TYPES:
             continue
         short = (row.get("route_short_name") or "").strip()
@@ -200,6 +210,8 @@ def _load(feed: gtfs_feed.Feed, unkeyed: Counter[str] | None = None):
             nameless[row.get("route_id") or ""] = f"{short} {long_name}".strip()
     trips: dict[str, tuple[tuple[str, str], str]] = {}
     for row in feed.rows("trips.txt"):
+        if timetable is not None:
+            timetable.trip(row)
         key = routes.get(row.get("route_id") or "")
         if key and row.get("trip_id"):
             trips[row["trip_id"]] = (key, (row.get("shape_id") or "").strip())
@@ -207,6 +219,8 @@ def _load(feed: gtfs_feed.Feed, unkeyed: Counter[str] | None = None):
             unkeyed[nameless[row.get("route_id") or ""]] += 1
     stops: dict[str, tuple[str, float, float]] = {}
     for row in feed.rows("stops.txt"):
+        if timetable is not None:
+            timetable.stop(row)
         try:
             lat, lon = float(row.get("stop_lat") or ""), float(row.get("stop_lon") or "")
         except ValueError:
@@ -216,6 +230,8 @@ def _load(feed: gtfs_feed.Feed, unkeyed: Counter[str] | None = None):
         stops[row.get("stop_id") or ""] = ((row.get("stop_name") or "").strip(), lat, lon)
     seqs: dict[str, list[tuple[int, str]]] = defaultdict(list)
     for row in feed.rows("stop_times.txt"):
+        if timetable is not None:
+            timetable.call(row)
         tid = row.get("trip_id") or ""
         if tid in trips:
             try:
@@ -258,9 +274,14 @@ def build(path: Path) -> dict[str, Any]:
     ``write`` drops every "_" key.
     """
     unkeyed: Counter[str] = Counter()
+    timetable = mav_timetable.Collector()
     with gtfs_feed.Feed(path) as feed:
         version = gtfs_feed.feed_version(feed)
-        trips, stops, trip_stops = _load(feed, unkeyed)
+        trips, stops, trip_stops = _load(feed, unkeyed, timetable)
+        for row in feed.rows("calendar.txt"):
+            timetable.calendar(row)
+        for row in feed.rows("calendar_dates.txt"):
+            timetable.calendar_date(row)
         # key -> stop pattern -> shape ids seen with it
         patterns: dict[tuple[str, str], dict[tuple[str, ...], list[str]]] = defaultdict(lambda: defaultdict(list))
         for tid, (key, sid) in trips.items():
@@ -312,6 +333,7 @@ def build(path: Path) -> dict[str, Any]:
                 fitted += 1
             variants.append([pix(geom), [sidx(s) for s in ids]])
         (numbers if kind == "n" else lines)[key] = variants
+    tables = timetable.tables()
     return {
         "v": SCHEMA,
         "feed": version,
@@ -319,6 +341,7 @@ def build(path: Path) -> dict[str, Any]:
         "p": polylines,
         "n": numbers,
         "l": lines,
+        **tables,
         "_loaded": (trips, stops, trip_stops),
         "_stats": {
             "feed_version": version,
@@ -328,6 +351,7 @@ def build(path: Path) -> dict[str, Any]:
             "fitted": fitted,
             "stop_lines": stop_lines,
             "shapes": len(polylines),
+            "timetable_trips": len(tables["tt"]),
             # Rail trips the audit cannot see: in the feed, not in the index.
             "unkeyed_trips": unkeyed.total(),
             "unkeyed_routes": [name for name, _n in unkeyed.most_common(MAX_UNKEYED_ROUTES)],

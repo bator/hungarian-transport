@@ -1,0 +1,280 @@
+"""Departure boards from the timetables on this Home Assistant, for the
+operators mavplusz.hu answers for, while it cannot be reached (no internet).
+
+The indexes in www/ hold every operator's timetable (kept current by the
+weekly and daily updates while there is a connection): Volán's
+volan-index.json.gz and the Volánbusz town networks of city-index.json.gz,
+the city networks' part of the latter, and MÁV's in mav-index.json.gz
+(mav_timetable.py). query() answers with the rows planner_board gives, all
+of them scheduled: realtime False, delay 0.
+
+Who asks: the next departure sensors and get_departures (departure.py) once
+the planner is unavailable, and a MÁV card (planner_board with timetable)
+when ELVIRA does not answer either. The Volán and city cards read the same
+indexes in the browser. Every caller goes on asking the live source first,
+each time, so live times are back with the first answer after an outage.
+
+An index is read when a board of it is first needed; only the trips of the
+stops asked for stay in memory. A timetable whose last day has passed is no
+answer: "no departures" would be untrue.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
+import logging
+from pathlib import Path
+import time
+import zlib
+from typing import Any, NamedTuple
+
+from . import mav_index, mav_timetable, planner_board
+from .responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE, error_answer
+from .stop_names import CITY_INDEX, MAV_INDEX, VOLAN_INDEX
+from .timetable_departure import (
+    TZ,
+    IndexBoards,
+    _Board,
+    _full_name,
+    _stop_names,
+    board_rows,
+    day_base,
+    extract_trips,
+    last_day,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+RAIL_FEEDS = ("mav", "gysev")
+
+
+class _Dated(NamedTuple):
+    """A Volán or city board and the last day of its network's timetable."""
+
+    board: _Board
+    last: str
+
+    def rows(self, now: float, minutes: int, limit: int, routes: Sequence[str]) -> list[dict[str, Any]]:
+        return board_rows(self.board, now, minutes, limit, routes)
+
+
+def _extract_dated(
+    index: dict[str, Any], feed: str, origin: str, dest: str
+) -> tuple[_Dated | None, str | None]:
+    """The board of feed in the Volán or the city index; Volán's part of the
+    city index is every Volánbusz town network."""
+    ops: set[int] | None = None
+    if "o" in index:
+        ops = {
+            i
+            for i, op in enumerate(index["o"] or ())
+            if isinstance(op, list)
+            and op
+            and (str(op[0]).startswith(planner_board.VOLAN_TOWN_PREFIX) if feed == "volan" else op[0] == feed)
+        }
+        if not ops:
+            return None, "feed"
+    names_of = _full_name if feed == "volan" else _stop_names
+    board, missing = extract_trips(index, ops, origin, dest or None, names_of)
+    if board is None:
+        return None, missing
+    own = None if ops is None else {i for i, s in enumerate(index.get("s") or ()) if len(s) > 3 and s[3] in ops}
+    services = {
+        t[0]
+        for t in index.get("t") or ()
+        if isinstance(t, list) and len(t) > 3 and t[2] and (own is None or t[2][0] in own)
+    }
+    return _Dated(board, last_day(index, services)), None
+
+
+class _RailTrip(NamedTuple):
+    service: tuple[Any, int]
+    route: list[Any]
+    trip_id: str
+    train: str
+    headsign: str
+    # (stop id, departure, arrival at the destination or None), in minutes.
+    calls: list[tuple[str, int, int | None]]
+
+
+class _RailBoard(NamedTuple):
+    trips: list[_RailTrip]
+    last: str
+
+    def rows(self, now: float, minutes: int, limit: int, routes: Sequence[str]) -> list[dict[str, Any]]:
+        """The trains within minutes from now, as planner_board's rows."""
+        wanted = planner_board.route_filter(routes)
+        today = datetime.fromtimestamp(now, TZ).date()
+        rows: list[dict[str, Any]] = []
+        seen: set[tuple[str, int]] = set()
+        for off in (-1, 0, 1):
+            day = today + timedelta(days=off)
+            base = day_base(day)
+            for trip in self.trips:
+                if not mav_timetable.runs(trip.service, day):
+                    continue
+                route = planner_board.route_name(trip.route[0])
+                if wanted and planner_board.fold(route) not in wanted:
+                    continue
+                for stop, dep_min, arr_min in trip.calls:
+                    dep = base + dep_min * 60
+                    if not now <= dep <= now + minutes * 60:
+                        continue
+                    number = trip.train.split(" ", 1)[0]
+                    key = (number if number.isdigit() else trip.trip_id, dep)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    arrival = None if arr_min is None else base + arr_min * 60
+                    rows.append(
+                        {
+                            "trip_id": f"{planner_board.MAV}:{trip.trip_id}",
+                            "date": day.strftime("%Y%m%d"),
+                            "route": route,
+                            "route_type": trip.route[1],
+                            "color": trip.route[2],
+                            "text_color": trip.route[3],
+                            "headsign": trip.headsign,
+                            "trip_headsign": trip.headsign,
+                            "train": trip.train,
+                            "stop": f"{planner_board.MAV}:{stop}",
+                            "platform": "",
+                            "sched": dep,
+                            "dep": dep,
+                            "delay": 0,
+                            "realtime": False,
+                            "arrival": arrival,
+                            "travel": None if arrival is None else round((arrival - dep) / 60),
+                            "at_origin": True,
+                        }
+                    )
+        # An international train's coach groups are one departure.
+        rows = planner_board._one_train(rows)
+        rows.sort(key=planner_board._in_time)
+        return rows[:limit]
+
+
+def _stations(stops: list[Any], code: str, name: str) -> set[int]:
+    """The stops of a station: its nine-digit code's (platforms are
+    "005501024_5"), else those of its name as the cards compare them."""
+    own = {i for i, s in enumerate(stops) if code and str(s[0]).split("_", 1)[0] == code}
+    if own or not name:
+        return own
+    want = mav_index.fold(name)
+    return {i for i, s in enumerate(stops) if want and mav_index.fold(str(s[1])) == want}
+
+
+def _extract_rail(
+    index: dict[str, Any], origin: tuple[str, str], dest: tuple[str, str] | None
+) -> tuple[_RailBoard | None, str | None]:
+    """The trains calling at origin (code, name) and after it at dest."""
+    if not index.get("tt"):
+        # An index built before it carried the timetable.
+        return None, "feed"
+    stops, patterns, times = index["ts"], index["tp"], index["tm"]
+    at_origin = _stations(stops, *origin)
+    if not at_origin:
+        return None, "origin"
+    at_dest = _stations(stops, *dest) if dest else set()
+    if dest and not at_dest:
+        return None, "destination"
+    services = [mav_timetable.service_days(row) for row in index["tc"]]
+    last = max(
+        (first + timedelta(days=mask.bit_length() - 1) for first, mask in filter(None, services)), default=None
+    )
+    # Per pattern: the positions at the origin and at the destination.
+    calls = [
+        (
+            [i for i, p in enumerate(pattern[:-1]) if p in at_origin],
+            [i for i, p in enumerate(pattern) if p in at_dest],
+        )
+        for pattern in patterns
+    ]
+    trips: list[_RailTrip] = []
+    for row in index["tt"]:
+        service, route, trip_id, train, headsign, pattern, profile, start = row[:8]
+        boards, alights = calls[pattern]
+        if not boards or services[service] is None:
+            continue
+        no_board, no_alight = (row[8], row[9]) if len(row) > 9 else ((), ())
+        mins = times[profile]
+        found = []
+        for o in boards:
+            if o in no_board:
+                continue
+            to = next((j for j in alights if j > o and j not in no_alight), None)
+            if dest and to is None:
+                continue
+            stop = str(stops[patterns[pattern][o]][0])
+            found.append((stop, start + mins[2 * o + 1], None if to is None else start + mins[2 * to]))
+        if found:
+            end = headsign or str(stops[patterns[pattern][-1]][1])
+            trips.append(
+                _RailTrip(services[service], index["tr"][route], str(trip_id), " ".join(train.split()), end, found)
+            )
+    return _RailBoard(trips, last.strftime("%Y%m%d") if last else ""), None
+
+
+class FallbackDepartures:
+    """The planner operators' boards from the indexes in www/."""
+
+    def __init__(self, www: Path, run: Callable[..., Any], clock: Callable[[], float] = time.time) -> None:
+        self._volan = IndexBoards(www / VOLAN_INDEX, run, _extract_dated)
+        self._city = IndexBoards(www / CITY_INDEX, run, _extract_dated)
+        self._mav = IndexBoards(www / MAV_INDEX, run, _extract_rail)
+        self._clock = clock
+
+    async def query(
+        self,
+        feed: str,
+        origin: planner_board.Endpoint,
+        dest: planner_board.Endpoint | None,
+        minutes: int,
+        *,
+        limit: int,
+        routes: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """The scheduled departures as PlannerDepartures.query answers, with
+        "timetable": True; an error when this Home Assistant has no timetable
+        of the operator that is still valid, or not the stop."""
+        empty: dict[str, Any] = {"feed": feed, "departures": []}
+        if planner_board.planner_feed(feed) is None:
+            return error_answer(empty, PLANNER_NO_FEED, f"{feed} is not one of mavplusz.hu's operators")
+        asked: list[tuple[IndexBoards, tuple[Any, ...]]]
+        if feed in RAIL_FEEDS:
+            end = (dest.code, dest.name) if dest else None
+            asked = [(self._mav, ((origin.code, origin.name), end))]
+        else:
+            key = (feed, origin.name, dest.name if dest else "")
+            asked = [(self._volan, key), (self._city, key)] if feed == "volan" else [(self._city, key)]
+        now = self._clock()
+        today = datetime.fromtimestamp(now, TZ).strftime("%Y%m%d")
+        rows: list[dict[str, Any]] = []
+        valid = False
+        why: list[str] = []
+        for boards, board_key in asked:
+            try:
+                board, missing = await boards.board(board_key)
+            except (OSError, ValueError, EOFError, zlib.error, LookupError, TypeError) as err:
+                _LOGGER.debug("Timetable of %s not read: %s", feed, err)
+                why.append("index")
+                continue
+            if board is None:
+                why.append(str(missing))
+            elif board.last < today:
+                why.append("ended")
+            else:
+                valid = True
+                rows += board.rows(now, minutes, limit, routes)
+        if valid:
+            # A town's coach may be in both of Volán's timetables.
+            once: dict[tuple[str, int, str], dict[str, Any]] = {}
+            for row in rows:
+                same = row["trip_id"] if feed in RAIL_FEEDS else row["headsign"]
+                once.setdefault((row["route"], row["dep"], same), row)
+            departures = sorted(once.values(), key=lambda row: row["dep"])[:limit]
+            return {**empty, "departures": departures, "timetable": True}
+        for which in ("origin", "destination"):
+            if which in why:
+                return error_answer(empty, PLANNER_NO_STOP, f"the {which} is not a stop of {feed}'s timetable")
+        return error_answer(empty, PLANNER_UNAVAILABLE, f"no valid timetable of {feed} on this Home Assistant")

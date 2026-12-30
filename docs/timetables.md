@@ -48,6 +48,11 @@ The integration then builds `mav-index.json.gz` next to the card:
   so each pattern is kept with its route and its stations. The map picks the
   pattern that serves your two stations, in order, and puts the pins on that
   train's own station coordinates.
+- **The timetable.** The index also carries every trip of the feed with its
+  days and times (`ts`, `tc`, `tr`, `tp`, `tm`, `tt`, described in
+  `mav_timetable.py`), for the departures shown [without
+  internet](realtime.md#without-internet). An index built before that has
+  none; the next daily index or release brings it.
 - **Checked trip by trip.** After each build, every trip in the feed is
   drawn the way the card would draw it, and every one of its stations must
   lie within 300 m of the route. An index with fewer than 50 trains, or with

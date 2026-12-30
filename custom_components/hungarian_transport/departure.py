@@ -24,6 +24,12 @@ cards. The city networks the planner lacks (timetable_departure.FEEDS:
 Székesfehérvár, Hódmezővásárhely, Budaörs and others) read the city
 timetable index instead, stops named as the index names them; their rows
 have no live times.
+
+While mavplusz.hu cannot be reached (no internet) its operators' sensors go
+on from the timetables on this Home Assistant (fallback_departure.py): the
+rows already known first, with their delays, then the scheduled ones after
+them, marked timetable_only. Every refresh asks the planner first, so the
+live board is back with its first answer.
 """
 from __future__ import annotations
 
@@ -44,7 +50,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import bkk_departure, planner_board, timetable_departure
+from . import bkk_departure, fallback_departure, planner_board, timetable_departure
 from .const import CONF_MAVPLUSZ, DEFAULT_MAVPLUSZ, DOMAIN
 from .responses import (
     FUTAR_AUTH,
@@ -65,6 +71,9 @@ BKK = "bkk_departures"
 # hass.data[DOMAIN][TIMETABLE]: the city timetable boards of the networks
 # mavplusz.hu does not carry (timetable_departure.py).
 TIMETABLE = "timetable_departures"
+# hass.data[DOMAIN][FALLBACK]: the planner operators' boards from the
+# timetables in www/ (fallback_departure.FallbackDepartures).
+FALLBACK = "fallback_departures"
 # hass.data[DOMAIN][STOP_NAMES]: the stop names the subentry flow offers
 # (stop_names.StopNames).
 STOP_NAMES = "stop_names"
@@ -99,6 +108,9 @@ LISTED = 5
 # While the planner is busy or down, the last board's rows still to come
 # stand in for so long; then the sensor is unavailable.
 STALE_FOR = 15 * 60
+# An outage shorter than this is waited out with the rows known: reading a
+# whole index (up to 200 MB of memory for a moment) is not worth a blip.
+OUTAGE_AFTER = 3 * 60
 
 
 def routes_list(value: Any) -> list[str]:
@@ -170,6 +182,31 @@ async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+async def async_timetable(
+    hass: HomeAssistant, data: Mapping[str, Any], error: Any
+) -> list[dict[str, Any]] | None:
+    """The scheduled departures for a sensor's data while the planner cannot
+    be reached (error, its answer's code), each marked "timetable"; None when
+    the error is another or no timetable here has them."""
+    fallback = hass.data.get(DOMAIN, {}).get(FALLBACK)
+    feed = str(data.get(CONF_FEED) or "")
+    if error != PLANNER_UNAVAILABLE or feed not in planner_board.FEEDS or fallback is None:
+        return None
+    origin, dest = endpoints(data)
+    answer = await fallback.query(
+        feed,
+        origin,
+        dest,
+        int(data.get(CONF_MINUTES_AFTER) or DEFAULT_MINUTES_AFTER),
+        limit=LIMIT,
+        routes=routes_list(data.get(CONF_ROUTES)),
+    )
+    if answer.get("error"):
+        _LOGGER.debug("No timetable for %s: %s", title(data), answer.get("detail"))
+        return None
+    return [{**row, "timetable": True} for row in answer["departures"]]
+
+
 def start_reauth_if_rejected(
     hass: HomeAssistant, entry: ConfigEntry, feed: str, board: Any, answer: Mapping[str, Any]
 ) -> None:
@@ -213,6 +250,8 @@ def describe(row: Mapping[str, Any]) -> dict[str, Any]:
         "travel_time": row.get("travel"),
         # BKK only: FUTÁR's disruptions of the departure or the stop.
         "alerts": list(row["alerts"]) if row.get("alerts") else None,
+        # Only while the live source cannot be reached (async_timetable).
+        "timetable_only": True if row.get("timetable") else None,
     }
     return {key: value for key, value in out.items() if value is not None}
 
@@ -264,9 +303,17 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             for row in upcoming([*kept, *rows], now):
                 first.setdefault(row.get("trip_id"), dict(row))
             return list(first.values())
+        kept = [dict(row) for row in upcoming(known, now)]
+        if not kept or now - max(row["read"] for row in kept) >= OUTAGE_AFTER:
+            scheduled = await async_timetable(self.hass, self.settings, error)
+            if scheduled is not None:
+                # The last board told of everything up to its last row; the
+                # timetable goes on from there. "read" 0: never a row known.
+                told = max((row.get("sched") or row["dep"] for row in kept), default=0)
+                return kept + [{**row, "read": 0} for row in scheduled if row["sched"] > told]
         if error in PASSING_ERRORS and known:
             # A busy or failing planner: the rows already known stand in.
-            return [dict(row) for row in upcoming(known, now)]
+            return kept
         raise UpdateFailed(f"{error}: {answer.get('detail') or ''}".rstrip(": "))
 
 

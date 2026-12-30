@@ -959,6 +959,32 @@ register({
     const out = BkkLib.plannerMavRows(rows, nowSec, data.limit);
     return out.length ? out : null;
   },
+  /* A MÁV card's trains from the timetable in the integration's MÁV index
+     (planner_board with timetable: no request leaves Home Assistant), or
+     null. The stations go by code, else by name: the search that finds a
+     missing code needs FUTÁR. */
+  async mavTimetableBoard(hass, originId, destId, minutesAfter, opts, nowSec) {
+    if (!BkkLib.hasPlannerBoard(hass)) return null;
+    opts = opts || {};
+    const end = (id, name) => {
+      const out = {};
+      const code = BkkLib.elviraStationCode(id) || BkkLib.elviraCodeFromName(name);
+      const text = String(name || '').trim().slice(0, 100);
+      if (code) out.code = code;
+      if (text) out.name = text;
+      return code || text ? out : null;
+    };
+    const origin = end(originId, opts.originName);
+    if (!origin) return null;
+    const data = {
+      feed: 'mav', origin, minutes_after: minutesAfter, limit: maxDepartureRows(minutesAfter), timetable: true,
+    };
+    if (destId || opts.destName) data.dest = end(destId, opts.destName);
+    if (data.dest === null) return null;
+    const payload = BkkLib.servicePayload(await BkkLib._plannerCall(hass, data));
+    if (!payload || payload.error || !Array.isArray(payload.departures)) return null;
+    return BkkLib.plannerMavRows(payload.departures.filter((r) => r && typeof r === 'object'), nowSec, data.limit);
+  },
   /* A MÁV card's planner request: its stations' codes. */
   plannerMavRequest(originCode, destCode, minutesAfter, at) {
     if (!/^\d{9}$/.test(String(originCode || ''))) return null;

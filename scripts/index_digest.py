@@ -48,7 +48,11 @@ def canonical_mav(idx: dict) -> dict:
     def variants(rows: list) -> list:
         return [[polylines[v[0]], [stations[i] for i in v[1]], *v[2:]] for v in rows]
 
+    # Its timetable (mav_timetable.py) comes in one order for one feed; an
+    # index built before it had one keeps the digest it had.
+    timetable = {k: idx[k] for k in ("ts", "tc", "tr", "tp", "tm", "tt") if k in idx}
     return {
+        **timetable,
         "v": idx.get("v"),
         "feed": idx.get("feed"),
         "n": {k: variants(v) for k, v in sorted((idx.get("n") or {}).items())},

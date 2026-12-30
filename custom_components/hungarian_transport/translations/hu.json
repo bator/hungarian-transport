@@ -89,7 +89,7 @@
     },
     "planner_board": {
       "name": "Indulási tábla a mavplusz.hu-ról",
-      "description": "Egy Volán-, helyi vagy MÁV-kártya megállójának indulásai a MÁV útvonaltervezőjéből (mavplusz.hu), élő időkkel, célállomással csak az oda eljutó járatok és a menetidejük. Az irányítópult-kártya a saját menetrendjei előtt kérdezi; csak a kártya megállóit, időablakát és sorlimitjét kéri le. Ha nincs tábla, a válaszban nincs indulás, csak hiba: planner_off (a mavplusz.hu használata ki van kapcsolva), planner_no_feed (az üzemeltető nincs az útvonaltervezőben), planner_no_stop (az indulási vagy célmegálló nem megállója az útvonaltervezőnek), planner_rate_limited (túl sok kérés ebből a Home Assistantből; a következő frissítés újra próbálja) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Hungarian transport éppen indul; a kártya a menetrendjeit olvassa).",
+      "description": "Egy Volán-, helyi vagy MÁV-kártya megállójának indulásai a MÁV útvonaltervezőjéből (mavplusz.hu), élő időkkel, célállomással csak az oda eljutó járatok és a menetidejük. Az irányítópult-kártya a saját menetrendjei előtt kérdezi; csak a kártya megállóit, időablakát és sorlimitjét kéri le. Ha nincs tábla, a válaszban nincs indulás, csak hiba: planner_off (a mavplusz.hu használata ki van kapcsolva), planner_no_feed (az üzemeltető nincs az útvonaltervezőben), planner_no_stop (az indulási vagy célmegálló nem megállója az útvonaltervezőnek), planner_rate_limited (túl sok kérés ebből a Home Assistantből; a következő frissítés újra próbálja) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Hungarian transport éppen indul; a kártya a menetrendjeit olvassa). A timetable mezővel a planner_unavailable azt jelenti, hogy az üzemeltetőnek nincs itt érvényes menetrendje.",
       "fields": {
         "feed": {
           "name": "Üzemeltető",
@@ -118,6 +118,10 @@
         "at": {
           "name": "Kezdés",
           "description": "Opcionális: az ablak kezdete epoch másodpercben, legfeljebb egy nappal korábban és nyolc nappal későbbre mostantól."
+        },
+        "timetable": {
+          "name": "Csak menetrend",
+          "description": "Opcionális: a menetrend szerinti indulások mostantól, az ezen a Home Assistanton lévő menetrendekből, a mavplusz.hu megkérdezése nélkül. Az irányítópult-kártya a MÁV-kártyánál használja, amíg sem a mavplusz.hu, sem az ELVIRA nem válaszol."
         }
       }
     },
@@ -137,7 +141,7 @@
     },
     "get_departures": {
       "name": "Következő indulások lekérése",
-      "description": "A két megálló közti következő indulások egyszeri lekérése, ahogy egy következő indulás szenzor mutatná őket: szkriptekhez, értesítésekhez és hangasszisztensekhez. A BKK-é a FUTÁR-ból (BKK kulcs kell), a mavplusz.hu-n nem szereplő városi hálózatoké a menetrendjükből, a többi a mavplusz.hu-ról (a „mavplusz.hu használata” beállítás kell). Minden indulásnál: departure, scheduled, delay (perc), realtime, line, headsign, platform, arrival, travel_time, BKK-nál alerts is (a FUTÁR forgalmi változásai). Ha nincs tábla, a válaszban nincs indulás, csak error: planner_off (a „mavplusz.hu használata” beállítás ki van kapcsolva), no_futar_key (BKK, de nincs BKK kulcs), planner_no_feed (a szolgáltatónak nincs táblája), planner_no_stop (az induló vagy a célmegálló nem ilyen nevű megálló), planner_rate_limited vagy futar_rate_limited (túl sok kérés, próbáld újra kicsit később), planner_unavailable vagy futar_unavailable (a forrás most nem érhető el, vagy a Hungarian transport indul), futar_auth (a BKK elutasítja a kulcsot) vagy futar_bad_request (a FUTÁR elutasította a kérést).",
+      "description": "A két megálló közti következő indulások egyszeri lekérése, ahogy egy következő indulás szenzor mutatná őket: szkriptekhez, értesítésekhez és hangasszisztensekhez. A BKK-é a FUTÁR-ból (BKK kulcs kell), a mavplusz.hu-n nem szereplő városi hálózatoké a menetrendjükből, a többi a mavplusz.hu-ról (a „mavplusz.hu használata” beállítás kell), és amíg az nem érhető el, az ezen a Home Assistanton lévő menetrendekből (az ilyen indulásnál timetable_only). Minden indulásnál: departure, scheduled, delay (perc), realtime, line, headsign, platform, arrival, travel_time, BKK-nál alerts is (a FUTÁR forgalmi változásai). Ha nincs tábla, a válaszban nincs indulás, csak error: planner_off (a „mavplusz.hu használata” beállítás ki van kapcsolva), no_futar_key (BKK, de nincs BKK kulcs), planner_no_feed (a szolgáltatónak nincs táblája), planner_no_stop (az induló vagy a célmegálló nem ilyen nevű megálló), planner_rate_limited vagy futar_rate_limited (túl sok kérés, próbáld újra kicsit később), planner_unavailable vagy futar_unavailable (a forrás most nem érhető el, vagy a Hungarian transport indul), futar_auth (a BKK elutasítja a kulcsot) vagy futar_bad_request (a FUTÁR elutasította a kérést).",
       "fields": {
         "feed": {
           "name": "Szolgáltató",
@@ -562,6 +566,9 @@
           },
           "alerts": {
             "name": "Forgalmi változások"
+          },
+          "timetable_only": {
+            "name": "Csak menetrend"
           }
         }
       },

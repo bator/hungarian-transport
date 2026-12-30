@@ -46,6 +46,11 @@ planner rows (mavplusz.hu) rather than FUTÁR, with ELVIRA rows as the board
 when the planner cannot answer and ELVIRA's platform, booking marks and
 cancellation joined by train number.
 
+**Scheduled board**: the departures of a mavplusz.hu operator from the
+timetables stored in Home Assistant (`fallback_departure.py`), shown only
+while the live sources cannot be reached; its rows have no live times
+(`timetable`, `timetable_only`).
+
 **Route pattern**: the stop sequences (variants) of one route, used to tell
 whether a route's trips from the origin reach the destination. Patterns
 are kept in the browser (the newest 120); one proves a trip only while it

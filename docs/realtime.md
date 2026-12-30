@@ -594,6 +594,38 @@ that enters the card's window meanwhile is listed. After that, and once no
 departure of the last answer is left, the board is the plain timetable, as
 it is at once for `planner_off`, `planner_no_feed` and `planner_no_stop`.
 
+## Without internet
+
+While mavplusz.hu cannot be reached, the departures come from the
+timetables stored in Home Assistant (`www/`). Nothing has to be switched:
+every poll asks the live source first, so its first answer after the outage
+is the board again.
+
+- **Volán and city cards** read `volan-index.json.gz` and
+  `city-index.json.gz` in the browser, as in the fallback above.
+- **MÁV cards** ask ELVIRA, then, for an empty board, Transitous. When none
+  answers, the card asks the integration for MÁV's scheduled trains
+  (`planner_board` with `timetable: true`), under a banner that says so. The
+  trains known from the last live board stay with their delays; for the first
+  three minutes they stand alone. The trains are in `mav-index.json.gz`,
+  beside the routes ([its timetable](timetables.md#máv-train-routes)).
+- **Next departure sensors and `get_departures`** of mavplusz.hu's operators
+  read the same three indexes in Home Assistant (`fallback_departure.py`): a
+  sensor three minutes after the last answer, or at once when it knows no
+  departure still to come. The scheduled departures have
+  `timetable_only: true`, `realtime: false` and no delay.
+
+Only an outage (`planner_unavailable`, `elvira_unavailable`, a call that
+failed or timed out) switches to the timetable, not a refusal (a rate limit,
+an unknown stop, the option off). A timetable whose last day has passed is
+not used. The first scheduled board reads a whole index, which takes up to
+200 MB of memory for a moment; afterwards only the trips of the stops asked
+for are kept.
+
+BKK cards and sensors have no stored timetable: a card shows the last known
+departures while they are due. The planner card's journeys come from
+Transitous and need a connection.
+
 ## BKK boards when FUTÁR fails
 
 A Budapest departure board is read from BKK FUTÁR first, then from
@@ -1050,7 +1082,14 @@ data:
   limit: 40                    # row cap, 1–80
   routes: []                   # route short names, at most 32 (the cards send none)
   at: 1793605797               # optional start (epoch), a day back to eight days ahead
+  timetable: false             # true: the scheduled departures from now, from the timetables in Home Assistant
 ```
+
+With `timetable: true` no request leaves Home Assistant ([Without
+internet](#without-internet)): the answer has `timetable: true` and only
+scheduled rows, whatever the mavplusz.hu option is, or `planner_unavailable`
+when no valid timetable of the operator is stored. `at` is ignored. A stop is
+found by its `name`, a MÁV station by its `code`, else by its `name`.
 
 The answer is `feed` and its `departures`, at most `limit`. A departure
 at a stop the lookup took for the card's own (by id or name; of a

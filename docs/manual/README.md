@@ -40,7 +40,7 @@ Where the data comes from:
 | Service | Source | Live? |
 | --- | --- | --- |
 | Budapest buses, trams, trolleybuses, metro, HÉV, suburban trains | BKK FUTÁR; when FUTÁR fails, MÁV's journey planner (mavplusz.hu, with the mavplusz option on) | Yes, real-time positions and delays |
-| MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration) | Delays and platforms |
+| MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration); when neither answers, MÁV's timetable in the integration's own index | Delays and platforms; without internet the timetable |
 | Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
 | City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
 | Stop search and transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback | — |
@@ -51,6 +51,13 @@ vehicle positions from public GTFS-Realtime feeds, through the integration
 (the `hungarian_transport.realtime` action). Rows without live data keep the
 timetable. Sources, terms and how often the feeds are asked:
 [Live delays and positions](../realtime.md).
+
+**Without internet** the Volán, city and MÁV cards, their next departure
+sensors and the `get_departures` action go on from the timetables stored in
+Home Assistant, without delays; the live boards are back by themselves with
+the first answer after the outage. BKK cards and sensors have no stored
+timetable yet, and the planner needs a connection. Details:
+[Without internet](../realtime.md#without-internet).
 
 ---
 
@@ -270,9 +277,12 @@ are `line`, `train`, `headsign`, `platform`, `scheduled`, `delay` (minutes),
 `realtime`, `arrival`, `travel_time` (minutes), `alerts` (BKK only: FUTÁR's
 service changes for the departure or the stop) and `departures`, the next
 five. It asks mavplusz.hu once a minute, through the same limit as the
-cards, and needs the **Ask mavplusz.hu** option on. While mavplusz.hu is busy
-or down, the departures already known stand in for up to 15 minutes; then the
-sensor is unavailable. The limit is twelve different boards a minute, about
+cards, and needs the **Ask mavplusz.hu** option on. While mavplusz.hu is busy,
+the departures already known stand in for up to 15 minutes. When mavplusz.hu
+cannot be reached for three minutes (no internet), the sensor goes on from
+the timetable stored in Home Assistant: those departures have
+`timetable_only: true` and no delays, until mavplusz.hu answers again. It is
+unavailable only when there is no valid timetable of the operator. The limit is twelve different boards a minute, about
 twelve sensors, or nine open cards at the default refresh. With more of them
 they take turns, so each is refreshed less often.
 
