@@ -1575,6 +1575,16 @@ def never_runs(row: Iterable | None, added: Iterable | None) -> bool:
     return bool(days) and set(days) == {"0"} and not any(added or [])
 
 
+def day_trips(idx: dict) -> list[list]:
+    """The trips of an index or part that have a day they run on: all of an
+    index built here, not of one from before those were left out (pack). A
+    rebuild has not lost the others."""
+    cal, added = idx.get("c") or [], idx.get("a") or []
+    idle = {i for i, row in enumerate(cal) if never_runs(row, added[i] if i < len(added) else [])}
+    trips = idx.get("t") or []
+    return [t for t in trips if t[0] not in idle] if idle else list(trips)
+
+
 def running_trips(idx: dict, today: str | None = None) -> list[list]:
     """The trips of an index or part whose own service still runs on or
     after today (calendar_end() of that one service; unknown counts as
@@ -1628,13 +1638,13 @@ def guard_basis(running: int, total: int, ratio: float) -> tuple[bool, float]:
 
 
 def existing_trips(out: Path, today: str | None = None) -> tuple[int, int] | None:
-    """(trips whose service still runs, all trips) of an existing index;
-    None when there is no readable index."""
+    """(trips whose service still runs, all that have a day) of an existing
+    index; None when there is no readable index."""
     idx = _read_index(out)
     if idx is None:
         return None
     try:
-        return len(running_trips(idx, today)), len(idx.get("t") or [])
+        return len(running_trips(idx, today)), len(day_trips(idx))
     except (IndexError, TypeError):
         return None
 
@@ -1660,7 +1670,8 @@ def read_index(out: Path) -> dict | None:
 def operator_stats(out: Path) -> dict[str, tuple[int, str]] | None:
     """(trips, last service day YYYYMMDD or "") per operator id of an
     existing index with operators; None when there is no readable index. A
-    trip belongs to the operator of its first stop; the last service day
+    trip belongs to the operator of its first stop, one without a day it
+    runs on (day_trips) is not counted; the last service day
     follows calendar_end() over the services the operator's trips use."""
     idx = _read_index(out)
     return None if idx is None else operator_stats_of(idx)
@@ -1675,7 +1686,7 @@ def operator_stats_of(idx: dict) -> dict[str, tuple[int, str]] | None:
         added = idx.get("a") or []
         counts: dict[str, int] = defaultdict(int)
         services: dict[str, set[int]] = defaultdict(set)
-        for t in idx.get("t") or []:
+        for t in day_trips(idx):
             op = ops[stops[t[2][0]][3]][0]
             counts[op] += 1
             services[op].add(t[0])
@@ -2229,7 +2240,7 @@ def write_index(
             had, what = prev[0], "running trips"
             has = len(running_trips({"c": all_c, "a": all_a, "t": all_t}, today))
         else:
-            had, has, what = prev[1], len(all_t), "trips"
+            had, has, what = prev[1], len(day_trips({"c": all_c, "a": all_a, "t": all_t})), "trips"
         if had >= GUARD_MIN_TRIPS and has < had * keep:
             raise IndexGuardError(
                 f"refusing to replace {out.name}: {has} {what} vs previous {had}"

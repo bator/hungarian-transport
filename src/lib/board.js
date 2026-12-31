@@ -795,9 +795,20 @@ async function runBoard(poll, src, knownElvira) {
     }
     await throughWait;
     if (!live()) return;
-    const late = (await lateP).filter((row) => !ownRows().some((r) => r.tripId === row.tripId
-      || (BkkLib.rowSource(r) !== 'gtfs' && r.label === row.label && Math.abs(Number(r.sched || r.dep) - row.sched) <= 60)));
+    let late = await lateP;
     if (!live()) return;
+    if (late.length) {
+      const have = ownRows();
+      late = late.filter((row) => !have.some((r) => r.tripId === row.tripId));
+      /* Another source's row is one of them at most: two of a line may leave
+         in one minute. The one of its headsign first, then the nearest. */
+      have.filter((r) => BkkLib.rowSource(r) !== 'gtfs').forEach((r) => {
+        const off = (row) => (BkkLib.nameEq(row.head, r.head) ? 0 : 1e6) + Math.abs(row.dep - r.dep);
+        const twin = late.filter((row) => row.label === r.label && Math.abs(Number(r.sched || r.dep) - row.sched) <= 60)
+          .sort((x, y) => off(x) - off(y))[0];
+        if (twin) late = late.filter((row) => row !== twin);
+      });
+    }
     if (late.length) {
       earlyRows = byDeparture(earlyRows.concat(late)).slice(0, cap);
       publish();

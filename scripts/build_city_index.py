@@ -24,6 +24,7 @@ from gtfs_compact import (
     early_start,
     feed_error,
     feed_urls,
+    day_trips,
     guard_basis,
     index_parts,
     load_parts,
@@ -1246,7 +1247,7 @@ def _route_type_trips(idx: dict, today: str, live: set[str]) -> dict[str, dict[i
         stops = idx.get("s") or []
         running = {id(t) for t in running_trips(idx, today)}
         counts: dict[str, dict[int, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
-        for t in idx.get("t") or []:
+        for t in day_trips(idx):
             op = ops[stops[t[2][0]][3]][0]
             group = _feed_group(op)
             if not group or op not in live:
@@ -1286,7 +1287,7 @@ def _counts(parts: list[dict], today: str) -> tuple[dict[str, int], dict[str, in
     for part in parts:
         op = part["op_id"]
         running[op] = running.get(op, 0) + len(running_trips(part, today))
-        total[op] = total.get(op, 0) + len(part["t"])
+        total[op] = total.get(op, 0) + len(day_trips(part))
     return _group_trips(running), _group_trips(total)
 
 

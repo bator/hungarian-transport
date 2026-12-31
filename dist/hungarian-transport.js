@@ -6841,7 +6841,6 @@ register({
 var DEST_NEAR_M = 1500;
 var TOWN_FAR_M = 5e3;
 var OVERDUE_MIN = 30;
-var OVERDUE_MAX = 40;
 function indexWorkerMain(scope) {
   scope.onmessage = async (ev) => {
     const { bytes, slice } = ev.data || {};
@@ -8078,8 +8077,8 @@ register({
     return { destKey, destFold, destOpts };
   },
   /* overdue: a list to put the departures in whose timetable time has just
-     passed and which no feed has called late yet (the latest first): only
-     the realtime feed can tell which of them are still to come. */
+     passed and which no feed has called late yet: only the realtime
+     feed can tell which of them are still to come. */
   gtfsDepartures(idx, stopId, dest, originName, opIx, color, text2, vehicle, rawType, minutesAfter, at, walkMinutes, overdue) {
     const { lat, lon } = at || {};
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || "", lat, lon }, opIx == null ? null : opIx);
@@ -8200,7 +8199,7 @@ register({
         }
       }
     }
-    if (overdue) overdue.push(...past.sort((a, b) => b.sched - a.sched).slice(0, OVERDUE_MAX));
+    if (overdue) overdue.push(...past);
     rows.sort((a, b) => a.dep - b.dep);
     return rows.slice(0, rowCap);
   },
@@ -9426,6 +9425,7 @@ function routePatternStore(deps) {
 
 // src/lib/departures.js
 var BOARD_CAP_ROWS = 55;
+var OVERDUE_MAX = 40;
 var CITY_LIST_MAX = 1500;
 var FUTAR_LASTING_ERRORS = /* @__PURE__ */ new Set([
   "errNoApiKey",
@@ -10036,7 +10036,11 @@ register({
         opts.onSourceError(null, "mavplusz", (row) => BkkLib.plannerStillKnown(row, at));
       }
     };
-    const overdue = typeof opts.onOverdue === "function" && BkkLib.hasRealtime(opts.hass) ? [] : null;
+    let overdue = typeof opts.onOverdue === "function" && BkkLib.hasRealtime(opts.hass) ? [] : null;
+    const tellOverdue = () => {
+      if (!overdue || !overdue.length) return;
+      opts.onOverdue(overdue.sort((a, b) => b.sched - a.sched).slice(0, OVERDUE_MAX));
+    };
     if (mode === "helyi") {
       let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon, opts.walkMinutes, overdue);
       if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
@@ -10051,7 +10055,6 @@ register({
           onFailed: plannerFailed
         }).catch(() => null);
         if (planned) {
-          if (overdue) overdue.length = 0;
           const vidx = planned.some((r) => !r.gtfs && r.source === "mavplusz") ? await ix.volan().catch(() => null) : null;
           const cidx = vidx ? await ix.city() : null;
           const ends = cidx ? BkkLib.plannerCardStops(cidx, stopId, opts.originName, BkkLib.opIx(cidx, opts.city), dest) : null;
@@ -10061,12 +10064,15 @@ register({
             { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [], rivals: ends ? ends.originRivals : [] },
             Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] })
           );
-          if (kept.length) cityRows = kept;
+          if (kept.length) {
+            cityRows = kept;
+            overdue = null;
+          }
         }
       } else {
         plannerFailed();
       }
-      if (overdue && overdue.length) opts.onOverdue(overdue);
+      tellOverdue();
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
     }
@@ -10360,7 +10366,7 @@ register({
           extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes, overdue);
           if (mode === "all" && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has("gtfs:" + row.label));
-            if (overdue) overdue.splice(0, overdue.length, ...overdue.filter((row) => selected.has("gtfs:" + row.label)));
+            if (overdue) overdue = overdue.filter((row) => selected.has("gtfs:" + row.label));
           }
           if (mode === "volan" && BkkLib.hasPlannerBoard(opts.hass)) {
             if (extraVolan.length && typeof opts.onPartial === "function") {
@@ -10376,9 +10382,11 @@ register({
               onFailed: plannerFailed
             }).catch(() => null);
             if (planned) {
-              if (overdue) overdue.length = 0;
               const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
-              if (kept.length) extraVolan = kept;
+              if (kept.length) {
+                extraVolan = kept;
+                overdue = null;
+              }
             }
           } else if (mode === "volan") {
             plannerFailed();
@@ -10404,7 +10412,7 @@ register({
         partial = BkkLib.mergeRows(partial, extraCity, maxRows);
         opts.onPartial(partial);
       }
-      if (overdue && overdue.length) opts.onOverdue(overdue);
+      tellOverdue();
       return { extraVolan, extraCity };
     })();
     const [futar, gtfs] = await Promise.all([futarTask, gtfsTask]);
@@ -11965,8 +11973,17 @@ async function runBoard(poll, src, knownElvira) {
     }
     await throughWait;
     if (!live()) return;
-    const late = (await lateP).filter((row) => !ownRows().some((r) => r.tripId === row.tripId || BkkLib.rowSource(r) !== "gtfs" && r.label === row.label && Math.abs(Number(r.sched || r.dep) - row.sched) <= 60));
+    let late = await lateP;
     if (!live()) return;
+    if (late.length) {
+      const have = ownRows();
+      late = late.filter((row) => !have.some((r) => r.tripId === row.tripId));
+      have.filter((r) => BkkLib.rowSource(r) !== "gtfs").forEach((r) => {
+        const off = (row) => (BkkLib.nameEq(row.head, r.head) ? 0 : 1e6) + Math.abs(row.dep - r.dep);
+        const twin = late.filter((row) => row.label === r.label && Math.abs(Number(r.sched || r.dep) - row.sched) <= 60).sort((x, y) => off(x) - off(y))[0];
+        if (twin) late = late.filter((row) => row !== twin);
+      });
+    }
     if (late.length) {
       earlyRows = byDeparture(earlyRows.concat(late)).slice(0, cap);
       publish();

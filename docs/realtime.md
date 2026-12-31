@@ -402,8 +402,9 @@ answer has a number Home Assistant's JSON cannot hold (past 64 bits),
 which failed the whole action's response.
 
 A Volán or city card whose rows are the timetable's (Orosháza, which
-mavplusz.hu does not carry; any other while the planner does not answer)
-also asks the feed about the departures of the last 30 minutes, 40 at most:
+mavplusz.hu does not carry; any other while the planner does not answer, or
+gives none of the card's rows) also asks the feed about the departures of
+the last 30 minutes, 40 at most, of the chosen lines when the card has them:
 a card just opened, or one that refreshes rarely, has not heard which of
 them are late. The late ones still to come are added after the first paint.
 An `approx` delay (where the vehicle is now, maybe past the stop) does not

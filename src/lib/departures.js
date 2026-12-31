@@ -8,6 +8,9 @@ import { routePatternStore } from '../lib/route-patterns.js';
 /* FUTÁR cuts a busy board off at about 60 rows; a few under that, ending
    well before the horizon, is taken as cut off too. */
 const BOARD_CAP_ROWS = 55;
+/* How many departures whose time has just passed are asked about at the
+   realtime feed (gtfsDepartures' overdue), the latest first. */
+const OVERDUE_MAX = 40;
 /* The editor lists a whole city on focus; the largest networks stay under this. */
 const CITY_LIST_MAX = 1500;
 /* FUTÁR failures that another try would only repeat (lib/futar.js): no
@@ -656,7 +659,11 @@ register({
     /* Departures past their timetable time that the timetable's rows lack
        (gtfsDepartures): the caller asks the realtime feed which are late.
        Not beside the planner's board, which lists the late ones itself. */
-    const overdue = typeof opts.onOverdue === 'function' && BkkLib.hasRealtime(opts.hass) ? [] : null;
+    let overdue = typeof opts.onOverdue === 'function' && BkkLib.hasRealtime(opts.hass) ? [] : null;
+    const tellOverdue = () => {
+      if (!overdue || !overdue.length) return;
+      opts.onOverdue(overdue.sort((a, b) => b.sched - a.sched).slice(0, OVERDUE_MAX));
+    };
     if (mode === 'helyi') {
       /* An empty city board is filled from Transitous by the departure
          board (board.js), as every other board is: there a failed fill
@@ -671,7 +678,6 @@ register({
           stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon, walkMinutes: opts.walkMinutes, onFailed: plannerFailed,
         }).catch(() => null);
         if (planned) {
-          if (overdue) overdue.length = 0;
           /* Coaches the city's own timetable lacks: their Volán trip's map,
              found by the card's stops' points where they are no Volán stops.
              With none of the planner's rows left, the timetable's stay. */
@@ -682,12 +688,15 @@ register({
           const kept = BkkLib.plannerRowsGeo(vidx, planned,
             { id: stopId, name: opts.originName, points: ends ? ends.originPoints : [], rivals: ends ? ends.originRivals : [] },
             Object.assign({}, dest, { points: ends ? ends.destPoints : [], rivals: ends ? ends.destRivals : [] }));
-          if (kept.length) cityRows = kept;
+          if (kept.length) {
+            cityRows = kept;
+            overdue = null;
+          }
         }
       } else {
         plannerFailed();
       }
-      if (overdue && overdue.length) opts.onOverdue(overdue);
+      tellOverdue();
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
     }
@@ -1050,7 +1059,7 @@ register({
           extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes, overdue);
           if (mode === 'all' && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has('gtfs:' + row.label));
-            if (overdue) overdue.splice(0, overdue.length, ...overdue.filter((row) => selected.has('gtfs:' + row.label)));
+            if (overdue) overdue = overdue.filter((row) => selected.has('gtfs:' + row.label));
           }
           /* A Volán card reads mavplusz.hu's board first (planner-board.js):
              the timetable's rows are painted while it answers, and kept
@@ -1063,9 +1072,11 @@ register({
               stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon, walkMinutes: opts.walkMinutes, onFailed: plannerFailed,
             }).catch(() => null);
             if (planned) {
-              if (overdue) overdue.length = 0;
               const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
-              if (kept.length) extraVolan = kept;
+              if (kept.length) {
+                extraVolan = kept;
+                overdue = null;
+              }
             }
           } else if (mode === 'volan') {
             plannerFailed();
@@ -1094,7 +1105,7 @@ register({
         partial = BkkLib.mergeRows(partial, extraCity, maxRows);
         opts.onPartial(partial);
       }
-      if (overdue && overdue.length) opts.onOverdue(overdue);
+      tellOverdue();
       return { extraVolan, extraCity };
     })();
     const [futar, gtfs] = await Promise.all([futarTask, gtfsTask]);

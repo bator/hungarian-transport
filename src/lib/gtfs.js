@@ -11,9 +11,8 @@ const DEST_NEAR_M = 1500;
    stop's town (_coachStopTest). */
 const TOWN_FAR_M = 5000;
 /* How long past its timetable time a departure is still asked about at the
-   realtime feed (gtfsDepartures' overdue), and how many of them. */
+   realtime feed (gtfsDepartures' overdue). */
 const OVERDUE_MIN = 30;
-const OVERDUE_MAX = 40;
 
 /* The index worker's whole program (BkkLib._startIndexWorker): its
    source text is the worker's script, so it uses nothing from outside
@@ -1306,8 +1305,8 @@ register({
     return { destKey, destFold, destOpts };
   },
   /* overdue: a list to put the departures in whose timetable time has just
-     passed and which no feed has called late yet (the latest first): only
-     the realtime feed can tell which of them are still to come. */
+     passed and which no feed has called late yet: only the realtime
+     feed can tell which of them are still to come. */
   gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter, at, walkMinutes, overdue) {
     const { lat, lon } = at || {};
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '', lat, lon }, opIx == null ? null : opIx);
@@ -1448,7 +1447,7 @@ register({
         }
       }
     }
-    if (overdue) overdue.push(...past.sort((a, b) => b.sched - a.sched).slice(0, OVERDUE_MAX));
+    if (overdue) overdue.push(...past);
     rows.sort((a, b) => a.dep - b.dep);
     return rows.slice(0, rowCap);
   },

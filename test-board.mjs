@@ -2843,7 +2843,7 @@ async function lateBoard(times, answers, opts) {
     let fills = 0;
     const src = Object.assign({}, own, {
       transitous: async (rows) => { fills += 1; return rows; }, coachGps: async (_h, rows) => rows,
-    });
+    }, opts.own ? { timetables: async (...args) => (await own.timetables(...args)).concat(opts.own) } : {});
     const card = screen(cfg, { hass, mode: 'helyi', board: { rows: opts.before || [] } });
     await card.poll(src);
     const first = card.board.rows.map((r) => [r.label, r.delay / 60]);
@@ -2882,6 +2882,19 @@ test('a trip that calls at the stop twice within minutes is not listed late besi
   /* A tér at -4, the pole across at +5: one departure. */
   const got = await lateBoard([['10', -4, 'loop', [0, 2, 1]]], { loop: { delay: 600 } });
   assert.equal(got.first.length, 1);
+});
+
+test('two late buses of a line in one minute: another source’s row stands for one of them, not both', async () => {
+  const day = BkkLib.volanDay(0);
+  const sched = day.base + (day.mins - 4) * 60;
+  const known = (extra) => bus('fill:1', 0, Object.assign({
+    label: '10', source: 'futar', sched, dep: sched + 660, delay: 660, head: 'B tér',
+  }, extra));
+  const answers = { a: { delay: 600 }, b: { delay: 900 } };
+  const late = async (times, row) => (await lateBoard(times, answers, { own: [row] })).first;
+  assert.deepEqual(await late([['10', -4, 'a'], ['10', -4, 'b', [0, 1, 2]]], known()), [['10', 11], ['10', 15]]);
+  assert.deepEqual(await late([['10', -4, 'a']], known()), [['10', 11]]);
+  assert.deepEqual(await late([['10', -4, 'a']], known({ label: '11' })), [['10', 10], ['11', 11]]);
 });
 
 /* No internet: neither mavplusz.hu nor ELVIRA answers. */

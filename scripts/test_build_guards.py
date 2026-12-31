@@ -2526,6 +2526,21 @@ with tempfile.TemporaryDirectory() as tmp:
     err = raises(lambda: bci.guard_feeds(out, [part("szeged", 60, "20270106"), part("pecs", 80)], set(), today="20270107"))
     check("a zip whose last day has passed does not stop the build for its trips that never run", err is None, repr(err))
 
+    # Under 50 running trips all are compared: the ones left out are no loss.
+    few = part("urom", 20)
+    few["c"].append(["0000000", "20260901", FAR_END])
+    few["a"].append([])
+    few["r"].append([])
+    few["t"] = few["t"] + [[1, "1", [0, 1], [600, 660], 3, -1]] * 80
+    out.unlink()
+    write_index([few, part("pecs", 80)], out, with_operators=True)
+    err = raises(lambda: bci.guard_feeds(out, [part("urom", 20), part("pecs", 80)], set()))
+    check("a small feed without its trips that never run is not refused for them", err is None, repr(err))
+    lone = base / "volan-index.json.gz"
+    write_index([few], lone, with_operators=False)
+    err = raises(lambda: write_index([part("urom", 20)], lone, with_operators=False))
+    check("nor a whole index without them", err is None, repr(err))
+
 # ---- a small town's corrected zip ----------------------------------------
 # While two timetables were joined the index had both one's trips: under 50
 # running ones all trips were compared, and the next whole zip looked cut.

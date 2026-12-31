@@ -646,11 +646,22 @@ test('the destination’s stops are found again in an index loaded again from th
   assert.deepEqual(asked(before), ['pecs:10002']);
 });
 
+/* A small index's times before today are yesterday's (just after midnight). */
+function wrapped(idx) {
+  idx.t.forEach((t) => {
+    const start = t[3][0];
+    t[3] = t[3].map((min) => min - start + ((start + 1440) % 1440));
+  });
+  return idx;
+}
+
 /* Kecskemét's 480 is a Volán coach's number around Budapest too. */
 test('a city’s own bus is no Volán coach of the same number; coaches elsewhere go, and the timetable stays when none is left', async () => {
   const city = smallIndex([
     ['kecskemet:1', 'Széchenyi tér', 46.9070, 19.6920], ['kecskemet:2', 'Miklovicsfalu', 46.8900, 19.6500],
-  ], [['480', [0, 1], 10, 'c1']], 'kecskemet');
+  ], [['480', [0, 1], 10, 'c1'], ['480', [0, 1], -5, 'c0']], 'kecskemet');
+  wrapped(city.idx);
+  let overdue = null;
   const volan = await readIndex(smallIndex([
     ['hkir_300001', 'Göd, Duna út', 47.6900, 19.1300], ['hkir_300002', 'Budapest, Újpest-Városkapu', 47.5580, 19.0800],
   ], [['480', [0, 1], 10, 'hkir_v1']]).idx);
@@ -660,15 +671,44 @@ test('a city’s own bus is no Volán coach of the same number; coaches elsewher
       departures: [{ trip_id: trip, date: city.day.ymd, route: '480', route_type: 3, headsign: 'Miklovicsfalu',
         sched: city.ts(13), dep: city.ts(13), travel: 5 }],
     }));
+    hass.services.hungarian_transport.realtime = {};
+    overdue = [];
     const dest = picked((await ix.city()).stops[1]);
     return BkkLib.departures(Object.assign({}, ix, { city: ix.city, volan: async () => volan }), '', 'kecskemet:1', [], dest, {
       mode: 'helyi', city: 'kecskemet', originName: 'Széchenyi tér', minutesAfter: 90, hass, deferGps: true,
+      onOverdue: (list) => { overdue = list; },
     });
   });
+  /* The planner's board lists the late ones itself; the timetable's does
+     not, so its passed departures are asked about. */
   const own = await run('kecskemet:new-1');
   assert.deepEqual(own.map((r) => [r.label, r.source, r.sched]), [['480', 'mavplusz', city.ts(13)]]);
+  assert.deepEqual(overdue, []);
   const coach = await run('hkir:hkir_v9');
   assert.deepEqual(coach.map((r) => [r.label, r.source, r.sched]), [['480', 'gtfs', city.ts(10)]]);
+  assert.deepEqual(overdue.map((r) => [r.label, r.sched]), [['480', city.ts(-5)]]);
+});
+
+test('a card’s chosen line is asked about however many others have just left', async () => {
+  const stops = CSORNA.slice(0, 2);
+  const others = Array.from({ length: 45 }, (_x, i) => ['1' + (100 + i), [0, 1], -4, 'hkir_x' + i]);
+  const small = smallIndex(stops, others.concat([['5905', [0, 1], -20, 'hkir_a']]));
+  const volan = await readIndex(wrapped(small.idx));
+  const asked = async (routes) => {
+    let overdue = [];
+    const { hass } = plannerHass(() => null, { planner: false });
+    hass.services.hungarian_transport.realtime = {};
+    await BkkLib.departures({ volan: async () => volan, city: async () => { throw new Error('no city index'); }, mav: async () => null },
+      '', 'hkir_100001', routes, picked(volan.stops[1]), {
+        mode: 'all', originName: stops[0][1], minutesAfter: 60, hass, deferGps: true, onOverdue: (list) => { overdue = list; },
+      });
+    return overdue.map((r) => r.label);
+  };
+  assert.deepEqual(await asked(['gtfs:5905']), ['5905']);
+  /* Without a choice the latest ones, no more than one request takes. */
+  const all = await asked([]);
+  assert.equal(all.length, 40);
+  assert.ok(!all.includes('5905'));
 });
 
 test('the planner’s train text: kind, name and number', () => {
