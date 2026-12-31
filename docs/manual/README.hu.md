@@ -336,6 +336,37 @@ actions:
         15 perc múlva indul.
 ```
 
+**Késés és forgalmi zavar eseményként.** A szenzor eszközén esemény
+entitások is vannak, hogy csak akkor kapj értesítést, ha történt valami:
+
+- **Késés:** a következő öt indulás egyike 5 percet késik, majd minden további
+  5 percnél újra (10, 15, …). Ha a késés csökken, nem jön esemény. A
+  menetrendből olvasott hálózatoknak nincs élő adatuk, így ilyen eseményük
+  sem.
+- **Forgalmi zavar** (csak BKK): a FUTÁR új forgalmi változást tett közzé
+  valamelyik ilyen indulásról vagy a megállóról.
+
+Az esemény attribútumai az indulás adatai, ahogy a szenzoron; a `departures`
+minden egyszerre késővé vált indulást felsorol, az `alerts` az új szövegeket.
+Ami a Home Assistant indulásakor vagy az integráció újratöltésekor már késik,
+arról nem jön újra esemény. Csak a legalább 10 perces késésekről:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_keses
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.attributes.delay | int(0) >= 10 }}"
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        A(z) {{ trigger.to_state.attributes.line }}
+        {{ trigger.to_state.attributes.delay }} percet késik.
+```
+
 Ugyanez a tábla szenzor nélkül, szkripthez vagy hangasszisztenshez:
 
 ```yaml

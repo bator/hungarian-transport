@@ -1,0 +1,193 @@
+"""Events of the next departure sensors, for automations.
+
+- Delay: one of the sensor's next departures (departure.LISTED, the ones its
+  "departures" attribute lists) got DELAY_STEP minutes late, or another
+  DELAY_STEP later than when the event last told of it. Its attributes are
+  the departure's (departure.describe), and "departures" lists them all when
+  several got late at once. A delay that shrinks, or swings about a step,
+  tells nothing new.
+- Disruption (BKK only: the planner's boards carry no alerts): FUTÁR put out
+  an alert about one of those departures or the stop that it did not have
+  before.
+
+One pair per subentry, on the sensor's own device and board (one
+DepartureCoordinator: nothing more is asked). What is late or disrupted when
+Home Assistant starts or the integration reloads is taken as known, so a
+restart sends nothing twice. The timetable that stands in for a source out
+of reach knows of neither.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+import time
+from typing import Any
+
+from homeassistant.components.event import EventEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from . import departure, timetable_departure
+from .const import DOMAIN
+
+EVENT_DELAYED = "delayed"
+EVENT_DISRUPTION = "disruption"
+DELAY_STEP = 5
+# A departure is forgotten so long after it left, an alert so long after a
+# board last had it: FUTÁR drops one from some answers and brings it back.
+FORGET_DEPARTURE = 3600
+FORGET_ALERT = 24 * 3600
+
+
+class Delays:
+    """Which departures are late, and how late the last event said."""
+
+    def __init__(self) -> None:
+        # (trip, scheduled departure) -> (steps told, last departure time)
+        self._told: dict[tuple[Any, Any], tuple[int, float]] = {}
+
+    def check(self, rows: Sequence[Mapping[str, Any]], now: float) -> list[Mapping[str, Any]]:
+        """The rows that got a step later since the last check."""
+        out = []
+        for row in rows:
+            delay = row.get("delay")
+            if not isinstance(delay, (int, float)) or isinstance(delay, bool):
+                continue
+            key = (row.get("trip_id") or row.get("route"), row.get("sched"))
+            # The minutes the sensor shows (departure.describe).
+            step = max(0, round(delay / 60)) // DELAY_STEP
+            told = self._told.get(key, (0, 0.0))[0]
+            if step > told:
+                out.append(row)
+            self._told[key] = (max(step, told), row["dep"])
+        self._told = {key: hit for key, hit in self._told.items() if now - hit[1] < FORGET_DEPARTURE}
+        return out
+
+
+class Alerts:
+    """The alerts the boards have had."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, float] = {}
+
+    def check(self, rows: Sequence[Mapping[str, Any]], now: float) -> list[tuple[str, Mapping[str, Any]]]:
+        """The alerts new since the last check, each with its first departure."""
+        out = []
+        for row in rows:
+            for text in row.get("alerts") or ():
+                if text not in self._seen:
+                    out.append((text, row))
+                self._seen[text] = now
+        self._seen = {text: at for text, at in self._seen.items() if now - at < FORGET_ALERT}
+        return out
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    # Home Assistant before 2025.3 has no subentries: none there.
+    for subentry_id, subentry in getattr(entry, "subentries", {}).items():
+        if subentry.subentry_type != departure.SUBENTRY_DEPARTURE:
+            continue
+        feed = subentry.data.get(departure.CONF_FEED)
+        if feed in timetable_departure.FEEDS:
+            # A timetable has no live times.
+            continue
+        coordinator = departure.shared_coordinator(hass, entry, subentry_id, subentry.data)
+        entities: list[EventEntity] = [DelayEvent(coordinator, entry, subentry_id, subentry.title)]
+        if feed == departure.FEED_BKK:
+            entities.append(DisruptionEvent(coordinator, entry, subentry_id, subentry.title))
+        async_add_entities(entities, config_subentry_id=subentry_id)
+
+
+class _DepartureEvent(CoordinatorEntity[departure.DepartureCoordinator], EventEntity):
+    """An event of a next departure sensor's board."""
+
+    _attr_has_entity_name = True
+    _key: str
+
+    def __init__(
+        self, coordinator: departure.DepartureCoordinator, entry: ConfigEntry, subentry_id: str, name: str
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_translation_key = self._key
+        self._attr_unique_id = f"{entry.entry_id}_{subentry_id}_{self._key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, subentry_id)},
+            name=name,
+            entry_type=DeviceEntryType.SERVICE,
+        )
+        # Whether a live board was seen: the first one is only taken note of.
+        self._started = False
+
+    @property
+    def available(self) -> bool:
+        """Always: coming back from unavailable would look like an event to
+        an automation on the entity's state."""
+        return True
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # The sensor's first board may be in already.
+        self._look()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        if self._look():
+            self.async_write_ha_state()
+
+    def _look(self) -> bool:
+        """Read the board; whether it had an event to tell."""
+        if self.coordinator.data is None or not self.coordinator.last_update_success:
+            return False
+        now = time.time()
+        shown = departure.upcoming(self.coordinator.data, now)[: departure.LISTED]
+        rows = [row for row in shown if not row.get("timetable")]
+        if shown and not rows:
+            return False
+        found = self._found(rows, now)
+        started, self._started = self._started, True
+        if not started or found is None:
+            return False
+        settings = self.coordinator.settings
+        where = {key: settings.get(key) for key in (departure.CONF_ORIGIN, departure.CONF_DESTINATION)}
+        self._trigger_event(self._attr_event_types[0], {**{k: v for k, v in where.items() if v}, **found})
+        return True
+
+    def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
+        """The event's attributes, None for no event."""
+        raise NotImplementedError
+
+
+class DelayEvent(_DepartureEvent):
+    """A departure got late, or later."""
+
+    _key = "departure_delay"
+    _attr_event_types = [EVENT_DELAYED]
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self._delays = Delays()
+
+    def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
+        late = [departure.describe(row) for row in self._delays.check(rows, now)]
+        return {**late[0], "departures": late} if late else None
+
+
+class DisruptionEvent(_DepartureEvent):
+    """A new alert about the departures or the stop."""
+
+    _key = "departure_disruption"
+    _attr_event_types = [EVENT_DISRUPTION]
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self._alerts = Alerts()
+
+    def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
+        new = self._alerts.check(rows, now)
+        if not new:
+            return None
+        return {**departure.describe(new[0][1]), "alerts": [text for text, _row in new]}

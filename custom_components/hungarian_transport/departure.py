@@ -327,6 +327,18 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         raise UpdateFailed(f"{error}: {answer.get('detail') or ''}".rstrip(": "))
 
 
+def shared_coordinator(
+    hass: HomeAssistant, entry: ConfigEntry, subentry_id: str, data: Mapping[str, Any]
+) -> DepartureCoordinator:
+    """The one board of a subentry, for its sensor and its events (event.py),
+    whichever platform is set up first. Kept with the entry's runtime data: a
+    reload starts anew."""
+    held = entry.runtime_data.departures
+    if subentry_id not in held:
+        held[subentry_id] = DepartureCoordinator(hass, entry, data)
+    return held[subentry_id]
+
+
 class NextDepartureSensor(CoordinatorEntity[DepartureCoordinator], SensorEntity):
     """The next departure between a subentry's stops."""
 

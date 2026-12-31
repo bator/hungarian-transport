@@ -320,6 +320,36 @@ actions:
         leaves in 15 minutes.
 ```
 
+**Delays and disruptions as events.** Next to the sensor its device has event
+entities, for a notification only when something changed:
+
+- **Delay:** one of the next five departures got 5 minutes late, and again at
+  each further 5 minutes (10, 15, …). A delay that shrinks sends nothing.
+  Networks read from a timetable have no live times, so no such event.
+- **Disruption** (BKK only): FUTÁR published a new service change about one of
+  those departures or the stop.
+
+The event's attributes are the departure's, as on the sensor; `departures`
+lists every departure that got late at once, `alerts` the new texts. What is
+late already when Home Assistant starts, or the integration reloads, is not
+sent again. Only delays of 10 minutes or more:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_delay
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.attributes.delay | int(0) >= 10 }}"
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        {{ trigger.to_state.attributes.line }} is
+        {{ trigger.to_state.attributes.delay }} minutes late.
+```
+
 The same board without a sensor, for a script or a voice assistant:
 
 ```yaml

@@ -1,5 +1,13 @@
 {
   "entity": {
+    "event": {
+      "departure_delay": {
+        "default": "mdi:clock-alert-outline"
+      },
+      "departure_disruption": {
+        "default": "mdi:alert-outline"
+      }
+    },
     "sensor": {
       "mav_route_index": {
         "default": "mdi:train"

@@ -317,6 +317,108 @@
     }
   },
   "entity": {
+    "event": {
+      "departure_delay": {
+        "name": "Késés",
+        "state_attributes": {
+          "event_type": {
+            "name": "Esemény",
+            "state": {
+              "delayed": "Késik"
+            }
+          },
+          "departure": {
+            "name": "Indulás"
+          },
+          "origin": {
+            "name": "Honnan"
+          },
+          "destination": {
+            "name": "Hová"
+          },
+          "scheduled": {
+            "name": "Menetrend szerint"
+          },
+          "delay": {
+            "name": "Késés"
+          },
+          "realtime": {
+            "name": "Élő"
+          },
+          "line": {
+            "name": "Járat"
+          },
+          "train": {
+            "name": "Vonat"
+          },
+          "headsign": {
+            "name": "Célállomás"
+          },
+          "platform": {
+            "name": "Vágány / kocsiállás"
+          },
+          "arrival": {
+            "name": "Érkezés"
+          },
+          "travel_time": {
+            "name": "Menetidő"
+          },
+          "departures": {
+            "name": "Indulások"
+          }
+        }
+      },
+      "departure_disruption": {
+        "name": "Forgalmi zavar",
+        "state_attributes": {
+          "event_type": {
+            "name": "Esemény",
+            "state": {
+              "disruption": "Új forgalmi változás"
+            }
+          },
+          "departure": {
+            "name": "Indulás"
+          },
+          "origin": {
+            "name": "Honnan"
+          },
+          "destination": {
+            "name": "Hová"
+          },
+          "scheduled": {
+            "name": "Menetrend szerint"
+          },
+          "delay": {
+            "name": "Késés"
+          },
+          "realtime": {
+            "name": "Élő"
+          },
+          "line": {
+            "name": "Járat"
+          },
+          "train": {
+            "name": "Vonat"
+          },
+          "headsign": {
+            "name": "Célállomás"
+          },
+          "platform": {
+            "name": "Vágány / kocsiállás"
+          },
+          "arrival": {
+            "name": "Érkezés"
+          },
+          "travel_time": {
+            "name": "Menetidő"
+          },
+          "alerts": {
+            "name": "Forgalmi változások"
+          }
+        }
+      }
+    },
     "sensor": {
       "mav_route_index": {
         "name": "MÁV útvonal-index",
