@@ -1960,6 +1960,7 @@ var I18N = {
     tipTrain: (nr) => `Vonatszám: ${nr}`,
     mapOpenTip: "Térkép: jármű az útvonalon",
     mapClose: "Bezárás",
+    mapCredit: "A térkép forrása",
     mapOk: "Rendben",
     mapLoadingRoute: "Útvonal betöltése…",
     mapNoData: "Ehhez a járathoz jelenleg nincs élő pozíció vagy útvonal.",
@@ -2205,6 +2206,7 @@ var I18N = {
     tipTrain: (nr) => `Train number: ${nr}`,
     mapOpenTip: "Map: vehicle on its route",
     mapClose: "Close",
+    mapCredit: "Map data credit",
     mapOk: "OK",
     mapLoadingRoute: "Loading route…",
     mapNoData: "No live position or route is available for this trip.",
@@ -12657,6 +12659,36 @@ register({
   }
 });
 
+// src/lib/map-credit.js
+var CREDIT_OPEN_MS = 5 * 1e3;
+var BUTTON_CSS = "float:right;clear:none;box-sizing:border-box;width:24px;height:24px;margin:0 6px 6px 0;padding:0;border:0;border-radius:50%;cursor:pointer;pointer-events:auto;font:italic 700 14px/24px Georgia,serif;text-align:center;color:#333;background:rgba(255,255,255,.8);box-shadow:0 1px 3px rgba(0,0,0,.3)";
+function foldMapCredit(L, map, hass, clock) {
+  const control = map && map.attributionControl;
+  const line = control && typeof control.getContainer === "function" ? control.getContainer() : null;
+  if (!line) return;
+  control.setPrefix(false);
+  clock.setTimeout(() => {
+    if (!line.parentNode) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ht-map-credit";
+    button.textContent = "i";
+    button.style.cssText = BUTTON_CSS;
+    const label = t(resolveLang("", hass), "mapCredit");
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    const show = (open) => {
+      line.style.display = open ? "" : "none";
+      button.setAttribute("aria-expanded", String(open));
+    };
+    if (L.DomEvent) L.DomEvent.disableClickPropagation(button);
+    button.addEventListener("click", () => show(line.style.display === "none"));
+    line.style.clear = "none";
+    line.parentNode.insertBefore(button, line);
+    show(false);
+  }, CREDIT_OPEN_MS);
+}
+
 // src/lib/map-tiles.js
 var TILE_FAIL_SWITCH = 3;
 var TILE_WAIT_MS = 8 * 1e3;
@@ -12766,6 +12798,7 @@ function addProxyTiles(L, map, hass, token, clock) {
 }
 function addMapTiles(L, map, hass, clock) {
   const c = clock || { now: Date.now, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h) };
+  foldMapCredit(L, map, hass, c);
   if (state.fellBack && state.token && c.now() - state.tokenAt < TILE_TOKEN_TTL_MS) {
     return addProxyTiles(L, map, hass, state.token, c);
   }

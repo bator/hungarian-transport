@@ -1,9 +1,10 @@
 /* The base tiles of every map (a ride's, a journey's, the inline one):
    OpenStreetMap France's, or Home Assistant's own tile proxy once those
    fail. A map whose tiles never load showed only the route on a blank
-   background. No DOM beyond window.location; Leaflet and the clock come in
+   background. No DOM beyond window.location (the credit line is map-credit.js's); Leaflet and the clock come in
    from the caller, so test-map-tiles.mjs runs it on fakes. */
 import { MAP_TILES, MAP_TILE_OPTIONS, MAP_TILE_PROXY_OPTIONS, MAP_TILES_PROXY_PATH } from '../config.js';
+import { foldMapCredit } from './map-credit.js';
 
 /* More tiles failed than loaded, this many at least, or fewer than half
    the map asked for loaded in TILE_WAIT_MS (a server that hangs gives no
@@ -156,6 +157,7 @@ function addProxyTiles(L, map, hass, token, clock) {
    `clock` ({ now, setTimeout, clearTimeout }) is for tests. */
 export function addMapTiles(L, map, hass, clock) {
   const c = clock || { now: Date.now, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h) };
+  foldMapCredit(L, map, hass, c);
   if (state.fellBack && state.token && c.now() - state.tokenAt < TILE_TOKEN_TTL_MS) {
     return addProxyTiles(L, map, hass, state.token, c);
   }

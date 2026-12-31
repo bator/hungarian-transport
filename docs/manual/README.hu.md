@@ -648,6 +648,8 @@ Assistant 2026.9-től).
 
 A térképet a **×** gombbal vagy az **Esc** billentyűvel zárhatod be.
 Nagyítani a **+** és **−** gombbal, az egérgörgővel vagy két ujjal lehet.
+A térkép forrását jelző felirat öt másodperc után a sarokban lévő **i**
+gombba húzódik vissza.
 
 ### Egy forgalmi változás térképe
 

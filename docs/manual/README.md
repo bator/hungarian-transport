@@ -618,7 +618,8 @@ the **Ask mavplusz.hu** option is. When those tiles fail, Home Assistant's own
 tile proxy stands in (Home Assistant 2026.9 or newer).
 
 Close the map with **×** or the **Escape** key. Zoom with the **+** and
-**−** buttons, the mouse wheel or two fingers.
+**−** buttons, the mouse wheel or two fingers. The map's credit line folds into
+the **i** button in the corner after five seconds.
 
 ### The map of a service change
 
