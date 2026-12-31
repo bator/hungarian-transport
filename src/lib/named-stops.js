@@ -32,23 +32,30 @@ register({
   },
 
   /* What a pick of the two named stops in the editor would save, or
-     { missing: name } when the mode has no stop of that name. */
+     { missing: name } when the mode has no stop of that name. It rejects
+     when the stops could not be searched. */
   async resolveNamedStops(ix, apiKey, cfg) {
     const mode = BkkLib.mode(cfg);
     /* A city's index leaves the town out of its stops' names or not, as its
-       feed does: "Pécs, Árkád" and "Árkád" are one. */
+       feed does: "Pécs, Árkád" and "Árkád" are one. The other searches list
+       the stops of one place under one of their names (groupStops): "Keleti
+       pályaudvar M" is found as "Keleti pályaudvar". */
     const keys = (name) => {
       const parts = mode === 'helyi' ? BkkLib.splitCityPrefix(name) : null;
-      return [BkkLib.fold(name)].concat(parts ? [BkkLib.fold(parts.rest)] : []);
+      const other = mode === 'helyi' ? (parts && parts.rest) : BkkLib.stationKey(name);
+      return [BkkLib.fold(name)].concat(other ? [BkkLib.fold(other)] : []);
     };
     const find = async (name) => {
       const want = keys(name);
       for (const q of mode === 'helyi' ? [name, (BkkLib.splitCityPrefix(name) || {}).rest] : [name]) {
         if (!q) continue;
-        const hits = (await BkkLib.searchStops(ix, apiKey, q, mode, cfg.city)) || [];
+        const how = {};
+        const hits = (await BkkLib.searchStops(ix, apiKey, q, mode, cfg.city, how)) || [];
         const hit = hits.find((s) => BkkLib.fold(s.name) === want[0])
           || hits.find((s) => keys(s.name).some((k) => want.includes(k)));
         if (hit) return hit;
+        /* An index that could not be read does not say there is no such stop. */
+        if (how.indexError) throw how.indexError;
       }
       return null;
     };

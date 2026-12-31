@@ -59,7 +59,7 @@ export function departureReachable(dep, nowSec, walkMinutes) {
    Home Assistant hands its own layout keys (sections grid, visibility,
    card-mod) to setConfig too. */
 export const PRESENTATION_KEYS = [
-  'name', 'language', 'theme', 'headerBadges', 'walkMinutes', 'type',
+  'name', 'language', 'theme', 'headerBadges', 'type',
   'grid_options', 'view_layout', 'visibility', 'layout_options', 'card_mod',
 ];
 const STRING_KEYS = ['name', 'stopId', 'stopName', 'destKey', 'destName', 'destStopId', 'city', 'apiKey', 'language', 'theme', 'stopKind', 'destKind'];
@@ -221,10 +221,14 @@ export const LOOP_GAP_MIN = 10;
    tells two stops apart (Békéscsaba's two "Rózsa utca", 843 m). */
 export const SAME_SPOT_M = 150;
 
-export function maxDepartureRows(horizon) {
+/* The rows of a board. With a walk to the stop (walkMinutes) more are asked
+   for, two a minute of it: the ones it hides must not use up the board. 80 is
+   the most the planner_board service gives (MAX_LIMIT). */
+export function maxDepartureRows(horizon, walkMinutes) {
   const h = clampMinutesAfter(horizon);
   const cap = h >= 480 ? 80 : 40;
-  return Math.min(cap, Math.max(12, Math.round(h / 2.5)));
+  const rows = Math.min(cap, Math.max(12, Math.round(h / 2.5)));
+  return Math.min(80, rows + 2 * clampWalkMinutes(walkMinutes));
 }
 export const PLATFORM_IN_HEAD = /(?:\u00b7\s*)?(?:v\u00e1g|pl)\.(\S+)/i;
 export const PLATFORM_STRIP = /\s*(?:\u00b7\s*)?(?:v\u00e1g|pl)\.\S+/gi;

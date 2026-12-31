@@ -116,7 +116,9 @@ export class BKKHopCardEditor extends HTMLElement {
   }
 
   /* Stops only named (a sensor's suggestion, YAML) are saved as picked, so
-     the fields show them. Once for a pair: a name not found stays as it is. */
+     the fields show them. Once for a pair: a name not found stays as it is,
+     and a search that failed is repeated DEST_RETRY_MS later at the soonest
+     (hass comes with every state change), or with another key. */
   async _adoptNamedStops() {
     const cfg = this._config;
     if (!this._hass || !BkkLib.hasNamedStops(cfg)) return;
@@ -124,12 +126,18 @@ export class BKKHopCardEditor extends HTMLElement {
     if ((mode === 'bkk' || mode === 'mav') && !this._hasFutar()) return;
     const key = JSON.stringify([mode, cfg.city, cfg.stopName, cfg.destName]);
     if (this._namedKey === key) return;
+    const access = this._keyAccess();
+    const failed = this._namedFailed;
+    if (failed && failed.key === key && failed.access === access && Date.now() - failed.at < DEST_RETRY_MS) return;
     this._namedKey = key;
     let found = null;
     try {
       found = await BkkLib.resolveNamedStops(this._ctx.indexes(), this._apiKey(), cfg);
     } catch (_e) {
-      if (this._namedKey === key) this._namedKey = '';
+      if (this._namedKey === key) {
+        this._namedKey = '';
+        this._namedFailed = { key, access, at: Date.now() };
+      }
       return;
     }
     const now = this._config;

@@ -947,6 +947,14 @@ test('a BKK card never asks the planner: its FUTÁR rows and calls are as withou
   assert.equal(ids(card.board.rows), 'BKK_T1');
 });
 
+test('a walk to the stop asks for more rows, up to what the service gives', () => {
+  assert.equal(maxDepartureRows(30), 12);
+  assert.equal(maxDepartureRows(30, 20), 52);
+  assert.equal(maxDepartureRows(480, 60), 80);
+  assert.equal(BkkLib.plannerMavRequest('005503269', '', 30, null, 20).limit, 52);
+  assert.equal(BkkLib.plannerBareRequest({ city: 'pecs', stopId: 'pecs:1', minutesAfter: 30, walkMinutes: 20 }).limit, 52);
+});
+
 test('a MÁV card’s scheduled trains come from planner_board with timetable, by code or by name', async () => {
   const row = {
     trip_id: '1:T849', date: '20261230', route: 'IC', route_type: 2, train: '849 TÓPART', headsign: 'Budapest-Déli',

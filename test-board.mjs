@@ -125,6 +125,21 @@ test('a MÁV board lists ELVIRA’s trains that reach the destination, without F
   assert.ok(card.shown.filter((b) => b.quiet).every((b) => ['listed', 'settled'].includes(b.phase)));
 });
 
+test('a board with a walk to the stop keeps the departures after the ones the walk hides', async () => {
+  /* One a minute for 30 minutes, more than the 12 rows of that look-ahead. */
+  const trains = Array.from({ length: 30 }, (_x, i) => ic(`t${i}`, String(8000 + i), 'S', i + 1));
+  const last = async (walkMinutes) => {
+    const { src } = sources({ planner: async () => trains.map((row) => Object.assign({}, row, { source: 'mavplusz' })) });
+    const cfg = Object.assign({ mav: true, minutesAfter: 30, walkMinutes }, KELENFOLD);
+    const hass = { states: {}, services: { hungarian_transport: { elvira_between: {}, planner_board: {} } } };
+    const card = screen(cfg, { hass });
+    await card.poll(src);
+    return Math.max(...card.board.rows.map((row) => row.dep));
+  };
+  assert.equal(await last(0), T0 + 12 * 60);
+  assert.equal(await last(20), T0 + 30 * 60);
+});
+
 test('a MÁV card with a key reads FUTÁR while the integration answers not_loaded, and asks ELVIRA once for it', async () => {
   const skips = [];
   const { src, clock, count } = sources({
@@ -2866,6 +2881,7 @@ test('a BKK board without internet goes on from the timetable, and FUTÁR’s ag
   }
   assert.deepEqual(calls.find((c) => c[0] === 'bkkTimetable')[1][1], {
     stopId: 'BKK_F00941', stopName: 'Oktogon M', dest: { id: 'BKK_F1', name: 'Zugló', key: 'zuglo' }, routeIds: ['BKK_0070'], minutesAfter: 180,
+    walkMinutes: undefined,
   });
   /* The timetable ends or FUTÁR refuses: its rows go, the known one stays. */
   const both = { rows: card.board.rows, banner: card.board.banner };

@@ -703,7 +703,6 @@ var PRESENTATION_KEYS = [
   "language",
   "theme",
   "headerBadges",
-  "walkMinutes",
   "type",
   "grid_options",
   "view_layout",
@@ -820,10 +819,11 @@ function refreshSeconds(value) {
 }
 var LOOP_GAP_MIN = 10;
 var SAME_SPOT_M = 150;
-function maxDepartureRows(horizon) {
+function maxDepartureRows(horizon, walkMinutes) {
   const h = clampMinutesAfter(horizon);
   const cap = h >= 480 ? 80 : 40;
-  return Math.min(cap, Math.max(12, Math.round(h / 2.5)));
+  const rows = Math.min(cap, Math.max(12, Math.round(h / 2.5)));
+  return Math.min(80, rows + 2 * clampWalkMinutes(walkMinutes));
 }
 var PLATFORM_IN_HEAD = /(?:\u00b7\s*)?(?:v\u00e1g|pl)\.(\S+)/i;
 var PLATFORM_STRIP = /\s*(?:\u00b7\s*)?(?:v\u00e1g|pl)\.\S+/gi;
@@ -3226,7 +3226,7 @@ register({
         toPlace,
         timetableView: "true",
         maxTransfers: "0",
-        numItineraries: String(maxDepartureRows(horizon)),
+        numItineraries: String(maxDepartureRows(horizon, opts.walkMinutes)),
         searchWindow: String(horizon * 60)
       };
       if (opts.time) params.time = String(opts.time);
@@ -3576,7 +3576,8 @@ register({
       d.name || "",
       placed,
       opts && opts.mode || "all",
-      clampMinutesAfter(opts && opts.minutesAfter)
+      clampMinutesAfter(opts && opts.minutesAfter),
+      maxDepartureRows(opts && opts.minutesAfter, opts && opts.walkMinutes)
     ].join("|");
   },
   /* One plan for the pair: its rows ([] for none), or null when it
@@ -3611,7 +3612,7 @@ register({
     const failed = BkkLib._transitousFailed;
     const filled = BkkLib._transitousFilled;
     const now = Date.now();
-    const limit = maxDepartureRows(opts && opts.minutesAfter);
+    const limit = maxDepartureRows(opts && opts.minutesAfter, opts && opts.walkMinutes);
     const own = (extra2) => BkkLib.mergeRows(list, extra2.map((row) => Object.assign({}, row)), limit);
     if (now - (empties.get(key) || 0) < BkkLib._transitousEmptyRetryMs) return list;
     const lastFail = failed.get(key);
@@ -7741,16 +7742,16 @@ register({
     return { dests, destRoutes };
   },
   /* `at` ({lat, lon}): where a stop of another source is, if known. */
-  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at) {
+  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at, walkMinutes) {
     needIndexes(ix);
     const idx = await ix.volan();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, "#F9AB13", "#000000", "coach", "COACH", minutesAfter, at);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, "#F9AB13", "#000000", "coach", "COACH", minutesAfter, at, walkMinutes);
   },
-  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter) {
+  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter, walkMinutes) {
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), "#0F6FC6", "#ffffff", "bus", "BUS", minutesAfter);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), "#0F6FC6", "#ffffff", "bus", "BUS", minutesAfter, null, walkMinutes);
   },
   /* GTFS route_type (basic and extended codes) to the card's vehicle kind.
      Buses keep the caller's default: coach for Volán, bus for city feeds.
@@ -7967,14 +7968,14 @@ register({
     };
     return { destKey, destFold, destOpts };
   },
-  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text2, vehicle, rawType, minutesAfter, at) {
+  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text2, vehicle, rawType, minutesAfter, at, walkMinutes) {
     const { lat, lon } = at || {};
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || "", lat, lon }, opIx == null ? null : opIx);
     if (!origin) return [];
     const indexes = opIx == null ? [origin.i] : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || "" }, opIx);
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest, opIx);
     const horizon = clampMinutesAfter(minutesAfter);
-    const rowCap = maxDepartureRows(horizon);
+    const rowCap = maxDepartureRows(horizon, walkMinutes);
     const rows = [];
     const runs = /* @__PURE__ */ new Map();
     const trips = idx.t || [];
@@ -8554,7 +8555,7 @@ register({
   /* The planner_board request of a Volán (opIx null) or city card, or null
      when it cannot be named (the stop not in the index, a destination of
      too many stops). routes: the card's route filter, short names. */
-  plannerGtfsRequest(idx, stopId, originName, opIx, dest, minutesAfter, routes) {
+  plannerGtfsRequest(idx, stopId, originName, opIx, dest, minutesAfter, routes, walkMinutes) {
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || "" }, opIx);
     if (!origin) return null;
     const indexes = opIx == null ? [origin.i] : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || "" }, opIx);
@@ -8564,7 +8565,7 @@ register({
       feed,
       origin: BkkLib._plannerEndpoint(idx, indexes, origin.name || originName),
       minutes_after: minutesAfter,
-      limit: maxDepartureRows(minutesAfter)
+      limit: maxDepartureRows(minutesAfter, walkMinutes)
     };
     if (!data.origin.stops.length) return null;
     if (dest && (dest.key || dest.name)) {
@@ -8591,7 +8592,12 @@ register({
     };
     const origin = feed ? end(opts.stopId, opts.originName) : null;
     if (!origin) return null;
-    const data = { feed, origin, minutes_after: opts.minutesAfter, limit: maxDepartureRows(opts.minutesAfter) };
+    const data = {
+      feed,
+      origin,
+      minutes_after: opts.minutesAfter,
+      limit: maxDepartureRows(opts.minutesAfter, opts.walkMinutes)
+    };
     const dest = opts.dest;
     if (dest && (dest.key || dest.name)) {
       data.dest = end(dest.id || dest.stopId, dest.name || dest.key);
@@ -8926,7 +8932,8 @@ register({
       opIx,
       opts.dest,
       opts.minutesAfter,
-      opts.routes
+      opts.routes,
+      opts.walkMinutes
     );
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
@@ -9104,7 +9111,7 @@ register({
     const wantsDest = !!(destId || opts.destName);
     const dest = !wantsDest ? "" : BkkLib.elviraStationCode(destId) || await BkkLib.elviraResolveCode(ix, opts.apiKey, destId, opts.destName || "");
     if (!origin || wantsDest && !dest) return null;
-    const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter);
+    const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter, null, opts.walkMinutes);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
     if (!rows || rows === PLANNER_FAILED) return null;
@@ -9131,7 +9138,7 @@ register({
       feed: "mav",
       origin,
       minutes_after: minutesAfter,
-      limit: maxDepartureRows(minutesAfter),
+      limit: maxDepartureRows(minutesAfter, opts.walkMinutes),
       timetable: true
     };
     if (destId || opts.destName) data.dest = end(destId, opts.destName);
@@ -9144,7 +9151,7 @@ register({
      (planner_board with timetable), or null. routeIds: the card's own, a
      filter only without a destination (keepFutarCandidate): with one they
      are the lines found when the card was set up, by night the night ones. */
-  async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec) {
+  async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec, walkMinutes) {
     if (!BkkLib.hasPlannerBoard(hass)) return null;
     const end = (id, name) => {
       const out = {};
@@ -9155,7 +9162,7 @@ register({
     };
     const origin = end(originId, originName);
     if (!origin) return null;
-    const limit = maxDepartureRows(minutesAfter);
+    const limit = maxDepartureRows(minutesAfter, walkMinutes);
     const data = { feed: "bkk", origin, minutes_after: minutesAfter, limit, timetable: true };
     if (dest && (dest.id || dest.name || dest.key)) data.dest = end(dest.id, dest.name || dest.key);
     if (data.dest === null) return null;
@@ -9178,13 +9185,13 @@ register({
     }, BkkLib.gtfsRouteKind(p.route_type, "bus", "BUS")));
   },
   /* A MÁV card's planner request: its stations' codes. */
-  plannerMavRequest(originCode, destCode, minutesAfter, at) {
+  plannerMavRequest(originCode, destCode, minutesAfter, at, walkMinutes) {
     if (!/^\d{9}$/.test(String(originCode || ""))) return null;
     const data = {
       feed: "mav",
       origin: { code: String(originCode) },
       minutes_after: minutesAfter,
-      limit: maxDepartureRows(minutesAfter)
+      limit: maxDepartureRows(minutesAfter, walkMinutes)
     };
     if (destCode) {
       if (!/^\d{9}$/.test(String(destCode)) || destCode === originCode) return null;
@@ -9334,13 +9341,16 @@ register({
       });
     });
   },
+  /* opts takes back what the list may lack: partial (an alias's stops),
+     indexError (the timetable index's, why it could not be read). */
   async searchStops(ix, apiKey, q, mode, city, opts) {
     needIndexes(ix);
     const byId = /* @__PURE__ */ new Map();
     if (mode === "volan" || mode === "all") {
       try {
         (await BkkLib.volanSearchStops(ix, q)).forEach((s) => byId.set(s.id, s));
-      } catch (_e) {
+      } catch (err) {
+        if (opts) opts.indexError = err;
       }
       try {
         if (!(opts && opts.skipTransitousVolan)) {
@@ -9374,7 +9384,8 @@ register({
       const limit = q ? 20 : CITY_LIST_MAX;
       try {
         (await BkkLib.citySearchStops(ix, q, city, limit)).forEach((s) => byId.set(s.id, s));
-      } catch (_e) {
+      } catch (err) {
+        if (opts) opts.indexError = err;
       }
       const grouped = BkkLib.groupStops(Array.from(byId.values()), true);
       if (!q) grouped.sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, "hu"));
@@ -9894,7 +9905,7 @@ register({
       }
     };
     if (mode === "helyi") {
-      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon);
+      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon, opts.walkMinutes);
       if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
         if (cityRows.length && typeof opts.onPartial === "function") opts.onPartial(cityRows);
         const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.city(), cityRows, {
@@ -9903,6 +9914,7 @@ register({
           city: opts.city,
           dest,
           minutesAfter: horizon,
+          walkMinutes: opts.walkMinutes,
           onFailed: plannerFailed
         }).catch(() => null);
         if (planned) {
@@ -9927,7 +9939,7 @@ register({
     const origin = { id: stopId, name: opts.originName || "" };
     const selected = new Set(routeIds || []);
     const destKey = dest && dest.key;
-    const maxRows = maxDepartureRows(horizon);
+    const maxRows = maxDepartureRows(horizon, opts.walkMinutes);
     const now = Math.floor(Date.now() / 1e3);
     const latest = now + horizon * 60;
     let rows = [];
@@ -10210,7 +10222,7 @@ register({
             lat: opts.originLat,
             lon: opts.originLon
           }) : null;
-          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at);
+          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes);
           if (mode === "all" && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has("gtfs:" + row.label));
           }
@@ -10224,6 +10236,7 @@ register({
               city: "",
               dest,
               minutesAfter: horizon,
+              walkMinutes: opts.walkMinutes,
               onFailed: plannerFailed
             }).catch(() => null);
             if (planned) {
@@ -10243,7 +10256,7 @@ register({
           const idx = await cityIx.city();
           const cityId = BkkLib.cityOpId(idx, { id: stopId, name: opts.originName || "" });
           if (cityId) {
-            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon);
+            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon, opts.walkMinutes);
           }
         } catch (err) {
           sourceFailed(err, "gtfs", String(stopId || "").indexOf(":") < 0);
@@ -11364,7 +11377,7 @@ async function runBoard(poll, src, knownElvira) {
   const shown = () => poll.board();
   const hasFutar = () => BkkLib.hasFutar(apiKey(), hass());
   const nowSec = () => Math.floor(src.now() / 1e3);
-  const cap = maxDepartureRows(cfg.minutesAfter);
+  const cap = maxDepartureRows(cfg.minutesAfter, cfg.walkMinutes);
   const show = (phase, changes) => {
     const cur = shown();
     poll.show(Object.assign({
@@ -11610,7 +11623,7 @@ async function runBoard(poll, src, knownElvira) {
       cfg.stopId,
       cfg.destStopId || "",
       clampMinutesAfter(cfg.minutesAfter),
-      { apiKey: apiKey(), originName: cfg.stopName || "", destName: cfg.destName || "" }
+      { apiKey: apiKey(), originName: cfg.stopName || "", destName: cfg.destName || "", walkMinutes: cfg.walkMinutes }
     )).catch(() => null) : Promise.resolve(null);
     let earlyRows = [];
     let futarFull = null;
@@ -11624,7 +11637,7 @@ async function runBoard(poll, src, knownElvira) {
         cfg.stopId,
         cfg.destStopId || "",
         clampMinutesAfter(cfg.minutesAfter),
-        { originName: cfg.stopName || "", destName: cfg.destName || "" }
+        { originName: cfg.stopName || "", destName: cfg.destName || "", walkMinutes: cfg.walkMinutes }
       )).catch(() => null);
       if (!live() || !scheduled || !scheduled.length) return;
       const known = listedIn(elviraRows);
@@ -11677,6 +11690,7 @@ async function runBoard(poll, src, knownElvira) {
         mode,
         city: cfg.city || "",
         minutesAfter: cfg.minutesAfter,
+        walkMinutes: cfg.walkMinutes,
         deferTravel: true,
         deferGps: true,
         hass: hass(),
@@ -11811,7 +11825,8 @@ async function runBoard(poll, src, knownElvira) {
     if (!hosts.length) {
       let filled = await src.transitous(hosts, origin, dest, {
         mode,
-        minutesAfter: cfg.minutesAfter
+        minutesAfter: cfg.minutesAfter,
+        walkMinutes: cfg.walkMinutes
       });
       if (!live()) return;
       if (!Array.isArray(filled)) {
@@ -11861,7 +11876,8 @@ async function runBoard(poll, src, knownElvira) {
       try {
         filled = await src.transitous([], origin, dest, {
           mode,
-          minutesAfter: cfg.minutesAfter
+          minutesAfter: cfg.minutesAfter,
+          walkMinutes: cfg.walkMinutes
         }) || [];
       } catch (_e) {
         filled = [];
@@ -11878,7 +11894,8 @@ async function runBoard(poll, src, knownElvira) {
         stopName: cfg.stopName || "",
         dest: { id: cfg.destStopId || "", name: cfg.destName || "", key: cfg.destKey || "" },
         routeIds: cfg.routeIds || [],
-        minutesAfter: clampMinutesAfter(cfg.minutesAfter)
+        minutesAfter: clampMinutesAfter(cfg.minutesAfter),
+        walkMinutes: cfg.walkMinutes
       })).catch(() => null);
       if (!live()) return;
       if (scheduled && scheduled.length) {
@@ -11922,7 +11939,8 @@ register({
         ask.routeIds,
         ask.minutesAfter,
         ask.stopName,
-        Math.floor(ctx.now() / 1e3)
+        Math.floor(ctx.now() / 1e3),
+        ask.walkMinutes
       ),
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
@@ -12541,20 +12559,24 @@ register({
     return !!(cfg && !cfg.stopId && text(cfg.stopName) && text(cfg.destName));
   },
   /* What a pick of the two named stops in the editor would save, or
-     { missing: name } when the mode has no stop of that name. */
+     { missing: name } when the mode has no stop of that name. It rejects
+     when the stops could not be searched. */
   async resolveNamedStops(ix, apiKey, cfg) {
     const mode = BkkLib.mode(cfg);
     const keys = (name) => {
       const parts = mode === "helyi" ? BkkLib.splitCityPrefix(name) : null;
-      return [BkkLib.fold(name)].concat(parts ? [BkkLib.fold(parts.rest)] : []);
+      const other = mode === "helyi" ? parts && parts.rest : BkkLib.stationKey(name);
+      return [BkkLib.fold(name)].concat(other ? [BkkLib.fold(other)] : []);
     };
     const find = async (name) => {
       const want = keys(name);
       for (const q of mode === "helyi" ? [name, (BkkLib.splitCityPrefix(name) || {}).rest] : [name]) {
         if (!q) continue;
-        const hits = await BkkLib.searchStops(ix, apiKey, q, mode, cfg.city) || [];
+        const how = {};
+        const hits = await BkkLib.searchStops(ix, apiKey, q, mode, cfg.city, how) || [];
         const hit = hits.find((s) => BkkLib.fold(s.name) === want[0]) || hits.find((s) => keys(s.name).some((k) => want.includes(k)));
         if (hit) return hit;
+        if (how.indexError) throw how.indexError;
       }
       return null;
     };
@@ -13750,7 +13772,9 @@ var BKKHopCardEditor = class extends HTMLElement {
     this._adoptNamedStops();
   }
   /* Stops only named (a sensor's suggestion, YAML) are saved as picked, so
-     the fields show them. Once for a pair: a name not found stays as it is. */
+     the fields show them. Once for a pair: a name not found stays as it is,
+     and a search that failed is repeated DEST_RETRY_MS later at the soonest
+     (hass comes with every state change), or with another key. */
   async _adoptNamedStops() {
     const cfg = this._config;
     if (!this._hass || !BkkLib.hasNamedStops(cfg)) return;
@@ -13758,12 +13782,18 @@ var BKKHopCardEditor = class extends HTMLElement {
     if ((mode === "bkk" || mode === "mav") && !this._hasFutar()) return;
     const key = JSON.stringify([mode, cfg.city, cfg.stopName, cfg.destName]);
     if (this._namedKey === key) return;
+    const access = this._keyAccess();
+    const failed = this._namedFailed;
+    if (failed && failed.key === key && failed.access === access && Date.now() - failed.at < DEST_RETRY_MS) return;
     this._namedKey = key;
     let found = null;
     try {
       found = await BkkLib.resolveNamedStops(this._ctx.indexes(), this._apiKey(), cfg);
     } catch (_e) {
-      if (this._namedKey === key) this._namedKey = "";
+      if (this._namedKey === key) {
+        this._namedKey = "";
+        this._namedFailed = { key, access, at: Date.now() };
+      }
       return;
     }
     const now = this._config;
@@ -15387,10 +15417,12 @@ var BKKHopCard = class extends HTMLElement {
     this._tick = setInterval(() => this._tickPaint(), 15e3);
   }
   /* The rows the card shows at nowSec: not yet gone, and with walkMinutes
-     set, those the walk to the stop still catches. */
+     set, those the walk to the stop still catches: the board has more rows
+     then (maxDepartureRows), so they are cut to its usual length here. */
   _reachableRows(nowSec) {
-    const walk = (this._config || {}).walkMinutes;
-    return (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
+    const { walkMinutes: walk, minutesAfter } = this._config || {};
+    const rows = (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
+    return walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows;
   }
   /* Between refreshes only the countdowns change. Rewriting the whole table
      every 15 s dropped hover, keyboard focus and open tooltips, so update the
@@ -16535,7 +16567,8 @@ ${this._stopPinCss()}
   }
   /* A card that only names its stops (a sensor's suggestion, YAML) finds
      their ids first. false: a newer run took over meanwhile. A stop not
-     found leaves the card as it is, saying which. */
+     found leaves the card as it is, saying which; a search that failed is
+     repeated at the card's poll interval (_reload clears it, as a poll). */
   async _nameStops(mode, gen) {
     const cfg = this._config;
     if ((mode === "bkk" || mode === "mav") && !this._hasFutar()) {
@@ -16554,7 +16587,10 @@ ${this._stopPinCss()}
     if (this._runs.stale(gen)) return false;
     this._loading = false;
     if (found && found.missing) this._missingStop = found.missing;
-    else if (found) this._config = Object.assign({}, cfg, found);
+    else if (found) this._config = Object.assign({}, this._config, found);
+    else if (this.isConnected && !this._pageHidden()) {
+      this._poll = setInterval(() => this._reloadSafe(), refreshSeconds(cfg.refresh) * 1e3);
+    }
     return true;
   }
   async _reload() {

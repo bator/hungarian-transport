@@ -1,4 +1,4 @@
-import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureReachable, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
+import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureReachable, departureStillDue, maxDepartureRows, normalizeCardConfig, refreshSeconds } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import './lib/alerts.js';
@@ -740,10 +740,12 @@ export class BKKHopCard extends HTMLElement {
   }
 
   /* The rows the card shows at nowSec: not yet gone, and with walkMinutes
-     set, those the walk to the stop still catches. */
+     set, those the walk to the stop still catches: the board has more rows
+     then (maxDepartureRows), so they are cut to its usual length here. */
   _reachableRows(nowSec) {
-    const walk = (this._config || {}).walkMinutes;
-    return (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
+    const { walkMinutes: walk, minutesAfter } = this._config || {};
+    const rows = (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
+    return walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows;
   }
 
   /* Between refreshes only the countdowns change. Rewriting the whole table
@@ -1928,7 +1930,8 @@ ${this._stopPinCss()}
 
   /* A card that only names its stops (a sensor's suggestion, YAML) finds
      their ids first. false: a newer run took over meanwhile. A stop not
-     found leaves the card as it is, saying which. */
+     found leaves the card as it is, saying which; a search that failed is
+     repeated at the card's poll interval (_reload clears it, as a poll). */
   async _nameStops(mode, gen) {
     const cfg = this._config;
     if ((mode === 'bkk' || mode === 'mav') && !this._hasFutar()) {
@@ -1947,7 +1950,12 @@ ${this._stopPinCss()}
     if (this._runs.stale(gen)) return false;
     this._loading = false;
     if (found && found.missing) this._missingStop = found.missing;
-    else if (found) this._config = Object.assign({}, cfg, found);
+    /* Onto the config of now: a title or theme set meanwhile started no run. */
+    else if (found) this._config = Object.assign({}, this._config, found);
+    /* Hidden or detached: the card reloads once it is back. */
+    else if (this.isConnected && !this._pageHidden()) {
+      this._poll = setInterval(() => this._reloadSafe(), refreshSeconds(cfg.refresh) * 1000);
+    }
     return true;
   }
 

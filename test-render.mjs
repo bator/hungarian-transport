@@ -417,6 +417,15 @@ const Lib = globalThis.HungarianTransportLib;
       stopLat: 46.07, stopLon: 18.23 }) && asked[0] === 'P\u00e9cs, \u00c1rk\u00e1d|helyi|pecs', JSON.stringify([got, asked]));
   check('a name with no stop is told, a similar one is not taken',
     same(await Lib.resolveNamedStops({}, '', { ...city, destName: '\u00c1rk\u00e1d park' }), { missing: '\u00c1rk\u00e1d park' }));
+  const pecsStops = Lib.searchStops;
+  /* The search lists a street stop and its metro under one name. */
+  Lib.searchStops = async () => [{ id: 'BKK_CSF01131', name: 'Keleti p\u00e1lyaudvar' }, { id: 'BKK_CSF1', name: 'Blaha Lujza t\u00e9r' }];
+  const metro = await Lib.resolveNamedStops({}, 'k', { stopName: 'Keleti p\u00e1lyaudvar M', destName: 'Blaha Lujza t\u00e9r M' });
+  check('a BKK stop named with its metro\u2019s M is found', metro.stopId === 'BKK_CSF01131' && metro.destStopId === 'BKK_CSF1', JSON.stringify(metro));
+  Lib.searchStops = async (_ix, _key, _q, _mode, _city, how) => { how.indexError = new Error('HTTP 503'); return []; };
+  check('an index that cannot be read is an error, not a missing stop',
+    await Lib.resolveNamedStops({}, '', city).then(() => false, (err) => err.message === 'HTTP 503'));
+  Lib.searchStops = pecsStops;
 
   const ed = document.createElement('hungarian-transport-card-editor');
   document.body.appendChild(ed);
@@ -442,7 +451,47 @@ const Lib = globalThis.HungarianTransportLib;
   await new Promise((r) => setTimeout(r, 20));
   check('a stop not found is named on the card, with no board asked',
     boards === 0 && lone.shadowRoot.innerHTML.includes('Stop not found: Nincs'), String(boards));
+
+  /* A search that failed is repeated by itself, at the poll's interval. */
+  const keepInterval = globalThis.setInterval;
+  const timers = [];
+  globalThis.setInterval = (fn, ms) => { timers.push([fn, ms]); return keepInterval(() => {}, 1e6); };
+  const again = () => timers.filter(([, ms]) => ms === 60000);
+  Lib.searchStops = async () => { throw new Error('HTTP 503'); };
+  lone.setConfig({ type, ...city, refresh: 60 });
+  await new Promise((r) => setTimeout(r, 20));
+  check('a failed stop search is told and tried again later',
+    boards === 0 && again().length === 1 && lone.shadowRoot.innerHTML.includes('503'), JSON.stringify([boards, again().length]));
+  Lib.searchStops = pecsStops;
+  again()[0][0]();
+  await new Promise((r) => setTimeout(r, 20));
+  check('the card reads its board once the search answers', boards > 0 && lone._config.stopId === 'pecs:2', JSON.stringify([boards, lone._config]));
+  globalThis.setInterval = keepInterval;
+
+  /* A title set while the stops are looked up stays. */
+  let answer = null;
+  Lib.searchStops = async (...args) => { await new Promise((r) => { answer = r; }); return pecsStops(...args); };
+  lone.setConfig({ type, ...city, name: 'Old' });
+  await new Promise((r) => setTimeout(r, 20));
+  lone.setConfig({ type, ...city, name: 'New' });
+  Lib.searchStops = pecsStops;
+  answer();
+  await new Promise((r) => setTimeout(r, 20));
+  check('a title set during the stop search is kept', lone._config.name === 'New' && lone._config.stopId === 'pecs:2', JSON.stringify(lone._config));
   lone.remove();
+
+  /* The editor gets hass at every state change: no search at each. */
+  const busy = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(busy);
+  let searches = 0;
+  Lib.searchStops = async () => { searches += 1; throw new Error('HTTP 503'); };
+  busy.setConfig({ type, ...city });
+  for (let i = 0; i < 4; i += 1) {
+    busy.hass = { states: {}, language: 'hu' };
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  check('a failed stop search in the editor waits before the next', searches === 1, String(searches));
+  busy.remove();
   Lib.searchStops = search;
   Lib.nextBoard = board;
 }
