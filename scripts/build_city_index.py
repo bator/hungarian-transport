@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from build_volan_index import download_volan, is_helykozi, refuse_regrouped
 from gtfs_compact import (
     ALLOW_MISSING_ENV,
+    GUARD_RUNNING_SHARE,
     PLATFORM_SPLIT_M,
     IndexGuardError,
     allowed_missing,
@@ -1354,6 +1355,12 @@ def _group_problem(
     if not has:
         return f"{group} missing (had {had} trips)"
     if had >= MIN_GUARDED_TRIPS and has < had * keep:
+        if (not on_running and running >= had * GUARD_RUNNING_SHARE
+                and after_running.get(group, 0) >= running * keep):
+            # A small town: a good part of the previous trips has ended (an
+            # old timetable bridged to the new one, bridge_parts), and the
+            # zip has those that have not.
+            return ""
         kept = _replaced_trips(group, previous, on_running)
         if kept is None:
             return f"{group} {has} trips vs {had}"
