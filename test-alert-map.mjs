@@ -119,6 +119,13 @@ test('a line out as a whole beside another line’s stops is still drawn', async
   assert.deepEqual(geo.lines.filter((l) => l.hit).map(span), [[lat(2), lat(3)], [47.3, 47.31]]);
 });
 
+test('a line whose named stops are on none of its variants is drawn pale', async () => {
+  const places = { T: { name: 'Temporary', lat: lat(2), lon: LON } };
+  const geo = await alertGeometry(alertOf([route({ stops: ['T'] })], [], places), from({ R33: details() }));
+  assert.deepEqual(geo.lines.map((l) => [l.hit, span(l)]), [[false, [lat(0), lat(5)]]]);
+  assert.deepEqual(geo.stops.map((s) => s.id), ['T']);
+});
+
 test('a line whose details fail leaves the rest, and says so', async () => {
   const places = { S1: { name: 'Stop 1', lat: lat(1), lon: LON } };
   const geo = await alertGeometry(

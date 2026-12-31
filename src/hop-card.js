@@ -1916,8 +1916,9 @@ ${this._stopPinCss()}
       overlay.querySelector('.ht-alert-lines').innerHTML = this._alertLines(geo.routes, lang);
       this._drawAlertMap(L, overlay, geo, lang);
       this._openingMap = '';
-    } catch (_e) {
+    } catch (err) {
       if (this._mapStale(seq)) return;
+      console.warn('Hungarian transport: the map of a service change failed', err);
       this._openingMap = '';
       this._showMapNotice(t(lang, 'mapLeafletFail'));
     }
@@ -1928,7 +1929,7 @@ ${this._stopPinCss()}
     const keyLine = overlay.querySelector('.ht-alert-key');
     const canvas = overlay.querySelector('.ht-map-canvas');
     const points = geo.stops.map((s) => s.pt);
-    if (!points.length) geo.lines.forEach((line) => points.push(...line.shape));
+    geo.lines.forEach((line) => { if (line.hit || !geo.stops.length) points.push(...line.shape); });
     if (!points.length) {
       const note = document.createElement('div');
       note.className = 'ht-alert-lines';

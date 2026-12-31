@@ -14910,7 +14910,7 @@ async function alertGeometry(alert, sources) {
     if (!d) return r;
     const color = r.color || d.color;
     const calls = new Set(d.variants.flatMap((v) => v.ids));
-    const hit = new Set(r.stops.length ? r.stops : map.stops.filter((id) => calls.has(id)));
+    const hit = new Set((r.stops.length ? r.stops : map.stops).filter((id) => calls.has(id)));
     const drawn = /* @__PURE__ */ new Set();
     d.variants.forEach((v) => {
       const touches = v.ids.some((id) => hit.has(id));
@@ -14920,7 +14920,7 @@ async function alertGeometry(alert, sources) {
       const shape = BkkLib.validMapShape(BkkLib.decodePolyline(v.points));
       if (shape.length < 2) return;
       const runs = runsOf(v.ids, hit);
-      const whole = hit.size ? runs.length === 1 && runs[0][1] - runs[0][0] === v.ids.length - 1 : r.closed;
+      const whole = hit.size ? runs.length === 1 && runs[0][1] - runs[0][0] === v.ids.length - 1 : r.closed && !r.stops.length;
       if (whole) {
         hits.push({ shape, color, hit: true });
         return;
@@ -16760,8 +16760,9 @@ ${this._stopPinCss()}
       overlay.querySelector(".ht-alert-lines").innerHTML = this._alertLines(geo.routes, lang2);
       this._drawAlertMap(L, overlay, geo, lang2);
       this._openingMap = "";
-    } catch (_e) {
+    } catch (err) {
       if (this._mapStale(seq)) return;
+      console.warn("Hungarian transport: the map of a service change failed", err);
       this._openingMap = "";
       this._showMapNotice(t(lang2, "mapLeafletFail"));
     }
@@ -16771,7 +16772,9 @@ ${this._stopPinCss()}
     const keyLine = overlay.querySelector(".ht-alert-key");
     const canvas = overlay.querySelector(".ht-map-canvas");
     const points = geo.stops.map((s) => s.pt);
-    if (!points.length) geo.lines.forEach((line) => points.push(...line.shape));
+    geo.lines.forEach((line) => {
+      if (line.hit || !geo.stops.length) points.push(...line.shape);
+    });
     if (!points.length) {
       const note = document.createElement("div");
       note.className = "ht-alert-lines";

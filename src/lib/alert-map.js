@@ -58,10 +58,11 @@ export async function alertGeometry(alert, sources) {
     const d = got[i];
     if (!d) return r;
     const color = r.color || d.color;
-    /* Its own stops, else those of the alert it calls at; none of these
-       says that the line is hit as a whole. */
+    /* Its own stops, else the alert's, as far as it calls at them (a
+       temporary stop is on none of its variants). A line with none is drawn
+       whole: as hit where it is out and names no stop, else pale. */
     const calls = new Set(d.variants.flatMap((v) => v.ids));
-    const hit = new Set(r.stops.length ? r.stops : map.stops.filter((id) => calls.has(id)));
+    const hit = new Set((r.stops.length ? r.stops : map.stops).filter((id) => calls.has(id)));
     const drawn = new Set();
     d.variants.forEach((v) => {
       const touches = v.ids.some((id) => hit.has(id));
@@ -73,7 +74,7 @@ export async function alertGeometry(alert, sources) {
       if (shape.length < 2) return;
       const runs = runsOf(v.ids, hit);
       /* The whole line: no stop is named, or every one is. */
-      const whole = hit.size ? runs.length === 1 && runs[0][1] - runs[0][0] === v.ids.length - 1 : r.closed;
+      const whole = hit.size ? runs.length === 1 && runs[0][1] - runs[0][0] === v.ids.length - 1 : r.closed && !r.stops.length;
       if (whole) {
         hits.push({ shape, color, hit: true });
         return;
