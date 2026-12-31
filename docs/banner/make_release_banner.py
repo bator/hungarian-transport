@@ -95,7 +95,9 @@ c.getContext('2d').drawImage(this, 0, 0); document.body.textContent = c.toDataUR
         src = Path(tmp) / "page.html"
         src.write_text(markup, encoding="utf-8")
         done = subprocess.run([chrome, "--headless=new", "--no-sandbox", f"--user-data-dir={tmp}/profile",
-                               "--dump-dom", src.as_uri()], check=True, capture_output=True, text=True)
+                               "--dump-dom", src.as_uri()], capture_output=True, text=True, timeout=60)
+    if done.returncode:
+        raise SystemExit(f"Chrome failed ({done.returncode}): {done.stderr[-2000:]}")
     image = re.search(r"data:image/webp;base64,([A-Za-z0-9+/=]+)", done.stdout)
     if not image:
         raise SystemExit("Chrome drew no image")
