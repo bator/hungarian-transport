@@ -619,7 +619,8 @@ tile proxy stands in (Home Assistant 2026.9 or newer).
 
 Close the map with **×** or the **Escape** key. Zoom with the **+** and
 **−** buttons, the mouse wheel or two fingers. The map's credit line folds into
-the **i** button in the corner after five seconds.
+the **i** button in the corner after five seconds; point at it (or tap it) to
+see it again. With Home Assistant's tile proxy the line always stays.
 
 ### The map of a service change
 
@@ -635,7 +636,7 @@ above the rows and click **Map** at the change, or click the ⚠ mark of a row:
 
 The header shows when the change is in force, the line below it which lines it
 affects. Up to four stops are named on the map; with more, click a stop and
-its name appears under the map. Changes from the other operators have no map:
+its name appears in the corner of the map. Changes from the other operators have no map:
 the card shows them as text.
 
 ---

@@ -1937,8 +1937,8 @@ var I18N = {
     alertMapLoading: "Az érintett megállók betöltése…",
     alertMapNone: "A BKK nem adott meg térképen megjeleníthető helyet ehhez a változáshoz.",
     alertMapPartial: "Nem minden érintett vonal adata töltődött be.",
-    alertMapClosed: "itt nem áll meg az érintett járat",
-    alertMapChanged: "érintett megálló",
+    alertMapClosed: "Kimaradó megálló",
+    alertMapChanged: "Érintett megálló",
     plannerNearMe: "Közelben",
     plannerNearTip: (who) => `A legközelebbi megállók ${who} helyzetéhez`,
     plannerNearLoading: "Közeli megállók keresése…",
@@ -2183,8 +2183,8 @@ var I18N = {
     alertMapLoading: "Loading the affected stops…",
     alertMapNone: "BKK gave no place to show on a map for this change.",
     alertMapPartial: "Not every affected line could be loaded.",
-    alertMapClosed: "the affected line does not stop here",
-    alertMapChanged: "affected stop",
+    alertMapClosed: "Stop not served",
+    alertMapChanged: "Affected stop",
     plannerNearMe: "Near me",
     plannerNearTip: (who) => `The stops nearest to ${who}`,
     plannerNearLoading: "Finding nearby stops…",
@@ -12661,15 +12661,19 @@ register({
 
 // src/lib/map-credit.js
 var CREDIT_OPEN_MS = 5 * 1e3;
+var CREDIT_LEAVE_MS = 300;
 var BUTTON_CSS = "float:right;clear:none;box-sizing:border-box;width:24px;height:24px;margin:0 6px 6px 0;padding:0;border:0;border-radius:50%;cursor:pointer;pointer-events:auto;font:italic 700 14px/24px Georgia,serif;text-align:center;color:#333;background:rgba(255,255,255,.8);box-shadow:0 1px 3px rgba(0,0,0,.3)";
 function foldMapCredit(L, map, hass, clock) {
   const control = map && map.attributionControl;
   const line = control && typeof control.getContainer === "function" ? control.getContainer() : null;
-  if (!line) return;
+  if (!line) return () => {
+  };
   control.setPrefix(false);
-  clock.setTimeout(() => {
+  let button = null;
+  let kept = false;
+  const folding = clock.setTimeout(() => {
     if (!line.parentNode) return;
-    const button = document.createElement("button");
+    button = document.createElement("button");
     button.type = "button";
     button.className = "ht-map-credit";
     button.textContent = "i";
@@ -12677,16 +12681,37 @@ function foldMapCredit(L, map, hass, clock) {
     const label = t(resolveLang("", hass), "mapCredit");
     button.title = label;
     button.setAttribute("aria-label", label);
-    const show = (open) => {
+    const show = (wanted) => {
+      const open = wanted || kept;
       line.style.display = open ? "" : "none";
       button.setAttribute("aria-expanded", String(open));
     };
     if (L.DomEvent) L.DomEvent.disableClickPropagation(button);
-    button.addEventListener("click", () => show(line.style.display === "none"));
+    let away = null;
+    const point = (on) => (ev) => {
+      if (ev.pointerType !== "mouse") return;
+      clock.clearTimeout(away);
+      if (on) show(true);
+      else away = clock.setTimeout(() => show(false), CREDIT_LEAVE_MS);
+    };
+    [button, line].forEach((el) => {
+      el.addEventListener("pointerenter", point(true));
+      el.addEventListener("pointerleave", point(false));
+    });
+    button.addEventListener("click", (ev) => {
+      if (ev.pointerType === "mouse") return;
+      show(line.style.display === "none");
+    });
     line.style.clear = "none";
     line.parentNode.insertBefore(button, line);
     show(false);
   }, CREDIT_OPEN_MS);
+  return () => {
+    kept = true;
+    clock.clearTimeout(folding);
+    if (button) button.remove();
+    line.style.display = "";
+  };
 }
 
 // src/lib/map-tiles.js
@@ -12798,8 +12823,9 @@ function addProxyTiles(L, map, hass, token, clock) {
 }
 function addMapTiles(L, map, hass, clock) {
   const c = clock || { now: Date.now, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h) };
-  foldMapCredit(L, map, hass, c);
+  const unfoldCredit = foldMapCredit(L, map, hass, c);
   if (state.fellBack && state.token && c.now() - state.tokenAt < TILE_TOKEN_TTL_MS) {
+    unfoldCredit();
     return addProxyTiles(L, map, hass, state.token, c);
   }
   const layer = L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS);
@@ -12820,6 +12846,7 @@ function addMapTiles(L, map, hass, clock) {
       if (!tok || !map.hasLayer(layer)) return;
       state.fellBack = true;
       map.removeLayer(layer);
+      unfoldCredit();
       addProxyTiles(L, map, hass, tok, c);
     }).catch(() => {
     });
@@ -14964,6 +14991,7 @@ var VEHICLE_STATUS = { STOPPED_AT: "mapAtStop", INCOMING_AT: "mapArriving", IN_T
 var MAX_LISTED_ALERTS = 8;
 var ALERT_ICON = "M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z";
 var MAP_ICON = "M12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5M12,2A7,7 0 0,1 19,9C19,14.25 12,22 12,22C12,22 5,14.25 5,9A7,7 0 0,1 12,2M12,4A5,5 0 0,0 7,9C7,10 7,12 12,18.71C17,12 17,10 17,9A5,5 0 0,0 12,4Z";
+var OPEN_ICON = "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z";
 var LATE_MARK_MIN = 5;
 var ALERT_NAMED_STOPS = 4;
 var ALERT_MANY_STOPS = 12;
@@ -16254,10 +16282,17 @@ var BKKHopCard = class extends HTMLElement {
         .ht-alert-lines{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:8px 14px;font:13px/1.4 system-ui,sans-serif}
         .ht-alert-lines:empty{display:none}
         .ht-alert-lines .badge{min-width:2.4em;padding:2px 6px;border-radius:6px;font-weight:800;font-size:12px;text-align:center;box-sizing:border-box}
-        .ht-alert-key{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+        .ht-alert-view{flex:1;min-height:0;position:relative;display:flex}
+        .ht-alert-key{position:absolute;left:10px;bottom:10px;z-index:1000;max-width:calc(100% - 60px);box-sizing:border-box;display:flex;flex-direction:column;gap:5px;padding:6px 12px 6px 7px;border-radius:16px;background:#fff;color:#1a1a1a;box-shadow:0 1px 5px rgba(0,0,0,.35);font:600 12px/1.35 system-ui,sans-serif;pointer-events:none}
         .ht-alert-key[hidden]{display:none}
-        .ht-alert-desc{margin-top:4px;max-height:6.8em;overflow:auto}
-        .ht-map-foot a{color:var(--primary-color,#03a9f4)}
+        .ht-alert-key>span{display:flex;align-items:center;gap:7px}
+        .ht-alert-key>span:not(:has(.ht-alert-stop)){padding-left:5px}
+        .ht-map-foot.ht-alert-foot{display:flex;align-items:center;gap:10px 18px;padding:14px 18px;opacity:1;font:14px/1.5 system-ui,sans-serif}
+        .ht-alert-desc{flex:1;min-width:0;max-height:6em;overflow:auto}
+        .ht-alert-more{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;padding:8px 16px;border-radius:999px;font-weight:600;font-size:13px;text-decoration:none;color:var(--ht-ac,var(--primary-color,#03a9f4));background:color-mix(in srgb,var(--ht-ac,var(--primary-color,#03a9f4)) 14%,transparent)}
+        .ht-alert-more:hover{background:color-mix(in srgb,var(--ht-ac,var(--primary-color,#03a9f4)) 24%,transparent)}
+        .ht-alert-more svg{width:15px;height:15px;fill:currentColor}
+        @media (max-width:520px){.ht-map-foot.ht-alert-foot{flex-wrap:wrap}.ht-alert-foot .ht-alert-desc{flex:0 0 100%}.ht-alert-foot .ht-alert-more{flex:1}}
         .ht-alert-bare{height:auto}
         .ht-alert-sign+.meta .sub{white-space:normal}
         .ht-alert-stop{flex:none;width:20px;height:20px;box-sizing:border-box;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#ffd100;color:#1a1a1a;border:2px solid #1a1a1a;font:800 13px/1 system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.4)}
@@ -16684,6 +16719,8 @@ ${this._stopPinCss()}
     try {
       const title = BkkLib.alertText(alert, lang2);
       const desc = BkkLib.alertText(alert, lang2, "desc");
+      const text2 = desc && desc !== title ? `<div class="ht-alert-desc">${esc2(desc)}</div>` : "";
+      const more = alert.url ? `<a class="ht-alert-more" href="${esc2(alert.url)}" target="_blank" rel="noopener noreferrer">${esc2(t(lang2, "alertsLink"))}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${OPEN_ICON}"/></svg></a>` : "";
       const overlay = document.createElement("div");
       overlay.className = "ht-map-overlay";
       overlay.innerHTML = `
@@ -16698,10 +16735,12 @@ ${this._stopPinCss()}
             <button type="button" class="ht-map-close" aria-label="${esc2(t(lang2, "mapClose"))}">×</button>
           </div>
           <div class="ht-alert-lines">${this._alertLines(alert.map.routes, lang2)}</div>
-          <div class="ht-map-canvas"></div>
-          <div class="ht-map-foot"><div class="ht-alert-key" aria-live="polite">${esc2(t(lang2, "alertMapLoading"))}</div>${desc && desc !== title ? `<div class="ht-alert-desc">${esc2(desc)}</div>` : ""}${alert.url ? `<a href="${esc2(alert.url)}" target="_blank" rel="noopener noreferrer">${esc2(t(lang2, "alertsLink"))}</a>` : ""}</div>
+          <div class="ht-alert-view"><div class="ht-map-canvas"></div>
+            <div class="ht-alert-key" aria-live="polite"><span>${esc2(t(lang2, "alertMapLoading"))}</span></div></div>
+          ${text2 || more ? `<div class="ht-map-foot ht-alert-foot">${text2}${more}</div>` : ""}
         </div>
       `;
+      overlay.style.setProperty("--ht-ac", getComputedStyle(this._elCard || this).getPropertyValue("--ht-ac").trim());
       (document.documentElement || document.body).appendChild(overlay);
       this._mapOverlay = overlay;
       this._openMapKey = key;
@@ -16733,9 +16772,11 @@ ${this._stopPinCss()}
     const points = geo.stops.map((s) => s.pt);
     if (!points.length) geo.lines.forEach((line) => points.push(...line.shape));
     if (!points.length) {
-      canvas.remove();
+      const note = document.createElement("div");
+      note.className = "ht-alert-lines";
+      note.textContent = t(lang2, geo.partial ? "alertMapPartial" : "alertMapNone");
+      overlay.querySelector(".ht-alert-view").replaceWith(note);
       overlay.querySelector(".ht-map-panel").classList.add("ht-alert-bare");
-      keyLine.textContent = t(lang2, geo.partial ? "alertMapPartial" : "alertMapNone");
       return;
     }
     const map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }).setView(points[0], 13);
@@ -16756,11 +16797,12 @@ ${this._stopPinCss()}
       }, base)).addTo(map));
     });
     const sign = (closed) => `<span class="ht-alert-stop${closed ? " ht-alert-closed" : ""}">${closed ? "×" : "!"}</span>`;
+    const item = (closed, words2) => `<span>${sign(closed)}${esc2(words2)}</span>`;
     const pins = this._pinSides(geo.stops.map((s) => Object.assign({ kind: "alert" }, s)), points);
     const named = pins.length <= ALERT_NAMED_STOPS;
     canvas.classList.toggle("ht-alert-many", pins.length >= ALERT_MANY_STOPS);
     pins.forEach((s) => {
-      const word = t(lang2, s.closed ? "alertMapClosed" : "alertMapChanged");
+      const word = t(lang2, s.closed ? "alertMapClosed" : "alertMapChanged").toLowerCase();
       const label = named && s.name ? `<span class="ht-stop-lbl${s.left ? " ht-lbl-left" : ""}"><span class="ht-stop-name">${esc2(s.name)}</span></span>` : "";
       const marker = L.marker(s.pt, {
         icon: L.divIcon({
@@ -16773,12 +16815,12 @@ ${this._stopPinCss()}
         keyboard: false
       }).addTo(map);
       marker.on("click", () => {
-        keyLine.textContent = `${s.name} – ${word}`;
+        keyLine.innerHTML = item(s.closed, `${s.name} – ${word}`);
       });
     });
-    const words = [true, false].filter((closed) => pins.some((s) => s.closed === closed)).map((closed) => `${sign(closed)} ${esc2(t(lang2, closed ? "alertMapClosed" : "alertMapChanged"))}`);
-    if (geo.partial) words.push(esc2(t(lang2, "alertMapPartial")));
-    keyLine.innerHTML = words.join(" · ");
+    const words = [true, false].filter((closed) => pins.some((s) => s.closed === closed)).map((closed) => item(closed, t(lang2, closed ? "alertMapClosed" : "alertMapChanged")));
+    if (geo.partial) words.push(`<span>${esc2(t(lang2, "alertMapPartial"))}</span>`);
+    keyLine.innerHTML = words.join("");
     keyLine.hidden = !words.length;
     const view = () => {
       if (this._map !== map) return;
@@ -16786,7 +16828,12 @@ ${this._stopPinCss()}
         map.invalidateSize();
       } catch (_e) {
       }
-      if (!touched()) map.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 15, animate: false });
+      if (!touched()) map.fitBounds(L.latLngBounds(points), {
+        paddingTopLeft: [44, 36],
+        paddingBottomRight: [36, 52],
+        maxZoom: 15,
+        animate: false
+      });
     };
     view();
     setTimeout(view, 80);

@@ -649,7 +649,8 @@ Assistant 2026.9-től).
 A térképet a **×** gombbal vagy az **Esc** billentyűvel zárhatod be.
 Nagyítani a **+** és **−** gombbal, az egérgörgővel vagy két ujjal lehet.
 A térkép forrását jelző felirat öt másodperc után a sarokban lévő **i**
-gombba húzódik vissza.
+gombba húzódik vissza; vidd rá az egeret (vagy koppints rá), és újra megjelenik. A Home Assistant
+csempeproxyjával a felirat mindig látszik.
 
 ### Egy forgalmi változás térképe
 
@@ -666,7 +667,7 @@ gombra, vagy kattints a sor ⚠ jelére:
 
 A fejléc a változás idejét, alatta a sor az érintett vonalakat mutatja. Négy
 megállóig a nevek is ott vannak; ennél többnél kattints egy megállóra, és a
-neve megjelenik a térkép alatt. A többi szolgáltató változásainál nincs
+neve megjelenik a térkép sarkában. A többi szolgáltató változásainál nincs
 térkép: ezeket a kártya szövegként mutatja.
 
 ---

@@ -237,9 +237,39 @@ test('a map that gave up tries again on the next pan or zoom', async () => {
   assert.ok(isProxy(proxy, 'tok9'), proxy.url);
 });
 
-test('the credit loses Leaflet’s name and folds into a button, which opens it again', () => {
+test('the credit of openstreetmap.org’s own tiles, over the proxy, is not folded away', async () => {
   resetMapTiles();
   const { document } = new JSDOM('<div class="corner"><div class="line">© OpenStreetMap</div></div>').window;
+  const before = globalThis.document;
+  globalThis.document = document;
+  try {
+    const line = document.querySelector('.line');
+    const f = fakeLeaflet();
+    const clock = fakeClock();
+    f.map.attributionControl = { getContainer: () => line, setPrefix() {} };
+    addMapTiles(f.L, f.map, fakeHass(['tok1']), clock);
+    clock.advance(CREDIT_OPEN_MS);
+    assert.equal(line.style.display, 'none');
+    clock.advance(TILE_WAIT_MS);
+    await flush();
+    assert.ok(isProxy(onMap(f)[0], 'tok1'));
+    assert.notEqual(line.style.display, 'none');
+    assert.equal(document.querySelector('button'), null);
+    /* The next map starts on the proxy. */
+    const next = fakeLeaflet();
+    next.map.attributionControl = f.map.attributionControl;
+    addMapTiles(next.L, next.map, fakeHass(['tok1']), clock);
+    clock.advance(CREDIT_OPEN_MS);
+    assert.notEqual(line.style.display, 'none');
+  } finally {
+    globalThis.document = before;
+  }
+});
+
+test('the credit loses Leaflet’s name and folds into a button, which opens it again', () => {
+  resetMapTiles();
+  const { window } = new JSDOM('<div class="corner"><div class="line">© OpenStreetMap</div></div>');
+  const { document } = window;
   const before = globalThis.document;
   globalThis.document = document;
   try {
@@ -261,6 +291,21 @@ test('the credit loses Leaflet’s name and folds into a button, which opens it 
     assert.notEqual(line.style.display, 'none');
     assert.equal(button.getAttribute('aria-expanded'), 'true');
     button.click();
+    assert.equal(line.style.display, 'none');
+    /* A mouse needs no click, and may move on to the line's links. */
+    const mouse = (el, type) => {
+      const ev = new window.Event(type);
+      ev.pointerType = 'mouse';
+      el.dispatchEvent(ev);
+    };
+    mouse(button, 'pointerenter');
+    assert.notEqual(line.style.display, 'none');
+    mouse(button, 'pointerleave');
+    mouse(line, 'pointerenter');
+    clock.advance(1000);
+    assert.notEqual(line.style.display, 'none', 'open while the mouse is on it');
+    mouse(line, 'pointerleave');
+    clock.advance(1000);
     assert.equal(line.style.display, 'none');
   } finally {
     globalThis.document = before;

@@ -157,8 +157,9 @@ function addProxyTiles(L, map, hass, token, clock) {
    `clock` ({ now, setTimeout, clearTimeout }) is for tests. */
 export function addMapTiles(L, map, hass, clock) {
   const c = clock || { now: Date.now, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h) };
-  foldMapCredit(L, map, hass, c);
+  const unfoldCredit = foldMapCredit(L, map, hass, c);
   if (state.fellBack && state.token && c.now() - state.tokenAt < TILE_TOKEN_TTL_MS) {
+    unfoldCredit();
     return addProxyTiles(L, map, hass, state.token, c);
   }
   const layer = L.tileLayer(MAP_TILES, MAP_TILE_OPTIONS);
@@ -181,6 +182,7 @@ export function addMapTiles(L, map, hass, clock) {
       if (!tok || !map.hasLayer(layer)) return;
       state.fellBack = true;
       map.removeLayer(layer);
+      unfoldCredit();
       addProxyTiles(L, map, hass, tok, c);
     }).catch(() => { /* the map is gone */ });
   };
