@@ -55,9 +55,9 @@ timetable. Sources, terms and how often the feeds are asked:
 **Without internet** the BKK, Volán, city and MÁV cards, their next departure
 sensors and the `get_departures` action go on from the timetables stored in
 Home Assistant, without delays; the live boards are back by themselves with
-the first answer after the outage. BKK's timetable arrives with the weekly
-timetables from GitHub, so that option has to be on ([3.1](#31-settings)). The
-planner needs a connection. Details:
+the first answer after the outage. All four timetables come with the
+installation, and the weekly timetables from GitHub keep them up to date
+([3.1](#31-settings)). The planner needs a connection. Details:
 [Without internet](../realtime.md#without-internet).
 
 ---

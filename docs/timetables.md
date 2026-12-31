@@ -455,8 +455,11 @@ the site, with a warning on the run.
 BKK's timetable (`bkk-index.json.gz`) is a third index of the same rebuild and
 the same `timetables.json`: built once a week by the stable release's
 `scripts/build_bkk_index.py` in a step of its own, so nothing that happens to
-it holds back the other two. It is in no release and has no shapes: the
-integration reads it only [without internet](realtime.md#without-internet).
+it holds back the other two. It has no shapes, and the integration reads it
+only [without internet](realtime.md#without-internet). A release ships the
+one of its day too (in `hungarian-transport.zip`, not in the frontend zip);
+when BKK's download or the builder fails there, the previous release's, else
+none, with a warning on the run.
 The builder refuses a feed with fewer than 50,000 trips and one that has
 ended.
 
@@ -1516,7 +1519,8 @@ These feeds still need a form or login:
 BKK static GTFS is public, but Budapest already uses live FUTÁR, so that zip
 is not folded into `city-index.json.gz`. Its timetable has an index of its
 own, `bkk-index.json.gz`, read only for the departures shown [without
-internet](realtime.md#without-internet): the weekly Pages rebuild makes it
+internet](realtime.md#without-internet): the releases and the weekly Pages
+rebuild make it
 (`scripts/build_bkk_index.py`) from
 <https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip>. The BKK Open Data key is only for
 FUTÁR / GTFS-RT.

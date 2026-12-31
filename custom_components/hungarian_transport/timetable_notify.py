@@ -96,7 +96,8 @@ FAILED_DAYS = 3
 # A manifest built longer ago than this: the daily workflow has stopped.
 STALE_PAGES = timedelta(days=3)
 # The indexes a release ships in www/, in the order a message names them.
-SHIPPED = {"volan": "volan-index.json.gz", "city": "city-index.json.gz", "mav": mav.INDEX_NAME}
+SHIPPED = {"volan": "volan-index.json.gz", "city": "city-index.json.gz", "mav": mav.INDEX_NAME,
+           "bkk": weekly_timetables.INDEXES["bkk"]}
 # A round that says nothing about failing or not (mav_daily). An unknown
 # signing key is UNSUPPORTED only once it has been so for more than
 # mav_daily.UNKNOWN_KEY_DAYS days; before, it is FAILED and counts.
@@ -121,6 +122,7 @@ TEXT = {
         "volan": "Volán buses",
         "city": "city lines",
         "mav": "MÁV trains ({date} timetable)",
+        "bkk": "BKK lines ({date} timetable)",
         "unknown": "unknown",
     },
     "hu": {
@@ -141,6 +143,7 @@ TEXT = {
         "volan": "Volán buszok",
         "city": "városi járatok",
         "mav": "MÁV vonatok ({date} menetrend)",
+        "bkk": "BKK járatok ({date} menetrend)",
         "unknown": "ismeretlen",
     },
 }
@@ -211,6 +214,10 @@ def changed_indexes(
     for key in SHIPPED:
         new, old = feeds.get(key), old_feeds.get(key)
         if new is None or new == old:
+            continue
+        if key == "bkk" and key not in old_feeds:
+            # Seen by a version that did not look at BKK's: the one in www/
+            # may be the weekly one it had.
             continue
         if key == "city":
             # One feed per operator: news when some operator's feed is new

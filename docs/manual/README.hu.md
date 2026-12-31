@@ -60,9 +60,9 @@ marad. Források, feltételek, és milyen gyakran kérdezi le:
 **Internet nélkül** a BKK-, Volán-, helyi és MÁV-kártyák, a hozzájuk tartozó
 következő indulás szenzorok és a `get_departures` művelet a Home Assistantban
 tárolt menetrendekből folytatják, késések nélkül; amint újra van kapcsolat,
-az első válasszal maguktól visszaállnak az élő táblára. A BKK
-menetrendje a GitHubról érkező heti menetrendekkel jön, ezért ahhoz az a
-beállítás legyen bekapcsolva. A tervezőhöz kapcsolat kell.
+az első válasszal maguktól visszaállnak az élő táblára. Mind a négy
+menetrend a telepítéssel együtt érkezik, és a GitHubról érkező heti
+menetrendek frissítik. A tervezőhöz kapcsolat kell.
 Részletek: [Without internet](../realtime.md#without-internet).
 
 ---

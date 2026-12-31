@@ -216,6 +216,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
     (dist / "hungarian-transport-loader.js").write_text("// loader\n")
     for name in ("volan-index.json.gz", "city-index.json.gz", "mav-index.json.gz"):
         write_gz(dist / name, {"v": 1})
+    write_gz(ws / "bkk-index.json.gz", {"v": 1})
     subprocess.run(["git", "init", "-q", str(ws)], check=True)
     subprocess.run(["git", "-C", str(ws), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                     "commit", "-q", "--allow-empty", "-m", "t"], check=True)
@@ -228,11 +229,14 @@ with tempfile.TemporaryDirectory() as tmp_name:
         check("the integration zip has no __pycache__ or .pyc",
               not [n for n in names if "__pycache__" in n or n.endswith(".pyc")]
               and "mav_index.py" in names and "www/mav-index.json.gz" in names, repr(names))
+        check("the integration zip has BKK's timetable", "www/bkk-index.json.gz" in names, repr(names))
         with zipfile.ZipFile(ws / "hungarian-transport-frontend.zip") as z:
             front = set(z.namelist())
         want = {"hungarian-transport.js", "volan-index.json.gz", "city-index.json.gz", "mav-index.json.gz",
                 "leaflet/leaflet.js", "volan-shapes-abc/00.json.gz"}
         check("the frontend zip has the bundle, the indexes, Leaflet and the shapes", want <= front, repr(front))
+        check("the frontend zip has no BKK timetable: only the integration reads it",
+              "bkk-index.json.gz" not in front, repr(front))
         sums = (ws / "SHA256SUMS").read_text()
         check("SHA256SUMS covers both zips",
               hashlib.sha256((ws / "hungarian-transport.zip").read_bytes()).hexdigest() in sums
@@ -535,6 +539,19 @@ done
 mkdir -p "$dir"
 cp "$STUB_ZIP" "$dir/hungarian-transport-frontend.zip"
 """
+BKK_STEP = step_script("BKK timetable")
+# The builder, stubbed, and the previous release's integration zip.
+BKK_BUILDER = """import gzip, json, os, sys
+if os.environ["STUB_BKK"] != "ok":
+    sys.exit("stub: BKK download failed")
+gzip.open("bkk-index.json.gz", "wt").write(json.dumps({"v": 29, "feed": "new"}))
+"""
+BKK_GH = """#!/usr/bin/env bash
+set -euo pipefail
+[ -f previous.zip ] || exit 1
+mkdir -p .bkk
+cp previous.zip .bkk/hungarian-transport.zip
+"""
 PREV_STEP = step_script("Previous release indexes")
 BRIDGE_STEP = step_script("City index to bridge from")
 _wf_bridge = WORKFLOW.read_text(encoding="utf-8")
@@ -600,4 +617,40 @@ with tempfile.TemporaryDirectory() as tmp_name:
 if failed:
     print(f"{failed} failed")
     sys.exit(1)
+with tempfile.TemporaryDirectory() as tmp_name:
+    tmp = Path(tmp_name)
+
+    def bkk_step(name: str, *, built: bool, previous: dict | None, baseline: str = "v1.2.2"):
+        """The BKK step's exit code, the index it left and its output;
+        previous: the last release's index, {} for a release without one."""
+        ws = tmp / name
+        (ws / "scripts").mkdir(parents=True)
+        (ws / "bin").mkdir()
+        (ws / "bin" / "gh").write_text(BKK_GH)
+        (ws / "bin" / "gh").chmod(0o755)
+        (ws / "scripts" / "build_bkk_index.py").write_text(BKK_BUILDER)
+        (ws / "scripts" / "gtfs_compact.py").write_text("INDEX_SCHEMA = 29\n")
+        if previous is not None:
+            with zipfile.ZipFile(ws / "previous.zip", "w") as z:
+                z.writestr("manifest.json", "{}")
+                if previous:
+                    z.writestr("www/bkk-index.json.gz", gzip.compress(json.dumps(previous).encode(), mtime=0))
+        done, _out = bash(BKK_STEP, ws, PATH=f"{ws / 'bin'}:{os.environ['PATH']}", GITHUB_REPOSITORY="o/r",
+                          BASELINE=baseline, STUB_BKK="ok" if built else "")
+        out = ws / "bkk-index.json.gz"
+        index = json.loads(gzip.decompress(out.read_bytes())) if out.exists() else None
+        return done.returncode, index, done.stdout
+
+    last = {"v": 29, "feed": "last"}
+    got = bkk_step("built", built=True, previous=last)
+    check("a release ships BKK's timetable of its day", got[:2] == (0, {"v": 29, "feed": "new"}), repr(got))
+    got = bkk_step("failed", built=False, previous=last)
+    check("BKK's download failed: the previous release's timetable ships again, with a warning",
+          got[:2] == (0, last) and "::warning title=BKK timetable not rebuilt::" in got[2], repr(got))
+    for name, previous, baseline in (("schema", {"v": 28, "feed": "last"}, "v1.2.2"), ("no-index", {}, "v1.2.2"),
+                                     ("no-asset", None, "v1.2.2"), ("no-release", None, "")):
+        got = bkk_step(name, built=False, previous=previous, baseline=baseline)
+        check(f"BKK's download failed and nothing to keep ({name}): the release goes out without it",
+              got[:2] == (0, None) and "::warning title=No BKK timetable::" in got[2], repr(got))
+
 print("release workflow tests passed")

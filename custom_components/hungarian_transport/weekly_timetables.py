@@ -158,8 +158,8 @@ PAGES_PUBLIC_KEY = PAGES_PUBLIC_KEYS[0]
 # as before.
 MANIFEST_FORMAT = 1
 # The indexes the manifest may name, and the file each is in www/.
-# BKK's comes only from here: no release ships it, and only the departures
-# shown without internet are read from it (fallback_departure.py).
+# BKK's has no shapes, and only the departures shown without internet are
+# read from it (fallback_departure.py).
 INDEXES = {"volan": timetables.VOLAN_INDEX, "city": timetables.CITY_INDEX, "bkk": BKK_INDEX}
 MAX_MANIFEST = 64 * 1024
 # The Volán index is about 8 MB gzipped; the city one 1.9 MB gzipped, 16.3 MB

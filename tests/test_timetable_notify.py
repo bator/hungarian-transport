@@ -276,7 +276,7 @@ async def test_first_run_only_records(hass: HomeAssistant, card_assets, notes, h
     await _setup(hass, ON)
     assert notes == ([], [])
     shipped = hass_storage[timetable_notify.STORAGE_KEY]["data"]["shipped"]
-    assert shipped["feeds"] == {"volan": VOLAN, "city": CITY, "mav": OLD}
+    assert shipped["feeds"] == {"volan": VOLAN, "city": CITY, "mav": OLD, "bkk": None}
     assert shipped["version"]
 
 
@@ -686,3 +686,19 @@ def test_the_city_index_is_named_by_its_newest_feed_in_both_languages() -> None:
         ("hu", "városi járatok (legfrissebb feed: 2026-11-10)"),
     ):
         assert timetable_notify._pages_name("city", feed, timetable_notify.TEXT[lang]) == want
+
+
+def test_a_release_with_a_new_bkk_timetable_is_news() -> None:
+    """Not on the first version that looks at BKK's: the one in www/ may be
+    the weekly one it had."""
+    new = "bkk:2931.20261117"
+
+    def changed(feeds: dict) -> list[str]:
+        return timetable_notify.changed_indexes({"version": "0.0.1", "feeds": feeds}, "0.0.2", {"bkk": new})
+
+    assert changed({"bkk": "bkk:2928.20261110"}) == ["bkk"]
+    assert changed({"bkk": None}) == ["bkk"]
+    assert changed({"bkk": new}) == [] and changed({"bkk": "bkk:2935.20261124"}) == []
+    assert changed({"volan": VOLAN}) == []
+    for text in timetable_notify.TEXT.values():
+        assert "2026-11-17" in text["bkk"].format(date=timetable_notify._feed_day(new, text))

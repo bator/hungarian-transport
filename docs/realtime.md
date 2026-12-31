@@ -626,12 +626,13 @@ not used. The first scheduled board reads a whole index, which takes up to
 200 MB of memory for a moment; afterwards only the trips of the stops asked
 for are kept.
 
-`bkk-index.json.gz` is in no release: the weekly timetables from GitHub bring
-it ([the Volán and city indexes](timetables.md#the-volán-and-city-indexes)),
-10–20 minutes after Home Assistant starts, and again after an update of the
-integration, which replaces `www/`. Without it (the *Weekly Volán and city
-timetables from GitHub* option off, or its timetable over) a BKK card shows
-the last known departures while they are due. The planner card's journeys come
+All four indexes come with the integration, so they are there from the first
+start on; releases up to 1.11.5 had no `bkk-index.json.gz`. The weekly
+timetables from GitHub ([the Volán and city
+indexes](timetables.md#the-volán-and-city-indexes)) bring newer ones, 10–20
+minutes after Home Assistant starts. With that option off, BKK's timetable is
+the release's until its last day; after it a BKK card shows the last known
+departures while they are due. The planner card's journeys come
 from Transitous and need a connection.
 
 ## BKK boards when FUTÁR fails
