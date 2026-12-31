@@ -86,7 +86,7 @@ jobs:
                 echo "::error::$c has an author or committer address that is not a GitHub noreply address"
                 bad=1
               fi
-              if sed -n -E 's/^(co-authored-by|signed-off-by):.*<([^>]*)>.*$/\2/Ip' <<<"$msg" | personal; then
+              if grep -i -E '^(co-authored-by|signed-off-by):' <<<"$msg" | grep -o -E '[^<>(),;:[:space:]]+@[^<>(),;:[:space:]]+' | personal; then
                 echo "::error::$c has a trailer with an address that is not a GitHub noreply address"
                 bad=1
               fi
