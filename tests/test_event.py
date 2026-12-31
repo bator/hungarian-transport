@@ -168,6 +168,28 @@ async def test_disruption_event_of_a_bkk_sensor(hass, freezer, board, monkeypatc
 
 
 @needs_subentries
+async def test_a_board_without_futars_alerts_starts_no_disruption_event(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
+    """Started during FUTÁR's outage, on mavplusz.hu's board: the alerts in
+    force once FUTÁR is back are no news."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    board["answers"] = [
+        {**_rows(_row(20)), "no_alerts": True},
+        _rows(_row(20, alerts=["Régi"])),
+        # Another outage in between forgets nothing.
+        {**_rows(_row(20)), "no_alerts": True},
+        _rows(_row(20, alerts=["Régi"])),
+        _rows(_row(20, alerts=["Régi", "Új"])),
+    ]
+    await _setup(hass, [_subentry(feed="bkk")])
+    for _ in range(3):
+        await _next_poll(hass, freezer)
+        assert hass.states.get(DISRUPTION).state == STATE_UNKNOWN
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DISRUPTION).attributes["alerts"] == ["Új"]
+
+
+@needs_subentries
 async def test_what_the_first_board_had_further_down_is_no_news(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
     """The sixth departure is late and disrupted at the start: it is not told
     once it is among the listed ones."""

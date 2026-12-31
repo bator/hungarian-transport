@@ -2075,6 +2075,29 @@ async def test_an_unknown_or_callless_trip_is_not_asked_every_minute(aioclient_m
     assert set(resp["trips"]) == {"a"} and not _calls(aioclient_mock, "get")
 
 
+async def test_the_planners_first_null_is_asked_again_soon(aioclient_mock) -> None:
+    """A planner reloading its graph answers null for a trip, a route or an
+    agency it has: the first is kept NULL_INTERVAL, not for hours."""
+    planner = _name_planner()
+    trips, routes, agencies = planner.trips, planner.routes, planner.agencies
+    aioclient_mock.post(mavplusz.URL, side_effect=planner)
+    _jbb(aioclient_mock)
+    hub, session, clock = await _hub(aioclient_mock, _name_cfg())
+    planner.trips, planner.agencies = {}, {}
+    resp = await hub.query("v", [T0_REQ, NAME_REQ])
+    assert not resp["trips"]
+    # The agency is back, its route not yet, then the route too.
+    planner.agencies, planner.routes = agencies, {}
+    clock.now += realtime.NULL_INTERVAL
+    await hub.query("v", [T0_REQ, NAME_REQ])
+    planner.trips, planner.routes = trips, routes
+    # The trip's second null in a row is kept for hours.
+    clock.now += realtime.NULL_INTERVAL
+    resp = await hub.query("v", [{**NAME_REQ, "key": "m"}])
+    assert (len(planner.agency_asks), len(planner.route_asks)) == (2, 2)
+    await session.close()
+
+
 async def test_answers_kept_for_hours_cannot_grow_without_bound(aioclient_mock, monkeypatch) -> None:
     """Made-up trip ids are kept for hours (the planner does not know
     them): past MAX_MAV_ANSWERS the least recently asked go."""

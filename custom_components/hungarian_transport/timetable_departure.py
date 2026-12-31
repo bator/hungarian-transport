@@ -81,6 +81,9 @@ class _Board:
     calendar: list[Any]
     added: list[Any]
     removed: list[Any]
+    # The last day (YYYYMMDD) of the network's timetable: "" when not asked
+    # for (extract gives it).
+    last: str = ""
 
 
 def _stop_names(name: str) -> set[str]:
@@ -156,7 +159,20 @@ def extract(
     op = next((i for i, o in enumerate(index.get("o") or []) if isinstance(o, list) and o and o[0] == feed), None)
     if op is None:
         return None, "feed"
-    return extract_trips(index, {op}, origin, dest)
+    board, missing = extract_trips(index, {op}, origin, dest)
+    if board is not None:
+        board.last = last_day(index, network_services(index, {op}))
+    return board, missing
+
+
+def network_services(index: dict[str, Any], ops: set[int] | None) -> set[int]:
+    """The services of the operators ops' trips (every trip's for None)."""
+    own = None if ops is None else {i for i, s in enumerate(index.get("s") or ()) if len(s) > 3 and s[3] in ops}
+    return {
+        t[0]
+        for t in index.get("t") or ()
+        if isinstance(t, list) and len(t) > 3 and t[2] and (own is None or t[2][0] in own)
+    }
 
 
 def extract_trips(
@@ -386,4 +402,13 @@ class TimetableDepartures(IndexBoards):
             if missing in ("origin", "destination"):
                 return {**empty, "error": PLANNER_NO_STOP, "detail": f"the {missing} is not a stop of {feed}"}
             return {**empty, "error": PLANNER_UNAVAILABLE, "detail": "the city timetable has no such network"}
-        return {**empty, "departures": board_rows(board, self._clock(), minutes, limit, routes)}
+        now = self._clock()
+        rows = board_rows(board, now, minutes, limit, routes)
+        if not rows and board.last < datetime.fromtimestamp(now, TZ).strftime("%Y%m%d"):
+            # "No departures" would be untrue: what runs now is not known.
+            return {
+                **empty,
+                "error": PLANNER_UNAVAILABLE,
+                "detail": f"the timetable of {feed} on this Home Assistant ended on {board.last or 'an earlier day'}",
+            }
+        return {**empty, "departures": rows}

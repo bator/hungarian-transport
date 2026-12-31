@@ -28,7 +28,9 @@ know, else the FUTÁR service's codes) and "detail"; with "partial", the
 stop areas (their ids) whose board failed while another's answered: the
 rows are the others' only, and the sensor keeps the ones it knew of those
 (departure.py; a row's "area"); with "stop_alerts", the disruptions of the
-stop itself, which are on its rows too when it has any. It never raises.
+stop itself, which are on its rows too when it has any; with "no_alerts",
+an area's board that mavplusz.hu gave in FUTÁR's place: it tells of none,
+which does not say there is none. It never raises.
 """
 from __future__ import annotations
 
@@ -462,6 +464,8 @@ class BkkDepartures:
         about_stop = stop_alerts(answers, now)
         if about_stop:
             empty["stop_alerts"] = about_stop
+        if any(isinstance(answer, dict) and answer.get("source") == "mavplusz" for answer in answers.values()):
+            empty["no_alerts"] = True
         wanted = {_fold(route) for route in routes if _fold(route)}
         rows = [row for row in board_rows(answers, now, minutes) if not wanted or _fold(row["route"]) in wanted]
         if not dest:

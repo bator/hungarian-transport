@@ -56,7 +56,7 @@ bare.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from html import unescape
 import json
@@ -214,14 +214,15 @@ TRIP_DATE_RE = re.compile(r"^\d{8}$")
 _STOP_TIME_FIELDS = (
     "scheduledDeparture realtimeDeparture departureDelay realtime realtimeState serviceDay headsign "
     "stop { gtfsId platformCode } "
-    "trip { gtfsId tripShortName tripHeadsign route { gtfsId shortName color textColor type } }"
+    "trip { gtfsId tripShortName tripHeadsign route { gtfsId shortName longName color textColor type } }"
 )
 # A destination stop's calls (with omitNonPickups false: a terminus lists
 # its arrivals only so), for the trips that reach it.
 _DEST_FIELDS = "scheduledArrival serviceDay dropoffType realtimeState trip { gtfsId }"
 _RESOLVE_STOP = "gtfsId name parentStation { gtfsId }"
 # MÁV's route short names wrap the line's icon glyph in a span
-# ('<span class="MNR2007">&#542;</span> IR87').
+# ('<span class="MNR2007">&#542;</span> IR87'); since the end of 2026 the
+# glyph is all of it, and the long name says which line it is (_line_name).
 _TAG_WITH_TEXT = re.compile(r"<([a-zA-Z]+)\b[^>]*>[^<]*</\1\s*>")
 _TAG = re.compile(r"<[^>]*>")
 _HKIR_STOP = re.compile(r"^hkir_(\d+)$")
@@ -683,6 +684,20 @@ def route_name(value: Any) -> str:
     return " ".join(text.split())
 
 
+def train_line(name: str) -> str:
+    """A train's line from its route's name: "S10" is one; of "IC TOKAJ" and
+    "Sz 5011", a kind and the trains' own names or numbers, the kind."""
+    first, _, rest = name.partition(" ")
+    return first if rest and first.isalpha() else name
+
+
+def _line_name(route: Mapping[str, Any]) -> str:
+    """The line of a planner route: its short name, or for one that is only
+    an icon its long name's (train_line)."""
+    short = mavplusz._str(route.get("shortName"))
+    return route_name(short) or (train_line(route_name(route.get("longName"))) if "<" in short else "")
+
+
 class Board(NamedTuple):
     """One planner answer: the departures (rows, in time order), whether
     the planner knew any of the origin's stops, whether any of the
@@ -941,7 +956,7 @@ def _row(st: Any, arrivals: dict[str, list[int]] | None) -> dict[str, Any] | Non
     row = {
         "trip_id": tid,
         "date": mavplusz_board._date(day),
-        "route": route_name(route.get("shortName")),
+        "route": _line_name(route),
         "route_type": route_type if route_type is not None and 0 <= route_type <= 9999 else None,
         "color": mavplusz_board._color(route.get("color")),
         "text_color": mavplusz_board._color(route.get("textColor")),

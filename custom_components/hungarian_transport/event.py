@@ -157,6 +157,8 @@ class _DepartureEvent(CoordinatorEntity[departure.DepartureCoordinator], EventEn
         """Read the board; whether it had an event to tell."""
         if self.coordinator.data is None or not self.coordinator.last_update_success:
             return False
+        if not self._started and not self._can_start():
+            return False
         now = time.time()
         shown = departure.upcoming(self.coordinator.data, now)
         if self._started:
@@ -171,6 +173,10 @@ class _DepartureEvent(CoordinatorEntity[departure.DepartureCoordinator], EventEn
         settings = self.coordinator.settings
         where = {key: settings.get(key) for key in (departure.CONF_ORIGIN, departure.CONF_DESTINATION)}
         self._trigger_event(self._attr_event_types[0], {**{k: v for k, v in where.items() if v}, **found})
+        return True
+
+    def _can_start(self) -> bool:
+        """Whether the board tells all there is to take note of."""
         return True
 
     def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
@@ -202,6 +208,11 @@ class DisruptionEvent(_DepartureEvent):
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
         self._alerts = Alerts()
+
+    def _can_start(self) -> bool:
+        # mavplusz.hu's board, in FUTÁR's place, has no alerts: after it every
+        # one in force would look new.
+        return self.coordinator.alerts_known
 
     def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
         # The stop's own come last: one a departure has too is told with it.

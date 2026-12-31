@@ -234,6 +234,14 @@ async def test_a_failed_stop_area_marks_the_board_partial() -> None:
     assert answer["error"] == FUTAR_UNAVAILABLE and answer["departures"] == []
 
 
+async def test_a_stand_ins_board_says_it_has_no_alerts() -> None:
+    board = _board(_st("t6a", 25))
+    for answer, without in ((board, False), (dict(board, source="mavplusz"), True)):
+        boards = bkk.BkkDepartures(_proxy(answer), clock=lambda: NOW)
+        got = await boards.query("Móricz Zsigmond körtér M", None, 60, limit=10)
+        assert got["departures"] and got.get("no_alerts", False) is without
+
+
 async def test_a_stand_in_answers_no_is_not_kept_past_futars_outage() -> None:
     """mavplusz.hu's details do not name FUTÁR's station of the destination:
     the trip is asked again soon, not left out for half an hour."""

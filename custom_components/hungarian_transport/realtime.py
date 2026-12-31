@@ -178,9 +178,14 @@ NIGHT_END_MIN = 6 * 60
 # A route's trip list on mavplusz.hu (for route + start) is kept this long:
 # it is the day's timetable, not live data.
 ROUTE_INTERVAL = 3 * 3600
+# One null of the planner's (a trip, a route or an agency it does not know) can
+# be its own passing trouble: a graph being reloaded answers so for a while.
+# The first is kept this long, one after another ROUTE_INTERVAL
+# (mavplusz_board.UNKNOWN_TTL and UNKNOWN_REPEATS for the boards).
+NULL_INTERVAL = 10 * 60
 # Route lists kept at most (per route and date), as MAX_MAV_ANSWERS: a loop
-# over made-up routes (each kept as None for ROUTE_INTERVAL) must not grow
-# it. The OTP city feeds have a few hundred routes between them.
+# over made-up routes (each kept as None for up to ROUTE_INTERVAL) must not
+# grow it. The OTP city feeds have a few hundred routes between them.
 MAX_MAV_ROUTES = 2000
 # Agency route lists kept at most (route_name feeds: one agency each).
 MAX_MAV_AGENCIES = 100
@@ -1385,6 +1390,8 @@ class RealtimeHub:
         # Per planner agency (route_name feeds): (monotonic expiry, its
         # routes' ids by short name, or None for an agency it lacks).
         self._mav_agency_cache: dict[str, tuple[float, dict[str, tuple[str, ...]] | None]] = {}
+        # What the planner last answered null for, and when (_mav_null_ttl).
+        self._mav_nulls: dict[tuple[str, str, str], float] = {}
         self._mav_retry_at = -1e18
         # The route lists' own backoff, while their run is an outage
         # (_mav_route_failed).
@@ -2162,8 +2169,8 @@ class RealtimeHub:
         self, keys: list[mavplusz.RouteKey], deadline: float | None = None
     ) -> dict[str, dict[str, tuple[str, ...]] | None] | None:
         """Per agency id of keys (route_name feeds): its routes' planner ids
-        by short name (None: no such agency), cached for ROUTE_INTERVAL,
-        the rest in one request of at most MAX_TRIPS_PER_REQUEST agencies.
+        by short name (None: no such agency), cached for ROUTE_INTERVAL (a
+        first None for NULL_INTERVAL), the rest in one request of at most MAX_TRIPS_PER_REQUEST agencies.
         Asked, held and backed off as route lists (_mav_routes): a "route"
         key of the agency and no date. When that request is not made or
         fails, the cached ones only (None for none)."""
@@ -2198,9 +2205,10 @@ class RealtimeHub:
             if results is None:
                 return out or None
             self._mav_hold([("route", k.gtfs_id, k.date) for k in bad])
-            expiry = self._monotonic() + ROUTE_INTERVAL
+            mono = self._monotonic()
             for k, names in results.items():
-                self._mav_agency_cache[k.gtfs_id] = (expiry, names)
+                ttl = self._mav_null_ttl(("agency", k.gtfs_id, ""), names is None)
+                self._mav_agency_cache[k.gtfs_id] = (mono + ttl, names)
                 out[k.gtfs_id] = names
             # The feed table names some 60 agencies; a bound all the same.
             while len(self._mav_agency_cache) > MAX_MAV_AGENCIES:
@@ -2211,8 +2219,8 @@ class RealtimeHub:
         self, keys: list[mavplusz.RouteKey], deadline: float | None = None
     ) -> dict[mavplusz.RouteKey, tuple[str | mavplusz.Started, ...] | None] | None:
         """Per route key: the planner's trip ids that day (None: no such
-        route), cached for ROUTE_INTERVAL (MAX_MAV_ROUTES at most), the rest
-        in one request of at most MAX_TRIPS_PER_REQUEST routes. When that
+        route), cached for ROUTE_INTERVAL (a first None for NULL_INTERVAL;
+        MAX_MAV_ROUTES at most), the rest in one request of at most MAX_TRIPS_PER_REQUEST routes. When that
         request is not made or fails, the cached ones only (None for none):
         the round's cached lists were dropped with it, so a route failing
         in every round took the planner from every card on a cached route
@@ -2257,9 +2265,10 @@ class RealtimeHub:
                 return out or None
             # A route an error named or of the wrong shape: that one alone.
             self._mav_hold([("route", k.gtfs_id, k.date) for k in bad])
-            expiry = self._monotonic() + ROUTE_INTERVAL
+            mono = self._monotonic()
             for k, ids in results.items():
-                self._mav_route_cache[(k.gtfs_id, k.date)] = (expiry, ids)
+                ttl = self._mav_null_ttl(("route", k.gtfs_id, k.date), ids is None)
+                self._mav_route_cache[(k.gtfs_id, k.date)] = (mono + ttl, ids)
                 out[k] = ids
             if len(self._mav_route_cache) > MAX_MAV_ROUTES:
                 # Down to three quarters, as _mav_cache: the least recently
@@ -2354,6 +2363,9 @@ class RealtimeHub:
                     mono = self._monotonic()
                     for k, res in results.items():
                         ttl = self._mav_ttl(k, res, at, interval)
+                        null_ttl = self._mav_null_ttl(("trip", k.gtfs_id, k.date), res is None)
+                        if res is None:
+                            ttl = null_ttl
                         stale = interval * MAV_STALE_INTERVALS if ttl == interval else 0
                         entry = _MavAnswer(mono + ttl, mono + ttl + stale, mono, at, res)
                         self._mav_cache[(k.gtfs_id, k.date)] = fetched[k] = entries[k] = entry
@@ -2538,6 +2550,19 @@ class RealtimeHub:
             _LOGGER.debug(
                 "Realtime source %s gave no vehicles by route (%s); the delays are unaffected", mavplusz.URL, err
             )
+
+    def _mav_null_ttl(self, key: tuple[str, str, str], null: bool) -> int:
+        """How long the planner's answer for key (kind, id, date) is kept
+        while it does not change: ROUTE_INTERVAL, but NULL_INTERVAL for a
+        null that does not follow another."""
+        mono = self._monotonic()
+        last = self._mav_nulls.pop(key, None)
+        if not null:
+            return ROUTE_INTERVAL
+        self._mav_nulls[key] = mono
+        while len(self._mav_nulls) > MAX_MAV_ANSWERS:
+            del self._mav_nulls[next(iter(self._mav_nulls))]
+        return ROUTE_INTERVAL if last is not None and mono - last < 2 * ROUTE_INTERVAL else NULL_INTERVAL
 
     @staticmethod
     def _mav_ttl(k: mavplusz.TripKey, res: mavplusz.TripResult | None, at: float, interval: int) -> int:

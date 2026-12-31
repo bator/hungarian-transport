@@ -284,6 +284,11 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # BKK only: the alerts about the stop itself, which an empty board has
         # no row for (event.py).
         self.stop_alerts: list[str] = []
+        # Whether the last board was FUTÁR's own: mavplusz.hu's, standing in
+        # for it, has no alerts to tell (event.py).
+        self.alerts_known = True
+        # The timetable stood in at the last refresh.
+        self._scheduled = False
 
     async def _async_update_data(self) -> list[dict[str, Any]]:
         feed = str(self.settings.get(CONF_FEED) or "")
@@ -304,7 +309,9 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # failed stop area get older while the other areas' are renewed.
         known = [row for row in self.data or () if now - row["read"] < STALE_FOR]
         if not error:
+            self._scheduled = False
             self.stop_alerts = list(answer.get("stop_alerts") or [])
+            self.alerts_known = not answer.get("no_alerts")
             rows = [{**row, "read": now} for row in answer.get("departures") or []]
             failed = answer.get("partial")
             if not failed:
@@ -318,8 +325,13 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
                 first.setdefault(row.get("trip_id"), dict(row))
             return list(first.values())
         kept = [dict(row) for row in _to_come(known, now)]
+        if self._scheduled:
+            # Our own request limit in the middle of an outage (requests that
+            # hang use it up) does not say the source is back.
+            error = {PLANNER_RATE_LIMITED: PLANNER_UNAVAILABLE, FUTAR_RATE_LIMITED: FUTAR_UNAVAILABLE}.get(error, error)
         if not kept or now - max(row["read"] for row in kept) >= OUTAGE_AFTER:
             scheduled = await async_timetable(self.hass, self.settings, error)
+            self._scheduled = scheduled is not None
             if scheduled is not None:
                 # The last board told of everything up to its last row; the
                 # timetable goes on from there. "read" 0: never a row known.
