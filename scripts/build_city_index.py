@@ -25,7 +25,6 @@ from gtfs_compact import (
     feed_urls,
     guard_basis,
     index_parts,
-    load_env_files,
     load_parts,
     operator_calendars,
     operator_running_trips_of,
