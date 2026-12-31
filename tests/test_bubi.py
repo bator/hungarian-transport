@@ -3,6 +3,7 @@
 import json
 import threading
 
+import aiohttp
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import orjson
 import pytest
@@ -351,6 +352,25 @@ async def test_a_too_deep_answer_is_a_failed_read_and_held(hass, aioclient_mock,
         with pytest.raises(bubi.GbfsError, match="not JSON"):
             await client.free_vehicles()
     assert aioclient_mock.call_count == 2  # The discovery and the feed, once.
+
+
+KEYED = "https://gbfs.example.test/gbfs.json?api_key=s3cret"
+
+
+@pytest.mark.parametrize(("exc", "said"), [
+    (aiohttp.InvalidURL(KEYED), "InvalidURL"),
+    (aiohttp.InvalidURL("gbfs.json?api_key=s3cret"), "InvalidURL"),
+    (aiohttp.ClientPayloadError(f"cut short: {KEYED}"), "ClientPayloadError"),
+    (aiohttp.ServerDisconnectedError(), "Server disconnected"),
+    (TimeoutError(), "TimeoutError"),
+])
+async def test_an_error_does_not_name_the_address_and_its_key(hass, aioclient_mock, exc, said) -> None:
+    """An operator's address may carry its API key: the error text goes to
+    the log, the config flow and the action's answer."""
+    aioclient_mock.get(KEYED, exc=exc)
+    with pytest.raises(bubi.GbfsError) as err:
+        await bubi.GbfsClient(async_get_clientsession(hass), KEYED).free_vehicles()
+    assert str(err.value) == said
 
 
 def test_a_number_no_count_can_be_is_none() -> None:
