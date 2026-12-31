@@ -105,29 +105,25 @@ c.getContext('2d').drawImage(this, 0, 0); document.body.textContent = c.toDataUR
     print(out, file=sys.stderr)
 
 
-def with_footer(notes, version):
-    """The notes with the footer at their end, in place of an earlier one."""
-    name = f"/docs/banner/{FOOTER.name})"
-    kept = re.sub(rf"\n*!\[[^\]\n]*\]\([^)\n]*{re.escape(name)}\n\n[^\n]*", "", notes).rstrip("\n")
+def with_images(notes, version, headline):
+    """The notes with the banner on top and the footer at their end.
+
+    Those of an earlier run go first, wherever they are now and whichever
+    version they name (notes get renamed); nothing else in the notes is touched.
+    The banner goes after a '# ' title: release.yml takes a pre-release's title
+    from the first line, and wants the first line of any notes to name the
+    version, which the alt text does."""
     links = " · ".join(f"[{text}]({url})" for text, url in LINKS)
-    return f"{kept}\n\n![{base.TITLE} for Home Assistant]({RAW}/v{version}{name}\n\n{links}\n"
-
-
-def with_banner(notes, version, headline):
-    """The notes with the image line first, or right after a '# ' title.
-
-    release.yml takes a pre-release's title from its first line and wants the
-    version named in the first line of any notes; the alt text names it."""
-    image = f"![{base.TITLE} {version}: {headline}]({RAW}/v{version}/docs/releases/banners/{version}.webp)"
-    lines = notes.split("\n")
-    at = 0
-    if lines[0].startswith("# "):
-        at = next((i for i in range(1, len(lines)) if lines[i].strip()), len(lines))
-    if at < len(lines) and f"/docs/releases/banners/{version}.webp)" in lines[at]:
-        lines[at] = image
-    else:
-        lines[at:at] = [image, ""]
-    return "\n".join(lines)
+    ours = rf"!\[[^\]\n]*\]\({re.escape(RAW)}/v[^/\n]+/docs/"
+    notes = re.sub(rf"^{ours}releases/banners/[^)\n]*\)\n+", "", notes, flags=re.M)
+    notes = re.sub(rf"^{ours}banner/{re.escape(FOOTER.name)}\)(?:\n+|\Z)(?:{re.escape(links)}(?:\n+|\Z))?", "", notes, flags=re.M)
+    title, body = "", notes.strip("\n")
+    if body.startswith("# "):
+        title, _, body = body.partition("\n")
+    images = f"{RAW}/v{version}/docs"
+    parts = (title, f"![{base.TITLE} {version}: {headline}]({images}/releases/banners/{version}.webp)", body.strip("\n"),
+             f"![{base.TITLE} for Home Assistant]({images}/banner/{FOOTER.name})", links)
+    return "\n\n".join(p for p in parts if p) + "\n"
 
 
 def main():
@@ -139,8 +135,8 @@ def main():
     version, headline = sys.argv[1].removeprefix("v"), " ".join(sys.argv[2].split())
     if not re.fullmatch(r"\d+\.\d+\.\d+(-rc\.\d+)?", version):
         raise SystemExit(f"{version} is not X.Y.Z or X.Y.Z-rc.N")
-    if not headline or len(headline) > MAX_HEADLINE or re.search(r"[\[\]]", headline):
-        raise SystemExit(f"The headline must be 1 to {MAX_HEADLINE} characters, without square brackets")
+    if not headline or len(headline) > MAX_HEADLINE or re.search(r"[\[\]\\]", headline):
+        raise SystemExit(f"The headline must be 1 to {MAX_HEADLINE} characters, without square brackets or backslashes")
     notes = RELEASES / f"{version}.md"
     if not notes.is_file():
         raise SystemExit(f"{notes} does not exist; write the notes first")
@@ -150,8 +146,7 @@ def main():
     out = RELEASES / "banners" / f"{version}.webp"
     out.parent.mkdir(exist_ok=True)
     render(banner_svg(m, version, headline), out)
-    text = with_banner(notes.read_text(encoding="utf-8"), version, headline)
-    notes.write_text(with_footer(text, version), encoding="utf-8")
+    notes.write_text(with_images(notes.read_text(encoding="utf-8"), version, headline), encoding="utf-8")
     print(notes, file=sys.stderr)
 
 
