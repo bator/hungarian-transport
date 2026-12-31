@@ -59,6 +59,19 @@ def test_a_delay_is_told_at_each_step_and_once() -> None:
     assert not delays._told
 
 
+def test_a_trip_at_the_next_stand_is_the_departure_told_already() -> None:
+    delays = event.Delays()
+    first, second = (_row(at, delay_s=600, trip_id="hkir:34") for at in (20, 21))
+    assert delays.check([first], _epoch(0)) == [first]
+    # The bus left the first stand: the board goes on to its next one.
+    assert delays.check([second], _epoch(31)) == []
+    later = {**second, "delay": 900}
+    assert delays.check([later], _epoch(32)) == [later]
+    # A loop's visit after LOOP_GAP is another departure.
+    loop = _row(35, delay_s=600, trip_id="hkir:34")
+    assert delays.check([loop], _epoch(36)) == [loop]
+
+
 def test_a_row_without_a_delay_is_passed_over() -> None:
     assert event.Delays().check([{**_row(5), "delay": None}, {**_row(6), "delay": True}], _epoch(0)) == []
 
@@ -150,6 +163,42 @@ async def test_disruption_event_of_a_bkk_sensor(hass, freezer, board, monkeypatc
     state = hass.states.get(DISRUPTION)
     assert state.attributes["event_type"] == event.EVENT_DISRUPTION
     assert state.attributes["alerts"] == ["Új", "Másik"]
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DISRUPTION).state == state.state
+
+
+@needs_subentries
+async def test_what_the_first_board_had_further_down_is_no_news(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
+    """The sixth departure is late and disrupted at the start: it is not told
+    once it is among the listed ones."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    sixth = _row(70, delay_s=600, alerts=["Régi"])
+    board["answers"] = [
+        _rows(*(_row(at) for at in range(20, 20 + departure.LISTED)), sixth),
+        _rows(sixth),
+    ]
+    await _setup(hass, [_subentry(feed="bkk")])
+    await _next_poll(hass, freezer)
+    assert [hass.states.get(e).state for e in (DELAY, DISRUPTION)] == [STATE_UNKNOWN, STATE_UNKNOWN]
+
+
+@needs_subentries
+async def test_an_alert_about_the_stop_needs_no_departure(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    board["answers"] = [
+        {**_rows(), "stop_alerts": ["Régi"]},
+        {**_rows(), "stop_alerts": ["Régi", "A megálló nem üzemel"]},
+        {**_rows(_row(20, alerts=["A megálló nem üzemel"])), "stop_alerts": ["Régi", "A megálló nem üzemel"]},
+    ]
+    await _setup(hass, [_subentry(feed="bkk")])
+    assert hass.states.get(DISRUPTION).state == STATE_UNKNOWN
+    await _next_poll(hass, freezer)
+    state = hass.states.get(DISRUPTION)
+    assert state.attributes["alerts"] == ["A megálló nem üzemel"]
+    assert state.attributes["origin"] == DATA[departure.CONF_ORIGIN]
+    assert "departure" not in state.attributes
     await _next_poll(hass, freezer)
     assert hass.states.get(DISRUPTION).state == state.state
 

@@ -27,7 +27,8 @@ query() answers as planner_board.PlannerDepartures.query does: {"feed",
 know, else the FUTÁR service's codes) and "detail"; with "partial", the
 stop areas (their ids) whose board failed while another's answered: the
 rows are the others' only, and the sensor keeps the ones it knew of those
-(departure.py; a row's "area"). It never raises.
+(departure.py; a row's "area"); with "stop_alerts", the disruptions of the
+stop itself, which are on its rows too when it has any. It never raises.
 """
 from __future__ import annotations
 
@@ -267,6 +268,20 @@ def _alert_texts(alerts: Mapping[str, Any], ids: Iterable[Any], now: float) -> l
     return out[:4]
 
 
+def _stop_alert_ids(entry: Mapping[str, Any]) -> list[Any]:
+    ids = entry.get("alertIds")
+    return ids if isinstance(ids, list) else []
+
+
+def stop_alerts(answers: Mapping[str, Any], now: float) -> list[str]:
+    """The disruptions of the stop itself on the boards' answers."""
+    out: list[str] = []
+    for answer in answers.values():
+        entry, refs = _data(answer)
+        out += [text for text in _alert_texts(_refs(refs, "alerts"), _stop_alert_ids(entry), now) if text not in out]
+    return out
+
+
 def board_rows(answers: Mapping[str, Any], now: float, minutes: int) -> list[dict[str, Any]]:
     """The BKK departures of the boards' answers (by the id asked) still to
     come within minutes, one a trip (its first call still to come: a loop
@@ -281,7 +296,7 @@ def board_rows(answers: Mapping[str, Any], now: float, minutes: int) -> list[dic
         trips = _refs(refs, "trips")
         stops = _refs(refs, "stops")
         alerts = _refs(refs, "alerts")
-        stop_alerts = entry.get("alertIds") if isinstance(entry.get("alertIds"), list) else []
+        stop_ids = _stop_alert_ids(entry)
         times = entry.get("stopTimes") if isinstance(entry.get("stopTimes"), list) else []
         for st in times:
             if not isinstance(st, dict):
@@ -302,7 +317,7 @@ def board_rows(answers: Mapping[str, Any], now: float, minutes: int) -> list[dic
             seen.add((tid, pole, sched))
             stop = stops.get(pole) if isinstance(stops.get(pole), dict) else {}
             own = st.get("alertIds") if isinstance(st.get("alertIds"), list) else []
-            texts = _alert_texts(alerts, [*own, *stop_alerts], now) if alerts else []
+            texts = _alert_texts(alerts, [*own, *stop_ids], now) if alerts else []
             rows.append(
                 {
                     **({"alerts": texts} if texts else {}),
@@ -444,6 +459,9 @@ class BkkDepartures:
         if failed:
             empty["partial"] = failed
         now = self._clock()
+        about_stop = stop_alerts(answers, now)
+        if about_stop:
+            empty["stop_alerts"] = about_stop
         wanted = {_fold(route) for route in routes if _fold(route)}
         rows = [row for row in board_rows(answers, now, minutes) if not wanted or _fold(row["route"]) in wanted]
         if not dest:

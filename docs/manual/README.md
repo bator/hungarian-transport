@@ -330,9 +330,10 @@ entities, for a notification only when something changed:
   those departures or the stop.
 
 The event's attributes are the departure's, as on the sensor; `departures`
-lists every departure that got late at once, `alerts` the new texts. What is
-late already when Home Assistant starts, or the integration reloads, is not
-sent again. Only delays of 10 minutes or more:
+lists every departure that got late at once, `alerts` the new texts. A
+disruption of the stop itself is sent with no departure on the board too, then
+with the texts alone. What is late already when Home Assistant starts, or the
+integration reloads, is not sent again. Only delays of 10 minutes or more:
 
 ```yaml
 triggers:
@@ -341,13 +342,16 @@ triggers:
     not_from: unavailable
 conditions:
   - condition: template
-    value_template: "{{ trigger.to_state.attributes.delay | int(0) >= 10 }}"
+    value_template: >-
+      {{ trigger.to_state.attributes.departures | default([], true)
+         | selectattr('delay', 'ge', 10) | list | count > 0 }}
 actions:
   - action: notify.notify
     data:
       message: >-
-        {{ trigger.to_state.attributes.line }} is
-        {{ trigger.to_state.attributes.delay }} minutes late.
+        {% for d in trigger.to_state.attributes.departures if d.delay >= 10 %}
+        {{ d.line }} is {{ d.delay }} minutes late.
+        {% endfor %}
 ```
 
 The same board without a sensor, for a script or a voice assistant:

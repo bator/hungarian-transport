@@ -281,6 +281,9 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         super().__init__(hass, _LOGGER, name=f"{DOMAIN} {title(data)}", update_interval=SCAN_INTERVAL)
         self._entry = entry
         self.settings = dict(data)
+        # BKK only: the alerts about the stop itself, which an empty board has
+        # no row for (event.py).
+        self.stop_alerts: list[str] = []
 
     async def _async_update_data(self) -> list[dict[str, Any]]:
         feed = str(self.settings.get(CONF_FEED) or "")
@@ -301,6 +304,7 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # failed stop area get older while the other areas' are renewed.
         known = [row for row in self.data or () if now - row["read"] < STALE_FOR]
         if not error:
+            self.stop_alerts = list(answer.get("stop_alerts") or [])
             rows = [{**row, "read": now} for row in answer.get("departures") or []]
             failed = answer.get("partial")
             if not failed:

@@ -8,7 +8,8 @@
   tells nothing new.
 - Disruption (BKK only: the planner's boards carry no alerts): FUTÁR put out
   an alert about one of those departures or the stop that it did not have
-  before.
+  before. One about the stop is told with no departure on the board too,
+  then without a departure's attributes.
 
 One pair per subentry, on the sensor's own device and board (one
 DepartureCoordinator: nothing more is asked). What is late or disrupted when
@@ -31,6 +32,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import departure, timetable_departure
 from .const import DOMAIN
+from .planner_board import LOOP_GAP
 
 EVENT_DELAYED = "delayed"
 EVENT_DISRUPTION = "disruption"
@@ -48,6 +50,18 @@ class Delays:
         # (trip, scheduled departure) -> (steps told, last departure time)
         self._told: dict[tuple[Any, Any], tuple[int, float]] = {}
 
+    def _key(self, row: Mapping[str, Any]) -> tuple[Any, Any]:
+        """The departure a row is. A trip leaving another stand of the stop
+        within LOOP_GAP is the one told of at the first (the board goes on to
+        that stand once the first has left: planner_board.one_call); later
+        it is a loop's next visit."""
+        trip, sched = row.get("trip_id"), row.get("sched")
+        if trip and sched is not None:
+            for key in self._told:
+                if key[0] == trip and key[1] is not None and abs(key[1] - sched) < LOOP_GAP:
+                    return key
+        return (trip or row.get("route"), sched)
+
     def check(self, rows: Sequence[Mapping[str, Any]], now: float) -> list[Mapping[str, Any]]:
         """The rows that got a step later since the last check."""
         out = []
@@ -55,7 +69,7 @@ class Delays:
             delay = row.get("delay")
             if not isinstance(delay, (int, float)) or isinstance(delay, bool):
                 continue
-            key = (row.get("trip_id") or row.get("route"), row.get("sched"))
+            key = self._key(row)
             # The minutes the sensor shows (departure.describe).
             step = max(0, round(delay / 60)) // DELAY_STEP
             told = self._told.get(key, (0, 0.0))[0]
@@ -119,7 +133,8 @@ class _DepartureEvent(CoordinatorEntity[departure.DepartureCoordinator], EventEn
             name=name,
             entry_type=DeviceEntryType.SERVICE,
         )
-        # Whether a live board was seen: the first one is only taken note of.
+        # Whether a live board was seen: the first one is only taken note of,
+        # all of it: a later row of it is no news once it is among the listed.
         self._started = False
 
     @property
@@ -143,7 +158,9 @@ class _DepartureEvent(CoordinatorEntity[departure.DepartureCoordinator], EventEn
         if self.coordinator.data is None or not self.coordinator.last_update_success:
             return False
         now = time.time()
-        shown = departure.upcoming(self.coordinator.data, now)[: departure.LISTED]
+        shown = departure.upcoming(self.coordinator.data, now)
+        if self._started:
+            shown = shown[: departure.LISTED]
         rows = [row for row in shown if not row.get("timetable")]
         if shown and not rows:
             return False
@@ -187,7 +204,10 @@ class DisruptionEvent(_DepartureEvent):
         self._alerts = Alerts()
 
     def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
-        new = self._alerts.check(rows, now)
+        # The stop's own come last: one a departure has too is told with it.
+        stop: dict[str, Any] = {"alerts": self.coordinator.stop_alerts}
+        new = self._alerts.check([*rows, stop], now)
         if not new:
             return None
-        return {**departure.describe(new[0][1]), "alerts": [text for text, _row in new]}
+        about = new[0][1]
+        return {**({} if about is stop else departure.describe(about)), "alerts": [text for text, _row in new]}

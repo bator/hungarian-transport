@@ -348,6 +348,8 @@ entitások is vannak, hogy csak akkor kapj értesítést, ha történt valami:
 
 Az esemény attribútumai az indulás adatai, ahogy a szenzoron; a `departures`
 minden egyszerre késővé vált indulást felsorol, az `alerts` az új szövegeket.
+A megállóról szóló változásról akkor is jön esemény, ha épp nincs indulás a
+táblán: ilyenkor csak a szövegek vannak benne.
 Ami a Home Assistant indulásakor vagy az integráció újratöltésekor már késik,
 arról nem jön újra esemény. Csak a legalább 10 perces késésekről:
 
@@ -358,13 +360,16 @@ triggers:
     not_from: unavailable
 conditions:
   - condition: template
-    value_template: "{{ trigger.to_state.attributes.delay | int(0) >= 10 }}"
+    value_template: >-
+      {{ trigger.to_state.attributes.departures | default([], true)
+         | selectattr('delay', 'ge', 10) | list | count > 0 }}
 actions:
   - action: notify.notify
     data:
       message: >-
-        A(z) {{ trigger.to_state.attributes.line }}
-        {{ trigger.to_state.attributes.delay }} percet késik.
+        {% for d in trigger.to_state.attributes.departures if d.delay >= 10 %}
+        A(z) {{ d.line }} {{ d.delay }} percet késik.
+        {% endfor %}
 ```
 
 Ugyanez a tábla szenzor nélkül, szkripthez vagy hangasszisztenshez:
