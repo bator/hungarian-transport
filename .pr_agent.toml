@@ -5,7 +5,8 @@
 
 [config]
 response_language = "en-US"
-repo_context_files = ["README.md", "GLOSSARY.md"]
+# review-memory.md first: past the 500 line limit the end of the list is cut.
+repo_context_files = [".github/review-memory.md", "README.md", "GLOSSARY.md"]
 
 [ignore]
 glob = ["dist/**", "package-lock.json", "**/*.png", "**/*.svg", "tests/fixtures/**", "docs/manual/images/**"]
