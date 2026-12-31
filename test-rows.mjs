@@ -850,3 +850,29 @@ test('a plan that walks to another stop first is no row of this board; a few ste
   near.itineraries[0].legs.push({ mode: 'WALK', duration: 60, distance: 80 });
   assert.deepEqual(BkkLib.rowsFromMotis(near, at, 'helyi', 60).map((r) => r.label), ['1']);
 });
+
+test('FUTÁR’s delay comes onto a timetable row with its trip, not over a live time', () => {
+  const at = (Math.floor(Date.now() / 60000) + 10) * 60;
+  const row = (tripId, source, delay, extra) => Object.assign({
+    tripId, source, label: '800', head: 'Dorog', vehicle: 'coach', rawType: 'COACH', sched: at, dep: at + delay, delay,
+  }, extra);
+  const merged = (host, futar) => BkkLib.mergeRows([host], [futar], 12).map((r) => [r.tripId, r.dep - at, r.delay]);
+  const late = () => row('BKK_1', 'futar', 480);
+  assert.deepEqual(merged(row('gtfs:1', 'gtfs', 0), late()), [['BKK_1', 480, 480]]);
+  assert.deepEqual(merged(row('gtfs:1', 'gtfs', 120, { rtDelay: true }), late()), [['BKK_1', 120, 120]]);
+  assert.deepEqual(merged(row('gtfs:1', 'mavplusz', 0, { plannerLive: true }), late()), [['BKK_1', 0, 0]]);
+  assert.deepEqual(merged(row('gtfs:1', 'mavplusz', 0), late()), [['BKK_1', 480, 480]]);
+});
+
+test('a sensor’s vehicle of another FUTÁR trip is another bus, though of the line and minute', () => {
+  const at = (Math.floor(Date.now() / 60000) + 10) * 60;
+  const row = (tripId) => ({ tripId, label: '7', head: 'Albertfalva', vehicle: 'bus', sched: at, dep: at });
+  const bus = (tripId) => ({ tripId, routeid: '7', attime: BkkLib.hm(at), headsign: 'Újpalota', platform: '9', lat: 47.5, lon: 19.1 });
+  const other = bus('BKK_B2');
+  const own = bus('BKK_A1');
+  assert.equal(BkkLib.matchHassVehicle([other], row('BKK_A1')), null);
+  assert.equal(BkkLib.matchHassVehicle([other, own], row('BKK_A1')), own);
+  /* Without two FUTÁR trips to tell apart, line and minute still pair. */
+  assert.equal(BkkLib.matchHassVehicle([bus(undefined)], row('BKK_A1')).platform, '9');
+  assert.equal(BkkLib.matchHassVehicle([other], row('gtfs:1')), other);
+});

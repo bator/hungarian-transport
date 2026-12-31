@@ -135,6 +135,7 @@ def audit(index_path: Path, tolerance_m: float = TOLERANCE_M) -> dict:
         idx = json.load(fh)
     stops = idx.get("s") or []
     geo = idx.get("g") or []
+    places = idx.get("pp") or []
     ops = [o[0] if isinstance(o, list) else str(o) for o in (idx.get("o") or [])]
     # The Volán index has no operator list (stop rows without one): all its
     # trips are one operator, named after the index ("volan").
@@ -157,8 +158,10 @@ def audit(index_path: Path, tolerance_m: float = TOLERANCE_M) -> dict:
         ps = t[2] if len(t) > 2 else []
         if not ps:
             continue
-        key = (t[5] if len(t) > 5 else None, tuple(ps))
-        rec = patterns.setdefault(key, {"route": t[1], "trips": 0, "ps": ps, "ref": key[0]})
+        # The calls at a platform far from its stop (gtfs.js gtfsCallPoint).
+        far = tuple(t[7][3]) if len(t) > 7 and len(t[7]) > 3 else ()
+        key = (t[5] if len(t) > 5 else None, tuple(ps), far)
+        rec = patterns.setdefault(key, {"route": t[1], "trips": 0, "ps": ps, "ref": key[0], "far": far})
         rec["trips"] += 1
 
     per_op: dict[str, dict] = defaultdict(lambda: {
@@ -166,12 +169,14 @@ def audit(index_path: Path, tolerance_m: float = TOLERANCE_M) -> dict:
         "no_coords": 0, "long_segment": 0,
     })
     worst: list[dict] = []
-    for (ref, _ps), rec in sorted(patterns.items(), key=lambda kv: kv[0][0] if isinstance(kv[0][0], int) else -1):
+    for (ref, _ps, _far), rec in sorted(patterns.items(), key=lambda kv: kv[0][0] if isinstance(kv[0][0], int) else -1):
         op = op_of(rec["ps"][0])
         r = per_op[op]
         r["patterns"] += 1
         r["trips"] += rec["trips"]
         pts = [coord(i) for i in rec["ps"]]
+        for i, place in zip(rec["far"][::2], rec["far"][1::2]):
+            pts[i] = (places[2 * place] / 1e5, places[2 * place + 1] / 1e5)
         if any(p is None for p in pts):
             r["no_coords"] += 1
         shape = shapes.get(ref)

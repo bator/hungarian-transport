@@ -189,3 +189,62 @@ test('a context reads each part of its card when used; what the card leaves out 
   /* Without its own, the card's config picks the index URLs. */
   assert.doesNotThrow(() => needIndexes(bare.indexes()));
 });
+
+/* A dashboard left open over midnight: the URL's daily tag is new, and Home
+   Assistant is restarting. */
+test('a failed download of the new day’s index keeps yesterday’s', async () => {
+  await withLoaders(async (urls) => {
+    const RealDate = globalThis.Date;
+    let now = RealDate.UTC(2026, 11, 31, 22, 50);
+    let down = false;
+    globalThis.Date = class extends RealDate {
+      constructor(...a) { super(...(a.length ? a : [now])); }
+
+      static now() { return now; }
+    };
+    const load = (body) => async (url) => {
+      urls.push(url);
+      if (down) throw Object.assign(new Error('Failed to fetch'), { i18nKey: 'errIndexFetch' });
+      return Object.assign({ day: new RealDate(now).getUTCDate() }, body);
+    };
+    BkkLib._loadGtfsIndex = load({ s: [], t: [] });
+    BkkLib._loadMavIndex = load({ n: {}, l: {}, p: ['x'] });
+    const ix = BkkLib.indexResolver(OWN);
+    const days = async () => Promise.all(['volan', 'city', 'mav'].map(async (k) => (await ix[k]()).day));
+    try {
+      assert.deepEqual(await days(), [31, 31, 31]);
+      now += 3600000;
+      now = RealDate.UTC(2027, 0, 1, 0, 10);
+      down = true;
+      assert.deepEqual(await days(), [31, 31, 31]);
+      const asked = urls.length;
+      assert.equal(new Set(urls).size, 6);
+      /* Not asked again on every poll, and still held at the next failure. */
+      assert.deepEqual(await days(), [31, 31, 31]);
+      assert.equal(urls.length, asked);
+      now += 11 * 60000;
+      assert.deepEqual(await days(), [31, 31, 31]);
+      assert.equal(urls.length, asked + 3);
+      /* Home Assistant is back: the new day's, and only that is kept. */
+      down = false;
+      now += 11 * 60000;
+      assert.deepEqual(await days(), [1, 1, 1]);
+      await Promise.resolve();
+      assert.deepEqual([BkkLib._idx.size, BkkLib._mavP.size], [2, 1]);
+      assert.equal(BkkLib._idxFailedAt.size, 0);
+    } finally {
+      globalThis.Date = RealDate;
+      BkkLib._idxFailedAt.clear();
+      BkkLib._mavLoadedAt.clear();
+    }
+  });
+});
+
+test('with no index held a failed download is an error, asked again at once', async () => {
+  await withLoaders(async (urls) => {
+    const ix = BkkLib.indexResolver(OWN);
+    await assert.rejects(ix.volan(), /no index/);
+    await assert.rejects(ix.volan(), /no index/);
+    assert.equal(urls.length, 2);
+  });
+});

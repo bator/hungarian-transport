@@ -1,4 +1,4 @@
-import { departureStillDue, maxDepartureRows } from '../config.js';
+import { departureStillDue, LOOP_GAP_MIN, maxDepartureRows } from '../config.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* The Volán, city and MÁV cards' departure boards from MÁV's journey
@@ -706,6 +706,19 @@ register({
     /* The timetable rows of the planner's trips: no other trip of the line
        a minute off takes one. */
     const taken = new Set((plannerRows || []).map(tripAt));
+    /* The planner lists a trip at each pole of the station it calls at
+       (Székesfehérvár's 34 at stand 13, and at stand 11 a minute later).
+       Within LOOP_GAP_MIN of its row that is the same departure, as in the
+       timetable (gtfsDepartures); later, a loop's next one. */
+    const listed = new Map();
+    const listedNear = (p, sched) => {
+      if (!p.trip_id) return false;
+      const k = tail(p.trip_id) + '@' + String(p.date || '');
+      const at = listed.get(k) || [];
+      if (at.some((s) => Math.abs(sched - s) < LOOP_GAP_MIN * 60)) return true;
+      listed.set(k, at.concat(sched));
+      return false;
+    };
     const out = [];
     (plannerRows || []).forEach((p) => {
       const sched = Number(p.sched);
@@ -730,6 +743,8 @@ register({
       /* The planner's own trip, for its route on the map (planner_trip). */
       if (p.trip_id && p.date) live.plannerTrip = { id: String(p.trip_id), date: String(p.date) };
       const travel = p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null;
+      if (at === undefined && p.at_origin !== true && !BkkLib.plannerAtOrigin(p.stop, origin)) return;
+      if (listedNear(p, sched)) return;
       if (at !== undefined) {
         used.add(at);
         const g = free[at];
@@ -740,7 +755,6 @@ register({
         }));
         return;
       }
-      if (p.at_origin !== true && !BkkLib.plannerAtOrigin(p.stop, origin)) return;
       const kind = BkkLib.gtfsRouteKind(p.route_type, look.vehicle, look.rawType);
       out.push(Object.assign({
         tripId: 'mavplusz:' + String(p.trip_id || '') + ':' + String(p.date || ''),

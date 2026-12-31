@@ -52,7 +52,9 @@ _CREDENTIAL_HEADERS = frozenset({"apikey", "authorization"})
 #     sharded shapes folder next to the index. A trip row may carry the
 #     feed's trip_id as a seventh element (for GTFS-Realtime) and what its
 #     times alone do not say of its calls as an eighth (_trip_calls):
-#     readers of 29 ignore them, so they are no new schema.
+#     readers of 29 ignore them, so they are no new schema. Nor is "pp",
+#     the places of the Volán stands far from their stop, which that eighth
+#     element names per call.
 INDEX_SCHEMA = 29
 # Shapes are split into this many files so opening one map downloads one
 # small shard (shape id % n), not every route of the feed.
@@ -70,6 +72,8 @@ SHAPE_TOLERANCE_M = 10.0
 # A platform this far from its station (`X_3` of `X`) keeps its own place in
 # a city index: Szentes, Damjanich utca has platforms on another street,
 # 550 m away. City cards group stops by name, so departures stay together.
+# A Volán card reads one stop of the index, so there the station stays one
+# stop and only the call's place on the map is the platform's (place_far_m).
 PLATFORM_SPLIT_M = 100.0
 # A frequencies.txt trip (the Sikló every 10 minutes) becomes one trip per
 # start. Service more frequent than this (the Libegő's chairs, every 20 s)
@@ -947,10 +951,13 @@ def load_parts(
     op_name: str = "",
     skip_agency: Callable[[str], bool] | None = None,
     split_platforms_m: float | None = None,
+    place_far_m: float | None = None,
 ) -> list[dict]:
     """Parse one GTFS zip into one or more operator parts. With
     split_platforms_m, a platform farther than that from its station is a
-    stop of its own (same name, own position) instead of the station's."""
+    stop of its own (same name, own position) instead of the station's.
+    With place_far_m it stays the station's, and the calls there name its
+    place (the part's "pp", _trip_calls)."""
     with open_gtfs_zip(zpath) as z:
         return _load_parts(
             z,
@@ -962,6 +969,7 @@ def load_parts(
             skip_agency=skip_agency,
             zpath=zpath,
             split_platforms_m=split_platforms_m,
+            place_far_m=place_far_m,
         )
 
 
@@ -1132,7 +1140,9 @@ NO_DROP_OFF = 2
 
 
 def _trip_calls(
-    rows: list[tuple[str, int | None, int | None, int]], sid2p: dict[str, str]
+    rows: list[tuple[str, int | None, int | None, int]],
+    sid2p: dict[str, str],
+    far: dict[str, int] | None = None,
 ) -> tuple[list[tuple[str, int]], list[list[int]]]:
     """A trip's calls, (stop, minute) each, from its stop_times rows (stop
     id, arrival, departure, NO_PICKUP | NO_DROP_OFF) in order, and its notes,
@@ -1146,12 +1156,15 @@ def _trip_calls(
     arrival where nobody can board: at a set-down-only call and at the last
     one, which is never boarded and needs no note.
 
-    The notes are up to three lists, empty ones at the end left out:
+    The notes are up to four lists, empty ones at the end left out:
     [position, minutes, ...] of the calls whose arrival is that many minutes
     before their minute (the first call's: the trip's first departure, by
-    which realtime feeds name it), the positions with no boarding, and
-    those with no alighting."""
-    # [stop, arrival, departure, the first row's departure, what no row allows]
+    which realtime feeds name it), the positions with no boarding, those
+    with no alighting, and [position, place, ...] of the calls at a platform
+    in far (stop id -> place): the one the call's minute is of."""
+    far = far or {}
+    # [stop, arrival, departure, the first row's departure, what no row
+    # allows, the arrival's platform, the departure's]
     calls: list[list] = []
     times = _interpolate_times([(sid, dep) for sid, _arr, dep, _no in rows])
     for (sid, arr, _dep, no), (_sid, dep) in zip(rows, times):
@@ -1160,19 +1173,20 @@ def _trip_calls(
         arr = dep if arr is None else min(arr, dep)
         p = sid2p.get(sid, sid)
         if not calls or calls[-1][0] != p:
-            calls.append([p, arr, dep, dep, no])
+            calls.append([p, arr, dep, dep, no, sid, sid])
             continue
         call = calls[-1]
         if call[4] & NO_PICKUP or not no & NO_PICKUP:
-            call[2] = dep
+            call[2], call[6] = dep, sid
         if call[4] & NO_DROP_OFF and not no & NO_DROP_OFF:
-            call[1] = arr
+            call[1], call[5] = arr, sid
         call[4] &= no
     pts: list[tuple[str, int]] = []
     waits: list[int] = []
     no_board: list[int] = []
     no_alight: list[int] = []
-    for i, (p, arr, dep, first_dep, no) in enumerate(calls):
+    places: list[int] = []
+    for i, (p, arr, dep, first_dep, no, arr_sid, dep_sid) in enumerate(calls):
         came = arr if i else first_dep
         last = i == len(calls) - 1
         boards = not last and not no & NO_PICKUP
@@ -1184,7 +1198,10 @@ def _trip_calls(
             waits += [i, minute - came]
         if not boards and not last:
             no_board.append(i)
-    notes = [waits, no_board, no_alight]
+        place = far.get(dep_sid if boards else arr_sid)
+        if place is not None:
+            places += [i, place]
+    notes = [waits, no_board, no_alight, places]
     while notes and not notes[-1]:
         notes.pop()
     return pts, notes
@@ -1201,6 +1218,7 @@ def _load_parts(
     skip_agency: Callable[[str], bool] | None,
     zpath: Path,
     split_platforms_m: float | None = None,
+    place_far_m: float | None = None,
 ) -> list[dict]:
     version = feed_version(z)
 
@@ -1247,6 +1265,14 @@ def _load_parts(
     pnum: dict[str, str] = {}
     if split_platforms_m:
         _split_platforms(sid2p, sid2n, sid2ll, pname, pll, pnum, split_platforms_m)
+    # The platforms the index would put this far from where they are.
+    far_ll: list[tuple[float, float]] = []
+    far: dict[str, int] = {}
+    if place_far_m:
+        for sid, ll in sid2ll.items():
+            if _meters(ll, pll[sid2p[sid]]) > place_far_m:
+                far[sid] = len(far_ll)
+                far_ll.append(ll)
 
     routes: dict[str, str] = {}
     route_types: dict[str, int] = {}
@@ -1341,7 +1367,7 @@ def _load_parts(
     def flush(tid: str, rows: list[tuple[str, int | None, int | None, int]]) -> None:
         if tid not in keep_trips or not rows:
             return
-        pts, noted = _trip_calls(rows, sid2p)
+        pts, noted = _trip_calls(rows, sid2p, far)
         if len(pts) >= 2:
             seqs[tid] = pts
             if noted:
@@ -1416,6 +1442,16 @@ def _load_parts(
         trip_rows = []
         shape_list: list[str] = []
         shape_ix: dict[str, int] = {}
+        # Only the far platforms its trips call at.
+        places = sorted({n for tid in chosen for at in notes.get(tid, [])[3:] for n in at[1::2]})
+        place_ix = {n: i for i, n in enumerate(places)}
+
+        def with_places(tid: str) -> list[list[int]]:
+            kept = notes[tid]
+            if len(kept) < 4:
+                return kept
+            return [*kept[:3], [place_ix[v] if k % 2 else v for k, v in enumerate(kept[3])]]
+
         for tid in chosen:
             rid, sid = trips_meta[tid]
             pts = seqs[tid]
@@ -1439,7 +1475,7 @@ def _load_parts(
                     # vehicle positions name the trip by it (realtime.py).
                     tid,
                     # _trip_calls' notes, for a trip that has any.
-                    *([notes[tid]] if tid in notes else []),
+                    *([with_places(tid)] if tid in notes else []),
                 ]
             )
         coords: list[int] = []
@@ -1461,6 +1497,7 @@ def _load_parts(
             "s": [[pre + p, pname.get(p, p), pnum[p] if p in pnum else stop_num(p)] for p in parents],
             # lat, lon per stop as integers of 1e-5 degrees; 0, 0 = unknown.
             "g": coords,
+            "pp": [round(v * 1e5) for n in places for v in far_ll[n]],
             "shapes": shape_list,
             "c": cal_rows,
             "a": add_rows,
@@ -2097,6 +2134,7 @@ def write_index(
     seen_op: dict[str, int] = {}
     all_s: list[list] = []
     all_g: list[int] = []
+    all_pp: list[int] = []
     all_c: list = []
     all_a: list = []
     all_r: list = []
@@ -2122,6 +2160,8 @@ def write_index(
                 all_s.append([row[0], row[1], row[2]])
         g = part.get("g") or []
         all_g.extend(g if len(g) == 2 * len(part["s"]) else [0, 0] * len(part["s"]))
+        pp_off = len(all_pp) // 2
+        all_pp.extend(part.get("pp") or [])
         remap = []
         for enc in part.get("shapes") or []:
             ix = shape_seen.get(enc)
@@ -2137,6 +2177,8 @@ def write_index(
             if len(t) > 5:
                 row.append(remap[t[5]] if t[5] is not None and t[5] >= 0 else -1)
             noted = t[7] if len(t) > 7 else None
+            if noted and len(noted) > 3 and pp_off:
+                noted = [*noted[:3], [v + pp_off if k % 2 else v for k, v in enumerate(noted[3])]]
             if len(t) > 6 and (t[6] or noted):
                 row.append(str(t[6] or ""))
             if noted:
@@ -2173,6 +2215,8 @@ def write_index(
         "r": all_r,
         "t": all_t,
     })
+    if all_pp:
+        idx["pp"] = all_pp
     if aliases:
         at = {row[0]: i for i, row in enumerate(all_s)}
         rows = [[old, at[new]] for old, new in aliases.items() if new in at and old not in at]

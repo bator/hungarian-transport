@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from gtfs_compact import (
+    PLATFORM_SPLIT_M,
     IndexGuardError,
     download_feed,
     early_start,
@@ -71,6 +72,7 @@ def build_index(zpath: Path, out: Path, *, min_trips: int = MIN_TRIPS, today: st
         op_id="volan",
         op_name="Volán",
         prefix="",
+        place_far_m=PLATFORM_SPLIT_M,
     )
     trips = sum(len(p["t"]) for p in parts)
     if trips < min_trips:

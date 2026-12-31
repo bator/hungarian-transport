@@ -954,6 +954,15 @@ the minute it leaves the other. Updating the integration corrects this.
 GitHub Pages serves such an index only once a stable release that writes it
 is out, so the update is there first.
 
+The Volán index keeps a station's stands one stop, at the station's place. A
+stand more than 100 m from there (Bátonyterenye's depot is 668 m off) has
+its own place in the index's `"pp"` (lat, lon in 1e-5 degrees, as `"g"`),
+and the eighth element's fourth list, `[position, place, ...]`, names the
+calls there, so the map puts the pin at the stand the coach uses. A version
+from before it leaves both out and shows the station's place. The city index
+lists such a stand as a stop of its own instead: a city card reads every
+stop of its stop's name, a Volán card one.
+
 ## Keeping the GTFS indexes current
 
 HACS installs the indexes that were built when the GitHub release was cut,

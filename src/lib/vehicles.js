@@ -333,6 +333,7 @@ register({
   },
   matchHassVehicle(pool, row) {
     const trip = String(row.tripId || '');
+    const futarTrip = BkkLib.isFutarTripId(trip) ? trip : '';
     const num = String(row.trainNumber || BkkLib.trainNumberFromTripId(row.tripId) || '');
     const hm = BkkLib.hm(row.sched || row.dep);
     const label = String(row.label || '').toUpperCase();
@@ -347,6 +348,10 @@ register({
     let bestScore = 0;
     pool.forEach((v) => {
       const sameTrip = !!trip && !!v.tripId && String(v.tripId) === trip;
+      /* Two trip ids of FUTÁR are two buses, though of one line in one
+         minute: the 7 to Albertfalva and, on another stop's sensor, the 7
+         to Újpalota. */
+      if (futarTrip && !sameTrip && BkkLib.isFutarTripId(v.tripId)) return;
       /* Another train number is another train, whatever its time and
          route: 2620 does not take 2621's platform or position. The same
          trip id is the same train whatever number either side read. */

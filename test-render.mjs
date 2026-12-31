@@ -3718,12 +3718,24 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     !!ride && ride.dep === Date.UTC(2026, 9, 20, 22, 30) / 1000, JSON.stringify(ride));
 }
 {
+  const foot = (status, lang) => window.customElements.get('hungarian-transport-card').prototype
+    ._mapFootText.call({}, { vehicleStatus: status }, false, true, false, lang, false, false, NaN);
+  check('the map footer words FUTÁR’s vehicle status and leaves an unknown one out',
+    foot('IN_TRANSIT_TO', 'hu') === 'Élő pozíció · Úton a következő megállóhoz'
+    && foot('STOPPED_AT', 'hu') === 'Élő pozíció · Megállóban áll'
+    && foot('INCOMING_AT', 'en') === 'Live position · Arriving at a stop'
+    && foot('SOMETHING_NEW', 'en') === 'Live position' && foot('', 'en') === 'Live position',
+    JSON.stringify(['IN_TRANSIT_TO', 'STOPPED_AT', 'SOMETHING_NEW'].map((s) => foot(s, 'hu'))));
+}
+{
   const m = new Map();
   Lib._cacheIndex(m, 'http://x/volan-index.json.gz?v=20261017', Promise.resolve(1), 8);
   Lib._cacheIndex(m, 'http://x/city-index.json.gz?v=20261017', Promise.resolve(2), 8);
   Lib._cacheIndex(m, 'http://x/volan-index.json.gz?v=20261018', Promise.resolve(3), 8);
-  check('a new day drops yesterday’s copy of the same index, and only that',
-    m.size === 2 && m.has('http://x/volan-index.json.gz?v=20261018') && m.has('http://x/city-index.json.gz?v=20261017'),
+  const loading = m.size;
+  await Promise.resolve();
+  check('a new day, once loaded, drops yesterday’s copy of the same index, and only that',
+    loading === 3 && m.size === 2 && m.has('http://x/volan-index.json.gz?v=20261018') && m.has('http://x/city-index.json.gz?v=20261017'),
     JSON.stringify(Array.from(m.keys())));
   let reads = 0;
   const conn = { sendMessagePromise: async () => { reads += 1; return { views: [] }; } };

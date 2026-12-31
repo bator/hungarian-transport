@@ -68,6 +68,7 @@ def canonical(index: Path) -> dict:
     shapes = _shapes(index, idx.get("sh"))
     ops = [list(o) for o in idx.get("o") or []]
     coords = idx.get("g") or []
+    places = idx.get("pp") or []
     stops = []
     for i, row in enumerate(idx.get("s") or []):
         stop = list(row[:3])
@@ -100,7 +101,9 @@ def canonical(index: Path) -> dict:
             trip.append(t[6])
         if len(t) > 7:
             # Its waits and set-down-only calls (gtfs_compact._trip_calls).
-            trip.append(t[7])
+            # A call's far platform by its place, not by its number.
+            trip.append([*t[7][:3], *([v if k % 2 == 0 else places[2 * v: 2 * v + 2] for k, v in enumerate(far)]
+                                      for far in t[7][3:])])
         trips.append(json.dumps(trip, ensure_ascii=False, separators=(",", ":")))
     return {
         "v": idx.get("v"),

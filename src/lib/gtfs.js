@@ -1,4 +1,4 @@
-import { cityIndexUrl, clampMinutesAfter, departureStillDue, mavIndexUrl, maxDepartureRows, SAME_SPOT_M, tzDow, tzEpochSec, tzParts, tzShiftYmd, volanIndexUrl } from '../config.js';
+import { cityIndexUrl, clampMinutesAfter, departureStillDue, LOOP_GAP_MIN, mavIndexUrl, maxDepartureRows, SAME_SPOT_M, tzDow, tzEpochSec, tzParts, tzShiftYmd, volanIndexUrl } from '../config.js';
 import { codedError } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
@@ -10,10 +10,6 @@ const DEST_NEAR_M = 1500;
 /* A coach stop farther than this from another source's stop is not in that
    stop's town (_coachStopTest). */
 const TOWN_FAR_M = 5000;
-/* A loop trip calling at the stop again this many minutes after its last
-   listed call is another departure, sooner the same one (LOOP_GAP in
-   timetable_departure.py). */
-const LOOP_GAP_MIN = 10;
 
 /* The index worker's whole program (BkkLib._startIndexWorker): its
    source text is the worker's script, so it uses nothing from outside
@@ -59,23 +55,40 @@ register({
   /* Cached per resolved URL, so two cards pointing at different index files do
      not serve each other's data. The URL carries a daily cache-buster, which
      also expires the entry on a dashboard left open overnight; the day before's
-     copy of the same file is dropped then, not kept for days (each decoded
-     index is tens of MB on a wall tablet). */
+     copy of the same file is dropped once the new one has loaded, not kept
+     for days (each decoded index is tens of MB on a wall tablet). Until then
+     it stands in: Home Assistant may be restarting at midnight. */
   _idx: new Map(),
   _indexBase(url) {
     return String(url).replace(/([?&])v=\d{8}(&|$)/, (_m, lead, tail) => (tail ? lead : '')).replace(/[?&]$/, '');
   },
   _cacheIndex(cache, url, p, max) {
-    const base = BkkLib._indexBase(url);
-    Array.from(cache.keys()).forEach((k) => {
-      if (k !== url && BkkLib._indexBase(k) === base) cache.delete(k);
-    });
     cache.set(url, p);
     while (cache.size > max) cache.delete(cache.keys().next().value);
+    const dropOlder = () => {
+      if (cache.get(url) !== p) return;
+      const base = BkkLib._indexBase(url);
+      /* Only the entries before this one: a newer day's may be loading. */
+      for (const k of Array.from(cache.keys())) {
+        if (k === url) return;
+        if (BkkLib._indexBase(k) === base) {
+          cache.delete(k);
+          [BkkLib._idxFailedAt, BkkLib._mavEmptyAt, BkkLib._mavLoadedAt].forEach((m) => m.delete(k));
+        }
+      }
+    };
+    p.then(dropOlder, dropOlder);
+  },
+  /* The same file's latest entry under an earlier day's URL, or null. */
+  _olderIndex(cache, url) {
+    const base = BkkLib._indexBase(url);
+    const keys = Array.from(cache.keys()).filter((k) => k !== url && BkkLib._indexBase(k) === base);
+    return keys.length ? cache.get(keys[keys.length - 1]) : null;
   },
   /* A file that is not a usable index (an HTML page, a newer schema, bad
      gzip) stays that way: its failure is kept this long, as the MÁV index's
-     is, instead of every lookup downloading and parsing it again. */
+     is, instead of every lookup downloading and parsing it again. So is any
+     failure while an index already held stands in for the file. */
   _idxFailedAt: new Map(),
   _idxFailRetryMs: 10 * 60 * 1000,
   _indexCached(url, httpKey, gunzipKey) {
@@ -87,8 +100,16 @@ register({
       cache.delete(url);
     }
     BkkLib._idxFailedAt.delete(url);
+    /* What was held before: a failed entry that fell back holds it too. */
+    const prev = hit || BkkLib._olderIndex(cache, url);
     const lasting = new Set(['errIndexSchema', 'errIndexParse', gunzipKey]);
-    const p = BkkLib._loadGtfsIndex(url, httpKey, gunzipKey).catch((err) => {
+    const p = BkkLib._loadGtfsIndex(url, httpKey, gunzipKey).catch(async (err) => {
+      const old = prev ? await prev.catch(() => null) : null;
+      if (old) {
+        if (cache.get(url) === p) BkkLib._idxFailedAt.set(url, Date.now());
+        console.warn('Hungarian transport: the new timetable index did not load, the one held stays:', err);
+        return old;
+      }
       if (err && lasting.has(err.i18nKey) && cache.get(url) === p) {
         BkkLib._idxFailedAt.set(url, Date.now());
       } else if (cache.get(url) === p) {
@@ -128,7 +149,7 @@ register({
   _mavIndexAt(url) {
     const cache = BkkLib._mavP;
     const hit = cache.get(url);
-    let prev = null;
+    let prev = hit ? null : BkkLib._olderIndex(cache, url);
     if (hit) {
       const emptyAt = BkkLib._mavEmptyAt.get(url);
       const loadedAt = BkkLib._mavLoadedAt.get(url);
@@ -968,12 +989,27 @@ register({
      [[position, minutes, ...] of the calls it reaches that long before
      their minute, positions nobody boards at, positions nobody alights at].
      An index built before it has none: every call takes on and sets down,
-     and arrives at its minute. The last call is never boarded. */
+     and arrives at its minute. The last call is never boarded. A fourth
+     list, [position, place, ...], names the calls at a stand far from the
+     stop (gtfsCallPoint). */
   gtfsArrMin(t, i) {
     const at = (t[3] || [])[i];
     const waits = (t[7] && t[7][0]) || [];
     for (let k = 0; k + 1 < waits.length; k += 2) if (waits[k] === i) return at - waits[k + 1];
     return at;
+  },
+  /* Where the trip's call `i` is: its own stand where that is far from the
+     stop (Bátonyterenye's depot, 668 m off), else the stop; null unknown. */
+  gtfsCallPoint(idx, t, i) {
+    /* "pp" holds the places as "g" the stops' (lat, lon in 1e-5 degrees). */
+    const far = (t && t[7] && t[7][3]) || [];
+    const pp = idx.pp || [];
+    for (let k = 0; k + 1 < far.length; k += 2) {
+      const at = 2 * far[k + 1];
+      if (far[k] === i && at + 1 < pp.length) return [pp[at] / 1e5, pp[at + 1] / 1e5];
+    }
+    const st = idx.stops[((t && t[2]) || [])[i]];
+    return st && st.lat != null ? [st.lat, st.lon] : null;
   },
   gtfsBoards(t, i) {
     return i < (t[2] || []).length - 1 && !(t[7] && t[7][1] && t[7][1].indexOf(i) >= 0);
@@ -1052,10 +1088,7 @@ register({
      so the map needs neither the index nor Transitous. */
   gtfsTripGeo(idx, t, from, to, dayBase) {
     const ps = (t && t[2]) || [];
-    const stops = ps.map((p) => {
-      const st = idx.stops[p];
-      return st && st.lat != null ? [st.lat, st.lon] : null;
-    });
+    const stops = ps.map((_p, i) => BkkLib.gtfsCallPoint(idx, t, i));
     const ref = Number(t && t[5]);
     const sh = idx.sh;
     const base = Number(dayBase);
