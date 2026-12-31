@@ -12,28 +12,28 @@
 <line x1="56" x2="736" y1="40.0" y2="40.0" class="g"/>
 <text x="48" y="44.0" class="a" text-anchor="end">1000</text>
 <text x="56.0" y="228" class="a" text-anchor="middle">12-14</text>
-<text x="183.5" y="228" class="a" text-anchor="middle">12-17</text>
-<text x="268.5" y="228" class="a" text-anchor="middle">12-19</text>
-<text x="353.5" y="228" class="a" text-anchor="middle">12-21</text>
-<text x="438.5" y="228" class="a" text-anchor="middle">12-23</text>
-<text x="523.5" y="228" class="a" text-anchor="middle">12-25</text>
-<text x="608.5" y="228" class="a" text-anchor="middle">12-27</text>
-<text x="693.5" y="228" class="a" text-anchor="middle">12-29</text>
-<text x="736.0" y="228" class="a" text-anchor="middle">12-30</text>
-<path d="M56.0,107.3 L141.0,101.5 L183.5,99.2 L226.0,95.4 L268.5,94.1 L311.0,92.9 L353.5,91.7 L396.0,91.3 L438.5,91.0 L481.0,90.5 L523.5,90.3 L566.0,90.0 L608.5,89.6 L651.0,85.2 L693.5,82.3 L736.0,81.7" fill="none" stroke="#2563eb" stroke-width="2"/>
-<circle cx="736.0" cy="81.7" r="3" fill="#2563eb"/>
-<text x="730.0" y="73.7" class="v" fill="#2563eb" text-anchor="end">755</text>
+<text x="176.0" y="228" class="a" text-anchor="middle">12-17</text>
+<text x="256.0" y="228" class="a" text-anchor="middle">12-19</text>
+<text x="336.0" y="228" class="a" text-anchor="middle">12-21</text>
+<text x="416.0" y="228" class="a" text-anchor="middle">12-23</text>
+<text x="496.0" y="228" class="a" text-anchor="middle">12-25</text>
+<text x="576.0" y="228" class="a" text-anchor="middle">12-27</text>
+<text x="656.0" y="228" class="a" text-anchor="middle">12-29</text>
+<text x="736.0" y="228" class="a" text-anchor="middle">12-31</text>
+<path d="M56.0,107.3 L136.0,101.5 L176.0,99.2 L216.0,95.4 L256.0,94.1 L296.0,92.9 L336.0,91.7 L376.0,91.3 L416.0,91.0 L456.0,90.5 L496.0,90.3 L536.0,90.0 L576.0,89.6 L616.0,85.2 L656.0,82.3 L696.0,81.7 L736.0,76.0" fill="none" stroke="#2563eb" stroke-width="2"/>
+<circle cx="736.0" cy="76.0" r="3" fill="#2563eb"/>
+<text x="730.0" y="68.0" class="v" fill="#2563eb" text-anchor="end">788</text>
 <rect x="56" y="238" width="10" height="10" fill="#2563eb" rx="2"/>
 <text x="70" y="247" class="a">zip downloads (all releases)</text>
-<path d="M56.0,126.2 L141.0,121.3 L183.5,119.6 L226.0,115.8 L268.5,114.5 L311.0,113.3 L353.5,112.1 L396.0,111.7 L438.5,111.4 L481.0,110.9 L523.5,110.7 L566.0,110.4 L608.5,110.0 L651.0,105.6 L693.5,102.7 L736.0,102.0" fill="none" stroke="#16a34a" stroke-width="2"/>
-<circle cx="736.0" cy="102.0" r="3" fill="#16a34a"/>
-<text x="730.0" y="94.0" class="v" fill="#16a34a" text-anchor="end">635</text>
+<path d="M56.0,126.2 L136.0,121.3 L176.0,119.6 L216.0,115.8 L256.0,114.5 L296.0,113.3 L336.0,112.1 L376.0,111.7 L416.0,111.4 L456.0,110.9 L496.0,110.7 L536.0,110.4 L576.0,110.0 L616.0,105.6 L656.0,102.7 L696.0,102.0 L736.0,96.4" fill="none" stroke="#16a34a" stroke-width="2"/>
+<circle cx="736.0" cy="96.4" r="3" fill="#16a34a"/>
+<text x="730.0" y="88.4" class="v" fill="#16a34a" text-anchor="end">668</text>
 <rect x="290" y="238" width="10" height="10" fill="#16a34a" rx="2"/>
 <text x="304" y="247" class="a">stable only</text>
-<path d="M56.0,208.0 L141.0,208.0 L183.5,208.0 L226.0,207.8 L268.5,207.8 L311.0,207.8 L353.5,207.8 L396.0,207.8 L438.5,207.8 L481.0,207.8 L523.5,207.8 L566.0,207.8 L608.5,207.8 L651.0,207.8 L693.5,207.8 L736.0,207.8" fill="none" stroke="#ea580c" stroke-width="2"/>
-<circle cx="736.0" cy="207.8" r="3" fill="#ea580c"/>
-<text x="730.0" y="199.8" class="v" fill="#ea580c" text-anchor="end">13</text>
+<path d="M56.0,208.0 L136.0,208.0 L176.0,208.0 L216.0,207.8 L256.0,207.8 L296.0,207.8 L336.0,207.8 L376.0,207.8 L416.0,207.8 L456.0,207.8 L496.0,207.8 L536.0,207.8 L576.0,207.8 L616.0,207.8 L656.0,207.8 L696.0,207.8 L736.0,207.4" fill="none" stroke="#ea580c" stroke-width="2"/>
+<circle cx="736.0" cy="207.4" r="3" fill="#ea580c"/>
+<text x="730.0" y="199.4" class="v" fill="#ea580c" text-anchor="end">15</text>
 <rect x="405" y="238" width="10" height="10" fill="#ea580c" rx="2"/>
 <text x="419" y="247" class="a">HA analytics installs</text>
-<text x="736" y="512" class="a" text-anchor="end">updated 2026-12-30</text>
+<text x="736" y="512" class="a" text-anchor="end">updated 2026-12-31</text>
 </svg>
