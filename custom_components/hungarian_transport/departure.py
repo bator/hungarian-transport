@@ -284,9 +284,10 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # BKK only: the alerts about the stop itself, which an empty board has
         # no row for (event.py).
         self.stop_alerts: list[str] = []
-        # Whether the last board was FUTÁR's own: mavplusz.hu's, standing in
-        # for it, has no alerts to tell (event.py).
-        self.alerts_known = True
+        # Whether the last board that answered can tell of alerts: mavplusz.hu's,
+        # standing in for FUTÁR's, has none, nor has the timetable of a start
+        # without internet (event.py).
+        self.alerts_known = False
         # The timetable stood in at the last refresh.
         self._scheduled = False
 

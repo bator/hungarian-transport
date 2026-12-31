@@ -2170,6 +2170,25 @@ with tempfile.TemporaryDirectory() as tmp:
                   and "volan-local" not in info["skipped"]
                   and "::warning title=City feed carried over::" in said, repr((err, info, said)))
             shutil.copy(kept / out.name, out)
+        # The Volán zip's host counts towards MAX_CARRIED with the cities';
+        # that of a zip refused for its content answers.
+        real_max, bci.MAX_CARRIED = bci.MAX_CARRIED, 1
+        (base / "a.zip").unlink()
+        try:
+            for label, zpath, carries in (("did not download", None, False), ("was refused", bad, True)):
+                got: list[dict] = []
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                    err = raises(lambda z=zpath, g=got: g.append(
+                        bci.build_city_index(base, out, z, carry=kept / out.name)))
+                ok = (err is None and set(got[0]["carried"]) == {"a", "volan-local"}) if carries else (
+                    err is not None and "City feeds not carried over::2 city feeds" in said.getvalue()
+                    and "City feed carried over" not in said.getvalue())
+                check(f"a city's host down and a Volán zip that {label}, MAX_CARRIED 1:"
+                      f" {'both are' if carries else 'neither is'} carried", ok, repr((err, got, said.getvalue())))
+                shutil.copy(kept / out.name, out)
+        finally:
+            bci.MAX_CARRIED = real_max
         os.environ[bci.ALLOW_MISSING_ENV] = "volan-local"
         try:
             info, err, _ = city_build(bad, 8, carry=kept / out.name)

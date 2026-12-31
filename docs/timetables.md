@@ -1281,7 +1281,8 @@ trips of the one in place. The message names the feed:
   index has a running timetable of it and the feeds failing so are on no more
   than three hosts (more is the network, not one publisher; menetbrand and
   gy-mate.hu serve eight feeds each); the towns of the Volán zip
-  (`volan-local`) are kept the same way when that zip is refused; a feed listed in
+  (`volan-local`) are kept the same way when that zip is refused or does not
+  download (then its host counts among the three); a feed listed in
   `HUNGARIAN_TRANSPORT_ALLOW_MISSING` is left out as before. A release run
   carries since 1.10.27: menetbrand's empty Debrecen zip of 2 December 2026
   (every file 0 bytes) failed the release before.

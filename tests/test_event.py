@@ -14,7 +14,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.hungarian_transport import departure, event
-from custom_components.hungarian_transport.responses import PLANNER_UNAVAILABLE, error_answer
+from custom_components.hungarian_transport.responses import FUTAR_UNAVAILABLE, PLANNER_UNAVAILABLE, error_answer
 
 from .test_departure import DATA, NOW, _epoch, _row, _setup, board, needs_subentries  # noqa: F401 - the fixture
 
@@ -185,6 +185,30 @@ async def test_a_board_without_futars_alerts_starts_no_disruption_event(hass, fr
     for _ in range(3):
         await _next_poll(hass, freezer)
         assert hass.states.get(DISRUPTION).state == STATE_UNKNOWN
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DISRUPTION).attributes["alerts"] == ["Új"]
+
+
+@needs_subentries
+async def test_an_empty_timetable_starts_no_disruption_event(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
+    """Started without internet at an hour the stored timetable has nothing
+    for: an empty board that says nothing of alerts."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+
+    async def empty(*_args):
+        return []
+
+    monkeypatch.setattr(departure, "async_timetable", empty)
+    board["answers"] = [
+        {**_rows(), "error": FUTAR_UNAVAILABLE},
+        _rows(_row(20, alerts=["Régi"])),
+        _rows(_row(20, alerts=["Régi", "Új"])),
+    ]
+    await _setup(hass, [_subentry(feed="bkk")])
+    assert hass.states.get(DISRUPTION).state == STATE_UNKNOWN
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DISRUPTION).state == STATE_UNKNOWN
     await _next_poll(hass, freezer)
     assert hass.states.get(DISRUPTION).attributes["alerts"] == ["Új"]
 

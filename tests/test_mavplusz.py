@@ -2083,19 +2083,27 @@ async def test_the_planners_first_null_is_asked_again_soon(aioclient_mock) -> No
     aioclient_mock.post(mavplusz.URL, side_effect=planner)
     _jbb(aioclient_mock)
     hub, session, clock = await _hub(aioclient_mock, _name_cfg())
+
+    def trip_asks() -> int:
+        return sum("hkir:hkir_2036_1-3" in asked.values() for asked in planner.asked)
+
     planner.trips, planner.agencies = {}, {}
     resp = await hub.query("v", [T0_REQ, NAME_REQ])
-    assert not resp["trips"]
+    assert not resp["trips"] and trip_asks() == 1
     # The agency is back, its route not yet, then the route too.
     planner.agencies, planner.routes = agencies, {}
     clock.now += realtime.NULL_INTERVAL
     await hub.query("v", [T0_REQ, NAME_REQ])
+    assert trip_asks() == 2
     planner.trips, planner.routes = trips, routes
     # The trip's second null in a row is kept for hours.
     clock.now += realtime.NULL_INTERVAL
-    resp = await hub.query("v", [{**NAME_REQ, "key": "m"}])
-    assert (len(planner.agency_asks), len(planner.route_asks)) == (2, 2)
+    await hub.query("v", [T0_REQ, NAME_REQ])
+    assert (len(planner.agency_asks), len(planner.route_asks), trip_asks()) == (2, 2, 2)
+    clock.now += realtime.ROUTE_INTERVAL
+    resp = await hub.query("v", [T0_REQ])
     await session.close()
+    assert trip_asks() == 3 and resp["trips"]["a"]["delay"] == 103
 
 
 async def test_answers_kept_for_hours_cannot_grow_without_bound(aioclient_mock, monkeypatch) -> None:
