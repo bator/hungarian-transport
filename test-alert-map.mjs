@@ -10,7 +10,7 @@ import './src/lib/geo.js';
 import { alertGeometry } from './src/lib/alert-map.js';
 
 const LON = 19.0;
-const lat = (i) => 47.4 + i / 100;
+const lat = (i) => Math.round(4740 + i) / 100;
 const NOW = 1798700000;
 const words = (hu, en) => ({ translations: { hu, en } });
 
