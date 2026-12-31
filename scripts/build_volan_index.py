@@ -14,9 +14,12 @@ from gtfs_compact import (
     PLATFORM_SPLIT_M,
     IndexGuardError,
     download_feed,
+    allowed_missing,
     early_start,
     load_env_files,
     load_parts,
+    open_csv,
+    open_gtfs_zip,
     read_index,
     write_index,
 )
@@ -31,6 +34,15 @@ OUT = Path("volan-index.json.gz")
 # The KTI feed has about 46,000 coach trips (September 2026). Far fewer means
 # a broken or truncated feed, not a timetable change.
 MIN_TRIPS = 10_000
+# is_helykozi tells the intercity agency by its name, and the lines below
+# four digits (the Budapest agglomeration's 3-digit ones) are known by that
+# alone: 445 such lines in December 2026. Far fewer means the agency was
+# renamed or its lines went to another one, and they would turn up as a
+# town network's in the city index.
+MIN_REGIONAL_LINES = 200
+# HUNGARIAN_TRANSPORT_ALLOW_MISSING takes this (or "all") once the lines
+# have really left the feed.
+REGIONAL_ID = "volan-regional"
 
 
 def is_helykozi(agency: str) -> bool:
@@ -49,6 +61,31 @@ def include_long(short: str, agency: str, _aid: str) -> bool:
     return bool(re.fullmatch(r"\d{4}", short)) or (bool(short) and is_helykozi(agency))
 
 
+def refuse_regrouped(zpath: Path, *, min_lines: int = MIN_REGIONAL_LINES) -> None:
+    """Refuse a Volán zip with fewer than min_lines intercity lines below
+    four digits (MIN_REGIONAL_LINES). Both indexes split the feed by the
+    agency's name, so both ask this before they take it."""
+    if not min_lines or allowed_missing() & {REGIONAL_ID, "all"}:
+        return
+    with open_gtfs_zip(zpath) as z:
+        agencies = {(a.get("agency_id") or "").strip(): a.get("agency_name") or "" for a in open_csv(z, "agency.txt")}
+        intercity = {aid for aid, name in agencies.items() if is_helykozi(name)}
+        lines = {
+            short
+            for r in open_csv(z, "routes.txt")
+            if (r.get("agency_id") or "").strip() in intercity
+            and (short := (r.get("route_short_name") or "").strip())
+            and not re.fullmatch(r"\d{4}", short)
+        }
+    if len(lines) >= min_lines:
+        return
+    why = f"{len(lines)} lines below four digits, expected at least {min_lines}" if intercity else "no such agency"
+    raise IndexGuardError(
+        f"refusing {zpath.name}: the Helyközi agency's lines are not where they were ({why}); "
+        f"check is_helykozi, or set HUNGARIAN_TRANSPORT_ALLOW_MISSING={REGIONAL_ID} if they left the feed"
+    )
+
+
 def _refuse_early(parts: list[dict], out: Path, today: str) -> None:
     """Refuse a zip put up before its timetable begins (early_start, also
     when a few of its services run already) while the index in place still
@@ -64,7 +101,14 @@ def _refuse_early(parts: list[dict], out: Path, today: str) -> None:
     )
 
 
-def build_index(zpath: Path, out: Path, *, min_trips: int = MIN_TRIPS, today: str | None = None) -> dict:
+def build_index(
+    zpath: Path,
+    out: Path,
+    *,
+    min_trips: int = MIN_TRIPS,
+    min_regional: int = MIN_REGIONAL_LINES,
+    today: str | None = None,
+) -> dict:
     today = today or date.today().strftime("%Y%m%d")
     parts = load_parts(
         zpath,
@@ -77,6 +121,7 @@ def build_index(zpath: Path, out: Path, *, min_trips: int = MIN_TRIPS, today: st
     trips = sum(len(p["t"]) for p in parts)
     if trips < min_trips:
         raise IndexGuardError(f"refusing to write {out.name}: {trips} trips, expected at least {min_trips}")
+    refuse_regrouped(zpath, min_lines=min_regional)
     _refuse_early(parts, out, today)
     return write_index(parts, out, with_operators=False, today=today)
 

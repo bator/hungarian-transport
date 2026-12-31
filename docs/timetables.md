@@ -1102,8 +1102,8 @@ To rebuild them yourself on Home Assistant OS:
    is a failed download. A new city or Volán zip the index does not take
    leaves the zip in place: one that does not load is downloaded again next
    run; one the feed guard refuses (no trips, its calendar ended, most of its
-   trips gone; for Volán fewer than 10,000 coach trips, or a timetable that
-   starts later) is not, while the publisher serves it, for up to 7 days and
+   trips gone; for Volán fewer than 10,000 coach trips, fewer than 200 intercity
+   lines below four digits, or a timetable that starts later) is not, while the publisher serves it, for up to 7 days and
    not past the last service day of the city zip in place or the day before
    the Volán timetable starts, then it is built again. A MÁV feed whose index
    fails its audit or is too small is likewise not built again for 7 days
@@ -1304,11 +1304,20 @@ already, told as for a city feed above): the index in place stays, and the
 same zip is taken from its first day on. A release run fails until then.
 
 To accept a loss on purpose, set `HUNGARIAN_TRANSPORT_ALLOW_MISSING` to the
-feed ids (comma-separated, `volan-local` for the Volán local lines, or
-`all`) in `/config/hungarian-transport/.env`, and clear it once the feed is
+feed ids (comma-separated, `volan-local` for the Volán local lines,
+`volan-regional` for the intercity lines below four digits, or `all`) in `/config/hungarian-transport/.env`, and clear it once the feed is
 back; on GitHub use the `allow_missing` input or the repository variable
 above. Locally it also lets a named feed's new zip replace the one in place
 when the guard would refuse it (a timetable cut on purpose).
+
+The Volán feed is split by the name of its intercity agency ("… Helyközi
+busz"): the agglomeration's 3-digit lines (445 in December 2026) go to the
+Volán index by that name alone. A renamed agency, or lines moved to another
+one, would drop them from the Volán cards and list them as a town network's.
+Both builders therefore refuse a Volán zip with fewer than 200 such lines
+("the Helyközi agency's lines are not where they were"). Teach
+`is_helykozi` (`scripts/build_volan_index.py`) the new name; name
+`volan-regional` above only when the lines have really left the feed.
 
 There is no direct coach between, for example, Székesfehérvár
 autóbusz-állomás and Kelenföld — such services terminate at Népliget. The card

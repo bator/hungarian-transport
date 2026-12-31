@@ -407,7 +407,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     stale_zip = gtfs_zip(Path(tmp) / "volan.zip", city_feed("1001", trips=3, end="20250131"))
     vout = Path(tmp) / "volan-index.json.gz"
-    err = raises(lambda: build_index(stale_zip, vout, min_trips=3))
+    err = raises(lambda: build_index(stale_zip, vout, min_regional=0, min_trips=3))
     check("Volán index from an ended calendar is refused",
           isinstance(err, IndexGuardError) and "calendar ended" in str(err) and not vout.exists(), repr(err))
 
@@ -1677,9 +1677,9 @@ with tempfile.TemporaryDirectory() as tmp:
     check("Volán index far below the expected trips is refused",
           isinstance(err, IndexGuardError) and not out.exists(), repr(err))
     empty = gtfs_zip(Path(tmp) / "empty.zip", city_feed("12"))
-    err = raises(lambda: build_index(empty, out, min_trips=1))
+    err = raises(lambda: build_index(empty, out, min_regional=0, min_trips=1))
     check("Volán index with 0 trips is refused", isinstance(err, IndexGuardError), repr(err))
-    info = build_index(zpath, out, min_trips=3)
+    info = build_index(zpath, out, min_regional=0, min_trips=3)
     check("Volán index at the floor is written", info["trips"] == 3 and out.exists(), repr(info))
 
     # The next timetable put up early (valid from 12 November): the index in
@@ -1692,16 +1692,16 @@ with tempfile.TemporaryDirectory() as tmp:
     def feed_in(path: Path) -> str:
         return str(json.loads(gzip.decompress(path.read_bytes())).get("feed") or "")
 
-    err = raises(lambda: build_index(ezip, out, min_trips=3, today="20261109"))
+    err = raises(lambda: build_index(ezip, out, min_regional=0, min_trips=3, today="20261109"))
     check("a Volán zip that starts after today does not replace an index that still runs",
           isinstance(err, IndexGuardError) and err.until == "20261111" and "2026-11-12" in str(err)
           and "early" not in feed_in(out), repr((err, feed_in(out))))
-    err = raises(lambda: build_index(ezip, out, min_trips=3, today="20261112"))
+    err = raises(lambda: build_index(ezip, out, min_regional=0, min_trips=3, today="20261112"))
     check("it does on its first day", err is None and "early" in feed_in(out), repr((err, feed_in(out))))
     fresh = Path(tmp) / "fresh" / "volan-index.json.gz"
     fresh.parent.mkdir()
-    err = raises(lambda: build_index(ezip, fresh, min_trips=3, today="20261109"))
-    again = raises(lambda: build_index(ezip, fresh, min_trips=3, today="20261110"))
+    err = raises(lambda: build_index(ezip, fresh, min_regional=0, min_trips=3, today="20261109"))
+    again = raises(lambda: build_index(ezip, fresh, min_regional=0, min_trips=3, today="20261110"))
     check("a Volán zip that starts after today is written where nothing runs yet",
           err is None and again is None and "early" in feed_in(fresh), repr((err, again)))
 
@@ -1710,23 +1710,23 @@ with tempfile.TemporaryDirectory() as tmp:
     # those few trips a day until the 12th).
     mixed = Path(tmp) / "mixed" / "volan-index.json.gz"
     mixed.parent.mkdir()
-    build_index(gtfs_zip(Path(tmp) / "forty.zip", city_feed("1001", trips=40)), mixed, min_trips=3, today="20261109")
+    build_index(gtfs_zip(Path(tmp) / "forty.zip", city_feed("1001", trips=40)), mixed, min_regional=0, min_trips=3, today="20261109")
     files = city_feed("1001", trips=44)
     files["calendar.txt"] += f"S2,1,1,1,1,1,1,1,20261112,{FAR_END}\n"
     files["trips.txt"] = "route_id,service_id,trip_id\n" + "".join(
         f"R1,{'S1' if i < 4 else 'S2'},T{i}\n" for i in range(44))
     files["feed_info.txt"] = "feed_publisher_name,feed_version\nx,early\n"
     mzip = gtfs_zip(Path(tmp) / "mixed.zip", files)
-    err = raises(lambda: build_index(mzip, mixed, min_trips=3, today="20261109"))
+    err = raises(lambda: build_index(mzip, mixed, min_regional=0, min_trips=3, today="20261109"))
     check("a Volán zip put up early with a few services valid already does not replace an index that still runs",
           isinstance(err, IndexGuardError) and err.until == "20261111" and "2026-11-12" in str(err)
           and "early" not in feed_in(mixed), repr((err, feed_in(mixed))))
-    err = raises(lambda: build_index(mzip, mixed, min_trips=3, today="20261112"))
+    err = raises(lambda: build_index(mzip, mixed, min_regional=0, min_trips=3, today="20261112"))
     check("it does on the day its timetable begins", err is None and "early" in feed_in(mixed), repr(err))
     # A cut (9 of 40 trips, no more on a later day) is no early zip.
     fewer = gtfs_zip(Path(tmp) / "fewer.zip", {**city_feed("1001", trips=9),
                                                "feed_info.txt": "feed_publisher_name,feed_version\nx,fewer\n"})
-    err = raises(lambda: build_index(fewer, mixed, min_trips=3, today="20261112"))
+    err = raises(lambda: build_index(fewer, mixed, min_regional=0, min_trips=3, today="20261112"))
     check("a zip that only has fewer trips is not refused as one put up early",
           "the new timetable starts" not in str(err), repr(err))
 
@@ -2073,7 +2073,7 @@ with tempfile.TemporaryDirectory() as tmp:
     })
     out = Path(tmp) / "volan-index.json.gz"
     with contextlib.redirect_stdout(io.StringIO()):
-        build_index(zpath, out, min_trips=1)
+        build_index(zpath, out, min_regional=0, min_trips=1)
     built = json.loads(gzip.decompress(out.read_bytes()))
     names = [s[1] for s in built["s"]]
     erd = names.index("Erdőkertes, Katona József utca") if "Erdőkertes, Katona József utca" in names else -1
@@ -2081,6 +2081,46 @@ with tempfile.TemporaryDirectory() as tmp:
     check("the 318 trip and its Erdőkertes stop are in the Volán index",
           routes == ["318"] and erd >= 0 and erd in built["t"][0][2], repr((routes, names)))
     check("the town line's stops are not", "Balatonfűzfő, Fövenyfürdő" not in names, repr(names))
+
+# ---- Volán feed regrouped: the split goes by the intercity agency's name ----
+
+
+def regional_feed(agency: str, lines: int) -> dict[str, str]:
+    files = city_feed("1001", trips=3)
+    files["agency.txt"] = f'agency_id,agency_name\nA,"{agency}"\nB,"{TOWN}"\n'
+    routes = ["R1,1001,A"] + [f"L{i},{300 + i},A" for i in range(lines)] + ["T1,5,B"]
+    files["routes.txt"] = "route_id,route_short_name,agency_id\n" + "\n".join(routes) + "\n"
+    return files
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    whole = gtfs_zip(Path(tmp) / "whole.zip", regional_feed(HELYKOZI, bvi.MIN_REGIONAL_LINES))
+    renamed = gtfs_zip(Path(tmp) / "renamed.zip", regional_feed("BKK Budapesti Várostérségi busz", 300))
+    moved = gtfs_zip(Path(tmp) / "moved.zip", regional_feed(HELYKOZI, bvi.MIN_REGIONAL_LINES - 1))
+    out = Path(tmp) / "volan-index.json.gz"
+    err = raises(lambda: build_index(whole, out, min_trips=3))
+    check("a Volán zip with its 3-digit intercity lines is taken", err is None and out.exists(), repr(err))
+    before = out.read_bytes()
+    for name, zpath, says in (("renamed", renamed, "no such agency"), ("moved", moved, "199 lines")):
+        err = raises(lambda z=zpath: build_index(z, out, min_trips=3))
+        check(f"intercity agency {name}: refused, the index in place stays",
+              isinstance(err, IndexGuardError) and says in str(err) and out.read_bytes() == before, repr(err))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            feeds, bci.CITY_FEEDS = bci.CITY_FEEDS, type(bci.CITY_FEEDS)()
+            try:
+                err = raises(lambda z=zpath: bci.collect_parts(Path(tmp), z))
+            finally:
+                bci.CITY_FEEDS = feeds
+        check(f"intercity agency {name}: its lines are no town network's in the city index",
+              isinstance(err, RuntimeError) and "volan-local" in str(err) and says in said.getvalue(),
+              repr((err, said.getvalue())))
+        for allow in ("volan-regional", "all"):
+            os.environ[bci.ALLOW_MISSING_ENV] = allow
+            try:
+                err = raises(lambda z=zpath: bvi.refuse_regrouped(z))
+            finally:
+                os.environ.pop(bci.ALLOW_MISSING_ENV, None)
+            check(f"intercity agency {name}: HUNGARIAN_TRANSPORT_ALLOW_MISSING={allow} takes it", err is None, repr(err))
 
 # A publisher that puts up its next timetable before it starts: V-Busz's
 # December zip (1-30 December), published 26 November, went into the 27
