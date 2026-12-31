@@ -587,9 +587,9 @@ Balról jobbra:
 | 🚲 | Kerékpár szállítható. |
 | **H** | Helyjegy váltása kötelező. A magyarázat azt is megmondja, ha belföldi szakaszon 2. osztályon nem kell. |
 | **OB** | A **H** mellett: a vonat Országbérlettel igénybe vehető. |
-| ⚠ | Forgalmi változás (zavar, terelés, pótlóbusz) erre az indulásra. A magyarázat megnevezi; a sorok fölötti sárga doboz a tábla összes változását sorolja. |
+| ⚠ | Forgalmi változás (zavar, terelés, pótlóbusz) erre az indulásra. A magyarázat megnevezi; a sorok fölötti sárga doboz a tábla összes változását sorolja. Ha a BKK megadja a változás helyét, a jelre kattintva [a térképe](#egy-forgalmi-változás-térképe) nyílik meg. |
 | Térképgomb | Megnyitja az útvonaltérképet (lásd a [6. fejezetet](#6-az-útvonaltérkép)). A sorra kattintás ugyanezt teszi. |
-| Idő | Az indulás ideje. **Piros**, ha késik, mellette áthúzva a menetrend szerinti; **zöld**, ha korábban indul. |
+| Idő | Az indulás ideje. **Piros**, ha késik, mellette áthúzva a menetrend szerinti, alatta a késés (*+2 perc*); 5 perctől a sor szélén piros csík is jelzi. **Zöld**, ha korábban indul. |
 | Visszaszámlálás | Hány perc múlva indul, vagy *most*. |
 | Alatta szürkével | A menetidő a célig. |
 
@@ -648,6 +648,24 @@ Assistant 2026.9-től).
 
 A térképet a **×** gombbal vagy az **Esc** billentyűvel zárhatod be.
 Nagyítani a **+** és **−** gombbal, az egérgörgővel vagy két ujjal lehet.
+
+### Egy forgalmi változás térképe
+
+A BKK a forgalmi változásaihoz megadja, mely vonalakat és megállókat érintik.
+Nyisd le a sorok fölötti sárga dobozt, és a változásnál kattints a **Térkép**
+gombra, vagy kattints a sor ⚠ jelére:
+
+| A térképen | Jelentése |
+| --- | --- |
+| Sárga kör piros ×-szel | Itt nem áll meg az érintett járat. |
+| Sárga kör felkiáltójellel | Érintett megálló, de a járat megáll. |
+| Erős vonal | A vonal érintett szakasza. |
+| Halvány vonal | A vonal többi része, tájékozódáshoz. |
+
+A fejléc a változás idejét, alatta a sor az érintett vonalakat mutatja. Négy
+megállóig a nevek is ott vannak; ennél többnél kattints egy megállóra, és a
+neve megjelenik a térkép alatt. A többi szolgáltató változásainál nincs
+térkép: ezeket a kártya szövegként mutatja.
 
 ---
 

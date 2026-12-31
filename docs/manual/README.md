@@ -561,9 +561,9 @@ From left to right:
 | 🚲 | Bikes allowed. |
 | **H** | Seat reservation required. The tooltip says when 2nd class needs none on a domestic section. |
 | **OB** | Next to **H**: the train is valid with the national pass (Országbérlet). |
-| ⚠ | A service change (disruption, diversion, replacement bus) for this departure. The tooltip names it; the yellow box above the rows lists the board's. |
+| ⚠ | A service change (disruption, diversion, replacement bus) for this departure. The tooltip names it; the yellow box above the rows lists the board's. Where BKK says where the change is, a click on the mark opens [its map](#the-map-of-a-service-change). |
 | Map pin | Opens the route map (see [section 6](#6-the-route-map)). Clicking anywhere on the row does the same. |
-| Time | Departure time. **Red** when late, with the scheduled time struck through; **green** when early. |
+| Time | Departure time. **Red** when late, with the scheduled time struck through and the delay under it (*+2 min*); from 5 minutes on, a red bar marks the row's edge too. **Green** when early. |
 | Countdown | Minutes until departure, or *now*. |
 | Grey minutes below | Travel time to your destination. |
 
@@ -619,6 +619,23 @@ tile proxy stands in (Home Assistant 2026.9 or newer).
 
 Close the map with **×** or the **Escape** key. Zoom with the **+** and
 **−** buttons, the mouse wheel or two fingers.
+
+### The map of a service change
+
+BKK says which lines and stops a service change affects. Open the yellow box
+above the rows and click **Map** at the change, or click the ⚠ mark of a row:
+
+| On the map | Meaning |
+| --- | --- |
+| Yellow disc with a red × | The affected line does not stop here. |
+| Yellow disc with an exclamation mark | An affected stop where the line still calls. |
+| Strong line | The affected section of the line. |
+| Pale line | The rest of the line, for orientation. |
+
+The header shows when the change is in force, the line below it which lines it
+affects. Up to four stops are named on the map; with more, click a stop and
+its name appears under the map. Changes from the other operators have no map:
+the card shows them as text.
 
 ---
 

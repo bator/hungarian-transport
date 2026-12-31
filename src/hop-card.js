@@ -1,6 +1,7 @@
 import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureReachable, departureStillDue, maxDepartureRows, normalizeCardConfig, refreshSeconds } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
+import './lib/alert-map.js';
 import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
@@ -34,6 +35,16 @@ const MAX_LISTED_ALERTS = 8;
 /* mdi:alert-outline and mdi:chevron-down. */
 /* mdi:sign-caution, a road-closure barrier. */
 const ALERT_ICON = 'M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z';
+/* mdi:map-marker-outline, as on the rows' map buttons. */
+const MAP_ICON = 'M12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5M12,2A7,7 0 0,1 19,9C19,14.25 12,22 12,22C12,22 5,14.25 5,9A7,7 0 0,1 12,2M12,4A5,5 0 0,0 7,9C7,10 7,12 12,18.71C17,12 17,10 17,9A5,5 0 0,0 12,4Z';
+/* A departure this late stands out as a whole row: the delay event's step
+   (event.py DELAY_STEP). */
+const LATE_MARK_MIN = 5;
+/* An alert's stops are named on its map up to this many: more would lie
+   on top of each other. */
+const ALERT_NAMED_STOPS = 4;
+/* From this many on the stop marks are smaller. */
+const ALERT_MANY_STOPS = 12;
 const CHEVRON_ICON = 'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z';
 
 /* Line badges beside the title (`headerBadges`) before the rest folds into "+N". */
@@ -551,8 +562,24 @@ export class BKKHopCard extends HTMLElement {
       .pictos { display: inline-flex; gap: 4px; align-items: center; }
       .picto { position: relative; font-size: 11px; line-height: 1.2; cursor: help; }
       .picto.booking { color: #c0392b; font-weight: 800; font-size: 13px; }
-      .picto.alert { color: var(--warning-color, #ffa600); display: inline-flex; }
-      .picto.alert svg { width: 14px; height: 14px; fill: currentColor; }
+      .picto.alert { color: var(--warning-color, #ffa600); display: inline-flex;
+        align-items: center; justify-content: center; box-sizing: border-box; width: 24px; height: 24px;
+        border-radius: 50%; background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.18); }
+      .picto.alert svg { width: 15px; height: 15px; fill: currentColor; }
+      button.picto.alert { appearance: none; border: 0; padding: 0; margin: 0; font-family: inherit;
+        cursor: pointer; }
+      button.picto.alert:hover { background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.32); }
+      /* How late, in words under the time; from LATE_MARK_MIN on the whole
+         row is marked at its edge too. The mark hangs on the first cell: on
+         the row itself a table would take it for one more cell. */
+      .delay { display: block; width: fit-content; margin: 2px 0 0 auto; padding: 0 7px;
+        border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.5;
+        color: var(--error-color, #e66);
+        background: color-mix(in srgb, var(--error-color, #e66) 14%, transparent); }
+      tr.very-late .delay { color: #fff; background: var(--error-color, #d33); }
+      tr.very-late td.icon { position: relative; }
+      tr.very-late td.icon::before { content: ''; position: absolute; left: -7px; top: 5px; bottom: 5px;
+        width: 3px; border-radius: 2px; background: var(--error-color, #e66); }
       /* Service changes: one quiet line, Home Assistant's warning colour on
          the icon only; a tap opens the list with the descriptions. */
       .alerts { margin: 0 0 6px; border-radius: 8px; font-size: 13px; line-height: 1.35;
@@ -585,6 +612,15 @@ export class BKKHopCard extends HTMLElement {
       .alerts li .alert-title { font-weight: 500; }
       .alerts li .alert-desc { color: var(--secondary-text-color); font-size: 12px; margin-top: 2px; }
       .alerts a { color: var(--ht-ac); }
+      .alerts .alert-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px;
+        color: var(--secondary-text-color); font-size: 12px; }
+      .alerts .alert-map { appearance: none; display: inline-flex; align-items: center; gap: 4px;
+        margin-top: 6px; padding: 4px 12px 4px 8px; border: 0; border-radius: 999px; cursor: pointer;
+        font: inherit; font-size: 12px; font-weight: 600; color: var(--ht-ac);
+        background: color-mix(in srgb, var(--ht-ac) 14%, transparent); }
+      .alerts .alert-map:hover { background: color-mix(in srgb, var(--ht-ac) 24%, transparent); }
+      .alerts .alert-map:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 1px; }
+      .alerts .alert-map svg { width: 16px; height: 16px; }
       .picto.pass {
         padding: 0 3px; border-radius: 2px; background: #2e7d32; color: #fff;
         font-size: 10px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.45;
@@ -661,6 +697,8 @@ export class BKKHopCard extends HTMLElement {
         td.icon, td.route, td.flags, td.mapbtn, td.when, td.in { width: auto; }
         td.route { grid-area: 1 / 1; justify-self: center; }
         td.icon { grid-area: 2 / 1; justify-self: center; }
+        tr.very-late { position: relative; }
+        tr.very-late td.icon { position: static; }
         td.dest {
           grid-area: 1 / 2 / 2 / 4; min-width: 0; max-width: none;
           white-space: normal; overflow-wrap: break-word; line-height: 1.3;
@@ -690,6 +728,7 @@ export class BKKHopCard extends HTMLElement {
         tr { display: flex; flex-wrap: wrap; gap: 3px 8px; }
         td.route { order: 1; }
         td.when { order: 2; align-self: center; text-align: left; }
+        .delay { margin-left: 0; }
         td.in { order: 3; align-self: center; margin-left: auto; }
         td.dest { order: 4; flex: 0 0 100%; }
         td.icon { order: 5; }
@@ -783,6 +822,7 @@ export class BKKHopCard extends HTMLElement {
     return {
       ref: tr ? this._mapRefOf((rows || [])[Number(tr.getAttribute('data-row-index'))]) : null,
       tag: el.localName, cls: el.className, tip: el.getAttribute('data-tip'), href: el.getAttribute('href'),
+      alert: el.getAttribute('data-alert'),
     };
   }
 
@@ -796,7 +836,8 @@ export class BKKHopCard extends HTMLElement {
       within = this._elBody.querySelector(`tr[data-row-index="${idx}"]`);
     }
     const like = within ? [...within.querySelectorAll(was.tag)].filter((el) => el.className === was.cls) : [];
-    const el = like.find((e) => e.getAttribute('data-tip') === was.tip && e.getAttribute('href') === was.href)
+    const el = like.find((e) => e.getAttribute('data-tip') === was.tip && e.getAttribute('href') === was.href
+      && e.getAttribute('data-alert') === was.alert)
       || (like.length === 1 ? like[0] : null);
     if (el) el.focus({ preventScroll: true });
   }
@@ -929,7 +970,7 @@ export class BKKHopCard extends HTMLElement {
     const firstDesc = BkkLib.alertText(all[0], lang, 'desc');
     /* Something to open: more alerts, a link, or a description the list
        shows (one that only repeats the header is left out there). */
-    const hasMore = all.length > 1 || (firstDesc && firstDesc !== first) || all[0].url;
+    const hasMore = all.length > 1 || (firstDesc && firstDesc !== first) || all[0].url || all[0].map;
     if (!hasMore) {
       return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}`
         + `<span class="alert-head">${esc(first)}</span></div></div>`;
@@ -941,7 +982,7 @@ export class BKKHopCard extends HTMLElement {
       const link = a.url
         ? ` <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(t(lang, 'alertsLink'))}</a>`
         : '';
-      return `<li><div class="alert-title">${esc(head)}${link}</div>${more}</li>`;
+      return `<li><div class="alert-title">${esc(head)}${link}</div>${more}${this._alertPlace(a, lang)}</li>`;
     });
     const count = all.length > 1
       ? `<span class="alert-count" title="${esc(t(lang, 'alertsMore', all.length - 1))}">+${all.length - 1}</span>`
@@ -953,12 +994,39 @@ export class BKKHopCard extends HTMLElement {
       + `<ul>${items.join('')}</ul></details>`;
   }
 
-  /* An alert pictogram: the same icon as the banner's, its headers as the
-     tooltip. */
-  _alertPicto(tip) {
+  /* The lines an alert hits, each with what BKK says of it, and the button
+     of its map; '' for an alert that names no place (alerts.js `map`). */
+  _alertPlace(alert, lang) {
+    if (!alert.map) return '';
     const esc = BkkLib.esc;
-    return `<span class="picto alert" tabindex="0" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">`
-      + `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
+    const lines = this._alertLines(alert.map.routes, lang);
+    return `${lines ? `<div class="alert-lines">${lines}</div>` : ''}`
+      + `<button type="button" class="alert-map" data-alert="${esc(alert.id)}" title="${esc(t(lang, 'alertMapTip'))}">`
+      + `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MAP_ICON}"/></svg>${esc(t(lang, 'alertMapOpen'))}</button>`;
+  }
+
+  /* Line badges with the alert's words after the lines they are said of:
+     "33A 10 nem közlekedik". */
+  _alertLines(routes, lang) {
+    const esc = BkkLib.esc;
+    const groups = new Map();
+    (routes || []).forEach((r) => {
+      if (!r.label) return;
+      const note = BkkLib.alertText({ header: r.note }, lang);
+      groups.set(note, (groups.get(note) || '')
+        + `<span class="badge" style="${esc(this._badgeStyle({ color: r.color, textcolor: r.text }))}">${esc(r.label)}</span>`);
+    });
+    return Array.from(groups).map(([note, badges]) => badges + (note ? `<span>${esc(note)}</span>` : '')).join('');
+  }
+
+  /* An alert pictogram: the same icon as the banner's, its headers as the
+     tooltip. A button of the map of the first alert that has one. */
+  _alertPicto(tip, mapped) {
+    const esc = BkkLib.esc;
+    const icon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg>`;
+    return mapped
+      ? `<button type="button" class="picto alert" data-alert="${esc(mapped.id)}" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${icon}</button>`
+      : `<span class="picto alert" tabindex="0" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${icon}</span>`;
   }
 
   _picto(glyph, tip, cls) {
@@ -1009,7 +1077,7 @@ export class BKKHopCard extends HTMLElement {
         const head = BkkLib.alertText(a, lang);
         const desc = BkkLib.alertText(a, lang, 'desc');
         return [head, desc && desc !== head ? desc : '', a.url || ''].filter(Boolean).join(' \u2013 ');
-      }).join(' \u00b7 ')));
+      }).join(' \u00b7 '), r.alerts.find((a) => a.map)));
     }
     if (r.booking) {
       const tip = r.reservationFreeSection
@@ -1037,11 +1105,14 @@ export class BKKHopCard extends HTMLElement {
         esc(r.trainNumber)}</span>`
       : '';
     const tip = esc(t(lang, 'mapOpenTip'));
-    const rowClass = canceled ? 'row-clickable canceled' : (skipped ? 'row-clickable skipped' : 'row-clickable');
+    const rowClass = 'row-clickable' + (canceled ? ' canceled'
+      : (skipped ? ' skipped' : (delayMin >= LATE_MARK_MIN ? ' very-late' : '')));
     const clickable = ` class="${rowClass}" data-row-index="${idx}" title="${tip}"`;
     const rtTag = canceled || skipped
       ? `<span class="rt-tag" title="${esc(atTip)}">${esc(t(lang, canceled ? 'rowCanceled' : 'rowSkipped'))}</span>`
       : '';
+    const late = delayMin >= 1 && !canceled && !skipped
+      ? `<span class="delay" title="${esc(atTip)}">+${esc(t(lang, 'minutes', delayMin))}</span>` : '';
     const mapBtn = `<td class="mapbtn"><button type="button" class="map-open" aria-label="${tip}" title="${tip}"><ha-icon icon="mdi:map-marker-outline"></ha-icon></button></td>`;
     return `<tr${clickable}>
       <td class="icon"><ha-icon icon="${esc(r.icon || 'mdi:bus')}"></ha-icon></td>
@@ -1052,7 +1123,7 @@ export class BKKHopCard extends HTMLElement {
       ${mapBtn}
       <td class="when"><span class="${atClass}" title="${esc(atTip)}">${
       esc(rtTag ? (r.attime || r.predicted_attime || '') : (r.predicted_attime || r.attime || ''))}</span>${
-      sched ? `<span class="sched">${esc(sched)}</span>` : ''}</td>
+      sched ? `<span class="sched">${esc(sched)}</span>` : ''}${late}</td>
       <td class="in">${rtTag || `<span class="cd">${esc(this._countdown(r.depTs, lang))}</span>${travel}`}</td>
     </tr>`;
   }
@@ -1091,6 +1162,14 @@ export class BKKHopCard extends HTMLElement {
     if (summary && summary.parentNode && summary.parentNode.classList.contains('alerts')) {
       /* The banner opens or closes; the next repaint keeps it so. */
       this._alertsOpen = !summary.parentNode.open;
+      return;
+    }
+    const mapped = path.find((n) => n && n.getAttribute && n.getAttribute('data-alert') != null);
+    if (mapped) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const alert = BkkLib.rowsAlerts(this._shownRows).find((a) => a.id === mapped.getAttribute('data-alert'));
+      if (alert) this._openAlertMap(alert);
       return;
     }
     const row = this._rowFromClick(ev);
@@ -1272,7 +1351,11 @@ export class BKKHopCard extends HTMLElement {
   _restoreFocus(back) {
     if (!back || !back.el) return;
     let el = back.el;
-    if (!el.isConnected && back.ref && this._elBody) {
+    if (!el.isConnected && back.alert && this._elBody) {
+      el = [...this._elBody.querySelectorAll('[data-alert]')]
+        .find((b) => b.getAttribute('data-alert') === back.alert && b.className === el.className) || null;
+    }
+    if (el && !el.isConnected && back.ref && this._elBody) {
       const rows = this._shownRows || [];
       const idx = rows.indexOf(this._findMapRow(back.ref, rows));
       el = idx >= 0 ? this._elBody.querySelector(`tr[data-row-index="${idx}"] .map-open`) : null;
@@ -1382,6 +1465,21 @@ export class BKKHopCard extends HTMLElement {
         .ht-map-close{border:0;background:transparent;font-size:22px;line-height:1;cursor:pointer;padding:4px 8px;opacity:.7;color:inherit}
         .ht-map-canvas{flex:1;min-height:0;position:relative}
         .ht-map-foot{padding:8px 12px;font:12px/1.35 system-ui,sans-serif;opacity:.85;border-top:1px solid var(--divider-color,rgba(0,0,0,.08))}
+        .ht-alert-sign{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--warning-color,#ffa600);background:rgba(var(--rgb-warning-color,255,166,0),.18)}
+        .ht-alert-sign svg{width:20px;height:20px;fill:currentColor}
+        .ht-alert-lines{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:8px 14px;font:13px/1.4 system-ui,sans-serif}
+        .ht-alert-lines:empty{display:none}
+        .ht-alert-lines .badge{min-width:2.4em;padding:2px 6px;border-radius:6px;font-weight:800;font-size:12px;text-align:center;box-sizing:border-box}
+        .ht-alert-key{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+        .ht-alert-key[hidden]{display:none}
+        .ht-alert-desc{margin-top:4px;max-height:6.8em;overflow:auto}
+        .ht-map-foot a{color:var(--primary-color,#03a9f4)}
+        .ht-alert-bare{height:auto}
+        .ht-alert-sign+.meta .sub{white-space:normal}
+        .ht-alert-stop{flex:none;width:20px;height:20px;box-sizing:border-box;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#ffd100;color:#1a1a1a;border:2px solid #1a1a1a;font:800 13px/1 system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+        .ht-alert-closed{color:#d5202a;border-color:#d5202a;font-size:18px}
+        .ht-alert-many .ht-stop-pin .ht-alert-stop{width:15px;height:15px;border-width:1.5px;font-size:11px}
+        .ht-alert-many .ht-stop-pin .ht-alert-closed{font-size:14px}
         .ht-veh-dot{width:32px;height:32px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
         .ht-veh-dot-core{width:26px;height:26px;border-radius:50%;background:var(--bg,#2E5EA8);color:var(--ink,#fff);border:2.5px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center}
         .ht-veh-dot-core ha-icon{--mdc-icon-size:15px;display:flex}
@@ -1749,6 +1847,141 @@ ${this._stopPinCss()}
       this._openingMap = '';
       this._showMapNotice(t(lang, 'mapLeafletFail'));
     }
+  }
+
+  /* A service change on a map, in the ride map's window: its lines with the
+     affected part drawn strong, and the affected stops, crossed out where a
+     line does not stop. */
+  async _openAlertMap(alert) {
+    const lang = this._lang();
+    const esc = BkkLib.esc;
+    const key = `alert|${alert.id}`;
+    if (this._openingMap === key || (this._mapOverlay && this._openMapKey === key)) return;
+    const back = this._focusTarget() || this._mapReturnFocus;
+    this._closeVehicleMap();
+    if (back) back.alert = alert.id;
+    this._mapReturnFocus = back;
+    this._openingMap = key;
+    const seq = this._mapOpens.token();
+    let L;
+    let geo;
+    try {
+      const title = BkkLib.alertText(alert, lang);
+      const desc = BkkLib.alertText(alert, lang, 'desc');
+      const overlay = document.createElement('div');
+      overlay.className = 'ht-map-overlay';
+      overlay.innerHTML = `
+        <style>${this._mapChromeCss()}</style>
+        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+          <div class="ht-map-head">
+            <span class="ht-alert-sign"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>
+            <div class="meta">
+              <div>${esc(title)}</div>
+              <div class="sub">${esc(this._alertPeriod(alert, lang))}</div>
+            </div>
+            <button type="button" class="ht-map-close" aria-label="${esc(t(lang, 'mapClose'))}">\u00d7</button>
+          </div>
+          <div class="ht-alert-lines">${this._alertLines(alert.map.routes, lang)}</div>
+          <div class="ht-map-canvas"></div>
+          <div class="ht-map-foot"><div class="ht-alert-key" aria-live="polite">${esc(t(lang, 'alertMapLoading'))}</div>${
+            desc && desc !== title ? `<div class="ht-alert-desc">${esc(desc)}</div>` : ''}${
+            alert.url ? `<a href="${esc(alert.url)}" target="_blank" rel="noopener noreferrer">${esc(t(lang, 'alertsLink'))}</a>` : ''}</div>
+        </div>
+      `;
+      (document.documentElement || document.body).appendChild(overlay);
+      this._mapOverlay = overlay;
+      this._openMapKey = key;
+      this._bindWindowKeys(overlay);
+      const closeBtn = overlay.querySelector('.ht-map-close');
+      closeBtn.addEventListener('click', () => this._closeVehicleMap());
+      overlay.addEventListener('click', (ev) => { if (ev.target === overlay) this._closeVehicleMap(); });
+      try { closeBtn.focus(); } catch (_e) { /* ignore */ }
+      [L, geo] = await Promise.all([this._ensureLeaflet(), BkkLib.alertMap(alert, this._ctx)]);
+      if (this._mapStale(seq) || this._mapOverlay !== overlay) return;
+      overlay.querySelector('.ht-alert-lines').innerHTML = this._alertLines(geo.routes, lang);
+      this._drawAlertMap(L, overlay, geo, lang);
+      this._openingMap = '';
+    } catch (_e) {
+      if (this._mapStale(seq)) return;
+      this._openingMap = '';
+      this._showMapNotice(t(lang, 'mapLeafletFail'));
+    }
+  }
+
+  _drawAlertMap(L, overlay, geo, lang) {
+    const esc = BkkLib.esc;
+    const keyLine = overlay.querySelector('.ht-alert-key');
+    const canvas = overlay.querySelector('.ht-map-canvas');
+    const points = geo.stops.map((s) => s.pt);
+    if (!points.length) geo.lines.forEach((line) => points.push(...line.shape));
+    if (!points.length) {
+      canvas.remove();
+      overlay.querySelector('.ht-map-panel').classList.add('ht-alert-bare');
+      keyLine.textContent = t(lang, geo.partial ? 'alertMapPartial' : 'alertMapNone');
+      return;
+    }
+    const map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) })
+      .setView(points[0], 13);
+    addMapTiles(L, map, this._hass);
+    this._map = map;
+    this._mapRouteLayers = [];
+    const touched = this._mapUserTouched(canvas);
+    const base = { lineJoin: 'round', lineCap: 'round', noClip: true, pane: 'overlayPane', interactive: false };
+    geo.lines.forEach((line) => {
+      const color = BkkLib.normMapHex(line.color) || '#2E5EA8';
+      if (line.hit) {
+        this._mapRouteLayers.push(L.polyline(line.shape, Object.assign({ color: '#fff', weight: 9, opacity: 0.9 }, base)).addTo(map));
+      }
+      this._mapRouteLayers.push(L.polyline(line.shape, Object.assign({
+        color, weight: line.hit ? 6 : 4, opacity: line.hit ? 1 : 0.4,
+      }, base)).addTo(map));
+    });
+    const sign = (closed) => `<span class="ht-alert-stop${closed ? ' ht-alert-closed' : ''}">${closed ? '\u00d7' : '!'}</span>`;
+    const pins = this._pinSides(geo.stops.map((s) => Object.assign({ kind: 'alert' }, s)), points);
+    const named = pins.length <= ALERT_NAMED_STOPS;
+    canvas.classList.toggle('ht-alert-many', pins.length >= ALERT_MANY_STOPS);
+    pins.forEach((s) => {
+      const word = t(lang, s.closed ? 'alertMapClosed' : 'alertMapChanged');
+      const label = named && s.name
+        ? `<span class="ht-stop-lbl${s.left ? ' ht-lbl-left' : ''}"><span class="ht-stop-name">${esc(s.name)}</span></span>` : '';
+      const marker = L.marker(s.pt, {
+        icon: L.divIcon({
+          className: 'ht-stop-pin-wrap',
+          html: `<div class="ht-stop-pin" title="${esc(`${s.name} \u2013 ${word}`)}">${sign(s.closed)}${label}</div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10],
+        }),
+        zIndexOffset: s.closed ? 600 : 500,
+        keyboard: false,
+      }).addTo(map);
+      /* A finger has no tooltip: a tapped stop is named under the map. */
+      marker.on('click', () => { keyLine.textContent = `${s.name} \u2013 ${word}`; });
+    });
+    const words = [true, false].filter((closed) => pins.some((s) => s.closed === closed))
+      .map((closed) => `${sign(closed)} ${esc(t(lang, closed ? 'alertMapClosed' : 'alertMapChanged'))}`);
+    if (geo.partial) words.push(esc(t(lang, 'alertMapPartial')));
+    keyLine.innerHTML = words.join(' \u00b7 ');
+    keyLine.hidden = !words.length;
+    const view = () => {
+      if (this._map !== map) return;
+      try { map.invalidateSize(); } catch (_e) { /* ignore */ }
+      if (!touched()) map.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 15, animate: false });
+    };
+    view();
+    setTimeout(view, 80);
+  }
+
+  /* When an alert is in force: BKK's own words ("december 28., hétfő
+     üzemkezdettől"), else its times, in Budapest's. */
+  _alertPeriod(alert, lang) {
+    const fmt = new Intl.DateTimeFormat(lang === 'hu' ? 'hu-HU' : 'en-GB', {
+      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Budapest',
+    });
+    const say = (words, sec) => BkkLib.alertText({ header: words }, lang)
+      || (sec ? fmt.format(new Date(sec * 1000)) : '');
+    const from = say(alert.map.from, alert.start);
+    const to = say(alert.map.to, alert.end);
+    return from || to ? `${from} \u2013 ${to}`.trim() : '';
   }
 
   /* The sensor vehicle (ELVIRA, with its FUTÁR trip) of a displayed row.
