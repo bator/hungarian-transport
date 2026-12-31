@@ -1677,15 +1677,77 @@ test('a loop trip is listed at each of its departures from the stop, once for bo
     assert.equal(new Set(school.map((r) => r.tripId)).size, 2);
     assert.deepEqual(minutes(await listed(null)), [[0, null], [42, null], [70, null]]);
     /* mavplusz.hu lists the trip at each call too: each on its own row, a
-       call the timetable lists as one with the first on none. */
+       call the timetable lists as one with the first on no row. */
     const planned = [0, 2, 42].map((min) => ({
       trip_id: 'kiskunhalas:KHL_T_4', date: school[0].rt.date, route: '4', sched: school[0].sched + min * 60,
       dep: school[0].sched + min * 60, stop: 'kiskunhalas:A1', at_origin: true,
     }));
     const look = { color: '', text: '', vehicle: 'bus', rawType: 'BUS' };
     const joined = (list) => BkkLib.mergePlannerGtfs(list, school, look, null, 40).map((r) => r.tripId);
-    assert.deepEqual([joined(planned)[0], joined(planned)[2]], school.map((r) => r.tripId));
+    assert.deepEqual(joined(planned), school.map((r) => r.tripId));
     assert.deepEqual(joined(planned.slice(2)), [school[1].tripId]);
+  });
+});
+
+/* Székesfehérvár, vasútállomás: line 34 calls at stand 13 and a minute later
+   at stand 11, both the card's stop. Every such bus was listed twice. */
+test('a trip the planner lists at two stands of the station is one departure', () => {
+  const at = (Math.floor(T0 / 60) + 10) * 60;
+  const look = { color: '', text: '', vehicle: 'bus', rawType: 'BUS' };
+  const row = (min, stand, extra) => Object.assign({
+    trip_id: 'szfvar:t34', date: '20261231', route: '34', sched: at + min * 60, dep: at + min * 60 + 60,
+    stop: 'szfvar:' + stand, platform: stand, at_origin: true, realtime: true,
+  }, extra);
+  const timetable = [{ tripId: 'gtfs:34', source: 'gtfs', label: '34', sched: at, dep: at, rt: { trip: 't34', date: '20261231' } }];
+  const merged = (rows, gtfs) => BkkLib.mergePlannerGtfs(rows, gtfs, look, null, 40, T0, ['szfvar:13', 'szfvar:11'])
+    .map((r) => [r.tripId, r.platform, Math.round((r.sched - at) / 60)]);
+  assert.deepEqual(merged([row(0, '13'), row(1, '11')], timetable), [['gtfs:34', '13', 0]]);
+  /* The planner's own trip, which the timetable has no row of. */
+  assert.deepEqual(merged([row(0, '13'), row(1, '11')], []), [['mavplusz:szfvar:t34:20261231', '13', 0]]);
+  /* The loop's next round is another departure, as are another trip's and
+     the same trip's on the next day. */
+  assert.equal(merged([row(0, '13'), row(1, '11'), row(42, '13')], timetable).length, 2);
+  assert.equal(merged([row(0, '13'), row(1, '11', { trip_id: 'szfvar:t35' })], []).length, 2);
+  assert.equal(merged([row(0, '13'), row(1, '11', { date: '20270101' })], []).length, 2);
+  /* A pole elsewhere, left out, does not hide the card's own. */
+  assert.deepEqual(merged([row(0, '99', { at_origin: false }), row(1, '11')], []).map((r) => r[1]), ['11']);
+});
+
+/* A BKK stop whose card reads the Volán timetable too: the coach listed
+   first by its timetable, then by FUTÁR, 8 minutes late. */
+test('a late coach stays late when FUTÁR’s trip lands on its timetable row', async () => {
+  const at = (Math.floor(T0 / 60) + 10) * 60;
+  const coach = (id, source, delay) => bus(id, 0, {
+    label: '800', head: 'Esztergom', source, vehicle: 'coach', rawType: 'COACH', sched: at, dep: at + delay, delay,
+  });
+  const { src } = sources({
+    timetables: async (_k, _s, _r, _d, o) => {
+      o.armThroughCheck(() => o.onFutarUpdate([coach('BKK_VP1', 'futar', 480)]));
+      return [coach('gtfs:1', 'gtfs', 0)];
+    },
+  });
+  const card = screen(KELENFOLD, { mode: 'all', apiKey: 'k' });
+  await card.poll(src);
+  assert.deepEqual(card.board.rows.map((r) => [r.tripId, r.source, r.delay, r.dep - at]), [['BKK_VP1', 'futar', 480, 480]]);
+});
+
+/* Bátonyterenye, Volánbusz telephely: a stand 668 m from the stop. */
+test('a call at a stand far from its stop is placed at the stand', async () => {
+  const raw = {
+    v: 29,
+    s: [['hkir_1', 'Bátonyterenye, telephely', '1'], ['hkir_2', 'Salgótarján', '2']],
+    g: [4798000, 1983000, 4810000, 1980000],
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+    t: [[0, '3166', [0, 1], [600, 630], 3, -1, 'a', [[], [], [], [0, 1]]], [0, '3166', [0, 1], [660, 690], 3, -1, 'b']],
+    pp: [4700000, 1900000, 4798500, 1983400],
+  };
+  await kaposvarBoard(raw, async (idx) => {
+    const stops = (t) => BkkLib.gtfsTripGeo(idx, t, 0, 1, 1).stops;
+    assert.deepEqual(stops(idx.t[0]), [[47.985, 19.834], [48.1, 19.8]]);
+    assert.deepEqual(stops(idx.t[1]), [[47.98, 19.83], [48.1, 19.8]]);
+    /* An index built before "pp", or one that lost it: the stop. */
+    delete idx.pp;
+    assert.deepEqual(stops(idx.t[0]), [[47.98, 19.83], [48.1, 19.8]]);
   });
 });
 

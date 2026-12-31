@@ -188,6 +188,11 @@ export function refreshSeconds(value) {
   return Math.min(3600, Math.max(MIN_REFRESH_S, Math.round(n)));
 }
 
+/* A loop trip calling at the stop again this many minutes after its last
+   listed call is another departure, sooner the same one (LOOP_GAP in
+   planner_board.py). */
+export const LOOP_GAP_MIN = 10;
+
 /* Two stops of one place that a feed names by their own cross streets
    ("Honvéd tér" and "Honvéd tér (Tisza Lajos körút)", 44 m apart) are poles
    of one stop within this many metres. Farther off the bracket is what

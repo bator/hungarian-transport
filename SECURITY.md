@@ -2,20 +2,24 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Fixes go into the latest release only. Update through HACS before reporting:
+the problem may be gone already.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+| Version        | Supported          |
+| -------------- | ------------------ |
+| Latest release | :white_check_mark: |
+| Older releases | :x:                |
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
+Please do not open a public issue. Report it privately on GitHub: the
+repository's **Security** tab, then **Report a vulnerability**
+(<https://github.com/bator/hungarian-transport/security/advisories/new>).
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Say which version you use, what an attacker can do and how to reproduce it.
+Leave out your own API keys, Home Assistant tokens and addresses, also from
+logs and screenshots.
+
+This is a hobby project without a guaranteed response time. The report's
+page is where you get the answer, and where the fix is announced once it is
+released.

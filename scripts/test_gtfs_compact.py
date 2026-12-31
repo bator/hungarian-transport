@@ -1171,6 +1171,7 @@ def main() -> int:
     failed |= padded_feed_checks()
     failed |= untimed_stop_checks()
     failed |= call_checks()
+    failed |= far_place_checks()
     failed |= frequency_checks()
     failed |= early_start_checks()
 
@@ -1254,10 +1255,10 @@ _SMALL_FEED = {
 }
 
 
-def _parts_of(files: dict[str, str]) -> list[dict]:
+def _parts_of(files: dict[str, str], **kw) -> list[dict]:
     z = gtfs_zip(files)
     try:
-        return load_parts(z, lambda short, *_: bool(short), op_id="szeged", op_name="Szeged")
+        return load_parts(z, lambda short, *_: bool(short), op_id="szeged", op_name="Szeged", **kw)
     finally:
         z.unlink(missing_ok=True)
 
@@ -1375,6 +1376,66 @@ def call_checks() -> bool:
     failed |= not check("a frequencies.txt copy whose first call is at two stands starts at the first one",
                         [t[3] for t in copies] == [[484, 510], [514, 540]]
                         and all(t[7] == [[0, 4]] for t in copies), str(copies))
+    return failed
+
+
+def far_place_checks() -> bool:
+    """A Volán stand far from its stop (Bátonyterenye, Volánbusz telephely,
+    668 m): the stop stays one stop, as released cards read it, and the calls
+    there name the stand's place ("pp")."""
+    import index_digest  # noqa: PLC0415
+
+    failed = False
+    head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n"
+    files = dict(_SMALL_FEED, **{
+        "stops.txt": ("stop_id,stop_name,stop_lat,stop_lon\n"
+                      "1,Alpha,47.90000,19.80000\n1_1,Alpha,47.90010,19.80010\n1_2,Alpha,47.90600,19.80000\n"
+                      "2,Beta,48.00000,19.90000\n2_1,Beta,48.00700,19.90000\n2_2,Beta,48.00000,19.91000\n"
+                      "3,Gamma,48.10000,19.95000\n3_1,Gamma,48.11000,19.95000\n"),
+    })
+
+    def part(body: str, **kw) -> dict:
+        return _parts_of(dict(files, **{"stop_times.txt": head + body}), **kw)[0]
+
+    near = "T1,08:00:00,08:00:00,1_1,1,,\nT1,08:30:00,08:30:00,3,2,,\n"
+    far = "T1,08:00:00,08:00:00,1_2,1,,\nT1,08:30:00,08:30:00,3,2,,\n"
+    limit = gc.PLATFORM_SPLIT_M
+    got = part(far, place_far_m=limit)
+    failed |= not check("a far stand's call names its place, the stop stays where and what it was",
+                        got["s"] == part(far)["s"] and got["g"] == part(far)["g"]
+                        and got["t"][0][7] == [[], [], [], [0, 0]] and got["pp"] == [4790600, 1980000],
+                        f"{got['t']} {got['pp']}")
+    for name, plain in (("a near stand's call names none", part(near, place_far_m=limit)),
+                        ("without place_far_m no call names one", part(far))):
+        failed |= not check(name, plain["pp"] == [] and len(plain["t"][0]) == 7, f"{plain['t']} {plain['pp']}")
+    # Sets down at 2_1, takes on at 2_2: the call's minute is the latter's.
+    # The last call is only arrived at.
+    two = part("T1,08:00:00,08:00:00,1,1,,\nT1,08:20:00,08:20:00,2_1,2,1,0\nT1,08:25:00,08:25:00,2_2,3,0,1\n"
+               "T1,08:40:00,08:40:00,3_1,4,,\n", place_far_m=limit)
+    failed |= not check("a call at two far stands is at the one its minute is of",
+                        two["t"][0][7] == [[1, 5], [], [], [1, 0, 2, 1]]
+                        and two["pp"] == [4800000, 1991000, 4811000, 1995000], f"{two['t']} {two['pp']}")
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "volan-index.json.gz"
+
+        def written(*parts: dict) -> dict:
+            gc.write_index(list(parts), out, with_operators=False, today="20260101", guard_total=False)
+            return json.loads(gzip.decompress(out.read_bytes()))
+
+        idx = written(got, two)
+        rows = [[idx["pp"][2 * n:2 * n + 2] for n in t[7][3][1::2]] for t in idx["t"]]
+        failed |= not check("the parts' places are numbered on in one index",
+                            rows == [[[4790600, 1980000]], [[4800000, 1991000], [4811000, 1995000]]]
+                            and got["t"][0][7][3] == [0, 0], f"{rows} {idx['pp']}")
+        failed |= not check('an index without far stands has no "pp"', "pp" not in written(part(near, place_far_m=limit)))
+        written(got)
+        before = index_digest.digest(out)
+        written(dict(got, pp=[4790700, 1980000]))
+        moved = index_digest.digest(out)
+        spare = dict(got, pp=[1, 1, *got["pp"]], t=[[*t[:7], [[], [], [], [0, 1]]] for t in got["t"]])
+        written(spare)
+        failed |= not check("the digest sees a stand that moved, not one numbered otherwise",
+                            before != moved and index_digest.digest(out) == before)
     return failed
 
 

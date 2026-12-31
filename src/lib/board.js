@@ -462,14 +462,16 @@ async function runBoard(poll, src, knownElvira) {
     const list = plannerLeft(all, kept);
     if (!kept.length) return list;
     const keptTrip = new Map(kept.map((row) => [String(row.tripId || ''), row]));
-    const listedAs = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
+    const listedAs = list.map((row) => (
+      { row, own: { tripId: row.tripId, source: row.source, dep: row.dep, sched: row.sched, delay: row.delay } }));
     const apart = standApart(kept.filter((row) => !planned(row)), list)
       .concat(kept.filter((row) => planned(row) && !have.has(String(row.tripId || ''))));
     const rows = BkkLib.mergeRows(list, kept.filter((row) => !apart.includes(row)), cap).concat(apart);
-    listedAs.forEach(({ row, tripId, source }) => {
+    listedAs.forEach(({ row, own: { tripId, ...was } }) => {
       const old = keptTrip.get(String(row.tripId || ''));
       if (!old) return;
-      Object.assign(row, { tripId, source });
+      /* The merge put the lost source's trip and delay on it. */
+      Object.assign(row, { tripId }, was);
       /* The timetable's row has the realtime feed's last delay on it
          (rtKnownDelay): what the planner told after that is the newer. */
       const newer = !!row.rtDelay && plannerTold(old) && Number(old.plannerAt) * 1000 > BkkLib.rtKnownAt(tripId);

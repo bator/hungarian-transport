@@ -802,6 +802,7 @@ function refreshSeconds(value) {
   if (!Number.isFinite(n) || n <= 0) return DEFAULT_REFRESH_S;
   return Math.min(3600, Math.max(MIN_REFRESH_S, Math.round(n)));
 }
+var LOOP_GAP_MIN = 10;
 var SAME_SPOT_M = 150;
 function maxDepartureRows(horizon) {
   const h = clampMinutesAfter(horizon);
@@ -1913,6 +1914,9 @@ var I18N = {
     mapEstPos: "Becsült pozíció (menetrend)",
     mapWaiting: "Vár az indulásra (menetrend)",
     mapNoGps: "Nincs élő GPS",
+    mapAtStop: "Megállóban áll",
+    mapArriving: "Megállóhoz érkezik",
+    mapBetweenStops: "Úton a következő megállóhoz",
     mapUntilStop: (n) => `Megállóig: ${n}%`,
     mapToBoard: (d) => `Megállódig: ${d}`,
     mapExpected: (hm) => `Várható: ${hm}`,
@@ -2144,6 +2148,9 @@ var I18N = {
     mapEstPos: "Estimated position (timetable)",
     mapWaiting: "Waiting to depart (timetable)",
     mapNoGps: "No live GPS",
+    mapAtStop: "At a stop",
+    mapArriving: "Arriving at a stop",
+    mapBetweenStops: "On its way to the next stop",
     mapUntilStop: (n) => `To stop: ${n}%`,
     mapToBoard: (d) => `To your stop: ${d}`,
     mapExpected: (hm) => `Due: ${hm}`,
@@ -6717,7 +6724,6 @@ register({
 // src/lib/gtfs.js
 var DEST_NEAR_M = 1500;
 var TOWN_FAR_M = 5e3;
-var LOOP_GAP_MIN = 10;
 function indexWorkerMain(scope) {
   scope.onmessage = async (ev) => {
     const { bytes, slice } = ev.data || {};
@@ -6756,8 +6762,10 @@ register({
   /* Cached per resolved URL, so two cards pointing at different index files do
      not serve each other's data. The URL carries a daily cache-buster, which
      also expires the entry on a dashboard left open overnight; the day before's
-     copy of the same file is dropped then, not kept for days (each decoded
-     index is tens of MB on a wall tablet). */
+     copy of the same file gives its place to the new one, not kept for days
+     (each decoded index is tens of MB on a wall tablet). The new one's
+     promise holds it until it has loaded, and answers with it if it does not
+     (_olderIndex): Home Assistant may be restarting at midnight. */
   _idx: /* @__PURE__ */ new Map(),
   _indexBase(url) {
     return String(url).replace(/([?&])v=\d{8}(&|$)/, (_m, lead, tail) => tail ? lead : "").replace(/[?&]$/, "");
@@ -6765,14 +6773,24 @@ register({
   _cacheIndex(cache, url, p, max) {
     const base = BkkLib._indexBase(url);
     Array.from(cache.keys()).forEach((k) => {
-      if (k !== url && BkkLib._indexBase(k) === base) cache.delete(k);
+      if (k === url || BkkLib._indexBase(k) !== base) return;
+      cache.delete(k);
+      [BkkLib._idxFailedAt, BkkLib._mavEmptyAt, BkkLib._mavLoadedAt].forEach((m) => m.delete(k));
     });
     cache.set(url, p);
     while (cache.size > max) cache.delete(cache.keys().next().value);
   },
+  /* The same file's latest entry under an earlier day's URL, or null: asked
+     before _cacheIndex, which drops it. */
+  _olderIndex(cache, url) {
+    const base = BkkLib._indexBase(url);
+    const keys = Array.from(cache.keys()).filter((k) => k !== url && BkkLib._indexBase(k) === base);
+    return keys.length ? cache.get(keys[keys.length - 1]) : null;
+  },
   /* A file that is not a usable index (an HTML page, a newer schema, bad
      gzip) stays that way: its failure is kept this long, as the MÁV index's
-     is, instead of every lookup downloading and parsing it again. */
+     is, instead of every lookup downloading and parsing it again. So is any
+     failure while an index already held stands in for the file. */
   _idxFailedAt: /* @__PURE__ */ new Map(),
   _idxFailRetryMs: 10 * 60 * 1e3,
   _indexCached(url, httpKey, gunzipKey) {
@@ -6784,8 +6802,15 @@ register({
       cache.delete(url);
     }
     BkkLib._idxFailedAt.delete(url);
+    const prev = hit || BkkLib._olderIndex(cache, url);
     const lasting = /* @__PURE__ */ new Set(["errIndexSchema", "errIndexParse", gunzipKey]);
-    const p = BkkLib._loadGtfsIndex(url, httpKey, gunzipKey).catch((err) => {
+    const p = BkkLib._loadGtfsIndex(url, httpKey, gunzipKey).catch(async (err) => {
+      const old = prev ? await prev.catch(() => null) : null;
+      if (old) {
+        if (cache.get(url) === p) BkkLib._idxFailedAt.set(url, Date.now());
+        console.warn("Hungarian transport: the new timetable index did not load, the one held stays:", err);
+        return old;
+      }
       if (err && lasting.has(err.i18nKey) && cache.get(url) === p) {
         BkkLib._idxFailedAt.set(url, Date.now());
       } else if (cache.get(url) === p) {
@@ -6825,7 +6850,7 @@ register({
   _mavIndexAt(url) {
     const cache = BkkLib._mavP;
     const hit = cache.get(url);
-    let prev = null;
+    let prev = hit ? null : BkkLib._olderIndex(cache, url);
     if (hit) {
       const emptyAt = BkkLib._mavEmptyAt.get(url);
       const loadedAt = BkkLib._mavLoadedAt.get(url);
@@ -7629,12 +7654,26 @@ register({
      [[position, minutes, ...] of the calls it reaches that long before
      their minute, positions nobody boards at, positions nobody alights at].
      An index built before it has none: every call takes on and sets down,
-     and arrives at its minute. The last call is never boarded. */
+     and arrives at its minute. The last call is never boarded. A fourth
+     list, [position, place, ...], names the calls at a stand far from the
+     stop (gtfsCallPoint). */
   gtfsArrMin(t2, i) {
     const at = (t2[3] || [])[i];
     const waits = t2[7] && t2[7][0] || [];
     for (let k = 0; k + 1 < waits.length; k += 2) if (waits[k] === i) return at - waits[k + 1];
     return at;
+  },
+  /* Where the trip's call `i` is: its own stand where that is far from the
+     stop (Bátonyterenye's depot, 668 m off), else the stop; null unknown. */
+  gtfsCallPoint(idx, t2, i) {
+    const far = t2 && t2[7] && t2[7][3] || [];
+    const pp = idx.pp || [];
+    for (let k = 0; k + 1 < far.length; k += 2) {
+      const at = 2 * far[k + 1];
+      if (far[k] === i && at + 1 < pp.length) return [pp[at] / 1e5, pp[at + 1] / 1e5];
+    }
+    const st = idx.stops[(t2 && t2[2] || [])[i]];
+    return st && st.lat != null ? [st.lat, st.lon] : null;
   },
   gtfsBoards(t2, i) {
     return i < (t2[2] || []).length - 1 && !(t2[7] && t2[7][1] && t2[7][1].indexOf(i) >= 0);
@@ -7710,10 +7749,7 @@ register({
      so the map needs neither the index nor Transitous. */
   gtfsTripGeo(idx, t2, from, to, dayBase) {
     const ps = t2 && t2[2] || [];
-    const stops = ps.map((p) => {
-      const st = idx.stops[p];
-      return st && st.lat != null ? [st.lat, st.lon] : null;
-    });
+    const stops = ps.map((_p, i) => BkkLib.gtfsCallPoint(idx, t2, i));
     const ref = Number(t2 && t2[5]);
     const sh = idx.sh;
     const base = Number(dayBase);
@@ -8784,6 +8820,15 @@ register({
       return (byTrip.get(tail(p.trip_id) + "@" + String(p.date || "")) || byTrip.get(String(p.trip_id) + "@" + String(p.date || "")) || []).slice().sort((a, b) => off(a) - off(b))[0];
     };
     const taken = new Set((plannerRows || []).map(tripAt));
+    const listed = /* @__PURE__ */ new Map();
+    const listedNear = (p, sched) => {
+      if (!p.trip_id) return false;
+      const k = tail(p.trip_id) + "@" + String(p.date || "");
+      const at = listed.get(k) || [];
+      if (at.some((s) => Math.abs(sched - s) < LOOP_GAP_MIN * 60)) return true;
+      listed.set(k, at.concat(sched));
+      return false;
+    };
     const out = [];
     (plannerRows || []).forEach((p) => {
       const sched = Number(p.sched);
@@ -8807,6 +8852,8 @@ register({
       const live = { source: "mavplusz", dep, sched, delay: dep - sched, rtDelay: false, plannerLive: !!p.realtime, plannerAt };
       if (p.trip_id && p.date) live.plannerTrip = { id: String(p.trip_id), date: String(p.date) };
       const travel = p.travel != null && Number.isFinite(Number(p.travel)) ? Number(p.travel) : null;
+      if (at === void 0 && p.at_origin !== true && !BkkLib.plannerAtOrigin(p.stop, origin)) return;
+      if (listedNear(p, sched)) return;
       if (at !== void 0) {
         used.add(at);
         const g = free[at];
@@ -8817,7 +8864,6 @@ register({
         }));
         return;
       }
-      if (p.at_origin !== true && !BkkLib.plannerAtOrigin(p.stop, origin)) return;
       const kind = BkkLib.gtfsRouteKind(p.route_type, look.vehicle, look.rawType);
       out.push(Object.assign({
         tripId: "mavplusz:" + String(p.trip_id || "") + ":" + String(p.date || ""),
@@ -10513,6 +10559,7 @@ register({
   },
   matchHassVehicle(pool, row) {
     const trip = String(row.tripId || "");
+    const futarTrip = BkkLib.isFutarTripId(trip) ? trip : "";
     const num = String(row.trainNumber || BkkLib.trainNumberFromTripId(row.tripId) || "");
     const hm = BkkLib.hm(row.sched || row.dep);
     const label = String(row.label || "").toUpperCase();
@@ -10522,6 +10569,7 @@ register({
     let bestScore = 0;
     pool.forEach((v) => {
       const sameTrip = !!trip && !!v.tripId && String(v.tripId) === trip;
+      if (futarTrip && !sameTrip && BkkLib.isFutarTripId(v.tripId)) return;
       const vNum = BkkLib.emmaTrainNumber(v.trainNumber);
       const looseHit = !!looseKey && vNum === looseKey;
       if (numKey && vNum && vNum !== numKey && !looseHit && !sameTrip) return;
@@ -10850,6 +10898,11 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     }
     const tid = String(row.tripId || "");
     if (tid && (rowSource === "futar" || rowSource === "motis" && !prevHasGps)) {
+      if (rowSource === "futar" && BkkLib.rowRole(prev) === "gtfs" && Number(row.delay || 0) !== 0 && !Number(prev.delay || 0) && !prev.rtDelay && !prev.plannerLive && row.dep) {
+        prev.dep = row.dep;
+        prev.sched = row.sched;
+        prev.delay = row.delay;
+      }
       prev.tripId = tid;
       prev.source = rowSource;
     }
@@ -11485,13 +11538,13 @@ async function runBoard(poll, src, knownElvira) {
     const list = plannerLeft(all, kept);
     if (!kept.length) return list;
     const keptTrip = new Map(kept.map((row) => [String(row.tripId || ""), row]));
-    const listedAs = list.map((row) => ({ row, tripId: row.tripId, source: row.source }));
+    const listedAs = list.map((row) => ({ row, own: { tripId: row.tripId, source: row.source, dep: row.dep, sched: row.sched, delay: row.delay } }));
     const apart = standApart(kept.filter((row) => !planned(row)), list).concat(kept.filter((row) => planned(row) && !have.has(String(row.tripId || ""))));
     const rows = BkkLib.mergeRows(list, kept.filter((row) => !apart.includes(row)), cap).concat(apart);
-    listedAs.forEach(({ row, tripId, source }) => {
+    listedAs.forEach(({ row, own: { tripId, ...was } }) => {
       const old = keptTrip.get(String(row.tripId || ""));
       if (!old) return;
-      Object.assign(row, { tripId, source });
+      Object.assign(row, { tripId }, was);
       const newer = !!row.rtDelay && plannerTold(old) && Number(old.plannerAt) * 1e3 > BkkLib.rtKnownAt(tripId);
       if (row.plannerLive || !newer && (row.rtDelay || Number(row.delay || 0) !== 0 || !Number(old.delay || 0))) return;
       Object.assign(row, { dep: old.dep, delay: old.delay, rtDelay: true, delayFrom: delaySource(old) });
@@ -14548,6 +14601,7 @@ var TINY_ROWS_PX = 235;
 var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
 var MAP_AT_STOP_M = 50;
+var VEHICLE_STATUS = { STOPPED_AT: "mapAtStop", INCOMING_AT: "mapArriving", IN_TRANSIT_TO: "mapBetweenStops" };
 var MAX_LISTED_ALERTS = 8;
 var ALERT_ICON = "M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z";
 var CHEVRON_ICON = "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z";
@@ -15823,7 +15877,8 @@ ${this._stopPinCss()}
     if (row.stopDistancePercent != null && row.stopDistancePercent !== "") {
       bits.push(t(lang2, "mapUntilStop", row.stopDistancePercent));
     }
-    if (row.vehicleStatus) bits.push(String(row.vehicleStatus));
+    const status = VEHICLE_STATUS[String(row.vehicleStatus || "").toUpperCase()];
+    if (status) bits.push(t(lang2, status));
     if (row.licensePlate) bits.push(String(row.licensePlate));
     if (row.predicted_attime && row.attime && row.predicted_attime !== row.attime) {
       bits.push(t(lang2, "mapExpectedVs", [row.predicted_attime, row.attime]));

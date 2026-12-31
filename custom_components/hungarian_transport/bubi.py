@@ -513,6 +513,17 @@ def describe(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _reason(err: Exception) -> str:
+    """A failed request in words, without the feed's address: an operator's
+    may carry its API key (?api_key=...), and the text reaches the log, the
+    sensor's options and the action's answer. aiohttp names the address in
+    some errors only (InvalidURL, a bad answer's ClientResponseError)."""
+    text = str(err)
+    if not text or isinstance(err, (aiohttp.InvalidURL, aiohttp.ClientResponseError)) or "://" in text:
+        return type(err).__name__
+    return text
+
+
 class GbfsClient:
     """A system's GBFS feeds (MOL Bubi's by default), cached: one status
     request per STATUS_TTL for every sensor of the system."""
@@ -571,7 +582,7 @@ class GbfsClient:
                     if len(body) > cap:
                         raise GbfsError("answer too large")
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise GbfsError(str(err) or type(err).__name__) from err
+            raise GbfsError(_reason(err)) from err
         try:
             if len(body) >= EXECUTOR_BYTES:
                 return await asyncio.get_running_loop().run_in_executor(None, _decode, body, read)
@@ -594,7 +605,7 @@ class GbfsClient:
             except GbfsError as err:
                 if self._info_due is None:
                     raise
-                _LOGGER.debug("GBFS station information of %s not read: %s", self._discovery, err)
+                _LOGGER.debug("GBFS station information of %s not read: %s", _host(self._discovery), err)
                 self._info_due = self._clock() + self._info_hold
                 self._info_hold = min(self._info_hold * 2, INFO_TTL)
             else:
@@ -618,7 +629,7 @@ class GbfsClient:
                 types = await self._get(self._urls["vehicle_types"])
                 electric, kinds = electric_types(types), form_factors(types)
             except GbfsError as err:
-                _LOGGER.debug("GBFS vehicle types of %s not read: %s", self._discovery, err)
+                _LOGGER.debug("GBFS vehicle types of %s not read: %s", _host(self._discovery), err)
                 self._types_due = self._clock() + self._types_hold
                 self._types_hold = min(self._types_hold * 2, INFO_TTL)
                 return

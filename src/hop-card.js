@@ -26,6 +26,8 @@ const KEY_RETRY_MAX_MS = 15 * 60 * 1000;
 /* A vehicle this close (along the route) to the boarding stop is there:
    the map footer gives no distance. */
 const MAP_AT_STOP_M = 50;
+/* FUTÁR's vehicle states, as the map footer words them; another is left out. */
+const VEHICLE_STATUS = { STOPPED_AT: 'mapAtStop', INCOMING_AT: 'mapArriving', IN_TRANSIT_TO: 'mapBetweenStops' };
 /* Disruptions spelled out above the rows; the rest are counted. */
 /* Service changes listed when the banner is open. */
 const MAX_LISTED_ALERTS = 8;
@@ -1427,7 +1429,8 @@ ${this._stopPinCss()}
     if (row.stopDistancePercent != null && row.stopDistancePercent !== '') {
       bits.push(t(lang, 'mapUntilStop', row.stopDistancePercent));
     }
-    if (row.vehicleStatus) bits.push(String(row.vehicleStatus));
+    const status = VEHICLE_STATUS[String(row.vehicleStatus || '').toUpperCase()];
+    if (status) bits.push(t(lang, status));
     if (row.licensePlate) bits.push(String(row.licensePlate));
     if (row.predicted_attime && row.attime && row.predicted_attime !== row.attime) {
       bits.push(t(lang, 'mapExpectedVs', [row.predicted_attime, row.attime]));

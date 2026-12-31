@@ -61,6 +61,16 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
        with it, since it names whose trip the row is. */
     const tid = String(row.tripId || '');
     if (tid && (rowSource === 'futar' || (rowSource === 'motis' && !prevHasGps))) {
+      /* FUTÁR's delay comes with its trip: from here on the row counts as
+         FUTÁR's, which the realtime feed is not asked about (_rtMayDelay),
+         so a timetable row left on time would stay so. A host with a live
+         time of its own keeps that. */
+      if (rowSource === 'futar' && BkkLib.rowRole(prev) === 'gtfs' && Number(row.delay || 0) !== 0
+          && !Number(prev.delay || 0) && !prev.rtDelay && !prev.plannerLive && row.dep) {
+        prev.dep = row.dep;
+        prev.sched = row.sched;
+        prev.delay = row.delay;
+      }
       prev.tripId = tid;
       prev.source = rowSource;
     }

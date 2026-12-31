@@ -259,12 +259,19 @@ def describe(row: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in out.items() if value is not None}
 
 
-def upcoming(rows: Sequence[Mapping[str, Any]], now: float) -> list[Mapping[str, Any]]:
-    """The rows still to come at now (epoch seconds), in time order."""
+def _to_come(rows: Sequence[Mapping[str, Any]], now: float) -> list[Mapping[str, Any]]:
+    """The rows still to come at now (epoch seconds), in time order: what a
+    sensor holds on to, a trip's later pole too."""
     return sorted(
         (row for row in rows if isinstance(row.get("dep"), (int, float)) and row["dep"] >= now),
         key=lambda row: row["dep"],
     )
+
+
+def upcoming(rows: Sequence[Mapping[str, Any]], now: float) -> list[Mapping[str, Any]]:
+    """The rows to show at now: those still to come, a trip at two poles of
+    the stop once (planner_board.one_call)."""
+    return planner_board.one_call(_to_come(rows, now))
 
 
 class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
@@ -303,10 +310,10 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             # to come, as on a whole board (bkk_departure.board_rows).
             kept = [row for row in known if row.get("area") in failed]
             first: dict[Any, dict[str, Any]] = {}
-            for row in upcoming([*kept, *rows], now):
+            for row in _to_come([*kept, *rows], now):
                 first.setdefault(row.get("trip_id"), dict(row))
             return list(first.values())
-        kept = [dict(row) for row in upcoming(known, now)]
+        kept = [dict(row) for row in _to_come(known, now)]
         if not kept or now - max(row["read"] for row in kept) >= OUTAGE_AFTER:
             scheduled = await async_timetable(self.hass, self.settings, error)
             if scheduled is not None:
