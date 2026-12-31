@@ -335,6 +335,30 @@ async def test_sensor_shows_the_next_departure(hass, freezer, board) -> None:
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
 
+@needs_subentries
+async def test_sensor_keeps_both_stands_through_failed_polls(hass, freezer, board) -> None:
+    """A failed poll holds on to the rows known: with the bus gone from the
+    first stand, the second one's call is still there after two of them."""
+    freezer.move_to(NOW)
+    trip = {"trip_id": "hkir:34"}
+    board["answers"] = [{"feed": "volan", "departures": [_row(2.5, "34", **trip), _row(3.5, "34", **trip)]}]
+    await _setup(hass, [_subentry()])
+
+    async def poll() -> Any:
+        freezer.tick(departure.SCAN_INTERVAL.total_seconds() + 1)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return hass.states.get(ENTITY_ID)
+
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_RATE_LIMITED)]
+    for _ in range(2):
+        state = await poll()
+        assert state.state == dt_util.utc_from_timestamp(_epoch(2.5)).isoformat()
+        assert len(state.attributes["departures"]) == 1
+    state = await poll()
+    assert state.state == dt_util.utc_from_timestamp(_epoch(3.5)).isoformat()
+
+
 def _volan_index(card_assets) -> None:
     """Volán's index in www/: 7311 to Veszprém at 11:04, 11:20, 12:20 and
     12:40 every day (NOW is 11:00 in Budapest), an hour's ride."""
