@@ -448,6 +448,25 @@ test('a planner coach takes the map of the trip it can be boarded on, not of one
   assert.ok(out.includes(rows[0]));
 });
 
+test('a planner coach at a time the timetable lacks takes the trip nearest to it by Budapest’s clock', () => {
+  const day = BkkLib.volanDay(0);
+  const names = ['Eger', 'Gyöngyös', 'Hatvan', 'Kerülő falu'];
+  const vidx = {
+    stops: names.map((name, i) => ({
+      i, id: `hkir_${i + 1}`, name, op: 0, key: BkkLib.norm(name), fold: BkkLib.fold(name), lat: 47 + i / 10, lon: 19,
+    })),
+    ops: [], byNum: new Map(), byKey: new Map(),
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+    /* 7:10 by a detour, 8:00 straight: at 8:05 the timetable's minutes read
+       as UTC gave the 7:10's map (winter; two hours off in summer). */
+    t: [[0, '1010', [1, 3, 2], [430, 460, 490], 3, -1, 'A'], [0, '1010', [1, 2], [480, 520], 3, -1, 'B'],
+      [0, '1010', [1, 3, 2], [365, 390, 420], 3, -1, 'C']],
+  };
+  const row = { source: 'mavplusz', tripId: 'mavplusz:x', label: '1010', sched: day.base + 485 * 60 };
+  BkkLib.plannerRowsGeo(vidx, [row], { id: 'hkir_2', name: 'Gyöngyös' }, { key: BkkLib.norm('Hatvan'), name: 'Hatvan' });
+  assert.equal(row.gtfs.stops.length, 2);
+});
+
 /* An index of named stops ([id, name, lat, lon]) and trips ([line, stop
    numbers, first departure in minutes from now, trip id], five minutes a
    hop), of a city operator, or the Volán one without. */

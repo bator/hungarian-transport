@@ -653,12 +653,16 @@ register({
         opts.onSourceError(null, 'mavplusz', (row) => BkkLib.plannerStillKnown(row, at));
       }
     };
+    /* Departures past their timetable time that the timetable's rows lack
+       (gtfsDepartures): the caller asks the realtime feed which are late.
+       Not beside the planner's board, which lists the late ones itself. */
+    const overdue = typeof opts.onOverdue === 'function' && BkkLib.hasRealtime(opts.hass) ? [] : null;
     if (mode === 'helyi') {
       /* An empty city board is filled from Transitous by the departure
          board (board.js), as every other board is: there a failed fill
          keeps the fill-ins still due, which this one could not tell from
          the city's own rows. */
-      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon, opts.walkMinutes);
+      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon, opts.walkMinutes, overdue);
       /* mavplusz.hu's board first (planner-board.js), the city timetable's
          rows painted while it answers and kept when it cannot. */
       if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
@@ -667,6 +671,7 @@ register({
           stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon, walkMinutes: opts.walkMinutes, onFailed: plannerFailed,
         }).catch(() => null);
         if (planned) {
+          if (overdue) overdue.length = 0;
           /* Coaches the city's own timetable lacks: their Volán trip's map,
              found by the card's stops' points where they are no Volán stops.
              With none of the planner's rows left, the timetable's stay. */
@@ -682,6 +687,7 @@ register({
       } else {
         plannerFailed();
       }
+      if (overdue && overdue.length) opts.onOverdue(overdue);
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
     }
@@ -1041,9 +1047,10 @@ register({
           const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, {
             id: stopId, name: opts.originName, lat: opts.originLat, lon: opts.originLon,
           }) : null;
-          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes);
+          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes, overdue);
           if (mode === 'all' && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has('gtfs:' + row.label));
+            if (overdue) overdue.splice(0, overdue.length, ...overdue.filter((row) => selected.has('gtfs:' + row.label)));
           }
           /* A Volán card reads mavplusz.hu's board first (planner-board.js):
              the timetable's rows are painted while it answers, and kept
@@ -1056,6 +1063,7 @@ register({
               stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon, walkMinutes: opts.walkMinutes, onFailed: plannerFailed,
             }).catch(() => null);
             if (planned) {
+              if (overdue) overdue.length = 0;
               const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
               if (kept.length) extraVolan = kept;
             }
@@ -1074,7 +1082,7 @@ register({
           const idx = await cityIx.city();
           const cityId = BkkLib.cityOpId(idx, { id: stopId, name: opts.originName || '' });
           if (cityId) {
-            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon, opts.walkMinutes);
+            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon, opts.walkMinutes, overdue);
           }
         } catch (err) {
           /* City stop ids are "<operator>:<id>". */
@@ -1086,6 +1094,7 @@ register({
         partial = BkkLib.mergeRows(partial, extraCity, maxRows);
         opts.onPartial(partial);
       }
+      if (overdue && overdue.length) opts.onOverdue(overdue);
       return { extraVolan, extraCity };
     })();
     const [futar, gtfs] = await Promise.all([futarTask, gtfsTask]);

@@ -594,6 +594,7 @@ register({
     want.forEach((row) => {
       const sched = Number(row.sched);
       if (!Number.isFinite(sched)) return;
+      const schedBase = BkkLib.volanDay(0, sched * 1000).base;
       const trips = byLabel.get(String(row.label).trim().toUpperCase()) || [];
       let calls = false;
       /* The row's very trip (its time at the card's stop, on a day it
@@ -645,8 +646,9 @@ register({
           if (!areaBest) areaBest = { t, o, to, base: byArea.base, gap: -1 };
           continue;
         }
-        /* Seconds between the two times of day, either way round midnight. */
-        const diff = ((((sched - atMin * 60) % 86400) + 86400) % 86400);
+        /* Seconds between the two times of day, either way round midnight:
+           the timetable's minutes are Budapest's, not UTC's. */
+        const diff = ((((sched - schedBase - atMin * 60) % 86400) + 86400) % 86400);
         const gap = Math.min(diff, 86400 - diff);
         if (!best || gap < best.gap) best = { t, o, to, base: sched - atMin * 60, gap };
       }

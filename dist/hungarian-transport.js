@@ -3209,6 +3209,8 @@ register({
       if (!BkkLib.motisMatchesMode(leg, mode || "all")) return;
       const startMs = BkkLib.isoMs(leg.startTime || it.startTime);
       const dep = startMs ? Math.round(startMs / 1e3) : 0;
+      const schedMs = leg.realTime ? BkkLib.isoMs(leg.scheduledStartTime) : 0;
+      const sched = schedMs ? Math.round(schedMs / 1e3) : dep;
       if (!dep || dep > latest + 60) return;
       if (!parseOpts.keepPast && !departureStillDue(dep, now)) return;
       const endMs = BkkLib.isoMs(leg.endTime || it.endTime);
@@ -3236,8 +3238,8 @@ register({
         vehicle: BkkLib.motisVehicle(rawType, tripRaw),
         rawType,
         dep,
-        sched: dep,
-        delay: 0,
+        sched,
+        delay: dep - sched,
         head: String(leg.headsign || destName || ""),
         platform: plat,
         wheelchair: false,
@@ -4268,7 +4270,9 @@ register({
   /* Look up the rows' trips and copy delays and positions onto them.
      Resolves to true when a row changed (the caller repaints). A feed with
      more trips than a call takes (a board of 80 rows, or one with a walk)
-     is asked in more calls: the rows on show may be its later ones. */
+     is asked in more calls: the rows on show may be its later ones.
+     ctx.overdue: rows past their timetable time. An approximate delay is
+     where the vehicle is now, which may be past the stop: no word on them. */
   async attachRealtime(hass, rows, ctx) {
     const list = Array.isArray(rows) ? rows : [];
     if (!list.length || !BkkLib.hasRealtime(hass)) return false;
@@ -4296,6 +4300,7 @@ register({
         if (answered) row.rtAnswered = true;
         row.rtPartial = answered && out.partial === true;
         const hit = out.trips[key];
+        if (hit && hit.approx && ctx && ctx.overdue) return;
         if (answered && !hit) {
           if (BkkLib._rtSetAlerts(row, [], nowSec)) changed = true;
           return;
@@ -6610,6 +6615,12 @@ register({
     }
     return run;
   },
+  /* The line through a GTFS ride's stops, while it has no route of its own. */
+  _gtfsLegLine(leg) {
+    const g = leg && leg.gtfs;
+    const pts = g && Array.isArray(g.stops) ? g.stops : [];
+    return pts.length ? BkkLib.validMapShape(pts.slice(g.from, g.to + 1).filter(Boolean)) : [];
+  },
   async _fillJourneyShapes(journey, state2) {
     const fail = () => {
       if (state2) state2.failed = true;
@@ -6627,11 +6638,11 @@ register({
         try {
           shape = await BkkLib.gtfsShape(g.shape);
         } catch (_e) {
-          shape = [];
           fail();
+          return;
         }
         if (shape.length >= 2 && a && b) shape = BkkLib.sliceShapeBetween(shape, a, b, pts.slice(g.from + 1, g.to));
-        if (shape.length < 2) shape = BkkLib.validMapShape(pts.slice(g.from, g.to + 1).filter(Boolean));
+        if (shape.length < 2) shape = BkkLib._gtfsLegLine(leg);
         if (shape.length >= 2) leg.shape = shape;
         return;
       }
@@ -6667,6 +6678,7 @@ register({
     };
     (journey && journey.legs || []).forEach((leg) => {
       let shape = BkkLib.validMapShape(leg.shape);
+      if (shape.length < 2) shape = BkkLib._gtfsLegLine(leg);
       if (shape.length < 2) {
         const a = BkkLib.finiteLatLon(leg.fromLat, leg.fromLon);
         const b = BkkLib.finiteLatLon(leg.toLat, leg.toLon);
@@ -6828,6 +6840,8 @@ register({
 // src/lib/gtfs.js
 var DEST_NEAR_M = 1500;
 var TOWN_FAR_M = 5e3;
+var OVERDUE_MIN = 30;
+var OVERDUE_MAX = 40;
 function indexWorkerMain(scope) {
   scope.onmessage = async (ev) => {
     const { bytes, slice } = ev.data || {};
@@ -7792,12 +7806,15 @@ register({
     while (d >= 0 && !BkkLib.gtfsAlights(t2, d)) d = ps.indexOf(p, d + 1);
     return d;
   },
+  /* Two stops may share a key: norm() drops a closing "vasútállomás", which
+     leaves "Kertváros" of "Kertváros vasútállomás" too. The board tells them
+     apart (volanDestHit), so both are listed: the one of the bare name (else
+     the first) under the key, any other under its whole name. */
   gtfsReachableDests(idx, stop, opIx) {
     const origin = BkkLib.volanMatchStop(idx, stop, opIx == null ? null : opIx);
     if (!origin) return { dests: [], destRoutes: {} };
     const indexes = opIx == null ? [origin.i] : BkkLib.cityStopIndexes(idx, stop, opIx);
     const byKey = /* @__PURE__ */ new Map();
-    const destRoutes = {};
     const trips = idx.t || [];
     const wanted = new Set(indexes);
     for (let i = 0; i < trips.length; i++) {
@@ -7811,26 +7828,39 @@ register({
         const st = idx.stops[ps[j]];
         if (!st || !st.key) continue;
         if (opIx != null && st.op !== opIx) continue;
-        if (!byKey.has(st.key)) byKey.set(st.key, BkkLib.gtfsHit(idx, st, { key: st.key }));
-        if (!destRoutes[st.key]) destRoutes[st.key] = [];
-        if (destRoutes[st.key].indexOf(route) < 0) destRoutes[st.key].push(route);
+        let named = byKey.get(st.key);
+        if (!named) byKey.set(st.key, named = /* @__PURE__ */ new Map());
+        const { whole } = BkkLib._stopPlace(st);
+        let hit = named.get(whole);
+        if (!hit) named.set(whole, hit = { st, routes: /* @__PURE__ */ new Set() });
+        hit.routes.add(route);
       }
     }
-    const dests = Array.from(byKey.values());
+    const dests = [];
+    const destRoutes = {};
+    byKey.forEach((named, key) => {
+      const bare = named.has(BkkLib.fold(key)) ? BkkLib.fold(key) : named.keys().next().value;
+      named.forEach(({ st, routes }, whole) => {
+        const own = whole === bare ? key : whole;
+        dests.push(BkkLib.gtfsHit(idx, st, { key: own }));
+        destRoutes[own] = Array.from(routes);
+      });
+    });
     dests.sort((a, b) => a.name.localeCompare(b.name, "hu"));
     return { dests, destRoutes };
   },
-  /* `at` ({lat, lon}): where a stop of another source is, if known. */
-  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at, walkMinutes) {
+  /* `at` ({lat, lon}): where a stop of another source is, if known.
+     `overdue`: gtfsDepartures'. */
+  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at, walkMinutes, overdue) {
     needIndexes(ix);
     const idx = await ix.volan();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, "#F9AB13", "#000000", "coach", "COACH", minutesAfter, at, walkMinutes);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, "#F9AB13", "#000000", "coach", "COACH", minutesAfter, at, walkMinutes, overdue);
   },
-  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter, walkMinutes) {
+  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter, walkMinutes, overdue) {
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), "#0F6FC6", "#ffffff", "bus", "BUS", minutesAfter, null, walkMinutes);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), "#0F6FC6", "#ffffff", "bus", "BUS", minutesAfter, null, walkMinutes, overdue);
   },
   /* GTFS route_type (basic and extended codes) to the card's vehicle kind.
      Buses keep the caller's default: coach for Volán, bus for city feeds.
@@ -8047,7 +8077,10 @@ register({
     };
     return { destKey, destFold, destOpts };
   },
-  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text2, vehicle, rawType, minutesAfter, at, walkMinutes) {
+  /* overdue: a list to put the departures in whose timetable time has just
+     passed and which no feed has called late yet (the latest first): only
+     the realtime feed can tell which of them are still to come. */
+  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text2, vehicle, rawType, minutesAfter, at, walkMinutes, overdue) {
     const { lat, lon } = at || {};
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || "", lat, lon }, opIx == null ? null : opIx);
     if (!origin) return [];
@@ -8093,7 +8126,8 @@ register({
       if (visits.length) cands.push({ t: trips[i], visits });
     }
     const dayOffsets = [-1, 0, 1];
-    const lateMin = BkkLib.rtLateWindowMin();
+    const lateMin = Math.max(BkkLib.rtLateWindowMin(), overdue ? OVERDUE_MIN : 0);
+    const past = [];
     const knownDelay = (key) => BkkLib._rtKnown.size ? BkkLib.rtKnownDelay(key) : 0;
     for (let n = 0; n < dayOffsets.length; n++) {
       const day = BkkLib.volanDay(dayOffsets[n]);
@@ -8107,6 +8141,7 @@ register({
         const ps = t2[2] || [];
         const ms = t2[3] || [];
         let lastMin = null;
+        let gone = null;
         for (let v = 0; v < cands[c].visits.length; v++) {
           const [oidx, didx] = cands[c].visits[v];
           const depMin = ms[oidx];
@@ -8122,8 +8157,10 @@ register({
           }
           runs.set(slot, same.concat(run));
           const late = knownDelay(BkkLib.gtfsRowId(t2, day.ymd, depMin, origin.i));
-          if (!departureStillDue(depTs + late)) continue;
-          lastMin = depMin;
+          const due = departureStillDue(depTs + late);
+          if (!due && !(overdue && depMin >= day.mins - 1 - OVERDUE_MIN)) continue;
+          if (due && gone && depMin - gone.min < LOOP_GAP_MIN) past.pop();
+          if (due) lastMin = depMin;
           const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
           const arrMin = didx >= 0 ? BkkLib.gtfsArrMin(t2, didx) : null;
           const travel = arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440 ? arrMin - depMin : null;
@@ -8152,10 +8189,18 @@ register({
             trainNumber: "",
             travel
           };
-          rows.push(row);
+          if (due) {
+            rows.push(row);
+            gone = null;
+          } else {
+            if (gone && depMin - gone.min < LOOP_GAP_MIN) past.pop();
+            past.push(row);
+            gone = { min: depMin };
+          }
         }
       }
     }
+    if (overdue) overdue.push(...past.sort((a, b) => b.sched - a.sched).slice(0, OVERDUE_MAX));
     rows.sort((a, b) => a.dep - b.dep);
     return rows.slice(0, rowCap);
   },
@@ -8843,6 +8888,7 @@ register({
     want.forEach((row) => {
       const sched = Number(row.sched);
       if (!Number.isFinite(sched)) return;
+      const schedBase = BkkLib.volanDay(0, sched * 1e3).base;
       const trips = byLabel.get(String(row.label).trim().toUpperCase()) || [];
       let calls = false;
       let timed = false;
@@ -8882,7 +8928,7 @@ register({
           if (!areaBest) areaBest = { t: t2, o, to, base: byArea.base, gap: -1 };
           continue;
         }
-        const diff = ((sched - atMin * 60) % 86400 + 86400) % 86400;
+        const diff = ((sched - schedBase - atMin * 60) % 86400 + 86400) % 86400;
         const gap = Math.min(diff, 86400 - diff);
         if (!best || gap < best.gap) best = { t: t2, o, to, base: sched - atMin * 60, gap };
       }
@@ -9990,8 +10036,9 @@ register({
         opts.onSourceError(null, "mavplusz", (row) => BkkLib.plannerStillKnown(row, at));
       }
     };
+    const overdue = typeof opts.onOverdue === "function" && BkkLib.hasRealtime(opts.hass) ? [] : null;
     if (mode === "helyi") {
-      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon, opts.walkMinutes);
+      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon, opts.walkMinutes, overdue);
       if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
         if (cityRows.length && typeof opts.onPartial === "function") opts.onPartial(cityRows);
         const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.city(), cityRows, {
@@ -10004,6 +10051,7 @@ register({
           onFailed: plannerFailed
         }).catch(() => null);
         if (planned) {
+          if (overdue) overdue.length = 0;
           const vidx = planned.some((r) => !r.gtfs && r.source === "mavplusz") ? await ix.volan().catch(() => null) : null;
           const cidx = vidx ? await ix.city() : null;
           const ends = cidx ? BkkLib.plannerCardStops(cidx, stopId, opts.originName, BkkLib.opIx(cidx, opts.city), dest) : null;
@@ -10018,6 +10066,7 @@ register({
       } else {
         plannerFailed();
       }
+      if (overdue && overdue.length) opts.onOverdue(overdue);
       if (opts.deferGps) return cityRows;
       return BkkLib.attachCoachGps(opts.hass, cityRows);
     }
@@ -10308,9 +10357,10 @@ register({
             lat: opts.originLat,
             lon: opts.originLon
           }) : null;
-          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes);
+          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes, overdue);
           if (mode === "all" && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has("gtfs:" + row.label));
+            if (overdue) overdue.splice(0, overdue.length, ...overdue.filter((row) => selected.has("gtfs:" + row.label)));
           }
           if (mode === "volan" && BkkLib.hasPlannerBoard(opts.hass)) {
             if (extraVolan.length && typeof opts.onPartial === "function") {
@@ -10326,6 +10376,7 @@ register({
               onFailed: plannerFailed
             }).catch(() => null);
             if (planned) {
+              if (overdue) overdue.length = 0;
               const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
               if (kept.length) extraVolan = kept;
             }
@@ -10342,7 +10393,7 @@ register({
           const idx = await cityIx.city();
           const cityId = BkkLib.cityOpId(idx, { id: stopId, name: opts.originName || "" });
           if (cityId) {
-            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon, opts.walkMinutes);
+            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon, opts.walkMinutes, overdue);
           }
         } catch (err) {
           sourceFailed(err, "gtfs", String(stopId || "").indexOf(":") < 0);
@@ -10353,6 +10404,7 @@ register({
         partial = BkkLib.mergeRows(partial, extraCity, maxRows);
         opts.onPartial(partial);
       }
+      if (overdue && overdue.length) opts.onOverdue(overdue);
       return { extraVolan, extraCity };
     })();
     const [futar, gtfs] = await Promise.all([futarTask, gtfsTask]);
@@ -11759,6 +11811,7 @@ async function runBoard(poll, src, knownElvira) {
       listed("board", list, { banner: lostErr || "" });
     };
     let startThrough = null;
+    let overdue = [];
     let throughResolve = () => {
     };
     const throughWait = new Promise((resolve) => {
@@ -11800,6 +11853,9 @@ async function runBoard(poll, src, knownElvira) {
            it: it runs once the first rows are painted (below). */
         armThroughCheck: (fn) => {
           startThrough = fn;
+        },
+        onOverdue: (list) => {
+          overdue = list;
         },
         onSourceError: (err, source, about) => {
           lost.set(source, (lost.get(source) || []).concat(about || null));
@@ -11881,6 +11937,7 @@ async function runBoard(poll, src, knownElvira) {
       );
     }));
     const rtCtx = { mode, stopId: cfg.stopId, destStopId: cfg.destStopId || "" };
+    const lateP = overdue.length && !before.some(plannerKnown) ? src.realtime(hass(), overdue, Object.assign({ overdue: true }, rtCtx)).then(() => overdue.filter((row) => row.rtDelay && !row.rtCanceled && !row.rtSkipped && departureStillDue(row.dep, nowSec()))).catch(() => []) : Promise.resolve([]);
     const gpsTravel = Promise.all([
       src.coachGps(hass(), firstRows).then(async (withGps) => {
         if (!live() || shown().rows !== firstRows) return;
@@ -11908,6 +11965,12 @@ async function runBoard(poll, src, knownElvira) {
     }
     await throughWait;
     if (!live()) return;
+    const late = (await lateP).filter((row) => !ownRows().some((r) => r.tripId === row.tripId || BkkLib.rowSource(r) !== "gtfs" && r.label === row.label && Math.abs(Number(r.sched || r.dep) - row.sched) <= 60));
+    if (!live()) return;
+    if (late.length) {
+      earlyRows = byDeparture(earlyRows.concat(late)).slice(0, cap);
+      publish();
+    }
     const hosts = mavBoard ? elviraRows : ownRows();
     if (!hosts.length) {
       let filled = await src.transitous(hosts, origin, dest, {
@@ -14851,8 +14914,14 @@ var BKKHopCardEditor = class extends HTMLElement {
   _savedDestRoutes() {
     const routes = this._destRoutes || {};
     const key = this._config.destKey;
-    if (routes[key]) return routes[key];
     const name = this._config.destName || "";
+    if (routes[key]) {
+      const whole = BkkLib.wholeFold(name);
+      const named = (d) => !!d && !!whole && BkkLib.wholeFold(d.name) === whole;
+      const dests = this._dests || [];
+      const other = named(dests.find((d) => d && d.key === key)) ? null : dests.find((d) => named(d) && routes[d.key]);
+      return routes[other ? other.key : key];
+    }
     if (!name) return null;
     const hit = (this._dests || []).find((d) => d && d.key && BkkLib.norm(d.name) === BkkLib.norm(name));
     const listKey = hit && hit.key || BkkLib.placeNameKey({ name }) || BkkLib.norm(name);

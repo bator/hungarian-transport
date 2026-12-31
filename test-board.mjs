@@ -2798,6 +2798,92 @@ test('a migrated Székesfehérvár card lists the Volán town trips, asked by th
   }
 });
 
+/* A town with two lines (times in minutes from now), its realtime feed's
+   answers by trip id and, when it has one, mavplusz.hu's (planner). */
+async function lateBoard(times, answers, opts) {
+  opts = opts || {};
+  const day = BkkLib.volanDay(0);
+  const at = (min) => (day.mins + min + 1440) % 1440;
+  const idx = {
+    v: 29, feed: 'test', sh: {}, o: [['oroshaza', 'Orosháza']],
+    s: [['oroshaza:1', 'A tér', '1', 0], ['oroshaza:2', 'B tér', '2', 0], ['oroshaza:3', 'A tér', '3', 0]],
+    g: [4656000, 2066000, 4657000, 2068000, 4656010, 2066010],
+    c: [['1111111', '20200101', '20991231']], a: [[]], r: [[]],
+    t: times.map(([label, min, id, stops]) => [0, label, stops || [0, 1],
+      (stops || [0, 1]).map((_s, i) => at(min) + i * 9), 3, -1, id]),
+  };
+  const body = gzipSync(Buffer.from(JSON.stringify(idx)));
+  const keepFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(body, { status: 200 });
+  const clear = () => ['_idx', '_rtKnown', '_rtCache', '_rtFlags'].forEach((k) => BkkLib[k].clear());
+  clear();
+  const asked = [];
+  const hass = {
+    states: {},
+    services: { hungarian_transport: Object.assign({ realtime: {} }, opts.services) },
+    connection: { sendMessagePromise: async (msg) => {
+      if (msg.service !== 'realtime') return { response: opts.planner };
+      const trips = {};
+      msg.service_data.trips.forEach((trip) => {
+        asked.push(trip.trip_id);
+        if (answers[trip.trip_id]) trips[trip.key] = answers[trip.trip_id];
+      });
+      return { response: { trips } };
+    } },
+  };
+  try {
+    const ix = BkkLib.indexResolver({ cityIndex: 'https://own.invalid/late-city.json.gz' });
+    const cfg = {
+      stopId: 'oroshaza:1', stopName: 'A tér', destStopId: 'oroshaza:2', destKey: 'b tér', destName: 'B tér',
+      routeIds: [], minutesAfter: 60, helyi: true, city: 'oroshaza',
+    };
+    const own = BkkLib.boardSources(BkkLib.cardContext({
+      cfg: () => cfg, hass: () => hass, apiKey: () => '', tripCache: () => ({}), indexes: () => ix,
+    }));
+    let fills = 0;
+    const src = Object.assign({}, own, {
+      transitous: async (rows) => { fills += 1; return rows; }, coachGps: async (_h, rows) => rows,
+    });
+    const card = screen(cfg, { hass, mode: 'helyi', board: { rows: opts.before || [] } });
+    await card.poll(src);
+    const first = card.board.rows.map((r) => [r.label, r.delay / 60]);
+    await card.poll(src);
+    return { first, second: card.board.rows.map((r) => [r.label, r.delay / 60]), rows: card.board.rows, asked, fills };
+  } finally {
+    globalThis.fetch = keepFetch;
+    clear();
+  }
+}
+
+test('a card just opened lists the late bus whose timetable time has passed', async () => {
+  const times = [['10', -4, 'late'], ['11', -6, 'left'], ['12', -8, 'off'], ['13', -9, 'silent'],
+    ['14', -5, 'passed'], ['15', -50, 'old'], ['20', 40, 'ok']];
+  const answers = {
+    late: { delay: 600 }, left: { delay: 60 }, off: { canceled: true },
+    /* The vehicle's delay now, past the stop maybe. */
+    passed: { delay: 900, approx: true }, old: { delay: 3600 }, ok: { delay: 0 },
+  };
+  const got = await lateBoard(times, answers);
+  assert.deepEqual(got.first, [['10', 10], ['20', 0]]);
+  /* The next poll has it from the feed's known delay, once. */
+  assert.deepEqual(got.second, [['10', 10], ['20', 0]]);
+  assert.equal(got.fills, 0);
+  assert.ok(!got.asked.includes('old'));
+});
+
+test('a late bus is the board when nothing else is due, not "no departures"', async () => {
+  const got = await lateBoard([['10', -4, 'late']], { late: { delay: 600 } });
+  assert.deepEqual([got.first, got.second, got.fills], [[['10', 10]], [['10', 10]], 0]);
+  const none = await lateBoard([['10', -4, 'left']], { left: { delay: 0 } });
+  assert.deepEqual([none.first, none.fills], [[], 2]);
+});
+
+test('a trip that calls at the stop twice within minutes is not listed late beside its call still due', async () => {
+  /* A tér at -4, the pole across at +5: one departure. */
+  const got = await lateBoard([['10', -4, 'loop', [0, 2, 1]]], { loop: { delay: 600 } });
+  assert.equal(got.first.length, 1);
+});
+
 /* No internet: neither mavplusz.hu nor ELVIRA answers. */
 const scheduledTrain = (n, depMin) => rail({
   tripId: `mavplusz:1:${n}:20261230`, label: 'Sz', trainNumber: String(n), head: 'Budapest-Déli', source: 'mavplusz',

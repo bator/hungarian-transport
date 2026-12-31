@@ -1135,8 +1135,16 @@ export class BKKHopCardEditor extends HTMLElement {
   _savedDestRoutes() {
     const routes = this._destRoutes || {};
     const key = this._config.destKey;
-    if (routes[key]) return routes[key];
     const name = this._config.destName || '';
+    if (routes[key]) {
+      /* "Kertváros vasútállomás" saved under the key it shares with
+         "Kertváros" (gtfsReachableDests) has a key of its own there. */
+      const whole = BkkLib.wholeFold(name);
+      const named = (d) => !!d && !!whole && BkkLib.wholeFold(d.name) === whole;
+      const dests = this._dests || [];
+      const other = named(dests.find((d) => d && d.key === key)) ? null : dests.find((d) => named(d) && routes[d.key]);
+      return routes[other ? other.key : key];
+    }
     if (!name) return null;
     const hit = (this._dests || []).find((d) => d && d.key && BkkLib.norm(d.name) === BkkLib.norm(name));
     const listKey = (hit && hit.key) || BkkLib.placeNameKey({ name }) || BkkLib.norm(name);

@@ -597,6 +597,9 @@ register({
       if (!BkkLib.motisMatchesMode(leg, mode || 'all')) return;
       const startMs = BkkLib.isoMs(leg.startTime || it.startTime);
       const dep = startMs ? Math.round(startMs / 1000) : 0;
+      /* Of a ride with live times startTime is the live one. */
+      const schedMs = leg.realTime ? BkkLib.isoMs(leg.scheduledStartTime) : 0;
+      const sched = schedMs ? Math.round(schedMs / 1000) : dep;
       if (!dep || dep > latest + 60) return;
       if (!parseOpts.keepPast && !departureStillDue(dep, now)) return;
       const endMs = BkkLib.isoMs(leg.endTime || it.endTime);
@@ -628,8 +631,8 @@ register({
         vehicle: BkkLib.motisVehicle(rawType, tripRaw),
         rawType,
         dep,
-        sched: dep,
-        delay: 0,
+        sched,
+        delay: dep - sched,
         head: String(leg.headsign || destName || ''),
         platform: plat,
         wheelchair: false,

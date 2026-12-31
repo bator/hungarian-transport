@@ -614,6 +614,7 @@ async function runBoard(poll, src, knownElvira) {
       listed('board', list, { banner: lostErr || '' });
     };
     let startThrough = null;
+    let overdue = [];
     let throughResolve = () => {};
     const throughWait = new Promise((resolve) => { throughResolve = resolve; });
     const rows = await src.timetables(
@@ -658,6 +659,7 @@ async function runBoard(poll, src, knownElvira) {
         /* departures() hands its through-check over instead of starting
            it: it runs once the first rows are painted (below). */
         armThroughCheck: (fn) => { startThrough = fn; },
+        onOverdue: (list) => { overdue = list; },
         onSourceError: (err, source, about) => {
           lost.set(source, (lost.get(source) || []).concat(about || null));
           if (err && !lostErr) lostErr = err;
@@ -752,6 +754,14 @@ async function runBoard(poll, src, knownElvira) {
     /* Live delays and positions from the GTFS-Realtime feeds, after the
        coach GPS so a bkk_stop position keeps its place (realtime.js). */
     const rtCtx = { mode, stopId: cfg.stopId, destStopId: cfg.destStopId || '' };
+    /* The late ones of the departures whose timetable time has passed: a
+       card just opened, or one that polls rarely, has not heard of them.
+       Not while the planner's last answer stands, which had them. */
+    const lateP = overdue.length && !before.some(plannerKnown)
+      ? src.realtime(hass(), overdue, Object.assign({ overdue: true }, rtCtx)).then(() => overdue.filter((row) => (
+        row.rtDelay && !row.rtCanceled && !row.rtSkipped && departureStillDue(row.dep, nowSec()))))
+        .catch(() => [])
+      : Promise.resolve([]);
     const gpsTravel = Promise.all([
       src.coachGps(hass(), firstRows).then(async (withGps) => {
         /* A newer list (the through-check) must not be replaced by this
@@ -785,6 +795,13 @@ async function runBoard(poll, src, knownElvira) {
     }
     await throughWait;
     if (!live()) return;
+    const late = (await lateP).filter((row) => !ownRows().some((r) => r.tripId === row.tripId
+      || (BkkLib.rowSource(r) !== 'gtfs' && r.label === row.label && Math.abs(Number(r.sched || r.dep) - row.sched) <= 60)));
+    if (!live()) return;
+    if (late.length) {
+      earlyRows = byDeparture(earlyRows.concat(late)).slice(0, cap);
+      publish();
+    }
     /* The board's own rows, without the trains ELVIRA added: one train
        the destination confirms is no reason to skip the fill, which
        brings the buses and trams beside it (the planner's mode all). */

@@ -10,6 +10,10 @@ const DEST_NEAR_M = 1500;
 /* A coach stop farther than this from another source's stop is not in that
    stop's town (_coachStopTest). */
 const TOWN_FAR_M = 5000;
+/* How long past its timetable time a departure is still asked about at the
+   realtime feed (gtfsDepartures' overdue), and how many of them. */
+const OVERDUE_MIN = 30;
+const OVERDUE_MAX = 40;
 
 /* The index worker's whole program (BkkLib._startIndexWorker): its
    source text is the worker's script, so it uses nothing from outside
@@ -1021,6 +1025,10 @@ register({
     while (d >= 0 && !BkkLib.gtfsAlights(t, d)) d = ps.indexOf(p, d + 1);
     return d;
   },
+  /* Two stops may share a key: norm() drops a closing "vasútállomás", which
+     leaves "Kertváros" of "Kertváros vasútállomás" too. The board tells them
+     apart (volanDestHit), so both are listed: the one of the bare name (else
+     the first) under the key, any other under its whole name. */
   gtfsReachableDests(idx, stop, opIx) {
     const origin = BkkLib.volanMatchStop(idx, stop, opIx == null ? null : opIx);
     if (!origin) return { dests: [], destRoutes: {} };
@@ -1028,7 +1036,6 @@ register({
       ? [origin.i]
       : BkkLib.cityStopIndexes(idx, stop, opIx);
     const byKey = new Map();
-    const destRoutes = {};
     const trips = idx.t || [];
     /* The first visit reaches every stop a later one does. */
     const wanted = new Set(indexes);
@@ -1043,26 +1050,39 @@ register({
         const st = idx.stops[ps[j]];
         if (!st || !st.key) continue;
         if (opIx != null && st.op !== opIx) continue;
-        if (!byKey.has(st.key)) byKey.set(st.key, BkkLib.gtfsHit(idx, st, { key: st.key }));
-        if (!destRoutes[st.key]) destRoutes[st.key] = [];
-        if (destRoutes[st.key].indexOf(route) < 0) destRoutes[st.key].push(route);
+        let named = byKey.get(st.key);
+        if (!named) byKey.set(st.key, named = new Map());
+        const { whole } = BkkLib._stopPlace(st);
+        let hit = named.get(whole);
+        if (!hit) named.set(whole, hit = { st, routes: new Set() });
+        hit.routes.add(route);
       }
     }
-    const dests = Array.from(byKey.values());
+    const dests = [];
+    const destRoutes = {};
+    byKey.forEach((named, key) => {
+      const bare = named.has(BkkLib.fold(key)) ? BkkLib.fold(key) : named.keys().next().value;
+      named.forEach(({ st, routes }, whole) => {
+        const own = whole === bare ? key : whole;
+        dests.push(BkkLib.gtfsHit(idx, st, { key: own }));
+        destRoutes[own] = Array.from(routes);
+      });
+    });
     dests.sort((a, b) => a.name.localeCompare(b.name, 'hu'));
     return { dests, destRoutes };
   },
-  /* `at` ({lat, lon}): where a stop of another source is, if known. */
-  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at, walkMinutes) {
+  /* `at` ({lat, lon}): where a stop of another source is, if known.
+     `overdue`: gtfsDepartures'. */
+  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at, walkMinutes, overdue) {
     needIndexes(ix);
     const idx = await ix.volan();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, '#F9AB13', '#000000', 'coach', 'COACH', minutesAfter, at, walkMinutes);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, '#F9AB13', '#000000', 'coach', 'COACH', minutesAfter, at, walkMinutes, overdue);
   },
-  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter, walkMinutes) {
+  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter, walkMinutes, overdue) {
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), '#0F6FC6', '#ffffff', 'bus', 'BUS', minutesAfter, null, walkMinutes);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), '#0F6FC6', '#ffffff', 'bus', 'BUS', minutesAfter, null, walkMinutes, overdue);
   },
   /* GTFS route_type (basic and extended codes) to the card's vehicle kind.
      Buses keep the caller's default: coach for Volán, bus for city feeds.
@@ -1285,7 +1305,10 @@ register({
     };
     return { destKey, destFold, destOpts };
   },
-  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter, at, walkMinutes) {
+  /* overdue: a list to put the departures in whose timetable time has just
+     passed and which no feed has called late yet (the latest first): only
+     the realtime feed can tell which of them are still to come. */
+  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter, at, walkMinutes, overdue) {
     const { lat, lon } = at || {};
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '', lat, lon }, opIx == null ? null : opIx);
     if (!origin) return [];
@@ -1349,7 +1372,8 @@ register({
     const dayOffsets = [-1, 0, 1];
     /* A trip the realtime feed reported late stays on the board after its
        timetable time, at the time the feed gave (rtKnownDelay). */
-    const lateMin = BkkLib.rtLateWindowMin();
+    const lateMin = Math.max(BkkLib.rtLateWindowMin(), overdue ? OVERDUE_MIN : 0);
+    const past = [];
     const knownDelay = (key) => (BkkLib._rtKnown.size ? BkkLib.rtKnownDelay(key) : 0);
     for (let n = 0; n < dayOffsets.length; n++) {
       const day = BkkLib.volanDay(dayOffsets[n]);
@@ -1363,6 +1387,7 @@ register({
         const ps = t[2] || [];
         const ms = t[3] || [];
         let lastMin = null;
+        let gone = null;
         for (let v = 0; v < cands[c].visits.length; v++) {
           const [oidx, didx] = cands[c].visits[v];
           const depMin = ms[oidx];
@@ -1379,8 +1404,11 @@ register({
           }
           runs.set(slot, same.concat(run));
           const late = knownDelay(BkkLib.gtfsRowId(t, day.ymd, depMin, origin.i));
-          if (!departureStillDue(depTs + late)) continue;
-          lastMin = depMin;
+          const due = departureStillDue(depTs + late);
+          if (!due && !(overdue && depMin >= day.mins - 1 - OVERDUE_MIN)) continue;
+          /* A call of the same departure is still due: that one is listed. */
+          if (due && gone && depMin - gone.min < LOOP_GAP_MIN) past.pop();
+          if (due) lastMin = depMin;
           const destStop = didx >= 0 ? idx.stops[ps[didx]] : idx.stops[ps[ps.length - 1]];
           const arrMin = didx >= 0 ? BkkLib.gtfsArrMin(t, didx) : null;
           const travel = (arrMin != null && arrMin >= depMin && arrMin - depMin <= 1440) ? (arrMin - depMin) : null;
@@ -1409,10 +1437,18 @@ register({
             trainNumber: '',
             travel,
           };
-          rows.push(row);
+          if (due) {
+            rows.push(row);
+            gone = null;
+          } else {
+            if (gone && depMin - gone.min < LOOP_GAP_MIN) past.pop();
+            past.push(row);
+            gone = { min: depMin };
+          }
         }
       }
     }
+    if (overdue) overdue.push(...past.sort((a, b) => b.sched - a.sched).slice(0, OVERDUE_MAX));
     rows.sort((a, b) => a.dep - b.dep);
     return rows.slice(0, rowCap);
   },

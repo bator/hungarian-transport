@@ -832,6 +832,12 @@ register({
     }
     return run;
   },
+  /* The line through a GTFS ride's stops, while it has no route of its own. */
+  _gtfsLegLine(leg) {
+    const g = leg && leg.gtfs;
+    const pts = g && Array.isArray(g.stops) ? g.stops : [];
+    return pts.length ? BkkLib.validMapShape(pts.slice(g.from, g.to + 1).filter(Boolean)) : [];
+  },
   async _fillJourneyShapes(journey, state) {
     const fail = () => { if (state) state.failed = true; };
     BkkLib.stitchJourneyLegCoords(journey);
@@ -839,7 +845,9 @@ register({
       if (!leg || leg.walk) return;
       if (BkkLib.validMapShape(leg.shape).length >= 2) return;
       /* A city feed ride (the planner's own fallback): its shapes.txt route
-         between its two stops, else the line through its stops. */
+         between its two stops, else the line through its stops. A failed
+         download leaves the leg without one: journeyMapSegments draws that
+         line then, and the next fill asks for the route again. */
       if (leg.gtfs) {
         const g = leg.gtfs;
         const pts = Array.isArray(g.stops) ? g.stops : [];
@@ -849,11 +857,11 @@ register({
         try {
           shape = await BkkLib.gtfsShape(g.shape);
         } catch (_e) {
-          shape = [];
           fail();
+          return;
         }
         if (shape.length >= 2 && a && b) shape = BkkLib.sliceShapeBetween(shape, a, b, pts.slice(g.from + 1, g.to));
-        if (shape.length < 2) shape = BkkLib.validMapShape(pts.slice(g.from, g.to + 1).filter(Boolean));
+        if (shape.length < 2) shape = BkkLib._gtfsLegLine(leg);
         if (shape.length >= 2) leg.shape = shape;
         return;
       }
@@ -890,6 +898,7 @@ register({
     };
     ((journey && journey.legs) || []).forEach((leg) => {
       let shape = BkkLib.validMapShape(leg.shape);
+      if (shape.length < 2) shape = BkkLib._gtfsLegLine(leg);
       if (shape.length < 2) {
         const a = BkkLib.finiteLatLon(leg.fromLat, leg.fromLon);
         const b = BkkLib.finiteLatLon(leg.toLat, leg.toLon);

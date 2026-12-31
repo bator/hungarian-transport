@@ -711,6 +711,20 @@ check('rowsFromMotis keeps two direct hops and drops a transfer',
   && Array.isArray(motisBoard[0].shape) && motisBoard[0].shape.length >= 2
   && motisBoard[0].shape[0][0] > 45 && motisBoard[0].shape[0][0] < 49,
   JSON.stringify(motisBoard.map((r) => ({ label: r.label, dep: r.dep, tripId: r.tripId }))));
+{
+  /* A ride with live times: startTime is the live one. */
+  const board = (leg) => Lib.rowsFromMotis({ itineraries: [{ transfers: 0, legs: [Object.assign({
+    mode: 'BUS', duration: 480, routeShortName: '1', startTime: hopSooner, endTime: hopEnd2,
+  }, leg)] }] }, { name: 'X' }, 'all', 180)[0];
+  const late = board({ realTime: true, scheduledStartTime: hopSoon });
+  const planned = board({ realTime: false, scheduledStartTime: hopSooner });
+  const bare = board({ realTime: true });
+  check('rowsFromMotis tells the timetable time and the delay of a live ride',
+    late.sched === Math.round(Date.parse(hopSoon) / 1000) && late.dep === Math.round(Date.parse(hopSooner) / 1000)
+    && late.delay === late.dep - late.sched && Lib._rtMayDelay(late) === false
+    && [planned, bare].every((r) => r.delay === 0 && r.sched === r.dep),
+    JSON.stringify([late, planned, bare].map((r) => [r.sched, r.dep, r.delay])));
+}
 const mavOnly = Lib.rowsFromMotis({
   itineraries: [{
     transfers: 0, duration: 420, startTime: hopSoon,
@@ -5483,6 +5497,19 @@ const waitForPoll = async (hop, ms) => {
     !!zoo && zoo.shape.length >= 3 && zoo.shape.some((pt) => pt[0] === 48.105)
     && !!one && one.shape.length >= 3 && one.shape.some((pt) => pt[1] === 20.76),
     JSON.stringify(segs.map((sg) => ({ label: sg.label, walk: sg.walk, n: sg.shape.length }))));
+  const drawn = Lib.gtfsShape;
+  Lib.gtfsShape = async () => { throw new Error('offline'); };
+  const cut = await Lib.cityRailJourney(IX, 'k', { states: {} },
+    { id: 'miskolc:zoo', name: 'Miskolci Állatkert' },
+    { id: 'miskolc:tiszai', name: 'Tiszai pályaudvar' });
+  const zooPoints = () => Lib.journeyMapSegments(cut, {}, {}).find((sg) => sg.label === 'ZOO').shape;
+  await Lib.fillJourneyShapes(cut);
+  const offline = zooPoints();
+  Lib.gtfsShape = drawn;
+  await Lib.fillJourneyShapes(cut);
+  check('a city ride whose shape did not download follows its stops, and its shape once it did',
+    offline.length === 2 && offline[1][0] === 48.11 && zooPoints().some((pt) => pt[0] === 48.105),
+    JSON.stringify([offline, zooPoints()]));
   Lib.gtfsShape = async () => [];
   const bare = await Lib.cityRailJourney(IX, 'k', { states: {} },
     { id: 'miskolc:zoo', name: 'Miskolci Állatkert' },
@@ -6215,6 +6242,36 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
     reach.dests.length === 1 && reach.dests[0].name === 'Kórház' && reach.dests[0].lat === 47.57
     && reach.dests[0].area === 'Tatabánya' && reach.dests[0].key === Lib.norm('Kórház'),
     JSON.stringify(reach.dests));
+  {
+    /* Esztergom's Kertváros and its railway station share a key. */
+    const name = (i, text, lat) => ({
+      i, id: `volan-esztergom:${i}`, name: text, op: 0, key: Lib.norm(text), fold: Lib.fold(text), whole: Lib.wholeFold(text), lat, lon: 18.7,
+    });
+    const town = {
+      ops: [{ id: 'volan-esztergom', name: 'Esztergom' }], byNum: new Map(), byKey: new Map(),
+      stops: [name(0, 'Széchenyi tér', 47.79), name(1, 'Kertváros vasútállomás', 47.76), name(2, 'Kertváros', 47.75),
+        name(3, 'Suzuki vasútállomás', 47.77)],
+      c: [['1111111', '20000101', '20991231']], a: [[]], r: [[]],
+      t: [[0, '1', [0, 1, 3], [600, 610, 615]], [0, '2', [0, 2], [600, 612]]],
+    };
+    const got = Lib.gtfsReachableDests(town, { id: 'volan-esztergom:0', name: 'Széchenyi tér' }, 0);
+    const of = (text) => got.dests.find((d) => d.name === text) || {};
+    check('two reachable stops told apart by "vasútállomás" are both listed, each with its own lines',
+      got.dests.length === 3 && of('Kertváros').key === 'kertváros' && of('Suzuki vasútállomás').key === 'suzuki'
+      && got.destRoutes[of('Kertváros').key].join() === '2'
+      && got.destRoutes[of('Kertváros vasútállomás').key].join() === '1',
+      JSON.stringify(got));
+    const ed = document.createElement('hungarian-transport-card-editor');
+    ed._dests = got.dests;
+    ed._destRoutes = got.destRoutes;
+    const saved = (destKey, destName) => {
+      ed._config = { destKey, destName };
+      return (ed._savedDestRoutes() || []).join();
+    };
+    check('a destination saved under the shared key finds the lines of its own stop',
+      saved('kertváros', 'Kertváros vasútállomás') === '1' && saved('kertváros', 'Kertváros') === '2',
+      JSON.stringify([saved('kertváros', 'Kertváros vasútállomás'), saved('kertváros', 'Kertváros')]));
+  }
   IX.city = async () => idx;
   const bkk = { id: 'BKK_F01020', name: 'Kossuth Lajos utca' };
   const [placed, same] = await Lib.withGtfsCoords(IX, [{ id: 'tatabanya:SP1', name: 'Fő tér' }, bkk]);
