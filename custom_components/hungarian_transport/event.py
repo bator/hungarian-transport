@@ -99,6 +99,10 @@ class Alerts:
         self._seen = {text: at for text, at in self._seen.items() if now - at < FORGET_ALERT}
         return out
 
+    def in_force(self, texts: Sequence[str], now: float) -> None:
+        """Alerts a board has beyond its rows: the known ones are not forgotten."""
+        self._seen.update({text: now for text in texts if text in self._seen})
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
@@ -230,6 +234,11 @@ class DisruptionEvent(_DepartureEvent):
     def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
         # The stop's own come last: one a departure has too is told with it.
         stop: dict[str, Any] = {"alerts": self.coordinator.stop_alerts}
+        self._alerts.in_force(self.coordinator.all_alerts, now)
+        if not self._started:
+            # A line whose next departure is further down than the board goes
+            # may have had its alert for days: no news when it comes up.
+            rows = [*rows, {"alerts": self.coordinator.all_alerts}]
         new = self._alerts.check([*rows, stop], now)
         if not new:
             return None

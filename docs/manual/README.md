@@ -306,6 +306,7 @@ the weekly timetables. Name the stops as the departure card's editor lists
 them (`Autóbusz-állomás`, `Városi uszoda`). These sensors have no live times
 and need neither a key nor the **Ask mavplusz.hu** option. Once the stored
 timetable has ended, the sensor is unavailable until a newer one arrives.
+The `timetable_until` attribute is the timetable's last day (`2027-01-06`).
 
 ```yaml
 triggers:

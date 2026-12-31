@@ -401,6 +401,14 @@ three GTFS-Realtime has is none. So no
 answer has a number Home Assistant's JSON cannot hold (past 64 bits),
 which failed the whole action's response.
 
+A Volán or city card whose rows are the timetable's (Orosháza, which
+mavplusz.hu does not carry; any other while the planner does not answer)
+also asks the feed about the departures of the last 30 minutes, 40 at most:
+a card just opened, or one that refreshes rarely, has not heard which of
+them are late. The late ones still to come are added after the first paint.
+An `approx` delay (where the vehicle is now, maybe past the stop) does not
+count there, nor does a card ask while the planner's last answer stands.
+
 ### Cancelled trips and skipped stops
 
 A trip the answer marks `canceled` stays on the departure card, struck
@@ -620,7 +628,10 @@ is the board again.
   read the same four indexes in Home Assistant (`fallback_departure.py`): a
   sensor three minutes after the last answer, or at once when it knows no
   departure still to come. The scheduled departures have
-  `timetable_only: true`, `realtime: false` and no delay. `get_departures`
+  `timetable_only: true`, `realtime: false` and no delay. MÁV's feed names
+  many trains by number alone: one of four digits or more is `Sz`, of
+  another (`367 HARGITA`) the kind is not known, its `line` is empty, and a
+  filter on a long-distance kind (`IC`, `IR`, `EC`, …) keeps it. `get_departures`
   may read an index for 20 new stops in a row and one more every ten seconds,
   of the networks only the timetable has too; the sensors are not limited.
 

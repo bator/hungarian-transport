@@ -47,7 +47,7 @@ from .const import (
     DEFAULT_PAGES_TIMETABLES,
     DOMAIN,
 )
-from . import bubi, departure, planner_board
+from . import bubi, departure, planner_board, timetable_departure
 from .futar import FutarAuthError, FutarError, FutarUpstreamRateLimited, futar_get
 from .responses import PLANNER_NO_STOP, PLANNER_OFF
 from .timetable_notify import check_service, parse_daily_time
@@ -606,7 +606,9 @@ if ConfigSubentryFlow is not None:
                 values = {**data, departure.CONF_ROUTES: ", ".join(data.get(departure.CONF_ROUTES, ()))}
                 key = _departure_key(data)
                 if not data[departure.CONF_ORIGIN]:
-                    errors[departure.CONF_ORIGIN] = "stop_not_found"
+                    errors[departure.CONF_ORIGIN] = (
+                        "timetable_stop_not_found" if feed in timetable_departure.FEEDS else "stop_not_found"
+                    )
                 elif planner_board.fold(data[departure.CONF_ORIGIN]) == planner_board.fold(
                     data.get(departure.CONF_DESTINATION)
                 ):
@@ -618,6 +620,8 @@ if ConfigSubentryFlow is not None:
                     return self.async_abort(reason="already_configured")
                 else:
                     is_bkk = feed == departure.FEED_BKK
+                    # mavplusz.hu has nothing to do with these.
+                    timetable = feed in timetable_departure.FEEDS
                     board, why = departure.source(self.hass, entry, feed)
                     answer = await departure.async_board(board, data) if board is not None else {}
                     error = answer.get("error")
@@ -630,11 +634,23 @@ if ConfigSubentryFlow is not None:
                             if "destination" in str(answer.get("detail") or "")
                             else departure.CONF_ORIGIN
                         )
-                        errors[field] = "bkk_stop_not_found" if is_bkk else "stop_not_found"
+                        errors[field] = (
+                            "bkk_stop_not_found"
+                            if is_bkk
+                            else "timetable_stop_not_found"
+                            if timetable
+                            else "stop_not_found"
+                        )
                     elif error == PLANNER_OFF:
                         return self.async_abort(reason="mavplusz_off")
                     elif error:
-                        errors["base"] = "futar_cannot_connect" if is_bkk else "cannot_connect"
+                        errors["base"] = (
+                            "futar_cannot_connect"
+                            if is_bkk
+                            else "timetable_unavailable"
+                            if timetable
+                            else "cannot_connect"
+                        )
                     else:
                         return self.async_create_entry(title=departure.title(data), data=data, unique_id=key)
             names_source = self.hass.data.get(DOMAIN, {}).get(departure.STOP_NAMES)

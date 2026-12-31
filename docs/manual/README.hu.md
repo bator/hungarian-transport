@@ -321,7 +321,8 @@ menetrendfrissítés tart naprakészen. A megállókat úgy add meg, ahogy az
 indulási kártya szerkesztője listázza őket (`Autóbusz-állomás`, `Városi
 uszoda`). Ezeknek a szenzoroknak nincs élő időadatuk, és sem kulcs, sem a
 **mavplusz.hu használata** beállítás nem kell hozzájuk. Ha a tárolt
-menetrend lejárt, a szenzor nem elérhető, amíg újabb nem érkezik.
+menetrend lejárt, a szenzor nem elérhető, amíg újabb nem érkezik. A
+`timetable_until` attribútum a menetrend utolsó napja (`2027-01-06`).
 
 ```yaml
 triggers:

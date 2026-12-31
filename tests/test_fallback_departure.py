@@ -161,6 +161,53 @@ async def test_trains_by_code_and_by_name(boards) -> None:
     assert named["departures"] == by_code["departures"]
 
 
+async def test_trains_named_by_their_number(tmp_path, monkeypatch) -> None:
+    """MÁV's feed names the route of many trains by the train's number."""
+    named = {
+        "367 HARGITA": ("367", "", "367 HARGITA"),
+        "8140": ("8140 személyvonat", "Sz", "8140 személyvonat"),
+        "968": ("968", "", "968"),
+        "1": ("", "1", ""),
+    }
+    feed = dict(MAV_FEED)
+    feed["routes.txt"] = "route_id,route_short_name,route_long_name,route_type,route_color,route_text_color\n" + "".join(
+        f"N{i},{name},,2,,\n" for i, name in enumerate(named)
+    ) + "IC,,IC 856 TOPART,2,,\nG,G43,,2,,\n"
+    trains = [train for train, _line, _name in named.values()] + ["856 TÓPART InterCity", "4711"]
+    routes = [f"N{i}" for i in range(len(named))] + ["IC", "G"]
+    feed["trips.txt"] = "route_id,service_id,trip_id,shape_id,trip_short_name,trip_headsign\n" + "".join(
+        f"{route},S1,T{i},,{train},Budapest-Déli\n" for i, (route, train) in enumerate(zip(routes, trains, strict=True))
+    )
+    feed["stop_times.txt"] = "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n" + "".join(
+        f"T{i},10:0{i}:00,10:0{i}:00,{SZF},1,0,0\nT{i},10:40:00,10:40:00,{KEL}_5,2,0,0\n" for i in range(len(routes))
+    )
+    monkeypatch.setitem(globals(), "MAV_FEED", feed)
+    www = tmp_path / "indexes"
+    www.mkdir()
+    mav_index.write(_mav(tmp_path), www / MAV_INDEX)
+
+    async def run(func, *args):
+        return func(*args)
+
+    boards = fb.FallbackDepartures(www, run, lambda: datetime(2026, 12, 30, 9, 50, tzinfo=fb.TZ).timestamp())
+
+    async def listed(*lines: str) -> list[tuple[str, str]]:
+        answer = await boards.query("mav", Endpoint(code=SZF), Endpoint(code=KEL), 60, routes=lines, limit=10)
+        return [(row["route"], row["train"]) for row in answer["departures"]]
+
+    long_distance = [("", "367 HARGITA"), ("", "968")]
+    assert await listed() == [
+        ("", "367 HARGITA"), ("Sz", "8140 személyvonat"), ("", "968"), ("1", ""),
+        ("IC", "856 TÓPART InterCity"), ("G43", "4711"),
+    ]
+    # A kind the feed does not say may be the one asked for; a suburban line
+    # or a stopping train is not.
+    assert await listed("IC") == [*long_distance, ("IC", "856 TÓPART InterCity")]
+    assert await listed("IR") == long_distance
+    assert await listed("Sz") == [("Sz", "8140 személyvonat")]
+    assert await listed("G43", "1") == [("1", ""), ("G43", "4711")]
+
+
 async def test_a_train_past_midnight_belongs_to_the_day_before(boards) -> None:
     rows = (await boards(2026, 12, 31, 0, 10).query("mav", Endpoint(code=KEL), None, 60, limit=5))["departures"]
     assert _hours(rows) == [("G43", "31 00:22")] and rows[0]["date"] == "20261230"

@@ -474,3 +474,18 @@ async def test_a_query_waits_for_the_proxy() -> None:
     await asyncio.sleep(0)
     closed.close()
     assert (await task)["error"] == FUTAR_UNAVAILABLE
+
+
+async def test_the_alerts_past_the_limit_are_told_apart() -> None:
+    """The board is cut to its limit: what the departures after it have is
+    in force already (the disruption event of a sensor just started)."""
+    proxy = _proxy(_board(_st("t6a", 4), _st("t6b", 14)))
+    board = proxy.answers[(bkk.BOARD, AREA)]
+    board["data"]["entry"]["stopTimes"][1]["alertIds"] = ["a1"]
+    board["data"]["references"]["alerts"] = {
+        "a1": {"header": {"translations": {"hu": "Terelés"}}, "start": NOW - 60},
+    }
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 60, limit=1)
+    assert [(r["trip_id"], r.get("alerts")) for r in answer["departures"]] == [("t6a", None)]
+    assert answer["all_alerts"] == ["Terelés"]
