@@ -373,6 +373,40 @@ async def test_an_error_does_not_name_the_address_and_its_key(hass, aioclient_mo
     assert str(err.value) == said
 
 
+@pytest.mark.parametrize("failing", ["gbfs.json", "types.json"])
+async def test_the_log_names_a_feed_by_its_host_alone(monkeypatch, caplog, failing) -> None:
+    """A failed re-read is logged at debug, which is what a user pastes into
+    an issue: the address there may carry the key."""
+    base = "https://gbfs.example.test/"
+    answers = {
+        KEYED: {"data": {"en": {"feeds": [
+            {"name": "station_information", "url": base + "info.json"},
+            {"name": "station_status", "url": base + "status.json"},
+            {"name": "vehicle_types", "url": base + "types.json"},
+        ]}}},
+        base + "info.json": INFO,
+        base + "status.json": STATUS,
+        base + "types.json": TYPES,
+    }
+    now = [1000.0]
+    down = False
+    client = bubi.GbfsClient(None, KEYED, clock=lambda: now[0])  # type: ignore[arg-type]
+
+    async def get(url, _cap=0, read=None):
+        if down and failing in url:
+            raise bubi.GbfsError("HTTP 503")
+        return read(answers[url]) if read else answers[url]
+
+    monkeypatch.setattr(client, "_get", get)
+    await client.station("101")
+    down = True
+    now[0] += bubi.INFO_TTL
+    with caplog.at_level("DEBUG", logger=bubi.__name__):
+        await client.station("101")
+    assert "of gbfs.example.test not read: HTTP 503" in caplog.text
+    assert "s3cret" not in caplog.text
+
+
 def test_a_number_no_count_can_be_is_none() -> None:
     row = {"station_id": "1", "num_bikes_available": 10**30, "num_docks_available": 1e300, "last_reported": float("inf"),
            "vehicle_types_available": [{"vehicle_type_id": "ebike", "count": 2**53}] * 2}

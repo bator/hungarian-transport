@@ -605,7 +605,7 @@ class GbfsClient:
             except GbfsError as err:
                 if self._info_due is None:
                     raise
-                _LOGGER.debug("GBFS station information of %s not read: %s", self._discovery, err)
+                _LOGGER.debug("GBFS station information of %s not read: %s", _host(self._discovery), err)
                 self._info_due = self._clock() + self._info_hold
                 self._info_hold = min(self._info_hold * 2, INFO_TTL)
             else:
@@ -629,7 +629,7 @@ class GbfsClient:
                 types = await self._get(self._urls["vehicle_types"])
                 electric, kinds = electric_types(types), form_factors(types)
             except GbfsError as err:
-                _LOGGER.debug("GBFS vehicle types of %s not read: %s", self._discovery, err)
+                _LOGGER.debug("GBFS vehicle types of %s not read: %s", _host(self._discovery), err)
                 self._types_due = self._clock() + self._types_hold
                 self._types_hold = min(self._types_hold * 2, INFO_TTL)
                 return
