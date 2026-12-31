@@ -240,6 +240,38 @@ test('a failed download of the new day’s index keeps yesterday’s', async () 
   });
 });
 
+/* The cache holds eight files: the new day's copy of one takes its own older
+   copy's place, not that of another file. */
+test('with the cache full a new day’s index pushes out no other file’s', async () => {
+  await withLoaders(async () => {
+    const RealDate = globalThis.Date;
+    let now = RealDate.UTC(2026, 11, 31, 22, 50);
+    let down = false;
+    globalThis.Date = class extends RealDate {
+      constructor(...a) { super(...(a.length ? a : [now])); }
+
+      static now() { return now; }
+    };
+    BkkLib._loadGtfsIndex = async (url) => {
+      if (down) throw Object.assign(new Error('Failed to fetch'), { i18nKey: 'errIndexFetch' });
+      return { url, s: [], t: [] };
+    };
+    const files = Array.from({ length: 8 }, (_x, i) => BkkLib.indexResolver({ volanIndex: `/local/own-${i}.json.gz` }));
+    try {
+      for (const f of files) await f.volan();
+      now = RealDate.UTC(2027, 0, 1, 0, 10);
+      /* All but the oldest load, then Home Assistant goes away. */
+      for (const f of files.slice(1)) await f.volan();
+      down = true;
+      assert.match((await files[0].volan()).url, /own-0/);
+      assert.equal(BkkLib._idx.size, 8);
+    } finally {
+      globalThis.Date = RealDate;
+      BkkLib._idxFailedAt.clear();
+    }
+  });
+});
+
 test('with no index held a failed download is an error, asked again at once', async () => {
   await withLoaders(async (urls) => {
     const ix = BkkLib.indexResolver(OWN);

@@ -6762,30 +6762,26 @@ register({
   /* Cached per resolved URL, so two cards pointing at different index files do
      not serve each other's data. The URL carries a daily cache-buster, which
      also expires the entry on a dashboard left open overnight; the day before's
-     copy of the same file is dropped once the new one has loaded, not kept
-     for days (each decoded index is tens of MB on a wall tablet). Until then
-     it stands in: Home Assistant may be restarting at midnight. */
+     copy of the same file gives its place to the new one, not kept for days
+     (each decoded index is tens of MB on a wall tablet). The new one's
+     promise holds it until it has loaded, and answers with it if it does not
+     (_olderIndex): Home Assistant may be restarting at midnight. */
   _idx: /* @__PURE__ */ new Map(),
   _indexBase(url) {
     return String(url).replace(/([?&])v=\d{8}(&|$)/, (_m, lead, tail) => tail ? lead : "").replace(/[?&]$/, "");
   },
   _cacheIndex(cache, url, p, max) {
+    const base = BkkLib._indexBase(url);
+    Array.from(cache.keys()).forEach((k) => {
+      if (k === url || BkkLib._indexBase(k) !== base) return;
+      cache.delete(k);
+      [BkkLib._idxFailedAt, BkkLib._mavEmptyAt, BkkLib._mavLoadedAt].forEach((m) => m.delete(k));
+    });
     cache.set(url, p);
     while (cache.size > max) cache.delete(cache.keys().next().value);
-    const dropOlder = () => {
-      if (cache.get(url) !== p) return;
-      const base = BkkLib._indexBase(url);
-      for (const k of Array.from(cache.keys())) {
-        if (k === url) return;
-        if (BkkLib._indexBase(k) === base) {
-          cache.delete(k);
-          [BkkLib._idxFailedAt, BkkLib._mavEmptyAt, BkkLib._mavLoadedAt].forEach((m) => m.delete(k));
-        }
-      }
-    };
-    p.then(dropOlder, dropOlder);
   },
-  /* The same file's latest entry under an earlier day's URL, or null. */
+  /* The same file's latest entry under an earlier day's URL, or null: asked
+     before _cacheIndex, which drops it. */
   _olderIndex(cache, url) {
     const base = BkkLib._indexBase(url);
     const keys = Array.from(cache.keys()).filter((k) => k !== url && BkkLib._indexBase(k) === base);

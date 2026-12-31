@@ -3732,10 +3732,8 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
   Lib._cacheIndex(m, 'http://x/volan-index.json.gz?v=20261017', Promise.resolve(1), 8);
   Lib._cacheIndex(m, 'http://x/city-index.json.gz?v=20261017', Promise.resolve(2), 8);
   Lib._cacheIndex(m, 'http://x/volan-index.json.gz?v=20261018', Promise.resolve(3), 8);
-  const loading = m.size;
-  await Promise.resolve();
-  check('a new day, once loaded, drops yesterday’s copy of the same index, and only that',
-    loading === 3 && m.size === 2 && m.has('http://x/volan-index.json.gz?v=20261018') && m.has('http://x/city-index.json.gz?v=20261017'),
+  check('a new day drops yesterday’s copy of the same index, and only that',
+    m.size === 2 && m.has('http://x/volan-index.json.gz?v=20261018') && m.has('http://x/city-index.json.gz?v=20261017'),
     JSON.stringify(Array.from(m.keys())));
   let reads = 0;
   const conn = { sendMessagePromise: async () => { reads += 1; return { views: [] }; } };
