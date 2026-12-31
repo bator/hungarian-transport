@@ -10902,7 +10902,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     }
     const tid = String(row.tripId || "");
     if (tid && (rowSource === "futar" || rowSource === "motis" && !prevHasGps)) {
-      if (rowSource === "futar" && BkkLib.rowRole(prev) === "gtfs" && Number(row.delay || 0) !== 0 && !Number(prev.delay || 0) && !prev.plannerLive && row.dep) {
+      if (rowSource === "futar" && BkkLib.rowRole(prev) === "gtfs" && Number(row.delay || 0) !== 0 && !Number(prev.delay || 0) && !prev.rtDelay && !prev.plannerLive && row.dep) {
         prev.dep = row.dep;
         prev.sched = row.sched;
         prev.delay = row.delay;

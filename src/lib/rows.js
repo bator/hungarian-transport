@@ -66,7 +66,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
          so a timetable row left on time would stay so. A host with a live
          time of its own keeps that. */
       if (rowSource === 'futar' && BkkLib.rowRole(prev) === 'gtfs' && Number(row.delay || 0) !== 0
-          && !Number(prev.delay || 0) && !prev.plannerLive && row.dep) {
+          && !Number(prev.delay || 0) && !prev.rtDelay && !prev.plannerLive && row.dep) {
         prev.dep = row.dep;
         prev.sched = row.sched;
         prev.delay = row.delay;

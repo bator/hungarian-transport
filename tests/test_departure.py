@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import gzip
 import json
 from typing import Any
@@ -108,6 +109,39 @@ async def test_the_volan_board_by_name(make_departures) -> None:  # noqa: F811
     assert "stops(name: $e0name)" in lookup["query"]
     assert board["variables"]["o0"] == "hkir:hkir_665908"
     deps.close()
+
+
+async def test_a_trip_at_two_stands_is_one_departure_of_a_sensor(make_departures) -> None:  # noqa: F811
+    """The planner lists a trip at each stand it calls at, a minute apart: one
+    departure, at the first. A later round, or another trip, is another one."""
+    deps, fake, clock = make_departures("volan")
+    origin, dest = departure.endpoints(DATA)
+    want = (await deps.query("volan", origin, dest, 90, limit=36))["departures"]
+    board = fake.case["board"] = copy.deepcopy(fake.case["board"])
+    times = board["data"]["o0"]["stoptimesWithoutPatterns"]
+    st = next(st for st in times if st["trip"]["gtfsId"] == want[0]["trip_id"])
+
+    def again(seconds: int) -> None:
+        other = copy.deepcopy(st)
+        other["scheduledDeparture"] += seconds
+        other["realtimeDeparture"] += seconds
+        times.append(other)
+
+    again(60)
+    again(120)
+    got = (await deps.query("volan", origin, None, 90, limit=36))["departures"]
+    mine = [r["sched"] - want[0]["sched"] for r in got if r["trip_id"] == want[0]["trip_id"]]
+    assert mine == [0]
+    # A card's query keeps them: it leaves out other poles' rows itself.
+    card = pb.endpoint(CASES["volan"]["case"]["origin"])
+    assert not card.named
+    rows = (await deps.query("volan", card, None, 90, limit=36))["departures"]
+    assert [r["sched"] - want[0]["sched"] for r in rows if r["trip_id"] == want[0]["trip_id"]] == [0, 60, 120]
+    deps.close()
+
+    base = _row(0)
+    late = [base, {**base, "sched": base["sched"] + 42 * 60}, {**base, "trip_id": "hkir:other", "sched": base["sched"] + 60}]
+    assert pb._one_call(late) == late
 
 
 async def test_a_mav_station_by_name_is_looked_up() -> None:

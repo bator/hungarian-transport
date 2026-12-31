@@ -788,6 +788,28 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     return Board(tuple(rows), known, dest_known, tuple(unsure), failed)
 
 
+# A loop trip calling at the stop again this many seconds after its last row
+# is another departure; sooner, it is the same one (both sides of a street,
+# or two stands of a station). LOOP_GAP_MIN in the card's config.js.
+LOOP_GAP = 600
+
+
+def _one_call(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """rows (in time) with a trip listed at two of the stop's poles once, at
+    the first: Székesfehérvár's 34 leaves the railway station's stand 13 and
+    a minute later its stand 11."""
+    listed: dict[tuple[str, str], int] = {}
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        key = (row["trip_id"], row["date"])
+        last = listed.get(key)
+        if last is not None and abs(row["sched"] - last) < LOOP_GAP:
+            continue
+        listed[key] = row["sched"]
+        out.append(row)
+    return out
+
+
 def _one_run(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """rows with a run the planner lists several times (_RUN_ID) once: its
     live trip, else the first by id. Two live ones are two vehicles, and two
@@ -1103,6 +1125,11 @@ class PlannerDepartures:
         cut = self._wall() - START_BACK
         wanted = route_filter(routes)
         rows = [row for row in board.rows if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)]
+        if origin.named:
+            # A sensor's: every pole of that name is its stop. A card leaves
+            # out its station's other poles first, then does the same
+            # (planner-board.js mergePlannerGtfs).
+            rows = _one_call(rows)
         # A row at a stop the lookup took for the card's own (by id or by
         # name, not a station's other pole): at the origin, whatever its id.
         # The card cannot tell from the id alone where the planner numbers

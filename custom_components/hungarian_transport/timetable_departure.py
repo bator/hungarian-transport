@@ -27,7 +27,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .jsonsafe import loads_by_row
-from .planner_board import fold
+from .planner_board import LOOP_GAP, fold
 from .responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,9 +59,6 @@ INDEX_NAME = "city-index.json.gz"
 MAX_INDEX_BYTES = 48 * 1024 * 1024
 # Boards kept (one per sensor's stops), the least recently used dropped.
 MAX_BOARDS = 64
-# A loop trip calling at the stop again this many seconds after its last row
-# is another departure; sooner, it is the same one (both sides of a street).
-LOOP_GAP = 600
 
 
 @dataclass(slots=True)

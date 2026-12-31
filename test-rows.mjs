@@ -860,6 +860,8 @@ test('FUTÁR’s delay comes onto a timetable row with its trip, not over a live
   const late = () => row('BKK_1', 'futar', 480);
   assert.deepEqual(merged(row('gtfs:1', 'gtfs', 0), late()), [['BKK_1', 480, 480]]);
   assert.deepEqual(merged(row('gtfs:1', 'gtfs', 120, { rtDelay: true }), late()), [['BKK_1', 120, 120]]);
+  /* On time, says the feed: a live time too. */
+  assert.deepEqual(merged(row('gtfs:1', 'gtfs', 0, { rtDelay: true }), late()), [['BKK_1', 0, 0]]);
   assert.deepEqual(merged(row('gtfs:1', 'mavplusz', 0, { plannerLive: true }), late()), [['BKK_1', 0, 0]]);
   assert.deepEqual(merged(row('gtfs:1', 'mavplusz', 0), late()), [['BKK_1', 480, 480]]);
 });
