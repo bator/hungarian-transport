@@ -43,7 +43,7 @@ Where the data comes from:
 | MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration); when neither answers, MÁV's timetable in the integration's own index | Delays and platforms; without internet the timetable |
 | Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
 | City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
-| Stop search and transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback | — |
+| Stop search and transfers | [Transitous](https://transitous.org/) ([its sources](https://transitous.org/sources/)), BKK FUTÁR as fallback | — |
 
 Volán coaches, the Volánbusz town networks, Veszprém, Miskolc, Paks,
 Debrecen, Orosháza and MÁV trains outside BKK's area also get live delays and
@@ -64,32 +64,29 @@ planner needs a connection. Details:
 
 ## 2. Installation
 
-### 2.1 With HACS
+### 2.1 From the Marketplace or HACS
 
-The quickest way is two buttons. Each opens your own Home Assistant (the
-first time, my.home-assistant.io asks for its address).
+**Hungarian transport** is in the default catalog, no custom repository is
+needed. From Home Assistant 2026.11 the catalog is built in as **Settings →
+Marketplace**; before that it is HACS.
 
-1. Open the repository in HACS, then click **Download**:
+This button opens it in your own Home Assistant (the first time,
+my.home-assistant.io asks for its address):
 
-   [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
 
-2. Restart Home Assistant.
-3. Start setting up the integration:
+- **Marketplace (2026.11 or newer):** install it. The setup starts by
+  itself, without a restart. Later updates do need a restart.
+- **HACS (older Home Assistant):** click **Download**, restart Home
+  Assistant, then start the setup:
 
-   [![Open your Home Assistant instance and start setting up Hungarian transport.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
+  [![Open your Home Assistant instance and start setting up Hungarian transport.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
 
-Without the buttons:
-
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/bator/hungarian-transport` with the category
-   **Integration**.
-3. Find **Hungarian transport** in HACS and download it.
-4. Restart Home Assistant.
-5. Go to **Settings → Devices & services → Add integration** and pick
-   **Hungarian transport**.
+Without the buttons: search for **Hungarian transport** in the Marketplace or
+in HACS; the setup is at **Settings → Devices & services → Add integration**.
 
 > Upgrading from a version installed as a HACS **Dashboard** repository?
-> Remove that repository first, then add it again as an **Integration**.
+> Remove that repository first, then install the **Integration** as above.
 
 The integration loads the card for you. You do **not** need to add a
 Lovelace resource by hand.

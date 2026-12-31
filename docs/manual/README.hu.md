@@ -48,7 +48,7 @@ Honnan jönnek az adatok:
 | MÁV vonatok | Elsőként a MÁV útvonaltervezője (mavplusz.hu): indulások, élő idők és vágányok; a MÁV ELVIRA hozzáadja a helyjegyet (és a vágányt, ha az útvonaltervezőnél nincs), és ő a tábla, ha az útvonaltervező nem válaszol (BKK FUTÁR csak az integráció nélkül); ha egyik sem válaszol, a MÁV menetrendje az integráció saját indexéből | Késés és vágány; internet nélkül menetrend |
 | Volán buszok | Elsőként a MÁV útvonaltervezője (mavplusz.hu); ha nem válaszol, az országos Volán GTFS (opendata.utas.hu, tartalékként KTI), a kártyával együtt települ, és hetente frissül a GitHubról | Élő idő az útvonaltervezőből, késés és pozíció a GTFS-Realtime adatból, egyébként menetrend |
 | Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, a kecskeméti kisvasút, a Sikló, a dunakeszi, a szentendrei és a Szántód–Tihany komp, valamint a BKV villamosok be- és kiállásai) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
-| Megállókeresés és átszállás | [Transitous](https://transitous.org/), tartalékként a BKK FUTÁR | — |
+| Megállókeresés és átszállás | [Transitous](https://transitous.org/) ([a forrásai](https://transitous.org/sources/)), tartalékként a BKK FUTÁR | — |
 
 A Volán buszok, a Volánbusz városi hálózatai, Veszprém, Miskolc, Paks,
 Debrecen, Orosháza és a BKK területén kívüli MÁV vonatok élő késést és
@@ -69,34 +69,30 @@ Részletek: [Without internet](../realtime.md#without-internet).
 
 ## 2. Telepítés
 
-### 2.1 HACS-szal
+### 2.1 A Marketplace-ről vagy HACS-szal
 
-A leggyorsabb út két gomb. Mindkettő a saját Home Assistantodat nyitja meg
-(először a my.home-assistant.io megkérdezi a címét).
+A **Hungarian transport** benne van az alapkatalógusban, egyéni tároló nem
+kell hozzá. A Home Assistant 2026.11-től a katalógus be van építve:
+**Beállítások → Marketplace**; előtte a HACS adja.
 
-1. Nyisd meg a tárolót a HACS-ban, majd kattints a **Letöltés** (Download)
-   gombra:
+Ez a gomb a saját Home Assistantodban nyitja meg (először a
+my.home-assistant.io megkérdezi a címét):
 
-   [![A tároló megnyitása a HACS-ban a saját Home Assistantodban.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
+[![A tároló megnyitása a HACS-ban a saját Home Assistantodban.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
 
-2. Indítsd újra a Home Assistantot.
-3. Indítsd el az integráció beállítását:
+- **Marketplace (2026.11 vagy újabb):** telepítsd. A beállítás magától
+  elindul, újraindítás nélkül. A későbbi frissítésekhez már kell újraindítás.
+- **HACS (régebbi Home Assistant):** kattints a **Letöltés** (Download)
+  gombra, indítsd újra a Home Assistantot, majd indítsd el a beállítást:
 
-   [![A Hungarian transport beállításának indítása a saját Home Assistantodban.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
+  [![A Hungarian transport beállításának indítása a saját Home Assistantodban.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
 
-Gombok nélkül:
-
-1. A HACS menüjében válaszd az **Egyéni tárolók** (Custom repositories)
-   pontot.
-2. Add hozzá a `https://github.com/bator/hungarian-transport` tárolót
-   **Integráció** (Integration) kategóriával.
-3. Keresd meg a HACS-ban a **Hungarian transport** tételt, és töltsd le.
-4. Indítsd újra a Home Assistantot.
-5. **Beállítások → Eszközök és szolgáltatások → Integráció hozzáadása**,
-   majd válaszd a **Hungarian transport** integrációt.
+Gombok nélkül: keress rá a **Hungarian transport** névre a Marketplace-en
+vagy a HACS-ban; a beállítás helye **Beállítások → Eszközök és
+szolgáltatások → Integráció hozzáadása**.
 
 > Korábban **Dashboard** kategóriájú HACS-tárolóként telepítetted? Előbb
-> töröld azt a tárolót, aztán add hozzá újra **Integráció**ként.
+> töröld azt a tárolót, aztán telepítsd az **Integrációt** a fenti módon.
 
 Az integráció maga tölti be a kártyát, Lovelace-erőforrást **nem** kell
 kézzel felvenni.
