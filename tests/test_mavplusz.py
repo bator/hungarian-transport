@@ -4905,3 +4905,38 @@ async def test_a_night_train_is_not_the_coming_nights_canceled_one(aioclient_moc
     hit = resp["trips"]["k"]
     assert hit.get("delay") == 360 and not hit.get("canceled")
     await session.close()
+
+
+@pytest.mark.alerts_feeds
+@pytest.mark.parametrize("dated, hours", [(False, True), (True, False)])
+async def test_a_night_trains_notices_without_a_date_or_the_static_hours(aioclient_mock, dated, hours) -> None:
+    """The operator's update names no day: the row's sched and the hours tell
+    whose it is. stop_times.txt missing: a train on its way is not over at
+    midnight, so a notice from 00:05 is about it."""
+    night = "36322788"
+    midnight = TRAIN_DAY + 86400
+    aioclient_mock.post(mavplusz.URL, status=503)
+    _statics(
+        aioclient_mock, {"3311": [night]}, runs_on={night: [YESTERDAY, TODAY, TOMORROW]},
+        **({"hours": {night: ("23:30:00", "25:21:00")}} if hours else {}),
+    )
+    trip = _ld(4, _ld(1, "1:" + night))
+    alerts = _alerts_pb(
+        ("off-tonight", trip, midnight, midnight + 86340), ("track-works", trip, midnight + 300, midnight + 7200)
+    )
+    desc = _ld(1, "1:" + night) + (_ld(3, TODAY) if dated else b"")
+    late = _ld(2, _ld(4, "1:005510017") + _ld(2, b"\x08" + _varint(360)))
+    head = _ld(1, _ld(1, "2.0") + b"\x18" + _varint(midnight + 600))
+    for src in (MAV_SRC, GYSEV_SRC):
+        update = _ld(2, _ld(1, "a") + _ld(3, _ld(1, desc) + late)) if src is MAV_SRC else b""
+        aioclient_mock.get(src.trip_updates, content=head + update)
+        aioclient_mock.get(src.vehicle_positions, content=head)
+        aioclient_mock.get(src.alerts, content=alerts)
+    hub, session, _clock = await _train_hub(aioclient_mock, wall=midnight + 600)
+    resp = await hub.query(
+        "mav", [{"key": "k", "train": "3311", "stops": ["005510017"], "from": 0, "sched": midnight + 4500}]
+    )
+    hit = resp["trips"]["k"]
+    assert hit.get("delay") == 360
+    assert [a["id"] for a in hit.get("alerts", [])] == ["track-works"]
+    await session.close()

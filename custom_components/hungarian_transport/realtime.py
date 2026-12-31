@@ -3144,13 +3144,31 @@ def _off_hours(trains: TrainMap, tid: str, day: str, sched: float | None) -> boo
     return not base + first + MIN_DELAY <= sched <= base + last + MAX_DELAY
 
 
-def _found_run(loaded, tid: str, day: str) -> tuple[float, float] | None:
+def _found_day(loaded, req: dict[str, Any], tid: str, now: float) -> str:
+    """The service day of a train's run found in feeds that do not date it:
+    the request's, else the only one of _run_days left by the planner, the
+    calendar and the hours at the row's sched; "" when several are."""
+    if req.get("date"):
+        return req["date"]
+    others = req.get(OTHER_RUNS) or ()
+    sched = req.get("sched") or req.get(ALERT_SCHED)
+    maps = [trains for *_feeds, trains in loaded if trains]
+    days = [
+        day for day in dict.fromkeys(_run_days(req, now))
+        if (tid, day) not in others
+        and not any(trains.runs(tid, day) is False or _off_hours(trains, tid, day, sched) for trains in maps)
+    ]
+    return days[0] if len(days) == 1 else ""
+
+
+def _found_run(loaded, tid: str, day: str, now: float) -> tuple[float, float] | None:
     """(start of the service day and end) of a train's run the feeds have
-    live data of, for its alerts, as _train_run's; None for a day not said."""
+    live data of, for its alerts, as _train_run's; None for a day not said.
+    It is not over yet, whether or not the static feed's hours are known."""
     if not mavplusz.valid_date(day):
         return None
     start = datetime.strptime(day, "%Y%m%d").replace(tzinfo=mavplusz.BUDAPEST)
-    ends = [(start + timedelta(days=1)).timestamp()]
+    ends = [(start + timedelta(days=1)).timestamp(), now + 1]
     for *_feeds, trains in loaded:
         if trains and tid in trains.times:
             ends.append(_day_base(day) + trains.times[tid][1] + MAX_DELAY)
@@ -3248,7 +3266,8 @@ def _answer(
     # is not about last night's, still on its way.
     run = None
     if "train" in cfg.match and req.get("train"):
-        run = _found_run(loaded, tid, (tu.start_date if tu else "") or (vp.start_date if vp else "") or req.get("date") or "")
+        day = (tu.start_date if tu else "") or (vp.start_date if vp else "") or _found_day(loaded, req, tid, now)
+        run = _found_run(loaded, tid, day, now)
     alerts = trip_alerts(loaded, tid, route_id or _request_routes(cfg, loaded, req), alert_stops, now, run)
     if (
         delay is None and when is None and dest_delay is None and dest_when is None
