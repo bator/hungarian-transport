@@ -832,6 +832,28 @@ test('a planner train ELVIRA names a line (G43, Z30, S30) takes that line’s co
   assert.deepEqual(painted(card.board.rows), lines);
 });
 
+test('a planner train with its line is painted in the line’s colour at once, and ELVIRA does not rename it', async () => {
+  const train = (id, n, route, min) => ({ trip_id: `1:3610999${id}`, date: '20261206', train: `${n} személyvonat`, route,
+    headsign: 'Székesfehérvár', trip_headsign: 'Székesfehérvár', sched: T0 + min * 60, dep: T0 + min * 60, delay: 0,
+    realtime: true, platform: '', travel: 54 });
+  /* A kind for a route (Sz) names no line. */
+  const planned = [train(1, '9536', 'G43', 10), train(2, '9399', 'Sz', 15)];
+  const painted = (rows) => rows.map((r) => [r.label, r.color.toUpperCase()]);
+  const want = [['G43', '#AACD46'], ['Sz', '#5C6B7A']];
+  let elvira = () => new Promise(() => {});
+  const card = mavScreen({ planner: async () => BkkLib.plannerMavRows(planned, T0, 40), elvira: () => elvira() });
+  card.poll();
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  const first = card.shown.find((b) => b.phase === 'board');
+  assert.ok(first, 'painted before ELVIRA answers');
+  assert.deepEqual(painted(first.rows), want);
+  elvira = async () => ({ rows: [elviraTrain('g', '9536', 'G43 gyorsított', 10, { railKind: 'Sz', booking: true })],
+    error: '', detail: '' });
+  await card.poll();
+  assert.deepEqual(painted(card.board.rows), want);
+  assert.equal(card.board.rows[0].booking, true);
+});
+
 test('a MÁV board keeps the line ELVIRA named last poll while this poll’s ELVIRA is slow', async () => {
   const planned = [
     { trip_id: '1:36103510', date: '20261206', train: '3536 személyvonat', headsign: 'Székesfehérvár',

@@ -230,6 +230,12 @@ export function maxDepartureRows(horizon, walkMinutes) {
   const rows = Math.min(cap, Math.max(12, Math.round(h / 2.5)));
   return Math.min(80, rows + 2 * clampWalkMinutes(walkMinutes));
 }
+/* How far ahead a board is asked for: the card's window counts from the stop,
+   so the walk there comes on top (up to the services' longest). Without it a
+   15-minute window with a 20-minute walk had nothing left to show. */
+export function boardMinutes(minutesAfter, walkMinutes) {
+  return clampMinutesAfter(clampMinutesAfter(minutesAfter) + clampWalkMinutes(walkMinutes));
+}
 export const PLATFORM_IN_HEAD = /(?:\u00b7\s*)?(?:v\u00e1g|pl)\.(\S+)/i;
 export const PLATFORM_STRIP = /\s*(?:\u00b7\s*)?(?:v\u00e1g|pl)\.\S+/gi;
 

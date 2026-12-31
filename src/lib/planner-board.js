@@ -19,8 +19,8 @@ import { BkkLib, register } from '../lib/core.js';
 
 /* The line ELVIRA named for a train number (G43, Z30, S30; '' for none,
    a személyvonat with its number only), kept in the browser between page
-   loads: the planner gives only the train's kind, and a board opened
-   again paints its trains with their line's colour before ELVIRA answers.
+   loads, for the trains whose line the planner does not give: a board
+   opened again paints them with their line's colour before ELVIRA answers.
    A number keeps its line for a timetable year: kept two months. */
 const TRAIN_LINES_KEY = 'hungarian_transport_train_lines';
 const TRAIN_LINES_MS = 60 * 86400000;
@@ -44,6 +44,9 @@ const trainLinesStored = () => {
   });
   return trainLinesMemo;
 };
+
+/* A line's code (G43, S30, IR87), not a kind (IC, Sz). */
+const RAIL_LINE = /^[A-Z]{1,3}\d{1,4}[A-Z]?$/i;
 
 const trainKey = (n) => String(n || '').trim().replace(/^0+/, '');
 
@@ -835,8 +838,9 @@ register({
     }
     return { number, kind, name: rest.replace(/[\s-]+$/, '').trim() };
   },
-  /* The planner's trains as a MÁV card's rows (as ELVIRA's: label the
-     train's name, else its kind, headed by its terminus). */
+  /* The planner's trains as a MÁV card's rows (as ELVIRA's: label the line
+     the planner names (G43, S30, IR87), else the train's name, else its
+     kind, headed by its terminus). */
   plannerMavRows(plannerRows, nowSec, limit) {
     const out = [];
     (plannerRows || []).forEach((p) => {
@@ -846,10 +850,14 @@ register({
       const train = BkkLib.plannerTrain(p.train);
       const end = String(p.trip_headsign || p.headsign || '');
       const kindLabel = train.kind === 'S' ? 'SV' : train.kind;
+      const route = String(p.route || '').trim();
+      const line = RAIL_LINE.test(route) ? route : '';
       out.push({
         tripId: 'mavplusz:' + String(p.trip_id || '') + ':' + String(p.date || ''),
         source: 'mavplusz',
-        label: train.name || kindLabel || String(p.route || '') || train.number || '?',
+        label: line || train.name || kindLabel || route || train.number || '?',
+        plannerLine: !!line,
+        plannerRoute: !!route,
         railKind: train.kind,
         head: end,
         end,
@@ -903,7 +911,10 @@ register({
       if (canceledOnly) return best.canceled ? Object.assign({}, row, { canceled: true }) : row;
       const out = Object.assign({}, row);
       const lab = String(best.label || '').trim();
-      if (lab && !/^\d+$/.test(lab) && lab !== out.label) {
+      if (out.plannerLine) {
+        /* The planner's own line stays: one ELVIRA words otherwise would
+           change back and forth on every poll. */
+      } else if (lab && !/^\d+$/.test(lab) && lab !== out.label) {
         out.label = lab;
         /* The row was listed (and painted, applyRailBadge) before ELVIRA
            answered, by the planner's kind: a személyvonat as Sz, grey. The

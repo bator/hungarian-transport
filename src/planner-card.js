@@ -204,7 +204,11 @@ export class BKKPlannerCard extends BKKHopCard {
   /* The editor (every stop pick) or a dashboard reload hands the card a new
      pair: the itinerary on screen, and a journey map still opening, belong
      to the old one. The base class drops the rows; this drops the plan. */
-  setConfig(config) {
+  setConfig(given) {
+    /* The walk to the stop is the departure card's option: here the trip is
+       planned from the door, and rows it hid would just be missing. */
+    const config = Object.assign({}, given);
+    delete config.walkMinutes;
     const prevKey = this._configDataKey != null ? configDataKey(this._config) : null;
     if (prevKey != null && prevKey !== configDataKey(normalizeCardConfig(config))) {
       this._plan.reset();

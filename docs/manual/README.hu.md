@@ -320,7 +320,8 @@ szenzor a kártyák városi menetrendjét olvassa, amelyet a heti
 menetrendfrissítés tart naprakészen. A megállókat úgy add meg, ahogy az
 indulási kártya szerkesztője listázza őket (`Autóbusz-állomás`, `Városi
 uszoda`). Ezeknek a szenzoroknak nincs élő időadatuk, és sem kulcs, sem a
-**mavplusz.hu használata** beállítás nem kell hozzájuk.
+**mavplusz.hu használata** beállítás nem kell hozzájuk. Ha a tárolt
+menetrend lejárt, a szenzor nem elérhető, amíg újabb nem érkezik.
 
 ```yaml
 triggers:
@@ -441,7 +442,9 @@ A Home Assistant 2026.6-tól van rövidebb út is, ha már van
 ugyanebben az ablakban kártya helyett a szenzort válaszd ki, és a közösségi
 kártyák közt felkínálja hozzá ezt a kártyát, a szenzor szolgáltatójával és
 megállóival. Cél nélküli vagy
-FUTÁR-azonosítóval megadott szenzorhoz nincs ilyen ajánlat.
+FUTÁR-azonosítóval megadott szenzorhoz nincs ilyen ajánlat, és MÁV- vagy
+GYSEV-szenzorhoz sincs, amíg az integrációban nincs BKK-kulcs: a kártya
+azzal keresi meg az állomásokat a nevük alapján.
 
 A szerkesztő mellett ott a kártya élő előnézete. Amíg nincs kiválasztva két
 megálló, az előnézet erre kér.
@@ -462,7 +465,7 @@ A szerkesztő mezői fentről lefelé:
 | **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
 | **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. |
 | **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz egy gyorsgombbal (30–480 perc), alapból 180. YAML-ben bármely érték 15 és 480 között megadható. |
-| **Séta a megállóig (perc)** | Elrejti azokat az indulásokat, amelyeket már nem érnél el: 8-ra állítva a 7 perc múlva induló járat nem látszik. Az élő idő számít, ezért a késő busz tovább marad a listán. Alapból 0: minden indulás látszik. YAML-ben legfeljebb 60. |
+| **Séta a megállóig (perc)** | Elrejti azokat az indulásokat, amelyeket már nem érnél el: 8-ra állítva a 7 perc múlva induló járat nem látszik. Az élő idő számít, ezért a késő busz tovább marad a listán. Az előretekintés attól számít, hogy a megállóhoz érsz. Alapból 0: minden indulás látszik. YAML-ben legfeljebb 60. |
 
 ### 4.2 A BKK kulcs a szerkesztőben
 
@@ -985,7 +988,7 @@ refresh: 45               # másodperc, legalább 20
 | `destKey`, `destName` | — | A cél, a szerkesztő állítja be. |
 | `routeIds` | a szerkesztő tölti ki | A célba menő vonalak. |
 | `minutesAfter` | `180` | Előretekintés percben (15–480). |
-| `walkMinutes` | `0` | Séta a megállóig percben (legfeljebb 60): amelyik járatot már nem érnéd el, az nem látszik. |
+| `walkMinutes` | `0` | Séta a megállóig percben (legfeljebb 60): amelyik járatot már nem érnéd el, az nem látszik, és az előretekintés attól számít, hogy odaérsz. A tervező nem veszi figyelembe. |
 | `refresh` | `45` | Ennyi másodpercenként tölt újra (legalább 20). |
 | `favorites` | fő csomópontok | Saját gyorsgombok: `{ id, name }` elemek listája. |
 | `volanIndex`, `cityIndex`, `mavIndex` | a kártya mellett | Más menetrend-indexek címe. |

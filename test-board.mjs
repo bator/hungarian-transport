@@ -140,6 +140,25 @@ test('a board with a walk to the stop keeps the departures after the ones the wa
   assert.equal(await last(20), T0 + 30 * 60);
 });
 
+test('the look-ahead counts from the stop: every source is asked for the walk on top, up to the services’ limit', async () => {
+  const hass = { states: {}, services: { hungarian_transport: { elvira_between: {}, planner_board: {} } } };
+  const asked = async (minutesAfter, walkMinutes) => {
+    const got = {};
+    const { src } = sources({
+      planner: async (_h, _o, _d, minutes) => { got.planner = minutes; return null; },
+      elvira: async (_h, _o, _d, minutes) => { got.elvira = minutes; return { rows: [], error: '', detail: '' }; },
+      timetables: async (_k, _s, _r, _d, o) => { got.timetables = o.minutesAfter; return []; },
+      transitous: async (_rows, _o, _d, o) => { got.transitous = o.minutesAfter; return []; },
+    });
+    await screen(Object.assign({ mav: true, minutesAfter, walkMinutes }, KELENFOLD), { hass }).poll(src);
+    assert.ok(got.planner && got.elvira && got.timetables && got.transitous, JSON.stringify(got));
+    return [...new Set(Object.values(got))];
+  };
+  assert.deepEqual(await asked(15, 20), [35]);
+  assert.deepEqual(await asked(60, undefined), [60]);
+  assert.deepEqual(await asked(480, 20), [480]);
+});
+
 test('a MÁV card with a key reads FUTÁR while the integration answers not_loaded, and asks ELVIRA once for it', async () => {
   const skips = [];
   const { src, clock, count } = sources({

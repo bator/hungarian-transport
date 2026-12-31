@@ -42,6 +42,16 @@ const OPEN_ICON = 'M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5
 /* A departure this late stands out as a whole row: the delay event's step
    (event.py DELAY_STEP). */
 const LATE_MARK_MIN = 5;
+
+/* A row's delay in minutes, as the difference of the two times it shows: each
+   is cut to its minute, so 09:59:50 for 09:55:10 reads 4 minutes, though it
+   is 4:40. A row without a timetable time of its own has the delay alone. */
+function shownDelayMin(r) {
+  const dep = Number(r.depTs);
+  const sched = Number(r.schedTs);
+  if (dep > 0 && sched > 0 && dep !== sched) return Math.floor(dep / 60) - Math.floor(sched / 60);
+  return Math.round(Number(r.delay || 0) / 60);
+}
 /* An alert's stops are named on its map up to this many: more would lie
    on top of each other. */
 const ALERT_NAMED_STOPS = 4;
@@ -1045,7 +1055,7 @@ export class BKKHopCard extends HTMLElement {
 
   _rowHtml(r, lang, idx) {
     const esc = BkkLib.esc;
-    const delayMin = Math.round(Number(r.delay || 0) / 60);
+    const delayMin = shownDelayMin(r);
     let atClass = 'at';
     let sched = '';
     let atTip = '';
