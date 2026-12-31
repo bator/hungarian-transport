@@ -707,6 +707,18 @@ async def test_a_futar_station_is_answered_from_the_poles_futar_named(make_plann
     assert stops["BKK_F00940"]["parentStationId"] == station
 
 
+def test_a_stations_poles_are_one_key_in_whatever_order_futar_names_them() -> None:
+    """A board kept, or a station the planner said it lacks, is not asked for
+    anew because another pole's departure is the first now."""
+    station, ids = "BKK_CSF99999", []
+    for order in (("BKK_F1", "BKK_F2"), ("BKK_F2", "BKK_F1")):
+        boards = mb.PlannerBoards(None, wall=lambda: WALL)
+        for pole in order:
+            boards._learn_pole(station, pole)
+        ids.append(boards._poles(station))
+    assert ids == [("BKK:F1", "BKK:F2")] * 2
+
+
 def test_futars_answers_teach_only_well_formed_station_poles() -> None:
     boards = mb.PlannerBoards(None)
     junk = [None, [], {"data": []}, {"data": {"references": {"stops": [1, 2]}}},

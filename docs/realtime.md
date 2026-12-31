@@ -516,8 +516,9 @@ at a point with none within the 150 m also one of the name and a qualifier. A
 pole of a station is asked as its station (every Volán pole
 of a bus station answers the station's board). MÁV stations are the
 planner's `1:` and their nine-digit code. The lookup is kept 12 hours (one
-that found nothing 30 minutes, one the planner answered in part 10
-minutes). A destination is named the same way, when
+that found nothing 30 minutes, but two for the first half hour of a stop the
+planner had before: it knows none while it reloads its timetable; one the
+planner answered in part 10 minutes). A destination is named the same way, when
 it is at most eight index stops. One picked as a stop of the index (its
 saved id) is that stop and its poles, on the timetable and in the request
 alike: the stops of its very name, or of the same place within 150 m
@@ -619,7 +620,9 @@ is the board again.
   read the same four indexes in Home Assistant (`fallback_departure.py`): a
   sensor three minutes after the last answer, or at once when it knows no
   departure still to come. The scheduled departures have
-  `timetable_only: true`, `realtime: false` and no delay.
+  `timetable_only: true`, `realtime: false` and no delay. `get_departures`
+  may read an index for 20 new stops in a row and one more every ten seconds,
+  of the networks only the timetable has too; the sensors are not limited.
 
 Only an outage (`planner_unavailable`, `elvira_unavailable`, FUTÁR out of
 reach, a call that failed or timed out) switches to the timetable, not a refusal (a rate limit,
@@ -962,7 +965,10 @@ Should either side object, removing the operator from `realtime_feeds.json`
 - **Departure boards.** Only what a card or a next departure sensor shows is
   asked, and only when it polls (no prefetch): a card while it is shown, a
   sensor of an operator the planner carries once a minute for as long as it
-  exists, with or without a card open (and a `get_departures` call once).
+  exists, with or without a card open (and a `get_departures` call once;
+  for a BKK stop with a destination it looks at 48 trips at most, and answers
+  `futar_rate_limited`, not an empty board, when none of those goes there and
+  there are more).
   Each asks for its own stops and destination, never a feed, a route list or
   a stop list; a stop lookup only for those stops (`stopsByRadius` around
   each, or one name), kept 12 hours; a board for the card's look-ahead
@@ -1209,7 +1215,8 @@ the numbers) tell last night's run from tonight's, with the planner down
 too. The alert must be in force on that day as well, so today's cancellation
 is not shown on tomorrow's run of the same trip id. A run past midnight also
 takes one that starts before it is over, but not one starting at midnight
-sharp: a whole day's notice about the next night's run. An alert that names
+sharp: a whole day's notice about the next night's run, whether the train is
+live or not. An alert that names
 a stop and no trip is shown whichever day's run the row is.
 While a feed of the answer failed or is stale the answer has
 `partial: true`: the cards then add its alerts to the realtime ones they

@@ -766,6 +766,52 @@ async def test_a_stop_the_planner_lacks(make_departures) -> None:
     deps.close()
 
 
+async def test_a_stop_the_planner_had_is_soon_asked_about_again(make_departures) -> None:
+    """A planner reloading its timetable knows no stop for a minute or two:
+    not "no such stop" for UNRESOLVED_TTL."""
+    deps, fake, clock = make_departures("volan")
+    assert (await _query(deps, "volan"))["departures"]
+    lookup, known = fake.case["resolve"], fake.case["board"]["data"]["o0"]
+    fake.case["board"]["data"]["o0"] = None
+    fake.case["resolve"] = {"data": {"e0n": []}}
+    for _ in range(2):
+        clock.now += pb.BOARD_TTL + 1
+        assert (await _query(deps, "volan"))["error"] == PLANNER_NO_STOP
+    asked = len(fake.asked)
+    clock.now += pb.BOARD_TTL + 1
+    assert (await _query(deps, "volan"))["error"] == PLANNER_NO_STOP
+    assert len(fake.asked) == asked
+    fake.case["board"]["data"]["o0"] = known
+    fake.case["resolve"] = {"data": {"e0n": lookup["data"]["e0n"]}}
+    clock.now += pb.LOST_TTL
+    assert (await _query(deps, "volan"))["departures"]
+    # Gone for longer than UNRESOLVED_TTL: as a stop it never had.
+    key = next(k for k in deps._lost if k[1].name.startswith("Székesfehérvár"))
+    assert deps._resolve_ttl(key, False, clock.now) == pb.LOST_TTL
+    assert deps._resolve_ttl(key, False, clock.now + pb.UNRESOLVED_TTL) == pb.UNRESOLVED_TTL
+    deps.close()
+
+
+async def test_a_trip_the_planner_did_not_have_is_asked_again(make_departures, monkeypatch) -> None:
+    """Its shape is kept for hours, that there is none for NO_TRIP_TTL."""
+    deps, _fake, clock = make_departures("volan")
+    stop = {"stop": {"gtfsId": "1:2", "name": "A", "lat": 47.0, "lon": 19.0}}
+    trip = {"tripGeometry": {"points": "_p~iF~ps|U", "length": 1}, "stoptimesForDate": [stop]}
+    answers, asked = [None, trip], []
+
+    async def post(body, parse, *_args, **_kwargs):
+        asked.append(body)
+        return parse({"data": {"trip": answers.pop(0)}})
+
+    monkeypatch.setattr(deps, "_post", post)
+    found = []
+    for wait in (0, pb.NO_TRIP_TTL - 1, 1, pb.NO_TRIP_TTL):
+        clock.now += wait
+        found.append(len((await deps.trip_shape("1:12345", "20261212")).get("stops") or []))
+    assert found == [0, 0, 1, 1] and len(asked) == 2
+    deps.close()
+
+
 async def test_a_destination_the_planner_no_longer_has(make_departures) -> None:
     """No board of the destination's stops: planner_no_stop, not an empty
     board, and the destination is looked up again."""

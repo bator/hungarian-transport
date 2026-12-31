@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 from custom_components.hungarian_transport import timetable_departure as td
-from custom_components.hungarian_transport.responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE
+from custom_components.hungarian_transport.responses import (
+    PLANNER_NO_FEED,
+    PLANNER_NO_STOP,
+    PLANNER_RATE_LIMITED,
+    PLANNER_UNAVAILABLE,
+)
 
 DAY = date(2026, 12, 14)  # a Monday
 YMD = DAY.strftime("%Y%m%d")
@@ -83,6 +88,33 @@ async def test_query_reads_the_index_once_per_change(tmp_path) -> None:
     assert boards._stamp is not None and len(boards._boards) == 1
     assert (await boards.query("pecs", "x", None, 180, limit=5))["error"] == PLANNER_NO_FEED
     assert (await boards.query("budaors", "Sehol", None, 180, limit=5))["error"] == PLANNER_NO_STOP
+
+
+async def test_an_actions_index_reads_are_limited(tmp_path) -> None:
+    """Any user may call get_departures with any stop, and each new one reads
+    the whole index. The sensors' are neither counted nor pushed out."""
+    with gzip.open(tmp_path / td.INDEX_NAME, "wt", encoding="utf-8") as fh:
+        json.dump(_index(), fh)
+    ticks = [0.0]
+
+    async def run(func, *args):
+        return func(*args)
+
+    now = datetime(2026, 12, 14, 9, 50, tzinfo=td.TZ).timestamp()
+    boards = td.TimetableDepartures(tmp_path, run, lambda: now, lambda: ticks[0])
+
+    async def ask(name: str, limited: bool = True) -> str | None:
+        return (await boards.query("budaors", name, None, 180, limit=5, limited=limited)).get("error")
+
+    assert await ask("Városi uszoda", limited=False) is None
+    assert {await ask(f"Sehol {n}") for n in range(td.READ_BURST)} == {PLANNER_NO_STOP}
+    assert await ask("Máshol") == PLANNER_RATE_LIMITED
+    assert await ask("Városi uszoda") is None
+    ticks[0] += td.READ_EVERY
+    assert await ask("Máshol") == PLANNER_NO_STOP
+    for n in range(td.MAX_BOARDS):
+        await ask(f"Ott {n}", limited=False)
+    assert len(boards._boards) == td.MAX_BOARDS and boards.has(("budaors", "Városi uszoda", ""))
 
 
 async def test_a_timetable_that_ended_is_no_empty_board(tmp_path) -> None:

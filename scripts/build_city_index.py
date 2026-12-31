@@ -58,8 +58,10 @@ MIN_GUARDED_TRIPS = 50
 # shapes folder next to it), a feed that fails to download or load keeps
 # that index's part instead, with a ::warning::. So do the towns of the
 # Volán zip when that is refused (refuse_regrouped): the other cities' new
-# timetables do not wait for it. A feed the previous index
-# lacks has nothing to keep and is left out as before.
+# timetables do not wait for it. A feed whose zip loads but that guard_feeds
+# would refuse (its calendar already ended, most of its trips gone; the
+# Volán towns as one) keeps that index's part too (_carry_refused). A feed
+# the previous index lacks has nothing to keep and is left out as before.
 CARRY_ENV = "HUNGARIAN_TRANSPORT_CARRY_INDEX"
 # A publisher may put up its next timetable before it starts: V-Busz
 # published Veszprém's December zip on 26 November, valid from 1 December,
@@ -73,7 +75,9 @@ BRIDGE_ENV = "HUNGARIAN_TRANSPORT_BRIDGE_INDEX"
 # Feeds of more hosts failing at once are the network or the runner, not a
 # publisher: none is carried, and the guard decides as without CARRY_ENV. By
 # host, as gtfs.menetbrand.com and gy-mate.hu serve eight feeds each, and only
-# feeds with something to carry: Bahart's zip has no trips all winter.
+# feeds with something to carry: Bahart's zip has no trips all winter. So
+# many refused for their content at once are a bug here, not the publishers':
+# the guard decides then too.
 MAX_CARRIED = 3
 # A feed_version naming a date more than this many days after the build is
 # a publisher's mistake (feed_end_date written as the version, a typo in the
@@ -849,16 +853,8 @@ def _carry(parts: list[dict], failed: list[str], unloaded: dict[str, tuple[str, 
     towns = _volan_towns(carry, today) if volan and not allow & {"volan-local", "all"} else []
     if not todo and not towns:
         return {}
-    found: dict[str, list[dict]] = {}
-    for fid in todo:
-        old = index_parts(carry, {fid})
-        got, _end = _fresh(_with_trips([_without_replaced(p) for p in old or []]), fid, today)
-        if got:
-            found[fid] = got
-        else:
-            print(f"warn {fid}: {carry.name} has no running timetable of it either; nothing to carry over",
-                  file=sys.stderr)
-    hosts = {urlsplit(feed["url"]).hostname for feed in CITY_FEEDS if feed["id"] in found}
+    found = {fid: got for fid in todo if (got := _kept(carry, fid, today))}
+    hosts = _hosts(found)
     down = sorted(found)
     if towns and not volan[1]:
         hosts.add("volan-local")
@@ -885,6 +881,64 @@ def _carry(parts: list[dict], failed: list[str], unloaded: dict[str, tuple[str, 
         print(f"::warning title=City feed carried over::{volan[0]}; the previous release's timetables of {len(towns)}"
               f" Volán towns ({sum(len(p['t']) for p in towns)} trips) ship again.")
     return carried
+
+
+def _hosts(groups: Iterable[str]) -> set[str | None]:
+    """The hosts the feeds come from (the Volán zip's towns: one)."""
+    urls = {feed["id"]: urlsplit(feed["url"]).hostname for feed in CITY_FEEDS}
+    return {urls.get(group, group) for group in groups}
+
+
+def _kept(carry: Path, group: str, today: str) -> list[dict]:
+    """The previous index's running part of a feed ("volan-local": of the
+    Volán towns); empty, with a warning, when it has none."""
+    if group == "volan-local":
+        return _volan_towns(carry, today)
+    old = index_parts(carry, {group})
+    got, _end = _fresh(_with_trips([_without_replaced(p) for p in old or []]), group, today)
+    if not got:
+        print(f"warn {group}: {carry.name} has no running timetable of it either; nothing to carry over",
+              file=sys.stderr)
+    return got
+
+
+def _carry_refused(parts: list[dict], failed: list[str], expired: dict[str, str], previous: Previous,
+                   carry: Path | None, volan_from: Path | None, allow: set[str], today: str) -> dict[str, str]:
+    """Put the previous index's part of each feed guard_feeds would refuse
+    into parts, in place of what its zip has, and off failed and expired;
+    feed id -> why for those. One publisher's ended or cut zip does not hold
+    the other feeds back. A feed whose zip did not come or load is _carry's
+    to decide. volan_from: where the Volán towns alone are taken from
+    without carry, whatever their zip's trouble."""
+    if "all" in allow:
+        return {}
+    running, total = _counts(parts, today)
+    found: dict[str, tuple[str, list[dict]]] = {}
+    for group in sorted(set(previous.running) - allow):
+        source = carry or (volan_from if group == "volan-local" else None)
+        if source is None or (carry and group in failed and group not in expired):
+            continue
+        why = _group_problem(group, previous, running, total, expired)
+        if why and (got := _kept(source, group, today)):
+            found[group] = (why, got)
+    if len(_hosts(found)) > MAX_CARRIED:
+        _annotate("City feeds not carried over",
+                  f"{len(found)} city feeds would be refused ({', '.join(found)}); on more than {MAX_CARRIED} hosts at"
+                  " once that is not one publisher's mistake, so none keeps the previous index's timetable.")
+        return {}
+    order = [feed["id"] for feed in CITY_FEEDS] + ["volan-local"]
+    for group, (why, got) in found.items():
+        parts[:] = [p for p in parts if _feed_group(p["op_id"]) != group]
+        later = set(order[order.index(group) + 1:])
+        at = next((i for i, p in enumerate(parts) if _feed_group(p["op_id"]) in later), len(parts))
+        parts[at:at] = got
+        expired.pop(group, None)
+        if group in failed:
+            failed.remove(group)
+        _annotate("City feed carried over",
+                  f"{why}; the previous index's {group} timetable ({sum(len(p['t']) for p in got)} trips) stays"
+                  f" (set {ALLOW_MISSING_ENV} to take the new one).")
+    return {group: why for group, (why, _got) in found.items()}
 
 
 def _volan_towns(carry: Path, today: str) -> list[dict]:
@@ -1649,14 +1703,16 @@ def build_city_index(
     zips: dict[str, Path] | None = None,
     carry: Path | None = None,
     bridge: Path | None = None,
+    volan_from: Path | None = None,
 ) -> dict:
     """Build and write the city index; info["skipped"] lists the feeds left
     out, info["expired"] those of them whose calendar ended (id -> last day),
     info["rejected"] the new zips (zips, see collect_parts) not used,
     info["refused"] those of them rejected for their content (id -> why,
     until) and info["carried"] the feeds taken from carry (the previous
-    release's index, see collect_parts) because their own zip failed (id ->
-    why); info["bridged"] the operators whose new timetable begins after
+    release's index, see collect_parts and _carry_refused) because their own
+    zip failed (id -> why), without carry the Volán towns alone, from
+    volan_from; info["bridged"] the operators whose new timetable begins after
     today and that keep the previous index's trips until then (bridge_parts:
     from bridge, else carry, else the index in place at out); kept_ids,
     listed_ids, table_ids and dropped_aliases are stop_id_counts'."""
@@ -1664,13 +1720,15 @@ def build_city_index(
     # A feed loaded twice (a new zip refused) warns once.
     outer, _warned = _warned, set()
     try:
-        return _build_city_index(base, out, volan_zip, today=today, zips=zips, carry=carry, bridge=bridge)
+        return _build_city_index(base, out, volan_zip, today=today, zips=zips, carry=carry, bridge=bridge,
+                                 volan_from=volan_from)
     finally:
         _warned = outer
 
 
 def _build_city_index(base: Path, out: Path, volan_zip: Path | None, *, today: str | None,
-                      zips: dict[str, Path] | None, carry: Path | None, bridge: Path | None) -> dict:
+                      zips: dict[str, Path] | None, carry: Path | None, bridge: Path | None,
+                      volan_from: Path | None) -> dict:
     today = today or date.today().strftime("%Y%m%d")
     # Read once for the guards: about a second on the release index. Only
     # what they need is kept while the feeds load.
@@ -1687,6 +1745,11 @@ def _build_city_index(base: Path, out: Path, volan_zip: Path | None, *, today: s
     # only then does bridge_parts add the old trips for the days before it.
     # out is still the previous index here.
     guard_previous = _previous_at(out, previous, _late_groups(parts, calendars, today))
+    if guard_previous is not None and (carry or volan_from):
+        kept = _carry_refused(parts, failed, expired, guard_previous, carry, volan_from, allow, today)
+        if kept:
+            carried.update(kept)
+            guard_previous = _previous_at(out, previous, _late_groups(parts, calendars, today))
     guard_feeds(out, parts, allow, expired=expired, today=today, previous=guard_previous)
     bridged = bridge_parts(parts, bridge or carry or out, today)
     # guard_feeds is the city index's guard: write_index's overall count

@@ -56,6 +56,7 @@ from .responses import (
     FUTAR_AUTH,
     FUTAR_RATE_LIMITED,
     FUTAR_UNAVAILABLE,
+    PLANNER_NO_STOP,
     PLANNER_RATE_LIMITED,
     PLANNER_UNAVAILABLE,
 )
@@ -149,10 +150,12 @@ def source(hass: HomeAssistant, entry: ConfigEntry, feed: str) -> tuple[Any, str
     return (planner, None) if planner is not None else (None, "not_loaded")
 
 
-async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
+async def async_board(board: Any, data: Mapping[str, Any], *, action: bool = False) -> dict[str, Any]:
     """The board for a sensor's data (also the subentry flow's check), from
     the BKK boards or the planner (source): {"feed", "departures"}, or with
-    "error" and "detail"."""
+    "error" and "detail". action: asked once, by a service any user may call
+    (get_departures): more of BKK's trips are looked at (ACTION_TRIPS), and
+    the reads of a timetable are counted (timetable_departure.ReadLimit)."""
     minutes = int(data.get(CONF_MINUTES_AFTER) or DEFAULT_MINUTES_AFTER)
     if isinstance(board, bkk_departure.BkkDepartures):
         return await board.query(
@@ -161,6 +164,7 @@ async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
             minutes,
             limit=LIMIT,
             routes=routes_list(data.get(CONF_ROUTES)),
+            new_trips=bkk_departure.ACTION_TRIPS if action else None,
         )
     if isinstance(board, timetable_departure.TimetableDepartures):
         return await board.query(
@@ -170,6 +174,7 @@ async def async_board(board: Any, data: Mapping[str, Any]) -> dict[str, Any]:
             minutes,
             limit=LIMIT,
             routes=routes_list(data.get(CONF_ROUTES)),
+            limited=action,
         )
     origin, dest = endpoints(data)
     return await board.query(
@@ -288,6 +293,10 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # standing in for FUTÁR's, has none, nor has the timetable of a start
         # without internet (event.py).
         self.alerts_known = False
+        # Whether the last live board was all there is: no stop area of it
+        # failed, no trip was left to look at (bkk_departure). None before
+        # the first one (event.py).
+        self.whole: bool | None = None
         # The timetable stood in at the last refresh.
         self._scheduled = False
 
@@ -313,6 +322,7 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             self._scheduled = False
             self.stop_alerts = list(answer.get("stop_alerts") or [])
             self.alerts_known = not answer.get("no_alerts")
+            self.whole = not (answer.get("partial") or answer.get("incomplete"))
             rows = [{**row, "read": now} for row in answer.get("departures") or []]
             failed = answer.get("partial")
             if not failed:
@@ -338,8 +348,10 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
                 # timetable goes on from there. "read" 0: never a row known.
                 told = max((row.get("sched") or row["dep"] for row in kept), default=0)
                 return kept + [{**row, "read": 0} for row in scheduled if row["sched"] > told]
-        if error in PASSING_ERRORS and known:
-            # A busy or failing planner: the rows already known stand in.
+        if (error in PASSING_ERRORS and known) or (error == PLANNER_NO_STOP and kept):
+            # A busy or failing planner: the rows already known stand in. So
+            # do they for a stop it had a moment ago and does not know now: a
+            # planner reloading its timetable answers so for a while.
             return kept
         raise UpdateFailed(f"{error}: {answer.get('detail') or ''}".rstrip(": "))
 

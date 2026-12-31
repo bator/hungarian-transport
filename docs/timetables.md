@@ -448,11 +448,12 @@ repository secrets and variables (`BAHART_GTFS_URL`,
 ([When an update fails](#when-an-update-fails)). The previous indexes they
 are compared with are the ones on the site (checked against
 `timetables.json`, shapes included), or, when the site has none that check
-out, the stable release's. A city feed whose download fails keeps
+out, the stable release's. A city feed whose download fails, or whose new
+zip has already ended or lost most of its trips, keeps
 its part of that previous index (*City feed carried over*, see [When an
 update fails](#when-an-update-fails)), so one publisher's outage does not
 hold back the other feeds; so do the Volán towns while the Volán zip is
-refused or does not download. Volán and city are independent: a builder that
+refused, does not download, or has their timetable ended or cut. Volán and city are independent: a builder that
 fails, or whose guard refuses its index, leaves only that index as it is on
 the site, with a warning on the run.
 
@@ -1290,6 +1291,13 @@ trips of the one in place. The message names the feed:
   YYYY-MM-DD)` — the publisher's new zip ends before the timetable already
   in the index.
 - `<id> N trips vs M` — most of the feed's trips are gone.
+  On the weekly Pages rebuild and in a release run a feed with either of
+  these two keeps its timetable from the previous index as well, with the
+  same warning and unless `HUNGARIAN_TRANSPORT_ALLOW_MISSING` lists it; when
+  such feeds are on more than three hosts at once, none does and the index
+  is refused (that is a fault of the build). A local update does so for the
+  Volán towns only (from the index in place); a city's new zip of that kind
+  is not used there, and the old one stays.
 - `<id> N trips vs M (K of them of the route types its new source keeps)` —
   a feed whose source changed on purpose (Szeged, see [Feed
   sources](#feed-sources)) kept less than half of the old zip's trips of

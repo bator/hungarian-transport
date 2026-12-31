@@ -41,6 +41,8 @@ DELAY_STEP = 5
 # board last had it: FUTÁR drops one from some answers and brings it back.
 FORGET_DEPARTURE = 3600
 FORGET_ALERT = 24 * 3600
+# The first board is waited for so long to be a whole one (_can_start).
+START_WAIT = 10 * 60
 
 
 class Delays:
@@ -136,6 +138,8 @@ class _DepartureEvent(CoordinatorEntity[departure.DepartureCoordinator], EventEn
         # Whether a live board was seen: the first one is only taken note of,
         # all of it: a later row of it is no news once it is among the listed.
         self._started = False
+        # When the first live board came that was not the whole one.
+        self._waiting: float | None = None
 
     @property
     def available(self) -> bool:
@@ -157,9 +161,9 @@ class _DepartureEvent(CoordinatorEntity[departure.DepartureCoordinator], EventEn
         """Read the board; whether it had an event to tell."""
         if self.coordinator.data is None or not self.coordinator.last_update_success:
             return False
-        if not self._started and not self._can_start():
-            return False
         now = time.time()
+        if not self._started and not self._can_start(now):
+            return False
         shown = departure.upcoming(self.coordinator.data, now)
         if self._started:
             shown = shown[: departure.LISTED]
@@ -175,9 +179,18 @@ class _DepartureEvent(CoordinatorEntity[departure.DepartureCoordinator], EventEn
         self._trigger_event(self._attr_event_types[0], {**{k: v for k, v in where.items() if v}, **found})
         return True
 
-    def _can_start(self) -> bool:
-        """Whether the board tells all there is to take note of."""
-        return True
+    def _can_start(self, now: float) -> bool:
+        """Whether the board tells all there is to take note of: not one with
+        a failed stop area or trips still to look at, whose old delays and
+        alerts would come as new with the next one. Waited for START_WAIT at
+        most: an area that never answers must not silence the others'."""
+        if self.coordinator.whole is None:
+            return False
+        if self.coordinator.whole:
+            return True
+        if self._waiting is None:
+            self._waiting = now
+        return now - self._waiting >= START_WAIT
 
     def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
         """The event's attributes, None for no event."""
@@ -209,10 +222,10 @@ class DisruptionEvent(_DepartureEvent):
         super().__init__(*args)
         self._alerts = Alerts()
 
-    def _can_start(self) -> bool:
+    def _can_start(self, now: float) -> bool:
         # mavplusz.hu's board, in FUTÁR's place, has no alerts: after it every
         # one in force would look new.
-        return self.coordinator.alerts_known
+        return super()._can_start(now) and self.coordinator.alerts_known
 
     def _found(self, rows: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any] | None:
         # The stop's own come last: one a departure has too is told with it.

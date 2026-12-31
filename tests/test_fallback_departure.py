@@ -217,14 +217,14 @@ async def test_new_boards_of_the_service_are_limited(tmp_path) -> None:
         return (await boards.query("mav", by_name(name), None, 180, limit=5, limited=limited)).get("error")
 
     assert await ask("Székesfehérvár") is None
-    for n in range(fb.READ_BURST - 1):
+    for n in range(timetable_departure.READ_BURST - 1):
         assert await ask(f"Sehol {n}") == PLANNER_NO_STOP
     assert await ask("Máshol") == PLANNER_RATE_LIMITED
-    assert reads == fb.READ_BURST
+    assert reads == timetable_departure.READ_BURST
     # A board already extracted, and a sensor's, are not refused.
     assert await ask("Székesfehérvár") is None
     assert await ask("Máshol", limited=False) == PLANNER_NO_STOP
-    ticks[0] += fb.READ_EVERY
+    ticks[0] += timetable_departure.READ_EVERY
     assert await ask("Harmadik") == PLANNER_NO_STOP
     assert await ask("Negyedik") == PLANNER_RATE_LIMITED
 

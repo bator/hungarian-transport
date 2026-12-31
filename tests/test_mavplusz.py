@@ -4847,3 +4847,61 @@ def test_planner_keys_an_answer_naming_its_only_key_ends_only_its_scope() -> Non
     assert keys.failing("route")
     keys.hold([bad])
     assert keys.held_for(bad) == 2 * realtime.FAIL_BACKOFF
+
+
+@pytest.mark.alerts_feeds
+async def test_a_night_train_on_its_way_is_not_told_the_coming_nights_notice(aioclient_mock) -> None:
+    """Last night's train is live past midnight; the operator's "does not run"
+    of the same trip is about tonight's."""
+    night = "36322788"
+    midnight = TRAIN_DAY + 86400
+    planner = TrainPlanner({("1:" + night, TODAY): _later(TRAINS["t2"], 19800)})
+    aioclient_mock.post(mavplusz.URL, side_effect=planner)
+    _statics(
+        aioclient_mock, {"3311": [night]}, runs_on={night: [YESTERDAY, TODAY, TOMORROW]},
+        hours={night: ("23:30:00", "25:21:00")},
+    )
+
+    trip = _ld(4, _ld(1, "1:" + night))
+    alerts = _alerts_pb(
+        ("off-tonight", trip, midnight, midnight + 86340), ("last-night", trip, midnight - 86400, midnight + 7200)
+    )
+    for src in (MAV_SRC, GYSEV_SRC):
+        aioclient_mock.get(src.alerts, content=alerts)
+        for url in (src.trip_updates, src.vehicle_positions):
+            aioclient_mock.get(url, content=_ld(1, _ld(1, "2.0")))
+    hub, session, _clock = await _train_hub(aioclient_mock, wall=midnight + 600)
+    for said in ({"sched": midnight + 4500}, {"date": TODAY}):
+        resp = await hub.query("mav", [{"key": "k", "train": "3311", "stops": ["005510017"], "from": 0, **said}])
+        assert [a["id"] for a in resp["trips"]["k"].get("alerts", [])] == ["last-night"]
+    await session.close()
+
+
+async def test_a_night_train_is_not_the_coming_nights_canceled_one(aioclient_mock) -> None:
+    """The planner down, the operator's feeds have both runs of the trip."""
+    night = "36322788"
+    midnight = TRAIN_DAY + 86400
+    aioclient_mock.post(mavplusz.URL, status=503)
+    _statics(
+        aioclient_mock, {"3311": [night]}, runs_on={night: [YESTERDAY, TODAY, TOMORROW]},
+        hours={night: ("23:30:00", "25:21:00")},
+    )
+
+    def update(eid: str, day: str, relation: int, calls: bytes = b"") -> bytes:
+        desc = _ld(1, "1:" + night) + _ld(3, day) + b"\x20" + _varint(relation)
+        return _ld(2, _ld(1, eid) + _ld(3, _ld(1, desc) + calls))
+
+    head = _ld(1, _ld(1, "2.0") + b"\x18" + _varint(midnight + 600))
+    late = _ld(2, _ld(4, "1:005510017") + _ld(2, b"\x08" + _varint(360)))
+    for src in (MAV_SRC, GYSEV_SRC):
+        body = update("a", TODAY, 0, late) + update("b", TOMORROW, 3) if src is MAV_SRC else b""
+        aioclient_mock.get(src.trip_updates, content=head + body)
+        for url in (src.vehicle_positions, src.alerts):
+            aioclient_mock.get(url, content=head)
+    hub, session, _clock = await _train_hub(aioclient_mock, wall=midnight + 600)
+    resp = await hub.query(
+        "mav", [{"key": "k", "train": "3311", "stops": ["005510017"], "from": 0, "sched": midnight + 4500}]
+    )
+    hit = resp["trips"]["k"]
+    assert hit.get("delay") == 360 and not hit.get("canceled")
+    await session.close()

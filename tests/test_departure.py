@@ -215,7 +215,7 @@ def board(monkeypatch):
     """The planner's answers, in turn (the last one repeats); the calls."""
     state: dict[str, Any] = {"answers": [], "calls": []}
 
-    async def fake(planner, data):
+    async def fake(planner, data, *, action=False):
         state["calls"].append(dict(data))
         answers = state["answers"]
         return answers.pop(0) if len(answers) > 1 else answers[0]
@@ -435,6 +435,22 @@ async def test_get_departures_without_internet(hass, freezer, board, card_assets
     assert answer["error"] == PLANNER_NO_STOP
 
 
+async def test_get_departures_of_a_board_cut_short(hass, freezer, board, monkeypatch) -> None:
+    """None found among the departures looked at is not "no departures"."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    await _setup(hass)
+    data = {k: DATA[k] for k in (departure.CONF_ORIGIN, departure.CONF_DESTINATION)}
+    answers = []
+    for rows in ([], [_row(4)]):
+        board["answers"] = [{"feed": "bkk", "departures": rows, "incomplete": True}]
+        answers.append(await hass.services.async_call(
+            DOMAIN, "get_departures", {**data, "feed": "bkk"}, blocking=True, return_response=True
+        ))
+    assert answers[0]["error"] == FUTAR_RATE_LIMITED and answers[0]["departures"] == []
+    assert "error" not in answers[1] and len(answers[1]["departures"]) == 1
+
+
 async def test_planner_board_with_timetable_asks_nobody(hass, freezer, card_assets) -> None:
     """The scheduled board, also with the mavplusz.hu option off."""
     _volan_index(card_assets)
@@ -539,6 +555,22 @@ async def test_sensor_an_outage_after_a_failed_stop_area(hass, freezer, board) -
     assert lines() == ["b"]
     await refresh(61)
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+
+
+@needs_subentries
+async def test_sensor_keeps_its_rows_while_the_planner_does_not_know_the_stop(hass, freezer, board) -> None:
+    """A planner reloading its timetable knows none of its stops for a while:
+    the departures known stay, for STALE_FOR."""
+    freezer.move_to(NOW)
+    board["answers"] = [{"feed": "volan", "departures": [_row(50)]}]
+    await _setup(hass, [_subentry()])
+    known = hass.states.get(ENTITY_ID).state
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_NO_STOP)]
+    for seconds, state in ((61, known), (departure.STALE_FOR, STATE_UNAVAILABLE)):
+        freezer.tick(seconds)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert hass.states.get(ENTITY_ID).state == state
 
 
 @needs_subentries
