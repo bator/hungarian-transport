@@ -331,7 +331,7 @@ jobs:
           for t in scripts/test_gtfs_compact.py scripts/test_update_volan_index.py scripts/test_build_guards.py \
               scripts/test_release_resolve.py scripts/test_release_mav_index.py scripts/test_release_workflow.py \
               scripts/test_mav_variant.py scripts/test_workflows.py scripts/test_mav_daily.py \
-              scripts/test_pages_timetables.py \
+              scripts/test_pages_timetables.py scripts/test_install_stats.py scripts/test_retired_city_map.py \
               ha/test_futar_limits.py ha/test_assets.py docs/manual/tools/test_server.py; do
             # A listed file this checkout does not have is skipped.
             if [ -f "$t" ]; then python3 "$t"; fi

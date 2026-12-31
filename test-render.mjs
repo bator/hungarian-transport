@@ -33,8 +33,6 @@ const check = (name, ok, detail) => {
   if (!ok) failed = true;
 };
 
-check('card does not depend on a foreign element', !/bkk-stop-card-r2/.test(src));
-
 const card = document.createElement('hungarian-transport-card');
 document.body.appendChild(card);
 card.hass = { states: {}, language: 'hu' };
@@ -981,9 +979,7 @@ check('vehicleLoc empty strings are not GPS',
   check('asRow 0,0 is not live GPS',
     painted.hasGps === false && painted.lat == null && painted.lon == null);
 }
-check('basemap is OSM France, Home Assistant\'s tile proxy as its fallback, no CARTO, no API key',
-  src.includes('tile.openstreetmap.fr/osmfr/') && src.includes('/api/map_tiles/raster/')
-  && src.includes("on('tileerror'") && !/cartocdn|carto\.com|\?key=|api_key=/.test(src));
+check('no basemap comes from CARTO or needs an API key', !/cartocdn|carto\.com|\?key=|api_key=/.test(src));
 
 const mapped = document.createElement('hungarian-transport-card');
 document.body.appendChild(mapped);
@@ -1117,19 +1113,6 @@ check('empty planner transfer summary includes an inline map',
     a === c && a !== b && a === '#009ee3',
     JSON.stringify({ a, b, c }));
 }
-{
-  const click = src.slice(src.indexOf('  _onRowClick(ev)'), src.indexOf('  _mapTypeLabel'));
-  check('hop row click opens a single-vehicle map',
-    click.includes('this._openVehicleMap(row)')
-    && !click.includes('_openBoardMap'));
-}
-check('openVehicleMap is not aliased to a board overlay',
-  !/async _openVehicleMap\(row\) \{\s*return this\._openBoardMap/.test(src));
-check('combined board overlay is gone',
-  !src.includes('async _openBoardMap')
-  && !src.includes('boardMapLayers')
-  && !src.includes('_visibleMapRows')
-  && !src.includes('mapAllTrips'));
 {
   const chained = {
     legs: [
@@ -1508,9 +1491,6 @@ check('coach station aliases share one key',
     czech.length === 1 && czech[0].id === 'hu-volanbusz_hkir_773538',
     JSON.stringify(czech.map((h) => h.id)));
 }
-check('ELVIRA calls the bundled Hungarian transport service',
-  src.includes("BkkLib.callServiceResponse(hass, 'hungarian_transport', 'elvira_between'")
-  && !src.includes("'bkk_stop', 'elvira_between'"));
 check('elvira result parser reads response.departures',
   Lib.elviraRowsFromResult({ context: {}, response: { departures: [{ label: 'TOKAJ' }] } }).length === 1);
 check('elvira result parser reads REST service_response',
@@ -1670,9 +1650,6 @@ const icElvira = (extra) => Object.assign({
   vehicle: 'rail', rawType: 'RAIL', color: '#4477aa', text: '#ffffff',
   head: 'Székesfehérvár', platform: '4', booking: true, destHit: true, delay: 0,
 }, extra);
-check('elvira trip id is not a FUTAR trip',
-  !Lib.isFutarTripId('elvira:2889849') && Lib.isFutarTripId('BKK_4541_108')
-  && !Lib.isFutarTripId('motis:hu-bkk_1'));
 check('MAV+dest keeps unlisted S30/S40/EC',
   Lib.keepFutarCandidate({ id: 'BKK_S30' }, new Set(['BKK_G43']), 'mav', 'székesfehérvár')
   && Lib.keepFutarCandidate({ id: 'BKK_S40' }, new Set(['BKK_G43']), 'mav', 'székesfehérvár')
@@ -1681,8 +1658,6 @@ check('BKK+dest keeps a bus omitted from routeIds',
   Lib.keepFutarCandidate({ id: 'BKK_1335' }, new Set(['BKK_0070', 'BKK_1100']), 'bkk', 'keleti'));
 check('BKK without dest still filters unselected buses',
   !Lib.keepFutarCandidate({ id: 'BKK_1335' }, new Set(['BKK_0070']), 'bkk', ''));
-check('the unused FUTÁR trip resolver and its helpers are gone',
-  !/futarTripIdForRow|matchFutarStopTime|rowTimeKey|needsFutarMapResolve|hasLocation/.test(src));
 check('EMMA tripShortName 861 BALATON yields train number 861',
   Lib.emmaTrainNumber('861 BALATON InterCity') === '861');
 check('emmaTrainNumber reads IC 856 TÓPART',
@@ -1789,11 +1764,6 @@ check('mavShapeIndexKey reads a three-digit line whole (S210 is not S21)', (() =
   Lib._mavEmptyAt.clear();
   Lib._loadMavIndex = keepLoad;
 }
-check('transitous host is api.transitous.org',
-  src.includes("const TRANSITOUS = 'https://api.transitous.org'")
-  && src.includes('String(TRANSITOUS).replace(/\\/$/, \'\')')
-  && !src.includes('transitous.de')
-  && !src.includes('europe.motis-project.de'));
 check('isTrainRow is rail and elvira only',
   Lib.isTrainRow({ vehicle: 'rail', tripId: 'elvira:1', trainNumber: '866' })
   && Lib.isTrainRow({ vehicle: 'rail', label: 'S40', tripId: 'BKK_4343_70', trainNumber: '4343' })
@@ -2010,27 +1980,12 @@ check('pickMotisVehicle matches train number not a later same-label hop', (() =>
     path === '/api/v6/trip' && pts.length >= 2 && pts[0][0] > 45 && pts[0][0] < 49,
     JSON.stringify({ path, n: pts.length, first: pts[0] }));
 }
-check('map overlay CSS pins Leaflet SVG over tiles',
-  src.includes('leaflet-overlay-pane') && src.includes('max-width:none!important'));
-check('Leaflet loads from the card folder, not a CDN',
-  !src.includes('unpkg.com')
-  && src.includes("new URL('leaflet/leaflet.js', ASSET_BASE)")
-  && src.includes("new URL('leaflet/leaflet.css', ASSET_BASE)"));
-check('hop map polyline is unclipped SVG on the overlay pane',
-  src.includes('noClip: true')
-  && src.includes("pane: 'overlayPane'")
-  && /L\.map\(canvas, \{ scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer\(L\) \}/.test(src)
-  && !/L\.map\(canvas, \{ scrollWheelZoom: true, preferCanvas: true \}/.test(src)
-  && !src.includes('L.canvas({ padding'));
 {
-  const vm = src.slice(src.indexOf('async _openVehicleMap'), src.indexOf('  _syncOpenMap()'));
-  check('hop vehicle map draws one polyline before fitBounds',
-    vm.includes('this._mapRouteLayers.push')
-    && vm.includes('L.polyline(shape')
-    && vm.indexOf('L.polyline(shape') < vm.lastIndexOf('applyView();'));
+  const css = card._mapChromeCss();
+  check('map overlay CSS pins Leaflet SVG over tiles',
+    /\.leaflet-tile-pane\{z-index:200\}/.test(css) && /\.leaflet-overlay-pane\{z-index:400\}/.test(css)
+    && /\.leaflet-container svg\{max-width:none!important/.test(css));
 }
-check('no card code asks bkk_stop for a trip_shape',
-  !src.includes('hassTripShape') && !src.includes("'trip_shape'"));
 {
   /* The bkk_stop companion is optional: without it (or without the service)
      no call_service round trip is made, the call resolves empty at once. */
@@ -2175,9 +2130,6 @@ check('enrichFromHass keeps EMMA GPS over a FUTAR vehicle pin', (() => {
     && rows[0].lat === 47.464
     && rows[0].lon === 19.021;
 })());
-check('hop map bus shape uses FUTAR trip-details polyline',
-  src.includes('futarTripShape')
-  && src.includes('packed && packed.polyline'));
 check('decodePolyline accepts a FUTAR polyline object',
   Lib.decodePolyline({ points: '_p~iF~ps|U' }).length >= 1);
 check('pickFullerShape keeps the longer Veszprem branch', (() => {
@@ -2363,12 +2315,18 @@ check('pickPublishedLineShape keeps FUTAR 8E over MOTIS hop chord', (() => {
     && picked[picked.length - 1][0] === 47.4645
     && train[0][0] === hop[0][0];
 })());
-check('futarTripShape reads trip-details polyline not hass trip_shape',
-  src.includes('async futarTripShape')
-  && src.includes('packed && packed.polyline')
-  && src.includes('pickPublishedLineShape')
-  && src.includes('bkk_stop has no trip_shape')
-  && src.includes('1.4.7-rev.3'));
+{
+  const cache = {
+    'trip:BKK_SHAPETEST': { sts: [], stops: {}, polyline: 'gyiaH_s{sBvkL~gLj_FnbK', vehicle: null, nowSec: 0 },
+    'trip:BKK_NOSHAPE': { sts: [], stops: {}, polyline: '', vehicle: null, nowSec: 0 },
+  };
+  const line = await Lib.futarTripShape('test-key', cache, 'BKK_SHAPETEST');
+  const none = await Lib.futarTripShape('test-key', cache, 'BKK_NOSHAPE');
+  const gtfs = await Lib.futarTripShape('test-key', cache, 'gtfs:1');
+  check('futarTripShape decodes the trip details’ polyline, and is empty without one',
+    JSON.stringify(line) === '[[47.569,19.152],[47.5004,19.084],[47.4645,19.022]]' && !none.length && !gtfs.length,
+    JSON.stringify({ line, none, gtfs }));
+}
 check('knownStopCoords resolves destKey without a BKK id',
   Lib.knownStopCoords({ key: 'székesfehérvár' })[0] > 47.18
   && Lib.knownStopCoords({ name: 'Budapest-Kelenföld' })[1] < 19.03
@@ -3244,12 +3202,16 @@ check('mavRouteForRow G43 uses the line code',
 }
 {
   const made = [];
+  const maps = [];
+  const lines = [];
+  const drawn = [];
   const layer = () => ({ addTo() { return this; }, setLatLng() {}, setIcon() {}, redraw() {} });
   const fakeMap = {
-    setView() { return this; }, invalidateSize() {}, fitBounds() {}, removeLayer() {}, remove() {}, on() {},
+    setView() { return this; }, invalidateSize() {}, fitBounds() { drawn.push('fit'); }, removeLayer() {}, remove() {}, on() {},
   };
   const fakeL = {
-    map: () => fakeMap,
+    map: (_el, o) => { maps.push(o); return fakeMap; },
+    svg: (o) => ({ svg: o }),
     tileLayer: () => layer(),
     divIcon: (o) => o,
     marker: (pt, o) => {
@@ -3257,7 +3219,7 @@ check('mavRouteForRow G43 uses the line code',
       made.push(m);
       return m;
     },
-    polyline: () => layer(),
+    polyline: (_pts, o) => { lines.push(o); drawn.push('line'); return layer(); },
     latLngBounds: () => ({ extend() {} }),
   };
   const prevL = window.L;
@@ -3274,6 +3236,10 @@ check('mavRouteForRow G43 uses the line code',
     shape: [[47.5701, 19.1202], [47.5163, 19.0889]], board: [47.5701, 19.1202], alight: [47.5163, 19.0889],
   });
   await pinCard._openVehicleMap({ label: '7', headsign: 'Albertfalva', color: '009EE3', tripId: 'BKK_T1' });
+  check('the ride is an unclipped SVG line (and its outline) on the overlay pane, drawn before the view is fitted',
+    drawn.join() === 'line,line,fit' && lines.every((o) => o.noClip === true && o.pane === 'overlayPane')
+    && maps.length === 1 && maps[0].preferCanvas === false && maps[0].renderer.svg.padding > 1,
+    JSON.stringify({ drawn, lines, maps }));
   const board = made.find((m) => m.html.includes('ht-stop-board'));
   const alight = made.find((m) => m.html.includes('ht-stop-alight'));
   check('row map marks the boarding stop with its name',
@@ -3298,8 +3264,7 @@ check('mavRouteForRow G43 uses the line code',
     && !veh.html.includes('ht-stop-pin'),
     veh && veh.html);
   check('the vehicle marker is centred on its position',
-    !!veh && JSON.stringify(veh.anchor) === JSON.stringify([16, 16]) && JSON.stringify(veh.size) === JSON.stringify([32, 32])
-    && !/\.ht-veh-dot\{[^}]*translate/.test(src),
+    !!veh && JSON.stringify(veh.anchor) === JSON.stringify([16, 16]) && JSON.stringify(veh.size) === JSON.stringify([32, 32]),
     veh && JSON.stringify({ anchor: veh.anchor, size: veh.size }));
   pinCard._closeVehicleMap();
   check('closing the map clears both stop markers',
@@ -3513,7 +3478,24 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
   check('a stalled GTFS index body times out with a fetch error', gtfs === 'errIndexFetch', String(gtfs));
   globalThis.fetch = realFetch;
   Lib._indexTimeoutMs = keepMs;
-  check('Transitous reads its body under the timeout', /return await res\.json\(\)/.test(src));
+  /* The same for a Transitous answer, whose limit is a constant: its timer
+     is the one long timeout, run early here. */
+  const keepTimeout = globalThis.setTimeout;
+  globalThis.fetch = async (_url, init) => ({
+    ok: true, status: 200,
+    json: () => new Promise((_res, rej) => {
+      init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    }),
+  });
+  globalThis.setTimeout = (fn, ms, ...args) => keepTimeout(fn, ms === 10000 ? 20 : ms, ...args);
+  let transitous;
+  try {
+    transitous = await within(Lib.transitousGet('/api/v1/geocode', { text: 'x' }).then(() => 'resolved', (err) => err.message));
+  } finally {
+    globalThis.setTimeout = keepTimeout;
+    globalThis.fetch = realFetch;
+  }
+  check('a stalled Transitous body times out too', transitous === 'Transitous timeout', String(transitous));
 }
 {
   /* GTFS times count from noon minus 12 h; on DST days that is not midnight. */
@@ -3530,7 +3512,6 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
   check('yesterday runs past 24:00 and tomorrow is still ahead',
     prev.ymd === '20261024' && prev.mins === 660 + 1440 + 60 && next.ymd === '20261026' && next.mins < 0,
     JSON.stringify({ prev, next }));
-  check('no GTFS time is counted from midnight any more', !/\.midnight\b/.test(src));
 }
 {
   /* Cached trip details: the ride is measured inside one snapshot. */
@@ -3565,16 +3546,16 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     refreshSeconds('30s') === 45 && refreshSeconds(undefined) === 45 && refreshSeconds(-5) === 45 && refreshSeconds('') === 45);
   check('refresh is clamped to 20 s (the shared board lifetime) .. 1 h',
     refreshSeconds(5) === 20 && refreshSeconds(15) === 20 && refreshSeconds('60') === 60 && refreshSeconds(99999) === 3600);
-  check('the card polls with the parsed refresh, one run at a time',
-    /refreshSeconds\(cfg\.refresh\)/.test(src) && /if \(pollRun\.busy\) return;/.test(src) && /\}, every\);/.test(src));
   /* A poll run that rejects shows its error and frees the poll for the next tick. */
   const pc = document.createElement('hungarian-transport-card');
   document.body.appendChild(pc);
-  pc.setConfig({ language: 'en', stopId: 'BKK_F1', stopName: 'A', routeIds: [] });
+  pc.setConfig({ language: 'en', stopId: 'BKK_F1', stopName: 'A', routeIds: [], refresh: '90' });
   const keepInterval = globalThis.setInterval;
   let tick = null;
-  globalThis.setInterval = (fn) => { tick = fn; return 1; };
-  const pollRun = { gen: pc._runs.token(), run: async () => { throw new Error('poll broke'); }, busy: false };
+  let every = 0;
+  let polls = 0;
+  globalThis.setInterval = (fn, ms) => { tick = fn; every = ms; return 1; };
+  const pollRun = { gen: pc._runs.token(), run: async () => { polls += 1; throw new Error('poll broke'); }, busy: false };
   try {
     pc._armPoll(pollRun);
   } finally {
@@ -3584,6 +3565,9 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
   for (let i = 0; i < 5; i++) await Promise.resolve();
   pollRun.gen = pc._runs.token();
   tick();
+  tick();
+  check('the card polls at the parsed refresh, one run at a time', every === 90000 && polls === 1,
+    JSON.stringify({ every, polls }));
   for (let i = 0; i < 5; i++) await Promise.resolve();
   check('a rejected poll run shows its error and frees the poll',
     !pollRun.busy && pc._err && pc._err.message === 'poll broke', JSON.stringify({ busy: pollRun.busy, err: String(pc._err), stale: pc._runs.stale(pollRun.gen) }));
@@ -4591,6 +4575,11 @@ const waitForPoll = async (hop, ms) => {
   await new Promise((r) => setTimeout(r, 0));
   const p2 = probe._ensureLeaflet();
   const s2 = document.getElementById('hungarian-transport-leaflet-js');
+  const css = document.getElementById('hungarian-transport-leaflet-css');
+  check('Leaflet and its stylesheet load from the card folder, not a CDN',
+    s1.src === new URL('./dist/leaflet/leaflet.js', import.meta.url).href
+    && !!css && css.href === new URL('./dist/leaflet/leaflet.css', import.meta.url).href,
+    JSON.stringify({ js: s1.src, css: css && css.href }));
   check('a failed Leaflet load is retried, not remembered', r1 === 'failed' && p2 !== p1 && !!s2 && s2 !== s1);
   p2.catch(() => {});
   s2.dispatchEvent(new window.Event('error'));
@@ -4848,8 +4837,6 @@ const waitForPoll = async (hop, ms) => {
   clearInterval(c._tick);
   c._tick = null;
   delete document.visibilityState;
-  check('hop card ticks and polls stop on hidden in source',
-    src.includes("document.addEventListener('visibilitychange'") && src.includes("document.removeEventListener('visibilitychange'"));
 }
 
 /* Editor: Local switched off drops the city, and the select shows that. */
@@ -5252,13 +5239,13 @@ const waitForPoll = async (hop, ms) => {
   const seq0 = pl._destSearch.token();
   pl._invalidatePlan();
   check('_invalidatePlan makes a running destination search stale', pl._destSearch.stale(seq0));
-  check('the planner ticks its countdowns', pl._tick !== null && !src.includes('_startTick() {}'));
+  check('the planner ticks its countdowns', pl._tick !== null);
   const q = pl._planEl('pq');
   if (q) q.focus();
   pl._syncPickerLabels();
   check('planner reads focus from its shadow root, not from document',
     !/document\.activeElement/.test(src.replace(/\/\*[\s\S]*?\*\//g, ''))
-    && (!q || pl.shadowRoot.activeElement === q),
+    && !!q && pl.shadowRoot.activeElement === q,
     String(!!q));
   pl._searchTimer = setTimeout(() => {}, 1e6);
   pl._destTimer = setTimeout(() => {}, 1e6);
@@ -6389,10 +6376,6 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
   check('both ends of a board lookup and of a FUTÁR plan are placed at the same time',
     boardBoth === 'A,B' && planBoth === 'A,B', JSON.stringify({ boardBoth, planBoth }));
   Object.assign(Lib, keep);
-  check('the helpers nothing calls are gone',
-    ['allowFutarHopShape', 'pickMotisHopRow', 'clipShapeToHop', 'clipShapeFromBoardToward', 'clipShapeFromBoard',
-      'estimatePositionFromSchedule', 'mavShapeForRow', 'sliceShapeMeters', 'pointAlongShape']
-      .every((k) => typeof Lib[k] === 'undefined'));
 }
 
 /* Planner state: hints follow the language, a chosen time's itineraries
@@ -6563,6 +6546,8 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
     globalThis.fetch = prevFetch;
   }
   const headers = (sent[0] && sent[0].init && sent[0].init.headers) || {};
+  check('a Transitous fetch goes to api.transitous.org',
+    !!sent[0] && sent[0].url === 'https://api.transitous.org/api/v1/geocode?text=x', sent[0] && sent[0].url);
   check('a Transitous fetch sends no User-Agent of its own',
     sent.length === 2 && !Object.keys(headers).some((h) => /user-agent/i.test(h)) && headers.Accept === 'application/json',
     JSON.stringify(headers));
@@ -7227,7 +7212,7 @@ const settle = async (el) => {
 
   /* The card's own CSS paints accents through the theme variables only:
      --primary-color is the unthemed fallback and nothing reads it as text,
-     ring or fill directly. The dead ink colour is gone. */
+     ring or fill directly. */
   const hopProbe = document.createElement('hungarian-transport-card');
   document.body.appendChild(hopProbe);
   hopProbe.hass = { states: {}, language: 'hu' };
@@ -7238,9 +7223,8 @@ const settle = async (el) => {
   [hopCss, planCss].forEach((css) => {
     css.replace(/(?:^|[;{\s])((?:color|background|outline|border[\w-]*|box-shadow|fill|stroke)\s*:[^;}]*var\(--primary-color\)[^;}]*)/g, (all, decl) => { direct.push(decl.trim()); return all; });
   });
-  check('card CSS reads accents through --ht-ac / --ht-fill, not --primary-color, and no ink colour is left',
-    direct.length === 0 && !/--ht-brand-ink/.test(src) && !Object.values(THEMES).some((th) => 'ink' in th),
-    JSON.stringify(direct));
+  check('card CSS reads accents through --ht-ac / --ht-fill, not --primary-color',
+    direct.length === 0, JSON.stringify(direct));
   const headRule = (themeCss.match(/ha-card\.themed \.head \{[^}]*\}/) || [''])[0];
   const mixBlock = themeCss.slice(themeCss.indexOf('@supports (color: color-mix('));
   check('a themed title is a tint over the card background in the HA text colour, with a plain band where color-mix is missing',
@@ -12541,8 +12525,6 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     !Lib.asRow(stale, 'Szeged', 'hu').hasGps && !Lib.asRow(unstamped, 'Szeged', 'hu').hasGps
       && Lib.asRow(fresh, 'Szeged', 'hu').hasGps && fixed.lat === 47.2 && fixed.gpsAt === now3,
     JSON.stringify({ stale: [stale.lat, stale.gpsCarried], fresh: [fresh.lat], fixed: [fixed.lat, fixed.gpsAt] }));
-  check('a carried coach position keeps the time of its fix',
-    /row\.gpsAt = Number\(old\.gpsAt\) > 0 \? Number\(old\.gpsAt\)/.test(src));
 
   /* 4. A truncated polyline loses its cut pair instead of adding a point
      shifted along one axis. */

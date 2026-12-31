@@ -114,8 +114,19 @@ def test_truncated_feed_is_a_decode_error() -> None:
         realtime.decode_feed(data[: len(data) - 7], "hkir:")
 
 
-def _ld(num: int, body: bytes) -> bytes:
-    return bytes([(num << 3) | 2]) + _varint(len(body)) + body
+def _varint(n: int) -> bytes:
+    out = b""
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        if n:
+            out += bytes([byte | 0x80])
+        else:
+            return out + bytes([byte])
+
+
+def _ld(num: int, payload: bytes | str) -> bytes:
+    data = payload.encode() if isinstance(payload, str) else payload
+    return _varint(num << 3 | 2) + _varint(len(data)) + data
 
 
 def test_alerts_are_read_and_deleted_entities_dropped() -> None:
@@ -721,17 +732,6 @@ def _stu(stop: bytes, seq: int, delay: int | None = None, rel: int = 0, when: in
     return _ld(2, b"\x08" + bytes([seq]) + (_ld(3, event) if event else b"") + _ld(4, stop) + (
         b"\x28" + bytes([rel]) if rel else b""
     ))
-
-
-def _varint(value: int) -> bytes:
-    out = b""
-    while True:
-        byte = value & 0x7F
-        value >>= 7
-        if value:
-            out += bytes([byte | 0x80])
-        else:
-            return out + bytes([byte])
 
 
 def _one_trip(*updates: bytes, trip_rel: int = 0, timestamp: int = NOW) -> list:
@@ -1530,21 +1530,6 @@ async def test_unreadable_static_zip_is_an_outage_that_backs_off(hass, aioclient
 
 
 # ------------------------------------------------- the sources' alerts feeds
-
-
-def _varint(n: int) -> bytes:
-    out = b""
-    while True:
-        byte, n = n & 0x7F, n >> 7
-        if n:
-            out += bytes([byte | 0x80])
-        else:
-            return out + bytes([byte])
-
-
-def _ld(num: int, payload: bytes | str) -> bytes:
-    data = payload.encode() if isinstance(payload, str) else payload
-    return _varint(num << 3 | 2) + _varint(len(data)) + data
 
 
 def _alerts_pb(trip_id: str, text: str) -> bytes:

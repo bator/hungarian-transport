@@ -115,6 +115,16 @@ jobs:
       - name: Pages timetables tests
         run: python3 scripts/test_pages_timetables.py
 
+      # install_stats.py: the daily download counts, traffic history and
+      # chart on the stats branch; no network.
+      - name: Install statistics tests
+        run: python3 scripts/test_install_stats.py
+
+      # retired_city_map.py: how the stops of a retired city feed are paired
+      # with the feed that took its place; no network.
+      - name: Retired city table tests
+        run: python3 scripts/test_retired_city_map.py
+
       - name: FUTÁR proxy limit tests
         run: python3 ha/test_futar_limits.py
 
