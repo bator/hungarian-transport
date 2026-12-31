@@ -58,11 +58,14 @@ export async function alertGeometry(alert, sources) {
     const d = got[i];
     if (!d) return r;
     const color = r.color || d.color;
-    const hit = new Set(r.stops.length ? r.stops : map.stops);
+    /* Its own stops, else those of the alert it calls at; none of these
+       says that the line is hit as a whole. */
+    const calls = new Set(d.variants.flatMap((v) => v.ids));
+    const hit = new Set(r.stops.length ? r.stops : map.stops.filter((id) => calls.has(id)));
     const drawn = new Set();
     d.variants.forEach((v) => {
       const touches = v.ids.some((id) => hit.has(id));
-      /* A line named with stops of its own: its other branches say nothing. */
+      /* Stops of the line are named: its branches without them say nothing. */
       if (hit.size && !touches) return;
       if (drawn.has(v.points)) return;
       drawn.add(v.points);

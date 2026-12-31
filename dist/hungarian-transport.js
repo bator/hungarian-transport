@@ -14909,7 +14909,8 @@ async function alertGeometry(alert, sources) {
     const d = got[i];
     if (!d) return r;
     const color = r.color || d.color;
-    const hit = new Set(r.stops.length ? r.stops : map.stops);
+    const calls = new Set(d.variants.flatMap((v) => v.ids));
+    const hit = new Set(r.stops.length ? r.stops : map.stops.filter((id) => calls.has(id)));
     const drawn = /* @__PURE__ */ new Set();
     d.variants.forEach((v) => {
       const touches = v.ids.some((id) => hit.has(id));
@@ -15993,7 +15994,7 @@ var BKKHopCard = class extends HTMLElement {
       ev.preventDefault();
       ev.stopPropagation();
       const alert = BkkLib.rowsAlerts(this._shownRows).find((a) => a.id === mapped.getAttribute("data-alert"));
-      if (alert) this._openAlertMap(alert);
+      if (alert) this._openAlertMap(alert, this._rowFromClick(ev));
       return;
     }
     const row = this._rowFromClick(ev);
@@ -16171,9 +16172,9 @@ var BKKHopCard = class extends HTMLElement {
     if (!back || !back.el) return;
     let el = back.el;
     if (!el.isConnected && back.alert && this._elBody) {
-      el = [...this._elBody.querySelectorAll("[data-alert]")].find((b) => b.getAttribute("data-alert") === back.alert && b.className === el.className) || null;
+      el = [...this._elBody.querySelectorAll("[data-alert]")].find((b) => b.getAttribute("data-alert") === back.alert && b.className === el.className) || el;
     }
-    if (el && !el.isConnected && back.ref && this._elBody) {
+    if (!el.isConnected && back.ref && this._elBody) {
       const rows = this._shownRows || [];
       const idx = rows.indexOf(this._findMapRow(back.ref, rows));
       el = idx >= 0 ? this._elBody.querySelector(`tr[data-row-index="${idx}"] .map-open`) : null;
@@ -16703,14 +16704,14 @@ ${this._stopPinCss()}
   /* A service change on a map, in the ride map's window: its lines with the
      affected part drawn strong, and the affected stops, crossed out where a
      line does not stop. */
-  async _openAlertMap(alert) {
+  async _openAlertMap(alert, row) {
     const lang2 = this._lang();
     const esc2 = BkkLib.esc;
     const key = `alert|${alert.id}`;
     if (this._openingMap === key || this._mapOverlay && this._openMapKey === key) return;
     const back = this._focusTarget() || this._mapReturnFocus;
     this._closeVehicleMap();
-    if (back) back.alert = alert.id;
+    if (back) Object.assign(back, { alert: alert.id, ref: back.ref || (row ? this._mapRefOf(row) : null) });
     this._mapReturnFocus = back;
     this._openingMap = key;
     const seq = this._mapOpens.token();

@@ -110,6 +110,15 @@ test('branches the named stops are not on stay off the map', async () => {
   assert.equal(geo.lines.filter((l) => !l.hit).length, 1);
 });
 
+test('a line out as a whole beside another line’s stops is still drawn', async () => {
+  const other = details({ label: '10', variants: [{ ids: ['X', 'Y'], points: encode([[47.3, LON], [47.31, LON]]) }], stops: {} });
+  const geo = await alertGeometry(
+    alertOf([route({ stops: ['S2', 'S3'] }), route({ id: 'R10' })], ['S2', 'S3']),
+    from({ R33: details(), R10: other }),
+  );
+  assert.deepEqual(geo.lines.filter((l) => l.hit).map(span), [[lat(2), lat(3)], [47.3, 47.31]]);
+});
+
 test('a line whose details fail leaves the rest, and says so', async () => {
   const places = { S1: { name: 'Stop 1', lat: lat(1), lon: LON } };
   const geo = await alertGeometry(
