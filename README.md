@@ -50,7 +50,8 @@ every screen, step by step, with screenshots.
   the `get_departures` action. Its delay and, for BKK, disruption events
   tell an automation when something changed. See the [manual][manual-en].
 - **Service changes:** disruptions from BKK FUTÁR, the GTFS-Realtime feeds
-  and Transitous, on the departure rows and the planner's rides.
+  and Transitous, on the departure rows and the planner's rides. A BKK
+  change opens on a map, with the stops and the section it closes.
 - **MOL Bubi:** bikes and free docks at a Budapest bike-sharing station, as
   a sensor. Pick the station on a map: drop a pin and the nearest stations
   are listed first, with their distance.

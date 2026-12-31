@@ -3,7 +3,9 @@ import { BkkLib, register } from '../lib/core.js';
 /* Service alerts (disruptions) on departure rows and planner legs, from
    three sources, all brought to one shape:
      { id, header: { hu, en, '': any }, desc: { … }, url, start, end }
-   (start and end in epoch seconds, 0 when open).
+   (start and end in epoch seconds, 0 when open). FUTÁR's also say which
+   lines and stops are hit: `map` (affected), for the change's own map
+   (alert-map.js).
    - BKK FUTÁR: references.alerts by the ids a stop time (alertIds) or the
      board's entry lists (futarAlerts);
    - GTFS-Realtime Alert entities, as the integration's realtime service
@@ -63,6 +65,49 @@ const secs = (value) => {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return 0;
   return n >= 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+};
+
+/* The lines and stops a FUTÁR alert names, or null when it names none:
+     { routes: [{ id, label, color, text, note, closed, stops: [id] }],
+       stops: [id], places: { id: { name, lat, lon } }, from, to }
+   closed: the line does not run there (effectType NO_SERVICE), else it
+   runs with a change; note: how the alert words it ("nem közlekedik");
+   from and to: its period in BKK's words; places: the stops this answer
+   has, for one that is on none of the alert's lines. */
+const MAX_MAP_ROUTES = 100;
+const MAX_MAP_STOPS = 300;
+const idList = (value) => Array.from(new Set((Array.isArray(value) ? value : [])
+  .filter((id) => id && typeof id === 'string'))).slice(0, MAX_MAP_STOPS);
+const affected = (raw, refs) => {
+  const byId = new Map();
+  (Array.isArray(raw.routes) ? raw.routes : []).forEach((r) => {
+    if (r && r.routeId && !byId.has(r.routeId)) byId.set(r.routeId, r);
+  });
+  idList(raw.routeIds).forEach((id) => { if (!byId.has(id)) byId.set(id, { routeId: id }); });
+  const lines = (refs && refs.routes) || {};
+  const routes = Array.from(byId.values()).slice(0, MAX_MAP_ROUTES).map((r) => {
+    const line = lines[r.routeId] || {};
+    return {
+      id: String(r.routeId),
+      label: String(line.iconDisplayText || line.shortName || ''),
+      color: String(line.color || ''),
+      text: String(line.textColor || ''),
+      note: translations(r.header),
+      closed: r.effectType === 'NO_SERVICE',
+      stops: idList(r.stopIds),
+    };
+  });
+  const stops = idList(raw.stopIds);
+  if (!routes.length && !stops.length) return null;
+  const places = {};
+  const known = (refs && refs.stops) || {};
+  stops.concat(...routes.map((r) => r.stops)).forEach((id) => {
+    const st = known[id];
+    if (st) places[id] = { name: String(st.name || ''), lat: st.lat, lon: st.lon };
+  });
+  /* A stop alone, of no known place, is nothing to draw. */
+  if (!routes.length && !Object.keys(places).length) return null;
+  return { routes, stops, places, from: translations(raw.startText), to: translations(raw.endText) };
 };
 
 register({
@@ -133,7 +178,10 @@ register({
       if (!id || seen.has(id) || out.length >= MAX_ROW_ALERTS) return;
       seen.add(id);
       const alert = BkkLib.normAlert(table[id], id);
-      if (alert && BkkLib.alertActive(alert, nowSec)) out.push(alert);
+      if (!alert || !BkkLib.alertActive(alert, nowSec)) return;
+      const map = affected(table[id], refs);
+      if (map) alert.map = map;
+      out.push(alert);
     });
     return out;
   },
