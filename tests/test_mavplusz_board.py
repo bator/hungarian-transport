@@ -805,7 +805,7 @@ def test_the_keleti_preset_is_seeded_until_futar_names_its_own_poles() -> None:
     assert all(mb.planner_id(p) and not mb.is_station(p) for p in seed["poles"])
     assert seed["ref"]["name"] == "Keleti pályaudvar"
     boards = mb.PlannerBoards(None)
-    assert boards._board_ids("BKK_CSF01131") == tuple(mb.planner_id(p) for p in seed["poles"])
+    assert boards._board_ids("BKK_CSF01131") == tuple(sorted(mb.planner_id(p) for p in seed["poles"]))
     assert boards.can_answer(BOARD, {"stopId": "BKK_CSF01131"})
     boards.learn(BOARD, {"stopId": "BKK_CSF01131"}, {"data": {"entry": {"stopTimes": [{"stopId": "BKK_F01131"}]}}})
     assert boards._board_ids("BKK_CSF01131") == ("BKK:F01131",)
