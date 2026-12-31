@@ -120,7 +120,7 @@ def _trip(**extra) -> dict:
 
 
 def test_the_realtime_limits_match_what_the_card_sends() -> None:
-    """The card sends at most RT_MAX_TRIPS rows of RT_MAX_STOPS stops
+    """The card sends at most RT_MAX_TRIPS rows of RT_MAX_STOPS stops a call
     (src/lib/realtime.js); the service takes exactly that much, no more."""
     consts = _js_consts("lib/realtime.js")
     max_trips = _js_const(consts, "RT_MAX_TRIPS", "src/lib/realtime.js")
@@ -129,8 +129,8 @@ def test_the_realtime_limits_match_what_the_card_sends() -> None:
         f"src/lib/realtime.js RT_MAX_TRIPS/RT_MAX_STOPS = {max_trips}/{max_stops}, "
         f"realtime.MAX_TRIPS/MAX_STOPS = {realtime.MAX_TRIPS}/{realtime.MAX_STOPS}"
     )
-    # A feed's trips are cut at RT_MAX_TRIPS (attachRealtime), a row's stops
-    # at RT_MAX_STOPS (rtRequest).
+    # A feed's trips are split into calls of RT_MAX_TRIPS (attachRealtime), a
+    # row's stops are cut at RT_MAX_STOPS (rtRequest).
     _js_uses(
         "lib/realtime.js",
         r"\.trips\.length\s*>=\s*RT_MAX_TRIPS\b",

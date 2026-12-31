@@ -13640,6 +13640,23 @@ const review5Planner = async (now) => {
   check('without an answer for the trip the row keeps its timetable time and no position; without the service no call',
     !none && !bare && plain.delay === 0 && !Lib.asRow(plain, '', 'hu').hasGps && calls.length === 0);
 
+  /* A board longer than a call takes (80 rows, or a walk to the stop): the
+     trips past the first 40 are asked too, in a call of their own. */
+  {
+    const many = Array.from({ length: 53 }, (_, i) => ({ tripId: 'gtfs:long:' + i, label: '1', sched: nowSec + 60 * i,
+      dep: nowSec + 60 * i, delay: 0, rt: { feed: 'volan', trip: 'long' + i, stops: ['hkir_1'], from: 0 } }));
+    answer = (msg) => ({ feed: 'volan', trips: Object.fromEntries(msg.service_data.trips.map((t) => [t.key, { delay: 120, approx: false }])) });
+    calls.length = 0;
+    Lib._rtCache.clear();
+    /* The first row twice: one trip is asked once. */
+    await Lib.attachRealtime(hass, [...many, { ...many[0] }], { mode: 'volan' });
+    const sizes = calls.map((c) => c.service_data.trips.length);
+    check('a board of more trips than one call takes has them all asked, at most 40 a call',
+      JSON.stringify(sizes) === '[40,13]' && many.every((r) => r.delay === 120 && r.rtAnswered),
+      JSON.stringify({ sizes, late: many.filter((r) => r.delay === 120).length }));
+    Lib._rtKnown.clear();
+  }
+
   /* rt_no_feed: that operator is not asked again; a failing call backs off. */
   answer = { feed: 'veszprem', trips: {}, error: 'rt_no_feed' };
   calls.length = 0;

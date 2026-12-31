@@ -9,7 +9,7 @@ import { BkkLib, register } from '../lib/core.js';
    per poll, and only for rows that have no live data of their own (FUTÁR,
    ELVIRA, the bkk_stop coach positions keep their place). */
 
-/* What one card asks for at once; the service refuses more. */
+/* What one call asks for; the service refuses more. */
 export const RT_MAX_TRIPS = 40;
 const RT_MAX_STOPS = 120;
 /* The service schema's length and range limits (REALTIME_TRIP_SCHEMA in
@@ -480,7 +480,9 @@ register({
     return changed;
   },
   /* Look up the rows' trips and copy delays and positions onto them.
-     Resolves to true when a row changed (the caller repaints). */
+     Resolves to true when a row changed (the caller repaints). A feed with
+     more trips than a call takes (a board of 80 rows, or one with a walk)
+     is asked in more calls: the rows on show may be its later ones. */
   async attachRealtime(hass, rows, ctx) {
     const list = Array.isArray(rows) ? rows : [];
     if (!list.length || !BkkLib.hasRealtime(hass)) return false;
@@ -488,15 +490,18 @@ register({
     list.forEach((row) => {
       const ask = BkkLib.rtRequest(row, ctx || {});
       if (!ask || BkkLib._rtNoFeed.has(ask.feed)) return;
-      let group = byFeed.get(ask.feed);
-      if (!group) byFeed.set(ask.feed, group = { trips: [], rows: new Map() });
-      if (group.trips.length >= RT_MAX_TRIPS || group.rows.has(ask.req.key)) return;
+      let groups = byFeed.get(ask.feed);
+      if (!groups) byFeed.set(ask.feed, groups = []);
+      if (groups.some((g) => g.rows.has(ask.req.key))) return;
+      let group = groups[groups.length - 1];
+      if (!group || group.trips.length >= RT_MAX_TRIPS) groups.push(group = { feed: ask.feed, trips: [], rows: new Map() });
       group.trips.push(ask.req);
       group.rows.set(ask.req.key, row);
     });
     if (!byFeed.size) return false;
     let changed = false;
-    await Promise.all(Array.from(byFeed.entries()).map(async ([feed, group]) => {
+    await Promise.all(Array.from(byFeed.values()).flat().map(async (group) => {
+      const { feed } = group;
       const out = await BkkLib.realtimeFetch(hass, feed, group.trips);
       if (!out) return;
       const nowSec = Math.floor(Date.now() / 1000);
