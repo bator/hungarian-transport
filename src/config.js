@@ -190,7 +190,7 @@ export function refreshSeconds(value) {
 
 /* A loop trip calling at the stop again this many minutes after its last
    listed call is another departure, sooner the same one (LOOP_GAP in
-   timetable_departure.py). */
+   planner_board.py). */
 export const LOOP_GAP_MIN = 10;
 
 /* Two stops of one place that a feed names by their own cross streets
