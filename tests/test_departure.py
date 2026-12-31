@@ -130,8 +130,18 @@ async def test_a_trip_at_two_stands_is_one_departure_of_a_sensor(make_departures
     again(60)
     again(120)
     got = (await deps.query("volan", origin, None, 90, limit=36))["departures"]
-    mine = [r["sched"] - want[0]["sched"] for r in got if r["trip_id"] == want[0]["trip_id"]]
-    assert mine == [0]
+    first = want[0]["sched"]
+
+    def mine(rows: list[Any]) -> list[int]:
+        return [r["sched"] - first for r in rows if r["trip_id"] == want[0]["trip_id"]]
+
+    assert mine(departure.upcoming(got, want[0]["dep"] - 60)) == [0]
+    # Gone from the first stand, it is still to leave the next one.
+    assert mine(departure.upcoming(got, want[0]["dep"] + 30)) == [60]
+    assert mine(departure.upcoming(got, want[0]["dep"] + 90)) == [120]
+    # The cap counts departures, not stands.
+    capped = (await deps.query("volan", origin, None, 90, limit=3))["departures"]
+    assert len(pb.one_call(capped)) == 3
     # A card's query keeps them: it leaves out other poles' rows itself.
     card = pb.endpoint(CASES["volan"]["case"]["origin"])
     assert not card.named
@@ -141,7 +151,10 @@ async def test_a_trip_at_two_stands_is_one_departure_of_a_sensor(make_departures
 
     base = _row(0)
     late = [base, {**base, "sched": base["sched"] + 42 * 60}, {**base, "trip_id": "hkir:other", "sched": base["sched"] + 60}]
-    assert pb._one_call(late) == late
+    assert pb.one_call(late) == late
+    # A row of another source has no date.
+    bkk = [{"trip_id": "BKK_1", "dep": _epoch(1)}, {"trip_id": "BKK_1", "dep": _epoch(2)}]
+    assert departure.upcoming(bkk, _epoch(0)) == bkk
 
 
 async def test_a_mav_station_by_name_is_looked_up() -> None:

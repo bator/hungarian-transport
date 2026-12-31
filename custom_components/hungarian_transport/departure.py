@@ -260,10 +260,13 @@ def describe(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def upcoming(rows: Sequence[Mapping[str, Any]], now: float) -> list[Mapping[str, Any]]:
-    """The rows still to come at now (epoch seconds), in time order."""
-    return sorted(
-        (row for row in rows if isinstance(row.get("dep"), (int, float)) and row["dep"] >= now),
-        key=lambda row: row["dep"],
+    """The rows still to come at now (epoch seconds), in time order, a trip
+    at two poles of the stop once (planner_board.one_call)."""
+    return planner_board.one_call(
+        sorted(
+            (row for row in rows if isinstance(row.get("dep"), (int, float)) and row["dep"] >= now),
+            key=lambda row: row["dep"],
+        )
     )
 
 

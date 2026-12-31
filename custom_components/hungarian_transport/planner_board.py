@@ -794,13 +794,18 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
 LOOP_GAP = 600
 
 
-def _one_call(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """rows (in time) with a trip listed at two of the stop's poles once, at
-    the first: Székesfehérvár's 34 leaves the railway station's stand 13 and
-    a minute later its stand 11."""
+def one_call(rows: Sequence[Any]) -> list[Any]:
+    """rows (in time) with a planner's trip listed at two of the stop's poles
+    once, at the first: Székesfehérvár's 34 leaves the railway station's
+    stand 13 and a minute later its stand 11. Asked of the rows still to
+    come (departure.upcoming): the bus gone from the one may yet leave the
+    other. Other sources' rows have no date and are left as they are."""
     listed: dict[tuple[str, str], int] = {}
-    out: list[dict[str, Any]] = []
+    out: list[Any] = []
     for row in rows:
+        if not row.get("date"):
+            out.append(row)
+            continue
         key = (row["trip_id"], row["date"])
         last = listed.get(key)
         if last is not None and abs(row["sched"] - last) < LOOP_GAP:
@@ -1126,10 +1131,12 @@ class PlannerDepartures:
         wanted = route_filter(routes)
         rows = [row for row in board.rows if row["dep"] >= cut and (not wanted or fold(row["route"]) in wanted)]
         if origin.named:
-            # A sensor's: every pole of that name is its stop. A card leaves
-            # out its station's other poles first, then does the same
-            # (planner-board.js mergePlannerGtfs).
-            rows = _one_call(rows)
+            # A sensor's: a trip at two poles is one departure to the cap,
+            # both kept for departure.upcoming to choose from.
+            calls = one_call(rows)
+            if len(calls) > limit:
+                rows = rows[: rows.index(calls[limit])]
+            limit = len(rows)
         # A row at a stop the lookup took for the card's own (by id or by
         # name, not a station's other pole): at the origin, whatever its id.
         # The card cannot tell from the id alone where the planner numbers
