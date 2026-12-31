@@ -268,7 +268,7 @@ test('the credit of openstreetmap.org’s own tiles, over the proxy, is not fold
 
 test('the credit loses Leaflet’s name and folds into a button, which opens it again', () => {
   resetMapTiles();
-  const { window } = new JSDOM('<div class="corner"><div class="line">© OpenStreetMap</div></div>');
+  const { window } = new JSDOM('<div class="corner"><div class="line">© <a href="https://osm.org">OpenStreetMap</a></div></div>');
   const { document } = window;
   const before = globalThis.document;
   globalThis.document = document;
@@ -287,8 +287,11 @@ test('the credit loses Leaflet’s name and folds into a button, which opens it 
     const button = document.querySelector('.corner button');
     assert.equal(line.style.display, 'none');
     assert.equal(button.getAttribute('aria-expanded'), 'false');
+    const link = line.querySelector('a');
+    assert.equal(link.tabIndex, -1, 'a folded link is no stop of the Tab key');
     button.click();
     assert.notEqual(line.style.display, 'none');
+    assert.equal(link.tabIndex, 0);
     assert.equal(button.getAttribute('aria-expanded'), 'true');
     button.click();
     assert.equal(line.style.display, 'none');

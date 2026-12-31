@@ -68,23 +68,24 @@ export async function alertGeometry(alert, sources) {
        whole: as hit where it is out and names no stop, else pale. */
     const calls = new Set(d.variants.flatMap((v) => v.ids));
     const hit = new Set((r.stops.length ? r.stops : map.stops).filter((id) => calls.has(id)));
+    /* Variants share paths but not always stops: each path and each section
+       is drawn once. */
     const drawn = new Set();
+    const once = (key) => !drawn.has(key) && Boolean(drawn.add(key));
     d.variants.forEach((v) => {
       const touches = v.ids.some((id) => hit.has(id));
       /* Stops of the line are named: its branches without them say nothing. */
       if (hit.size && !touches) return;
-      if (drawn.has(v.points)) return;
-      drawn.add(v.points);
       const shape = BkkLib.validMapShape(BkkLib.decodePolyline(v.points));
       if (shape.length < 2) return;
       const runs = runsOf(v.ids, hit);
       /* The whole line: no stop is named, or every one is. */
       const whole = hit.size ? runs.length === 1 && runs[0][1] - runs[0][0] === v.ids.length - 1 : r.closed && !r.stops.length;
       if (whole) {
-        hits.push({ shape, color, hit: true });
+        if (once(`whole|${v.points}`)) hits.push({ shape, color, hit: true });
         return;
       }
-      rest.push({ shape, color, hit: false });
+      if (once(`rest|${v.points}`)) rest.push({ shape, color, hit: false });
       const place = (n) => {
         const st = known[v.ids[n]];
         return st && BkkLib.mapGpsLatLon(st.lat, st.lon);
@@ -92,7 +93,7 @@ export async function alertGeometry(alert, sources) {
       runs.forEach(([a, b]) => {
         const from = place(a);
         const to = place(b);
-        if (a === b || !from || !to) return;
+        if (a === b || !from || !to || !once(`${v.ids.slice(a, b + 1).join()}|${v.points}`)) return;
         const via = [];
         for (let n = a + 1; n < b; n++) if (place(n)) via.push(place(n));
         hits.push({ shape: BkkLib.sliceShapeBetween(shape, from, to, via), color, hit: true });

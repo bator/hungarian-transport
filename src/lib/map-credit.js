@@ -39,7 +39,12 @@ export function foldMapCredit(L, map, hass, clock) {
     button.setAttribute('aria-label', label);
     const show = (wanted) => {
       const open = wanted || kept;
+      const root = line.getRootNode();
+      const held = !open && root.activeElement && line.contains(root.activeElement);
       line.style.display = open ? '' : 'none';
+      /* A window's Tab loop goes by tabIndex: folded links are not in it. */
+      line.querySelectorAll('a').forEach((a) => { a.tabIndex = open ? 0 : -1; });
+      if (held) button.focus();
       button.setAttribute('aria-expanded', String(open));
     };
     if (L.DomEvent) L.DomEvent.disableClickPropagation(button);
@@ -72,5 +77,6 @@ export function foldMapCredit(L, map, hass, clock) {
     clock.clearTimeout(folding);
     if (button) button.remove();
     line.style.display = '';
+    line.querySelectorAll('a').forEach((a) => { a.tabIndex = 0; });
   };
 }

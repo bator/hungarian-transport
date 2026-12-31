@@ -1353,15 +1353,16 @@ export class BKKHopCard extends HTMLElement {
   _restoreFocus(back) {
     if (!back || !back.el) return;
     let el = back.el;
-    if (!el.isConnected && back.alert && this._elBody) {
-      el = [...this._elBody.querySelectorAll('[data-alert]')]
-        .find((b) => b.getAttribute('data-alert') === back.alert && b.className === el.className) || el;
-    }
-    /* The change is over and its button gone: the row's map button. */
-    if (!el.isConnected && back.ref && this._elBody) {
+    if (!el.isConnected && (back.alert || back.ref) && this._elBody) {
       const rows = this._shownRows || [];
-      const idx = rows.indexOf(this._findMapRow(back.ref, rows));
-      el = idx >= 0 ? this._elBody.querySelector(`tr[data-row-index="${idx}"] .map-open`) : null;
+      const idx = back.ref ? rows.indexOf(this._findMapRow(back.ref, rows)) : -1;
+      const tr = idx >= 0 ? this._elBody.querySelector(`tr[data-row-index="${idx}"]`) : null;
+      const same = (root) => (back.alert ? [...root.querySelectorAll('[data-alert]')] : [])
+        .find((b) => b.getAttribute('data-alert') === back.alert && b.className === back.el.className);
+      /* Its own row first: departures share a change. The change is over
+         and its button gone: the row's map button. The row is gone:
+         another button of the change. */
+      el = tr ? same(tr) || tr.querySelector('.map-open') : same(this._elBody);
     }
     if (!el || !el.isConnected || typeof el.focus !== 'function') return;
     try { el.focus(); } catch (_e) { /* ignore */ }
@@ -1959,6 +1960,7 @@ ${this._stopPinCss()}
     const pins = this._pinSides(geo.stops.map((s) => Object.assign({ kind: 'alert' }, s)), points);
     const named = pins.length <= ALERT_NAMED_STOPS;
     canvas.classList.toggle('ht-alert-many', pins.length >= ALERT_MANY_STOPS);
+    const partial = geo.partial ? `<span>${esc(t(lang, 'alertMapPartial'))}</span>` : '';
     pins.forEach((s) => {
       const word = t(lang, s.closed ? 'alertMapClosed' : 'alertMapChanged').toLowerCase();
       const label = named && s.name
@@ -1971,14 +1973,20 @@ ${this._stopPinCss()}
           iconAnchor: [10, 10],
         }),
         zIndexOffset: s.closed ? 600 : 500,
-        keyboard: false,
+        keyboard: true,
       }).addTo(map);
-      /* A finger has no tooltip: a tapped stop is named in the key. */
-      marker.on('click', () => { keyLine.innerHTML = item(s.closed, `${s.name} \u2013 ${word}`); });
+      /* A finger and a keyboard have no tooltip: the stop tapped or tabbed
+         to is named in the key. */
+      const name = () => { keyLine.innerHTML = item(s.closed, `${s.name} \u2013 ${word}`) + partial; };
+      marker.on('click', name);
+      const pin = marker.getElement();
+      if (!pin) return;
+      pin.setAttribute('aria-label', `${s.name} \u2013 ${word}`);
+      pin.addEventListener('focus', name);
     });
     const words = [true, false].filter((closed) => pins.some((s) => s.closed === closed))
       .map((closed) => item(closed, t(lang, closed ? 'alertMapClosed' : 'alertMapChanged')));
-    if (geo.partial) words.push(`<span>${esc(t(lang, 'alertMapPartial'))}</span>`);
+    if (partial) words.push(partial);
     keyLine.innerHTML = words.join('');
     keyLine.hidden = !words.length;
     const view = () => {

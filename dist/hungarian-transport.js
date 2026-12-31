@@ -12683,7 +12683,13 @@ function foldMapCredit(L, map, hass, clock) {
     button.setAttribute("aria-label", label);
     const show = (wanted) => {
       const open = wanted || kept;
+      const root = line.getRootNode();
+      const held = !open && root.activeElement && line.contains(root.activeElement);
       line.style.display = open ? "" : "none";
+      line.querySelectorAll("a").forEach((a) => {
+        a.tabIndex = open ? 0 : -1;
+      });
+      if (held) button.focus();
       button.setAttribute("aria-expanded", String(open));
     };
     if (L.DomEvent) L.DomEvent.disableClickPropagation(button);
@@ -12711,6 +12717,9 @@ function foldMapCredit(L, map, hass, clock) {
     clock.clearTimeout(folding);
     if (button) button.remove();
     line.style.display = "";
+    line.querySelectorAll("a").forEach((a) => {
+      a.tabIndex = 0;
+    });
   };
 }
 
@@ -14913,20 +14922,19 @@ async function alertGeometry(alert, sources) {
     const calls = new Set(d.variants.flatMap((v) => v.ids));
     const hit = new Set((r.stops.length ? r.stops : map.stops).filter((id) => calls.has(id)));
     const drawn = /* @__PURE__ */ new Set();
+    const once = (key) => !drawn.has(key) && Boolean(drawn.add(key));
     d.variants.forEach((v) => {
       const touches = v.ids.some((id) => hit.has(id));
       if (hit.size && !touches) return;
-      if (drawn.has(v.points)) return;
-      drawn.add(v.points);
       const shape = BkkLib.validMapShape(BkkLib.decodePolyline(v.points));
       if (shape.length < 2) return;
       const runs = runsOf(v.ids, hit);
       const whole = hit.size ? runs.length === 1 && runs[0][1] - runs[0][0] === v.ids.length - 1 : r.closed && !r.stops.length;
       if (whole) {
-        hits.push({ shape, color, hit: true });
+        if (once(`whole|${v.points}`)) hits.push({ shape, color, hit: true });
         return;
       }
-      rest.push({ shape, color, hit: false });
+      if (once(`rest|${v.points}`)) rest.push({ shape, color, hit: false });
       const place = (n) => {
         const st = known[v.ids[n]];
         return st && BkkLib.mapGpsLatLon(st.lat, st.lon);
@@ -14934,7 +14942,7 @@ async function alertGeometry(alert, sources) {
       runs.forEach(([a, b]) => {
         const from = place(a);
         const to = place(b);
-        if (a === b || !from || !to) return;
+        if (a === b || !from || !to || !once(`${v.ids.slice(a, b + 1).join()}|${v.points}`)) return;
         const via = [];
         for (let n = a + 1; n < b; n++) if (place(n)) via.push(place(n));
         hits.push({ shape: BkkLib.sliceShapeBetween(shape, from, to, via), color, hit: true });
@@ -16172,13 +16180,12 @@ var BKKHopCard = class extends HTMLElement {
   _restoreFocus(back) {
     if (!back || !back.el) return;
     let el = back.el;
-    if (!el.isConnected && back.alert && this._elBody) {
-      el = [...this._elBody.querySelectorAll("[data-alert]")].find((b) => b.getAttribute("data-alert") === back.alert && b.className === el.className) || el;
-    }
-    if (!el.isConnected && back.ref && this._elBody) {
+    if (!el.isConnected && (back.alert || back.ref) && this._elBody) {
       const rows = this._shownRows || [];
-      const idx = rows.indexOf(this._findMapRow(back.ref, rows));
-      el = idx >= 0 ? this._elBody.querySelector(`tr[data-row-index="${idx}"] .map-open`) : null;
+      const idx = back.ref ? rows.indexOf(this._findMapRow(back.ref, rows)) : -1;
+      const tr = idx >= 0 ? this._elBody.querySelector(`tr[data-row-index="${idx}"]`) : null;
+      const same = (root) => (back.alert ? [...root.querySelectorAll("[data-alert]")] : []).find((b) => b.getAttribute("data-alert") === back.alert && b.className === back.el.className);
+      el = tr ? same(tr) || tr.querySelector(".map-open") : same(this._elBody);
     }
     if (!el || !el.isConnected || typeof el.focus !== "function") return;
     try {
@@ -16806,6 +16813,7 @@ ${this._stopPinCss()}
     const pins = this._pinSides(geo.stops.map((s) => Object.assign({ kind: "alert" }, s)), points);
     const named = pins.length <= ALERT_NAMED_STOPS;
     canvas.classList.toggle("ht-alert-many", pins.length >= ALERT_MANY_STOPS);
+    const partial = geo.partial ? `<span>${esc2(t(lang2, "alertMapPartial"))}</span>` : "";
     pins.forEach((s) => {
       const word = t(lang2, s.closed ? "alertMapClosed" : "alertMapChanged").toLowerCase();
       const label = named && s.name ? `<span class="ht-stop-lbl${s.left ? " ht-lbl-left" : ""}"><span class="ht-stop-name">${esc2(s.name)}</span></span>` : "";
@@ -16817,14 +16825,19 @@ ${this._stopPinCss()}
           iconAnchor: [10, 10]
         }),
         zIndexOffset: s.closed ? 600 : 500,
-        keyboard: false
+        keyboard: true
       }).addTo(map);
-      marker.on("click", () => {
-        keyLine.innerHTML = item(s.closed, `${s.name} – ${word}`);
-      });
+      const name = () => {
+        keyLine.innerHTML = item(s.closed, `${s.name} – ${word}`) + partial;
+      };
+      marker.on("click", name);
+      const pin = marker.getElement();
+      if (!pin) return;
+      pin.setAttribute("aria-label", `${s.name} – ${word}`);
+      pin.addEventListener("focus", name);
     });
     const words = [true, false].filter((closed) => pins.some((s) => s.closed === closed)).map((closed) => item(closed, t(lang2, closed ? "alertMapClosed" : "alertMapChanged")));
-    if (geo.partial) words.push(`<span>${esc2(t(lang2, "alertMapPartial"))}</span>`);
+    if (partial) words.push(partial);
     keyLine.innerHTML = words.join("");
     keyLine.hidden = !words.length;
     const view = () => {

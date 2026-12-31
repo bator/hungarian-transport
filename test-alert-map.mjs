@@ -110,6 +110,12 @@ test('branches the named stops are not on stay off the map', async () => {
   assert.equal(geo.lines.filter((l) => !l.hit).length, 1);
 });
 
+test('variants on one path with different stops: each section once', async () => {
+  const some = details({ variants: [['S0', 'S2', 'S5'], IDS, IDS].map((ids) => ({ ids, points: PATH })) });
+  const geo = await alertGeometry(alertOf([route({ stops: ['S2', 'S3'] })]), from({ R33: some }));
+  assert.deepEqual(geo.lines.map((l) => [l.hit, span(l)]), [[false, [lat(0), lat(5)]], [true, [lat(2), lat(3)]]]);
+});
+
 test('a line out as a whole beside another line’s stops is still drawn', async () => {
   const other = details({ label: '10', variants: [{ ids: ['X', 'Y'], points: encode([[47.3, LON], [47.31, LON]]) }], stops: {} });
   const geo = await alertGeometry(
