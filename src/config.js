@@ -33,6 +33,27 @@ export function clampMinutesAfter(value) {
   return Math.min(MAX_MINUTES_AFTER, Math.max(MIN_MINUTES_AFTER, Math.round(n)));
 }
 
+/* The walk to the stop in minutes: a departure sooner than that is not
+   shown. 0 (the default) shows every one. */
+export const MAX_WALK_MINUTES = 60;
+export const WALK_MINUTES_PRESETS = [0, 3, 5, 8, 10, 15, 20];
+
+export function clampWalkMinutes(value) {
+  const n = Number(value);
+  if (value == null || value === '' || !Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(MAX_WALK_MINUTES, Math.round(n));
+}
+
+/* Whether someone setting off now is at the stop in time. Without a walk it
+   is due as before, its minute of grace included. */
+export function departureReachable(dep, nowSec, walkMinutes) {
+  if (!departureStillDue(dep, nowSec)) return false;
+  const walk = clampWalkMinutes(walkMinutes);
+  const ts = Number(dep);
+  if (!walk || !Number.isFinite(ts) || ts <= 0) return true;
+  return ts >= (nowSec || Math.floor(Date.now() / 1000)) + walk * 60;
+}
+
 /* Keys that only change how the card looks: a change to them alone must not
    refetch the departures. Everything else selects or filters the data.
    Home Assistant hands its own layout keys (sections grid, visibility,
@@ -162,6 +183,7 @@ export function normalizeCardConfig(config) {
   });
   migrateRetiredCity(cfg);
   if (cfg.minutesAfter != null && cfg.minutesAfter !== '') cfg.minutesAfter = clampMinutesAfter(cfg.minutesAfter);
+  if ('walkMinutes' in cfg) cfg.walkMinutes = clampWalkMinutes(cfg.walkMinutes);
   /* YAML may carry "true"/"false" as text. */
   if ('headerBadges' in cfg) cfg.headerBadges = cfg.headerBadges === true || cfg.headerBadges === 'true';
   return cfg;
@@ -199,10 +221,14 @@ export const LOOP_GAP_MIN = 10;
    tells two stops apart (Békéscsaba's two "Rózsa utca", 843 m). */
 export const SAME_SPOT_M = 150;
 
-export function maxDepartureRows(horizon) {
+/* The rows of a board. With a walk to the stop (walkMinutes) more are asked
+   for, two a minute of it: the ones it hides must not use up the board. 80 is
+   the most the planner_board service gives (MAX_LIMIT). */
+export function maxDepartureRows(horizon, walkMinutes) {
   const h = clampMinutesAfter(horizon);
   const cap = h >= 480 ? 80 : 40;
-  return Math.min(cap, Math.max(12, Math.round(h / 2.5)));
+  const rows = Math.min(cap, Math.max(12, Math.round(h / 2.5)));
+  return Math.min(80, rows + 2 * clampWalkMinutes(walkMinutes));
 }
 export const PLATFORM_IN_HEAD = /(?:\u00b7\s*)?(?:v\u00e1g|pl)\.(\S+)/i;
 export const PLATFORM_STRIP = /\s*(?:\u00b7\s*)?(?:v\u00e1g|pl)\.\S+/gi;

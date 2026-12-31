@@ -43,7 +43,7 @@ Where the data comes from:
 | MÁV trains | MÁV's journey planner (mavplusz.hu) first: departures, live times and platforms; MÁV ELVIRA adds seat reservations (and a platform the planner lacks), and is the board when the planner cannot answer (BKK FUTÁR only without the integration); when neither answers, MÁV's timetable in the integration's own index | Delays and platforms; without internet the timetable |
 | Volán coaches | MÁV's journey planner (mavplusz.hu) first; when it cannot answer, the national Volán GTFS (opendata.utas.hu, KTI as fallback), shipped with the card and updated weekly from GitHub | Live times from the planner, delays and positions from the GTFS-Realtime feed, else the timetable |
 | City networks (Szeged, Pécs, Miskolc, …) | MÁV's journey planner (mavplusz.hu) first for the networks it carries; each operator's GTFS, shipped with the card and updated weekly from GitHub, when it cannot answer and for the networks it lacks (Dombóvár, Budaörs, Hódmezővásárhely when its operator has a current timetable, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, the Kecskemét narrow-gauge railway, the Sikló, the Dunakeszi, Szentendre and Szántód–Tihany ferries and BKV's tram depot trips) | Live times from the planner, else the timetable (Szombathely real-time with the companion services) |
-| Stop search and transfers | [Transitous](https://transitous.org/), BKK FUTÁR as fallback | — |
+| Stop search and transfers | [Transitous](https://transitous.org/) ([its sources](https://transitous.org/sources/)), BKK FUTÁR as fallback | — |
 
 Volán coaches, the Volánbusz town networks, Veszprém, Miskolc, Paks,
 Debrecen, Orosháza and MÁV trains outside BKK's area also get live delays and
@@ -55,41 +55,38 @@ timetable. Sources, terms and how often the feeds are asked:
 **Without internet** the BKK, Volán, city and MÁV cards, their next departure
 sensors and the `get_departures` action go on from the timetables stored in
 Home Assistant, without delays; the live boards are back by themselves with
-the first answer after the outage. BKK's timetable arrives with the weekly
-timetables from GitHub, so that option has to be on ([3.1](#31-settings)). The
-planner needs a connection. Details:
+the first answer after the outage. All four timetables come with the
+installation, and the weekly timetables from GitHub keep them up to date
+([3.1](#31-settings)). The planner needs a connection. Details:
 [Without internet](../realtime.md#without-internet).
 
 ---
 
 ## 2. Installation
 
-### 2.1 With HACS
+### 2.1 From the Marketplace or HACS
 
-The quickest way is two buttons. Each opens your own Home Assistant (the
-first time, my.home-assistant.io asks for its address).
+**Hungarian transport** is in the default catalog, no custom repository is
+needed. From Home Assistant 2026.11 the catalog is built in as **Settings →
+Marketplace**; before that it is HACS.
 
-1. Open the repository in HACS, then click **Download**:
+This button opens it in your own Home Assistant (the first time,
+my.home-assistant.io asks for its address):
 
-   [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
 
-2. Restart Home Assistant.
-3. Start setting up the integration:
+- **Marketplace (2026.11 or newer):** install it. The setup starts by
+  itself, without a restart. Later updates do need a restart.
+- **HACS (older Home Assistant):** click **Download**, restart Home
+  Assistant, then start the setup:
 
-   [![Open your Home Assistant instance and start setting up Hungarian transport.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
+  [![Open your Home Assistant instance and start setting up Hungarian transport.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
 
-Without the buttons:
-
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/bator/hungarian-transport` with the category
-   **Integration**.
-3. Find **Hungarian transport** in HACS and download it.
-4. Restart Home Assistant.
-5. Go to **Settings → Devices & services → Add integration** and pick
-   **Hungarian transport**.
+Without the buttons: search for **Hungarian transport** in the Marketplace or
+in HACS; the setup is at **Settings → Devices & services → Add integration**.
 
 > Upgrading from a version installed as a HACS **Dashboard** repository?
-> Remove that repository first, then add it again as an **Integration**.
+> Remove that repository first, then install the **Integration** as above.
 
 The integration loads the card for you. You do **not** need to add a
 Lovelace resource by hand.
@@ -323,6 +320,40 @@ actions:
         leaves in 15 minutes.
 ```
 
+**Delays and disruptions as events.** Next to the sensor its device has event
+entities, for a notification only when something changed:
+
+- **Delay:** one of the next five departures got 5 minutes late, and again at
+  each further 5 minutes (10, 15, …). A delay that shrinks sends nothing.
+  Networks read from a timetable have no live times, so no such event.
+- **Disruption** (BKK only): FUTÁR published a new service change about one of
+  those departures or the stop.
+
+The event's attributes are the departure's, as on the sensor; `departures`
+lists every departure that got late at once, `alerts` the new texts. A
+disruption of the stop itself is sent with no departure on the board too, then
+with the texts alone. What is late already when Home Assistant starts, or the
+integration reloads, is not sent again. Only delays of 10 minutes or more:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_delay
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state.attributes.departures | default([], true)
+         | selectattr('delay', 'ge', 10) | list | count > 0 }}
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        {% for d in trigger.to_state.attributes.departures if d.delay >= 10 %}
+        {{ d.line }} is {{ d.delay }} minutes late.
+        {% endfor %}
+```
+
 The same board without a sensor, for a script or a voice assistant:
 
 ```yaml
@@ -383,6 +414,12 @@ vehicles are left out.
 1. Open a dashboard, choose **Edit dashboard → Add card**.
 2. Search for **Hungarian transport** and pick it.
 
+From Home Assistant 2026.6 there is a shorter way when you have a
+[next departure sensor](#35-next-departure-sensors-automations): choose the
+sensor in the same window instead of a card, and the card is offered for it
+under *Community*, with the sensor's operator and stops. A sensor without a destination,
+or one set by a FUTÁR stop id, has no such offer.
+
 The editor opens with the card's live preview next to it. Until you pick two
 stops, the preview asks you to.
 
@@ -402,6 +439,7 @@ The editor fields, from top to bottom:
 | **Origin stop** | Search box, with shortcut chips for the main hubs. In Local mode a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
 | **Destination stop** | Only stops that a vehicle from the origin actually reaches. A click lists them, the first 50 when there are more; type a name to find the rest. |
 | **Look-ahead (minutes)** | How far ahead to list departures: pick a preset chip (30 to 480 minutes), default 180. In YAML any value from 15 to 480 works. |
+| **Walk to the stop (minutes)** | Hides the departures you would no longer catch: with 8 set, one leaving in 7 minutes is not shown. The live time counts, so a late bus stays on the list longer. Default 0: every departure is shown. In YAML up to 60. |
 
 ### 4.2 The BKK key in the editor
 
@@ -880,10 +918,11 @@ refresh: 45               # seconds, at least 20
 | `apiKey` | — | The card's own BKK key. Deprecated, removed in 2.0: keep the key in the integration. |
 | `mav` / `volan` / `helyi` | `false` | Mode. At most one is on; none means BKK. |
 | `city` | — | City network id for `helyi` (`szeged`, `pecs`, `miskolc`, `szombathely`, …). |
-| `stopId`, `stopName` | — | Origin, set by the editor. |
+| `stopId`, `stopName` | — | Origin, set by the editor. With `stopName` and `destName` alone the card looks the ids up by name. |
 | `destKey`, `destName` | — | Destination, set by the editor. |
 | `routeIds` | filled by the editor | Lines that serve the destination. |
 | `minutesAfter` | `180` | Look-ahead in minutes (15–480). |
+| `walkMinutes` | `0` | The walk to the stop in minutes (up to 60): departures you would no longer catch are not shown. |
 | `refresh` | `45` | Seconds between reloads (at least 20). |
 | `favorites` | main hubs | Your own shortcut chips: a list of `{ id, name }`. |
 | `volanIndex`, `cityIndex`, `mavIndex` | next to the card | Other timetable index URLs. |

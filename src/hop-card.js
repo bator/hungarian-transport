@@ -1,4 +1,4 @@
-import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureStillDue, normalizeCardConfig, refreshSeconds } from './config.js';
+import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureReachable, departureStillDue, maxDepartureRows, normalizeCardConfig, refreshSeconds } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import './lib/alerts.js';
@@ -739,6 +739,15 @@ export class BKKHopCard extends HTMLElement {
     this._tick = setInterval(() => this._tickPaint(), 15000);
   }
 
+  /* The rows the card shows at nowSec: not yet gone, and with walkMinutes
+     set, those the walk to the stop still catches: the board has more rows
+     then (maxDepartureRows), so they are cut to its usual length here. */
+  _reachableRows(nowSec) {
+    const { walkMinutes: walk, minutesAfter } = this._config || {};
+    const rows = (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
+    return walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows;
+  }
+
   /* Between refreshes only the countdowns change. Rewriting the whole table
      every 15 s dropped hover, keyboard focus and open tooltips, so update the
      text in place and repaint only when a departure falls off the list. */
@@ -746,7 +755,7 @@ export class BKKHopCard extends HTMLElement {
     const shown = this._shownRows || [];
     if (!shown.length || !this._elBody) return;
     const nowSec = Math.floor(Date.now() / 1000);
-    const due = (this._rows || []).filter((r) => departureStillDue(r.depTs, nowSec));
+    const due = this._reachableRows(nowSec);
     if (due.length !== shown.length || due.some((r, i) => r !== shown[i])) {
       this._paint();
       return;
@@ -801,8 +810,7 @@ export class BKKHopCard extends HTMLElement {
     this._elErr.textContent = errMsg;
     this._elErr.style.display = errMsg ? '' : 'none';
     const nowSec = Math.floor(Date.now() / 1000);
-    const allRows = this._rows || [];
-    const rows = allRows.filter((r) => departureStillDue(r.depTs, nowSec));
+    const rows = this._reachableRows(nowSec);
     /* data-row-index points into this list, not into _rows: departed rows
        are filtered out, so the two indexes differ once a bus has left. */
     const before = this._shownRows;
@@ -860,7 +868,7 @@ export class BKKHopCard extends HTMLElement {
     const nowSec = Math.floor(Date.now() / 1000);
     const seen = new Map();
     if (cfg.headerBadges) {
-      (this._rows || []).filter((r) => departureStillDue(r.depTs, nowSec)).forEach((r) => {
+      this._reachableRows(nowSec).forEach((r) => {
         const key = String(r.label || '');
         if (key && !seen.has(key)) seen.set(key, r);
       });
@@ -879,9 +887,18 @@ export class BKKHopCard extends HTMLElement {
   }
 
   _emptyBodyMessage(lang, cfg) {
+    if (BkkLib.hasNamedStops(cfg)) {
+      if (this._loading) return t(lang, 'cardLoading');
+      if (this._missingStop) return t(lang, 'cardStopNotFound', this._missingStop);
+      if (this._err) return '';
+    }
     if (!cfg.stopId || !cfg.destKey) return t(lang, 'cardPickStops');
     if (this._loading) return t(lang, 'cardLoading');
     if (this._err) return '';
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (cfg.walkMinutes && (this._rows || []).some((r) => departureStillDue(r.depTs, nowSec))) {
+      return t(lang, 'cardNoneReachable', cfg.walkMinutes);
+    }
     return t(lang, 'cardNoDepartures');
   }
 
@@ -1911,15 +1928,48 @@ ${this._stopPinCss()}
     return BkkLib.mode(this._config || {});
   }
 
+  /* A card that only names its stops (a sensor's suggestion, YAML) finds
+     their ids first. false: a newer run took over meanwhile. A stop not
+     found leaves the card as it is, saying which; a search that failed is
+     repeated at the card's poll interval (_reload clears it, as a poll). */
+  async _nameStops(mode, gen) {
+    const cfg = this._config;
+    if ((mode === 'bkk' || mode === 'mav') && !this._hasFutar()) {
+      this._err = codedError('errNoApiKey');
+      return true;
+    }
+    this._err = '';
+    this._loading = true;
+    this._paint();
+    let found = null;
+    try {
+      found = await BkkLib.resolveNamedStops(this._ctx.indexes(), this._apiKey(), cfg);
+    } catch (err) {
+      if (!this._runs.stale(gen)) this._err = err;
+    }
+    if (this._runs.stale(gen)) return false;
+    this._loading = false;
+    if (found && found.missing) this._missingStop = found.missing;
+    /* Onto the config of now: a title or theme set meanwhile started no run. */
+    else if (found) this._config = Object.assign({}, this._config, found);
+    /* Hidden or detached: the card reloads once it is back. */
+    else if (this.isConnected && !this._pageHidden()) {
+      this._poll = setInterval(() => this._reloadSafe(), refreshSeconds(cfg.refresh) * 1000);
+    }
+    return true;
+  }
+
   async _reload() {
     /* Overlapping reloads (config edits, reconnects) must not leave an orphan
        interval behind, so every run is tagged with the generation that owns it. */
     const gen = this._runs.bump();
     this._reloadActive = true;
-    const cfg = this._config || {};
     if (this._poll) { clearInterval(this._poll); this._poll = null; }
     this._pollRun = null;
     const mode = this._departMode();
+    this._missingStop = '';
+    if (BkkLib.hasNamedStops(this._config) && !(await this._nameStops(mode, gen))) return;
+    const cfg = this._config || {};
     /* A MÁV card reads MÁV's own board (ELVIRA); FUTÁR only without the
        integration, or while its entry is not loaded and the card has a key. */
     const ready = cfg.stopId && cfg.destKey

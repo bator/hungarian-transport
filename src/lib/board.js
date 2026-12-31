@@ -205,7 +205,7 @@ async function runBoard(poll, src, knownElvira) {
   const shown = () => poll.board();
   const hasFutar = () => BkkLib.hasFutar(apiKey(), hass());
   const nowSec = () => Math.floor(src.now() / 1000);
-  const cap = maxDepartureRows(cfg.minutesAfter);
+  const cap = maxDepartureRows(cfg.minutesAfter, cfg.walkMinutes);
   const show = (phase, changes) => {
     const cur = shown();
     poll.show(Object.assign({
@@ -539,7 +539,7 @@ async function runBoard(poll, src, knownElvira) {
         cfg.stopId,
         cfg.destStopId || '',
         clampMinutesAfter(cfg.minutesAfter),
-        { apiKey: apiKey(), originName: cfg.stopName || '', destName: cfg.destName || '' },
+        { apiKey: apiKey(), originName: cfg.stopName || '', destName: cfg.destName || '', walkMinutes: cfg.walkMinutes },
       )).catch(() => null)
       : Promise.resolve(null);
     let earlyRows = [];
@@ -559,7 +559,7 @@ async function runBoard(poll, src, knownElvira) {
         cfg.stopId,
         cfg.destStopId || '',
         clampMinutesAfter(cfg.minutesAfter),
-        { originName: cfg.stopName || '', destName: cfg.destName || '' },
+        { originName: cfg.stopName || '', destName: cfg.destName || '', walkMinutes: cfg.walkMinutes },
       )).catch(() => null);
       if (!live() || !scheduled || !scheduled.length) return;
       const known = listedIn(elviraRows);
@@ -622,6 +622,7 @@ async function runBoard(poll, src, knownElvira) {
         mode,
         city: cfg.city || '',
         minutesAfter: cfg.minutesAfter,
+        walkMinutes: cfg.walkMinutes,
         deferTravel: true,
         deferGps: true,
         hass: hass(),
@@ -790,6 +791,7 @@ async function runBoard(poll, src, knownElvira) {
       let filled = await src.transitous(hosts, origin, dest, {
         mode,
         minutesAfter: cfg.minutesAfter,
+        walkMinutes: cfg.walkMinutes,
       });
       if (!live()) return;
       /* null: Transitous could not be asked. The fill-ins on screen that
@@ -859,6 +861,7 @@ async function runBoard(poll, src, knownElvira) {
         filled = (await src.transitous([], origin, dest, {
           mode,
           minutesAfter: cfg.minutesAfter,
+          walkMinutes: cfg.walkMinutes,
         })) || [];
       } catch (_e) {
         filled = [];
@@ -879,6 +882,7 @@ async function runBoard(poll, src, knownElvira) {
         dest: { id: cfg.destStopId || '', name: cfg.destName || '', key: cfg.destKey || '' },
         routeIds: cfg.routeIds || [],
         minutesAfter: clampMinutesAfter(cfg.minutesAfter),
+        walkMinutes: cfg.walkMinutes,
       })).catch(() => null);
       if (!live()) return;
       if (scheduled && scheduled.length) {
@@ -923,7 +927,7 @@ register({
         BkkLib.mavTimetableBoard(hass, originId, destId, minutesAfter, opts, Math.floor(ctx.now() / 1000))),
       /* A BKK card's departures from the timetable, while FUTÁR is away. */
       bkkTimetable: (hass, ask) => BkkLib.bkkTimetableBoard(hass, ask.stopId, ask.dest, ask.routeIds,
-        ask.minutesAfter, ask.stopName, Math.floor(ctx.now() / 1000)),
+        ask.minutesAfter, ask.stopName, Math.floor(ctx.now() / 1000), ask.walkMinutes),
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
          one not in the index (a destination by name) the board's town: by

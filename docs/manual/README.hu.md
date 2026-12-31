@@ -48,7 +48,7 @@ Honnan jönnek az adatok:
 | MÁV vonatok | Elsőként a MÁV útvonaltervezője (mavplusz.hu): indulások, élő idők és vágányok; a MÁV ELVIRA hozzáadja a helyjegyet (és a vágányt, ha az útvonaltervezőnél nincs), és ő a tábla, ha az útvonaltervező nem válaszol (BKK FUTÁR csak az integráció nélkül); ha egyik sem válaszol, a MÁV menetrendje az integráció saját indexéből | Késés és vágány; internet nélkül menetrend |
 | Volán buszok | Elsőként a MÁV útvonaltervezője (mavplusz.hu); ha nem válaszol, az országos Volán GTFS (opendata.utas.hu, tartalékként KTI), a kártyával együtt települ, és hetente frissül a GitHubról | Élő idő az útvonaltervezőből, késés és pozíció a GTFS-Realtime adatból, egyébként menetrend |
 | Helyi hálózatok (Szeged, Pécs, Miskolc, …) | Elsőként a MÁV útvonaltervezője (mavplusz.hu) az általa ismert hálózatoknál; az üzemeltetők saját GTFS-e (a kártyával együtt települ, és hetente frissül a GitHubról), ha nem válaszol, és azoknál, amelyeket nem ismer (Dombóvár, Budaörs, Hódmezővásárhely, ha van érvényes menetrendje, Kiskunhalas, Várpalota, Orosháza, Mór, Üröm, a kecskeméti kisvasút, a Sikló, a dunakeszi, a szentendrei és a Szántód–Tihany komp, valamint a BKV villamosok be- és kiállásai) | Élő idő az útvonaltervezőből, egyébként menetrend (Szombathely élőben, a kiegészítő szolgáltatásokkal) |
-| Megállókeresés és átszállás | [Transitous](https://transitous.org/), tartalékként a BKK FUTÁR | — |
+| Megállókeresés és átszállás | [Transitous](https://transitous.org/) ([a forrásai](https://transitous.org/sources/)), tartalékként a BKK FUTÁR | — |
 
 A Volán buszok, a Volánbusz városi hálózatai, Veszprém, Miskolc, Paks,
 Debrecen, Orosháza és a BKK területén kívüli MÁV vonatok élő késést és
@@ -60,43 +60,39 @@ marad. Források, feltételek, és milyen gyakran kérdezi le:
 **Internet nélkül** a BKK-, Volán-, helyi és MÁV-kártyák, a hozzájuk tartozó
 következő indulás szenzorok és a `get_departures` művelet a Home Assistantban
 tárolt menetrendekből folytatják, késések nélkül; amint újra van kapcsolat,
-az első válasszal maguktól visszaállnak az élő táblára. A BKK
-menetrendje a GitHubról érkező heti menetrendekkel jön, ezért ahhoz az a
-beállítás legyen bekapcsolva. A tervezőhöz kapcsolat kell.
+az első válasszal maguktól visszaállnak az élő táblára. Mind a négy
+menetrend a telepítéssel együtt érkezik, és a GitHubról érkező heti
+menetrendek frissítik. A tervezőhöz kapcsolat kell.
 Részletek: [Without internet](../realtime.md#without-internet).
 
 ---
 
 ## 2. Telepítés
 
-### 2.1 HACS-szal
+### 2.1 A Marketplace-ről vagy HACS-szal
 
-A leggyorsabb út két gomb. Mindkettő a saját Home Assistantodat nyitja meg
-(először a my.home-assistant.io megkérdezi a címét).
+A **Hungarian transport** benne van az alapkatalógusban, egyéni tároló nem
+kell hozzá. A Home Assistant 2026.11-től a katalógus be van építve:
+**Beállítások → Marketplace**; előtte a HACS adja.
 
-1. Nyisd meg a tárolót a HACS-ban, majd kattints a **Letöltés** (Download)
-   gombra:
+Ez a gomb a saját Home Assistantodban nyitja meg (először a
+my.home-assistant.io megkérdezi a címét):
 
-   [![A tároló megnyitása a HACS-ban a saját Home Assistantodban.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
+[![A tároló megnyitása a HACS-ban a saját Home Assistantodban.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
 
-2. Indítsd újra a Home Assistantot.
-3. Indítsd el az integráció beállítását:
+- **Marketplace (2026.11 vagy újabb):** telepítsd. A beállítás magától
+  elindul, újraindítás nélkül. A későbbi frissítésekhez már kell újraindítás.
+- **HACS (régebbi Home Assistant):** kattints a **Letöltés** (Download)
+  gombra, indítsd újra a Home Assistantot, majd indítsd el a beállítást:
 
-   [![A Hungarian transport beállításának indítása a saját Home Assistantodban.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
+  [![A Hungarian transport beállításának indítása a saját Home Assistantodban.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
 
-Gombok nélkül:
-
-1. A HACS menüjében válaszd az **Egyéni tárolók** (Custom repositories)
-   pontot.
-2. Add hozzá a `https://github.com/bator/hungarian-transport` tárolót
-   **Integráció** (Integration) kategóriával.
-3. Keresd meg a HACS-ban a **Hungarian transport** tételt, és töltsd le.
-4. Indítsd újra a Home Assistantot.
-5. **Beállítások → Eszközök és szolgáltatások → Integráció hozzáadása**,
-   majd válaszd a **Hungarian transport** integrációt.
+Gombok nélkül: keress rá a **Hungarian transport** névre a Marketplace-en
+vagy a HACS-ban; a beállítás helye **Beállítások → Eszközök és
+szolgáltatások → Integráció hozzáadása**.
 
 > Korábban **Dashboard** kategóriájú HACS-tárolóként telepítetted? Előbb
-> töröld azt a tárolót, aztán add hozzá újra **Integráció**ként.
+> töröld azt a tárolót, aztán telepítsd az **Integrációt** a fenti módon.
 
 Az integráció maga tölti be a kártyát, Lovelace-erőforrást **nem** kell
 kézzel felvenni.
@@ -340,6 +336,42 @@ actions:
         15 perc múlva indul.
 ```
 
+**Késés és forgalmi zavar eseményként.** A szenzor eszközén esemény
+entitások is vannak, hogy csak akkor kapj értesítést, ha történt valami:
+
+- **Késés:** a következő öt indulás egyike 5 percet késik, majd minden további
+  5 percnél újra (10, 15, …). Ha a késés csökken, nem jön esemény. A
+  menetrendből olvasott hálózatoknak nincs élő adatuk, így ilyen eseményük
+  sem.
+- **Forgalmi zavar** (csak BKK): a FUTÁR új forgalmi változást tett közzé
+  valamelyik ilyen indulásról vagy a megállóról.
+
+Az esemény attribútumai az indulás adatai, ahogy a szenzoron; a `departures`
+minden egyszerre késővé vált indulást felsorol, az `alerts` az új szövegeket.
+A megállóról szóló változásról akkor is jön esemény, ha épp nincs indulás a
+táblán: ilyenkor csak a szövegek vannak benne.
+Ami a Home Assistant indulásakor vagy az integráció újratöltésekor már késik,
+arról nem jön újra esemény. Csak a legalább 10 perces késésekről:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.szekesfehervar_autobusz_allomas_veszprem_autobusz_allomas_keses
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state.attributes.departures | default([], true)
+         | selectattr('delay', 'ge', 10) | list | count > 0 }}
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        {% for d in trigger.to_state.attributes.departures if d.delay >= 10 %}
+        A(z) {{ d.line }} {{ d.delay }} percet késik.
+        {% endfor %}
+```
+
 Ugyanez a tábla szenzor nélkül, szkripthez vagy hangasszisztenshez:
 
 ```yaml
@@ -404,6 +436,13 @@ lefoglalt és a hibás járműveket kihagyja.
    hozzáadása**.
 2. Keress rá a **Hungarian transport** kártyára, és válaszd ki.
 
+A Home Assistant 2026.6-tól van rövidebb út is, ha már van
+[következő indulás szenzorod](#35-következő-indulás-szenzorok-automatizálásokhoz):
+ugyanebben az ablakban kártya helyett a szenzort válaszd ki, és a közösségi
+kártyák közt felkínálja hozzá ezt a kártyát, a szenzor szolgáltatójával és
+megállóival. Cél nélküli vagy
+FUTÁR-azonosítóval megadott szenzorhoz nincs ilyen ajánlat.
+
 A szerkesztő mellett ott a kártya élő előnézete. Amíg nincs kiválasztva két
 megálló, az előnézet erre kér.
 
@@ -423,6 +462,7 @@ A szerkesztő mezői fentről lefelé:
 | **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
 | **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. |
 | **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz egy gyorsgombbal (30–480 perc), alapból 180. YAML-ben bármely érték 15 és 480 között megadható. |
+| **Séta a megállóig (perc)** | Elrejti azokat az indulásokat, amelyeket már nem érnél el: 8-ra állítva a 7 perc múlva induló járat nem látszik. Az élő idő számít, ezért a késő busz tovább marad a listán. Alapból 0: minden indulás látszik. YAML-ben legfeljebb 60. |
 
 ### 4.2 A BKK kulcs a szerkesztőben
 
@@ -920,10 +960,11 @@ refresh: 45               # másodperc, legalább 20
 | `apiKey` | — | A kártya saját BKK kulcsa. Elavult, a 2.0-s verzióban megszűnik: a kulcs helye az integráció. |
 | `mav` / `volan` / `helyi` | `false` | Üzemmód. Legfeljebb egy lehet bekapcsolva; ha egyik sem, BKK. |
 | `city` | — | A helyi hálózat azonosítója `helyi` módhoz (`szeged`, `pecs`, `miskolc`, `szombathely`, …). |
-| `stopId`, `stopName` | — | A forrás, a szerkesztő állítja be. |
+| `stopId`, `stopName` | — | A forrás, a szerkesztő állítja be. Ha csak `stopName` és `destName` van megadva, a kártya név szerint keresi meg az azonosítókat. |
 | `destKey`, `destName` | — | A cél, a szerkesztő állítja be. |
 | `routeIds` | a szerkesztő tölti ki | A célba menő vonalak. |
 | `minutesAfter` | `180` | Előretekintés percben (15–480). |
+| `walkMinutes` | `0` | Séta a megállóig percben (legfeljebb 60): amelyik járatot már nem érnéd el, az nem látszik. |
 | `refresh` | `45` | Ennyi másodpercenként tölt újra (legalább 20). |
 | `favorites` | fő csomópontok | Saját gyorsgombok: `{ id, name }` elemek listája. |
 | `volanIndex`, `cityIndex`, `mavIndex` | a kártya mellett | Más menetrend-indexek címe. |

@@ -684,6 +684,20 @@ function clampMinutesAfter(value) {
   if (!Number.isFinite(n) || n <= 0) return DEFAULT_MINUTES_AFTER;
   return Math.min(MAX_MINUTES_AFTER, Math.max(MIN_MINUTES_AFTER, Math.round(n)));
 }
+var MAX_WALK_MINUTES = 60;
+var WALK_MINUTES_PRESETS = [0, 3, 5, 8, 10, 15, 20];
+function clampWalkMinutes(value) {
+  const n = Number(value);
+  if (value == null || value === "" || !Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(MAX_WALK_MINUTES, Math.round(n));
+}
+function departureReachable(dep, nowSec, walkMinutes) {
+  if (!departureStillDue(dep, nowSec)) return false;
+  const walk = clampWalkMinutes(walkMinutes);
+  const ts = Number(dep);
+  if (!walk || !Number.isFinite(ts) || ts <= 0) return true;
+  return ts >= (nowSec || Math.floor(Date.now() / 1e3)) + walk * 60;
+}
 var PRESENTATION_KEYS = [
   "name",
   "language",
@@ -787,6 +801,7 @@ function normalizeCardConfig(config) {
   });
   migrateRetiredCity(cfg);
   if (cfg.minutesAfter != null && cfg.minutesAfter !== "") cfg.minutesAfter = clampMinutesAfter(cfg.minutesAfter);
+  if ("walkMinutes" in cfg) cfg.walkMinutes = clampWalkMinutes(cfg.walkMinutes);
   if ("headerBadges" in cfg) cfg.headerBadges = cfg.headerBadges === true || cfg.headerBadges === "true";
   return cfg;
 }
@@ -804,10 +819,11 @@ function refreshSeconds(value) {
 }
 var LOOP_GAP_MIN = 10;
 var SAME_SPOT_M = 150;
-function maxDepartureRows(horizon) {
+function maxDepartureRows(horizon, walkMinutes) {
   const h = clampMinutesAfter(horizon);
   const cap = h >= 480 ? 80 : 40;
-  return Math.min(cap, Math.max(12, Math.round(h / 2.5)));
+  const rows = Math.min(cap, Math.max(12, Math.round(h / 2.5)));
+  return Math.min(80, rows + 2 * clampWalkMinutes(walkMinutes));
 }
 var PLATFORM_IN_HEAD = /(?:\u00b7\s*)?(?:v\u00e1g|pl)\.(\S+)/i;
 var PLATFORM_STRIP = /\s*(?:\u00b7\s*)?(?:v\u00e1g|pl)\.\S+/gi;
@@ -1682,13 +1698,13 @@ var MAX_RAW = 2e4;
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…" };
 var MARKS = { acute: "́", uml: "̈" };
 var stripTags = (s) => {
-  let text = s.slice(0, MAX_RAW);
+  let text2 = s.slice(0, MAX_RAW);
   let before;
   do {
-    before = text;
-    text = text.replace(/<\/?[a-z][^<>]*>/gi, "");
-  } while (text !== before);
-  return text;
+    before = text2;
+    text2 = text2.replace(/<\/?[a-z][^<>]*>/gi, "");
+  } while (text2 !== before);
+  return text2;
 };
 var plain = (s) => stripTags(String(s == null ? "" : s).replace(/<\/?(?:p|br|div|li|ul|ol|h[1-6]|t[dhr]|table)\b[^<>]*>/gi, " ")).replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z])(acute|uml)|([a-z]+));/gi, (all, dec, hex, letter, mark, name) => {
   if (letter) return (letter + MARKS[mark.toLowerCase()]).normalize("NFC");
@@ -1697,16 +1713,16 @@ var plain = (s) => stripTags(String(s == null ? "" : s).replace(/<\/?(?:p|br|div
   return code > 0 && code <= 1114111 ? String.fromCodePoint(code) : all;
 });
 var clip = (s) => {
-  const text = plain(s).replace(/\s+/g, " ").trim();
-  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
+  const text2 = plain(s).replace(/\s+/g, " ").trim();
+  return text2.length > MAX_TEXT ? `${text2.slice(0, MAX_TEXT - 1)}…` : text2;
 };
 var translations = (value) => {
   if (value == null) return {};
   const src = typeof value === "string" ? { "": value } : typeof value.translations === "object" && value.translations || value;
   const out = {};
   Object.keys(src || {}).forEach((lang2) => {
-    const text = clip(src[lang2]);
-    if (text) out[String(lang2).toLowerCase().slice(0, 2)] = text;
+    const text2 = clip(src[lang2]);
+    if (text2) out[String(lang2).toLowerCase().slice(0, 2)] = text2;
   });
   return out;
 };
@@ -1870,6 +1886,8 @@ var I18N = {
     minutes: (n) => `${n} perc`,
     now: "most",
     cardNoDepartures: "Nincs közelgő indulás.",
+    cardNoneReachable: (min) => `Nincs olyan indulás, amelyet ${min} perc sétával elérsz.`,
+    cardStopNotFound: (name) => `Nem találom ezt a megállót: ${name}. Válaszd ki a kártya beállításaiban.`,
     cardPickStops: "Válassz forrás és cél megállót a kártya beállításaiban.",
     cardLoading: "Betöltés…",
     tipWheelchair: "Akadálymentes, alacsonypadlós jármű",
@@ -1953,6 +1971,8 @@ var I18N = {
     errIndexSchema: (v) => `A menetrend-index újabb (v${v}), mint amit ez a kártya ismer. Frissítsd a kártyát.`,
     cityLabel: "Város",
     cityPlaceholder: "Válassz várost",
+    walkMinutesLabel: "Séta a megállóig (perc)",
+    walkMinutesHint: "Az ennél hamarabb induló járatok nem látszanak. 0: minden indulás látszik.",
     minutesAfterLabel: "Előretekintés (perc)",
     minutesAfterHint: (def) => `Hány percet nézzen előre az indulásokból. Alapértelmezés: ${def} perc.`,
     plannerTitle: "Tervező",
@@ -2104,6 +2124,8 @@ var I18N = {
     minutes: (n) => `${n} min`,
     now: "now",
     cardNoDepartures: "No upcoming departures.",
+    cardNoneReachable: (min) => `No departure you can catch with a ${min} minute walk.`,
+    cardStopNotFound: (name) => `Stop not found: ${name}. Pick it in the card settings.`,
     cardPickStops: "Pick an origin and a destination stop in the card settings.",
     cardLoading: "Loading…",
     tipWheelchair: "Wheelchair accessible, low-floor vehicle",
@@ -2187,6 +2209,8 @@ var I18N = {
     errIndexSchema: (v) => `The timetable index is newer (v${v}) than this card understands. Please update the card.`,
     cityLabel: "City",
     cityPlaceholder: "Pick a city",
+    walkMinutesLabel: "Walk to the stop (minutes)",
+    walkMinutesHint: "Departures sooner than this are not shown. 0 shows every departure.",
     minutesAfterLabel: "Look-ahead (minutes)",
     minutesAfterHint: (def) => `How far ahead to list departures. Default: ${def} minutes.`,
     plannerTitle: "Planner",
@@ -2694,8 +2718,8 @@ register({
   _geocodeEmptyRetryMs: 10 * 60 * 1e3,
   _geocodeFailedAt: /* @__PURE__ */ new Map(),
   _geocodeFailRetryMs: 90 * 1e3,
-  transitousGeocode(text, opts) {
-    const q = String(text || "").trim();
+  transitousGeocode(text2, opts) {
+    const q = String(text2 || "").trim();
     if (!q) return Promise.resolve([]);
     const params = { text: q, language: "hu" };
     const typ = opts && opts.type;
@@ -3136,7 +3160,7 @@ register({
       const rawType = BkkLib.motisLegType(leg.mode);
       const label = BkkLib.motisLegLabel(leg);
       const color = String(leg.routeColor || "").replace(/#/g, "") || (rawType === "RAIL" ? "4477AA" : "009EE3");
-      const text = String(leg.routeTextColor || "").replace(/#/g, "") || "ffffff";
+      const text2 = String(leg.routeTextColor || "").replace(/#/g, "") || "ffffff";
       const tripRaw = String(leg.tripId || "").trim();
       const tripId = "motis:" + (tripRaw || dep + ":" + label);
       const trainNumber = BkkLib.motisRailMode(rawType) ? BkkLib.emmaTrainNumber(leg.tripShortName || label) : "";
@@ -3150,7 +3174,7 @@ register({
         motisTripId: tripRaw,
         label,
         color: "#" + color,
-        text: "#" + text,
+        text: "#" + text2,
         vehicle: BkkLib.motisVehicle(rawType, tripRaw),
         rawType,
         dep,
@@ -3202,7 +3226,7 @@ register({
         toPlace,
         timetableView: "true",
         maxTransfers: "0",
-        numItineraries: String(maxDepartureRows(horizon)),
+        numItineraries: String(maxDepartureRows(horizon, opts.walkMinutes)),
         searchWindow: String(horizon * 60)
       };
       if (opts.time) params.time = String(opts.time);
@@ -3552,7 +3576,8 @@ register({
       d.name || "",
       placed,
       opts && opts.mode || "all",
-      clampMinutesAfter(opts && opts.minutesAfter)
+      clampMinutesAfter(opts && opts.minutesAfter),
+      maxDepartureRows(opts && opts.minutesAfter, opts && opts.walkMinutes)
     ].join("|");
   },
   /* One plan for the pair: its rows ([] for none), or null when it
@@ -3587,7 +3612,7 @@ register({
     const failed = BkkLib._transitousFailed;
     const filled = BkkLib._transitousFilled;
     const now = Date.now();
-    const limit = maxDepartureRows(opts && opts.minutesAfter);
+    const limit = maxDepartureRows(opts && opts.minutesAfter, opts && opts.walkMinutes);
     const own = (extra2) => BkkLib.mergeRows(list, extra2.map((row) => Object.assign({}, row)), limit);
     if (now - (empties.get(key) || 0) < BkkLib._transitousEmptyRetryMs) return list;
     const lastFail = failed.get(key);
@@ -4183,7 +4208,9 @@ register({
     return changed;
   },
   /* Look up the rows' trips and copy delays and positions onto them.
-     Resolves to true when a row changed (the caller repaints). */
+     Resolves to true when a row changed (the caller repaints). A feed with
+     more trips than a call takes (a board of 80 rows, or one with a walk)
+     is asked in more calls: the rows on show may be its later ones. */
   async attachRealtime(hass, rows, ctx) {
     const list = Array.isArray(rows) ? rows : [];
     if (!list.length || !BkkLib.hasRealtime(hass)) return false;
@@ -4191,15 +4218,18 @@ register({
     list.forEach((row) => {
       const ask = BkkLib.rtRequest(row, ctx || {});
       if (!ask || BkkLib._rtNoFeed.has(ask.feed)) return;
-      let group = byFeed.get(ask.feed);
-      if (!group) byFeed.set(ask.feed, group = { trips: [], rows: /* @__PURE__ */ new Map() });
-      if (group.trips.length >= RT_MAX_TRIPS || group.rows.has(ask.req.key)) return;
+      let groups = byFeed.get(ask.feed);
+      if (!groups) byFeed.set(ask.feed, groups = []);
+      if (groups.some((g) => g.rows.has(ask.req.key))) return;
+      let group = groups[groups.length - 1];
+      if (!group || group.trips.length >= RT_MAX_TRIPS) groups.push(group = { feed: ask.feed, trips: [], rows: /* @__PURE__ */ new Map() });
       group.trips.push(ask.req);
       group.rows.set(ask.req.key, row);
     });
     if (!byFeed.size) return false;
     let changed = false;
-    await Promise.all(Array.from(byFeed.entries()).map(async ([feed, group]) => {
+    await Promise.all(Array.from(byFeed.values()).flat().map(async (group) => {
+      const { feed } = group;
       const out = await BkkLib.realtimeFetch(hass, feed, group.trips);
       if (!out) return;
       const nowSec = Math.floor(Date.now() / 1e3);
@@ -6728,14 +6758,14 @@ function indexWorkerMain(scope) {
   scope.onmessage = async (ev) => {
     const { bytes, slice } = ev.data || {};
     try {
-      let text;
+      let text2;
       if (bytes.length >= 2 && bytes[0] === 31 && bytes[1] === 139) {
         const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-        text = await new Response(stream).text();
+        text2 = await new Response(stream).text();
       } else {
-        text = new TextDecoder().decode(bytes);
+        text2 = new TextDecoder().decode(bytes);
       }
-      const idx = JSON.parse(text);
+      const idx = JSON.parse(text2);
       if (!idx || typeof idx !== "object" || Array.isArray(idx)) throw new Error("not an index");
       const head = {};
       const long = {};
@@ -6921,11 +6951,11 @@ register({
       return { n: {}, l: {}, p: [] };
     }
     if (!got.bytes) return { n: {}, l: {}, p: [] };
-    const text = await BkkLib._indexText(got.bytes);
-    if (text == null) return { n: {}, l: {}, p: [] };
+    const text2 = await BkkLib._indexText(got.bytes);
+    if (text2 == null) return { n: {}, l: {}, p: [] };
     let idx;
     try {
-      idx = JSON.parse(text);
+      idx = JSON.parse(text2);
     } catch (_e) {
       return { n: {}, l: {}, p: [] };
     }
@@ -7080,16 +7110,16 @@ register({
   /* The index file's JSON, read on the page: null when a worker that ran
      alongside (beaten()) already has it, so its text is not parsed twice. */
   async _parseIndexOnPage(bytes, gunzipKey, beaten) {
-    let text;
+    let text2;
     try {
-      text = await BkkLib._indexText(bytes);
+      text2 = await BkkLib._indexText(bytes);
     } catch (_e) {
       throw codedError("errIndexParse");
     }
     if (beaten && beaten()) return null;
-    if (text == null) throw codedError(gunzipKey);
+    if (text2 == null) throw codedError(gunzipKey);
     try {
-      return JSON.parse(text);
+      return JSON.parse(text2);
     } catch (_e) {
       throw codedError("errIndexParse");
     }
@@ -7717,16 +7747,16 @@ register({
     return { dests, destRoutes };
   },
   /* `at` ({lat, lon}): where a stop of another source is, if known. */
-  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at) {
+  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at, walkMinutes) {
     needIndexes(ix);
     const idx = await ix.volan();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, "#F9AB13", "#000000", "coach", "COACH", minutesAfter, at);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, "#F9AB13", "#000000", "coach", "COACH", minutesAfter, at, walkMinutes);
   },
-  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter) {
+  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter, walkMinutes) {
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), "#0F6FC6", "#ffffff", "bus", "BUS", minutesAfter);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), "#0F6FC6", "#ffffff", "bus", "BUS", minutesAfter, null, walkMinutes);
   },
   /* GTFS route_type (basic and extended codes) to the card's vehicle kind.
      Buses keep the caller's default: coach for Volán, bus for city feeds.
@@ -7943,14 +7973,14 @@ register({
     };
     return { destKey, destFold, destOpts };
   },
-  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter, at) {
+  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text2, vehicle, rawType, minutesAfter, at, walkMinutes) {
     const { lat, lon } = at || {};
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || "", lat, lon }, opIx == null ? null : opIx);
     if (!origin) return [];
     const indexes = opIx == null ? [origin.i] : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || "" }, opIx);
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest, opIx);
     const horizon = clampMinutesAfter(minutesAfter);
-    const rowCap = maxDepartureRows(horizon);
+    const rowCap = maxDepartureRows(horizon, walkMinutes);
     const rows = [];
     const runs = /* @__PURE__ */ new Map();
     const trips = idx.t || [];
@@ -8034,7 +8064,7 @@ register({
             source: "gtfs",
             label: route,
             color,
-            text,
+            text: text2,
             vehicle: kind.vehicle,
             rawType: kind.rawType,
             dep: depTs + late,
@@ -8311,7 +8341,7 @@ var RAIL_KINDS = [
   ["sebesvonat", "S"],
   ["szemelyvonat", "Sz"]
 ];
-var foldKind = (text) => String(text || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+var foldKind = (text2) => String(text2 || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 register({
   PLANNER_CALL_TIMEOUT_MS,
   _plannerCache: /* @__PURE__ */ new Map(),
@@ -8497,8 +8527,8 @@ register({
     });
     const out = { stops };
     if (points.length) out.points = points;
-    const text = String(name || "").slice(0, 100);
-    if (text) out.name = text;
+    const text2 = String(name || "").slice(0, 100);
+    if (text2) out.name = text2;
     return out;
   },
   /* index -> (operator and destination -> stops): by the index itself, as
@@ -8530,7 +8560,7 @@ register({
   /* The planner_board request of a Volán (opIx null) or city card, or null
      when it cannot be named (the stop not in the index, a destination of
      too many stops). routes: the card's route filter, short names. */
-  plannerGtfsRequest(idx, stopId, originName, opIx, dest, minutesAfter, routes) {
+  plannerGtfsRequest(idx, stopId, originName, opIx, dest, minutesAfter, routes, walkMinutes) {
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || "" }, opIx);
     if (!origin) return null;
     const indexes = opIx == null ? [origin.i] : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || "" }, opIx);
@@ -8540,7 +8570,7 @@ register({
       feed,
       origin: BkkLib._plannerEndpoint(idx, indexes, origin.name || originName),
       minutes_after: minutesAfter,
-      limit: maxDepartureRows(minutesAfter)
+      limit: maxDepartureRows(minutesAfter, walkMinutes)
     };
     if (!data.origin.stops.length) return null;
     if (dest && (dest.key || dest.name)) {
@@ -8561,13 +8591,18 @@ register({
       const own = String(id || "");
       if (own.indexOf(feed + ":") !== 0 || own.length > 64) return null;
       const out = { stops: [own] };
-      const text = String(name || "").slice(0, 100);
-      if (text) out.name = text;
+      const text2 = String(name || "").slice(0, 100);
+      if (text2) out.name = text2;
       return out;
     };
     const origin = feed ? end(opts.stopId, opts.originName) : null;
     if (!origin) return null;
-    const data = { feed, origin, minutes_after: opts.minutesAfter, limit: maxDepartureRows(opts.minutesAfter) };
+    const data = {
+      feed,
+      origin,
+      minutes_after: opts.minutesAfter,
+      limit: maxDepartureRows(opts.minutesAfter, opts.walkMinutes)
+    };
     const dest = opts.dest;
     if (dest && (dest.key || dest.name)) {
       data.dest = end(dest.id || dest.stopId, dest.name || dest.key);
@@ -8814,7 +8849,7 @@ register({
       const at = s.indexOf(":");
       return at >= 0 ? s.slice(at + 1) : s;
     };
-    const label = (text) => String(text || "").trim().toUpperCase();
+    const label = (text2) => String(text2 || "").trim().toUpperCase();
     const tripAt = (p) => {
       const off = (i) => Math.abs(Number(free[i].sched) - Number(p.sched));
       return (byTrip.get(tail(p.trip_id) + "@" + String(p.date || "")) || byTrip.get(String(p.trip_id) + "@" + String(p.date || "")) || []).slice().sort((a, b) => off(a) - off(b))[0];
@@ -8902,7 +8937,8 @@ register({
       opIx,
       opts.dest,
       opts.minutesAfter,
-      opts.routes
+      opts.routes,
+      opts.walkMinutes
     );
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
@@ -8933,8 +8969,8 @@ register({
   },
   /* A planner train's kind (ELVIRA's railKind), name and number from its
      text ("746 BÉKÉS InterCity" -> IC, BÉKÉS, 746). */
-  plannerTrain(text) {
-    const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  plannerTrain(text2) {
+    const words = String(text2 || "").trim().split(/\s+/).filter(Boolean);
     const number = words.length && /^\d{1,6}$/.test(words[0]) ? words.shift() : "";
     let rest = words.join(" ");
     let kind = "";
@@ -9080,7 +9116,7 @@ register({
     const wantsDest = !!(destId || opts.destName);
     const dest = !wantsDest ? "" : BkkLib.elviraStationCode(destId) || await BkkLib.elviraResolveCode(ix, opts.apiKey, destId, opts.destName || "");
     if (!origin || wantsDest && !dest) return null;
-    const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter);
+    const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter, null, opts.walkMinutes);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
     if (!rows || rows === PLANNER_FAILED) return null;
@@ -9096,10 +9132,10 @@ register({
     const end = (id, name) => {
       const out = {};
       const code = BkkLib.elviraStationCode(id) || BkkLib.elviraCodeFromName(name);
-      const text = String(name || "").trim().slice(0, 100);
+      const text2 = String(name || "").trim().slice(0, 100);
       if (code) out.code = code;
-      if (text) out.name = text;
-      return code || text ? out : null;
+      if (text2) out.name = text2;
+      return code || text2 ? out : null;
     };
     const origin = end(originId, opts.originName);
     if (!origin) return null;
@@ -9107,7 +9143,7 @@ register({
       feed: "mav",
       origin,
       minutes_after: minutesAfter,
-      limit: maxDepartureRows(minutesAfter),
+      limit: maxDepartureRows(minutesAfter, opts.walkMinutes),
       timetable: true
     };
     if (destId || opts.destName) data.dest = end(destId, opts.destName);
@@ -9120,18 +9156,18 @@ register({
      (planner_board with timetable), or null. routeIds: the card's own, a
      filter only without a destination (keepFutarCandidate): with one they
      are the lines found when the card was set up, by night the night ones. */
-  async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec) {
+  async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec, walkMinutes) {
     if (!BkkLib.hasPlannerBoard(hass)) return null;
     const end = (id, name) => {
       const out = {};
       if (/^BKK_/i.test(String(id || ""))) out.stops = [String(id)];
-      const text = String(name || "").trim().slice(0, 100);
-      if (text) out.name = text;
-      return out.stops || text ? out : null;
+      const text2 = String(name || "").trim().slice(0, 100);
+      if (text2) out.name = text2;
+      return out.stops || text2 ? out : null;
     };
     const origin = end(originId, originName);
     if (!origin) return null;
-    const limit = maxDepartureRows(minutesAfter);
+    const limit = maxDepartureRows(minutesAfter, walkMinutes);
     const data = { feed: "bkk", origin, minutes_after: minutesAfter, limit, timetable: true };
     if (dest && (dest.id || dest.name || dest.key)) data.dest = end(dest.id, dest.name || dest.key);
     if (data.dest === null) return null;
@@ -9154,13 +9190,13 @@ register({
     }, BkkLib.gtfsRouteKind(p.route_type, "bus", "BUS")));
   },
   /* A MÁV card's planner request: its stations' codes. */
-  plannerMavRequest(originCode, destCode, minutesAfter, at) {
+  plannerMavRequest(originCode, destCode, minutesAfter, at, walkMinutes) {
     if (!/^\d{9}$/.test(String(originCode || ""))) return null;
     const data = {
       feed: "mav",
       origin: { code: String(originCode) },
       minutes_after: minutesAfter,
-      limit: maxDepartureRows(minutesAfter)
+      limit: maxDepartureRows(minutesAfter, walkMinutes)
     };
     if (destCode) {
       if (!/^\d{9}$/.test(String(destCode)) || destCode === originCode) return null;
@@ -9310,13 +9346,16 @@ register({
       });
     });
   },
+  /* opts takes back what the list may lack: partial (an alias's stops),
+     indexError (the timetable index's, why it could not be read). */
   async searchStops(ix, apiKey, q, mode, city, opts) {
     needIndexes(ix);
     const byId = /* @__PURE__ */ new Map();
     if (mode === "volan" || mode === "all") {
       try {
         (await BkkLib.volanSearchStops(ix, q)).forEach((s) => byId.set(s.id, s));
-      } catch (_e) {
+      } catch (err) {
+        if (opts) opts.indexError = err;
       }
       try {
         if (!(opts && opts.skipTransitousVolan)) {
@@ -9350,7 +9389,8 @@ register({
       const limit = q ? 20 : CITY_LIST_MAX;
       try {
         (await BkkLib.citySearchStops(ix, q, city, limit)).forEach((s) => byId.set(s.id, s));
-      } catch (_e) {
+      } catch (err) {
+        if (opts) opts.indexError = err;
       }
       const grouped = BkkLib.groupStops(Array.from(byId.values()), true);
       if (!q) grouped.sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, "hu"));
@@ -9870,7 +9910,7 @@ register({
       }
     };
     if (mode === "helyi") {
-      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon);
+      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon, opts.walkMinutes);
       if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
         if (cityRows.length && typeof opts.onPartial === "function") opts.onPartial(cityRows);
         const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.city(), cityRows, {
@@ -9879,6 +9919,7 @@ register({
           city: opts.city,
           dest,
           minutesAfter: horizon,
+          walkMinutes: opts.walkMinutes,
           onFailed: plannerFailed
         }).catch(() => null);
         if (planned) {
@@ -9903,7 +9944,7 @@ register({
     const origin = { id: stopId, name: opts.originName || "" };
     const selected = new Set(routeIds || []);
     const destKey = dest && dest.key;
-    const maxRows = maxDepartureRows(horizon);
+    const maxRows = maxDepartureRows(horizon, opts.walkMinutes);
     const now = Math.floor(Date.now() / 1e3);
     const latest = now + horizon * 60;
     let rows = [];
@@ -10186,7 +10227,7 @@ register({
             lat: opts.originLat,
             lon: opts.originLon
           }) : null;
-          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at);
+          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes);
           if (mode === "all" && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has("gtfs:" + row.label));
           }
@@ -10200,6 +10241,7 @@ register({
               city: "",
               dest,
               minutesAfter: horizon,
+              walkMinutes: opts.walkMinutes,
               onFailed: plannerFailed
             }).catch(() => null);
             if (planned) {
@@ -10219,7 +10261,7 @@ register({
           const idx = await cityIx.city();
           const cityId = BkkLib.cityOpId(idx, { id: stopId, name: opts.originName || "" });
           if (cityId) {
-            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon);
+            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon, opts.walkMinutes);
           }
         } catch (err) {
           sourceFailed(err, "gtfs", String(stopId || "").indexOf(":") < 0);
@@ -10263,8 +10305,8 @@ register({
     const loose = m[1].slice(0, -1);
     return loose === BkkLib.trainNumberFromTripId(tripId) ? "" : loose;
   },
-  emmaTrainNumber(text) {
-    const s = String(text || "").trim();
+  emmaTrainNumber(text2) {
+    const s = String(text2 || "").trim();
     const lead = s.match(/^(\d+)/);
     if (lead) return lead[1].replace(/^0+/, "") || lead[1];
     const mid = s.match(/\b(\d{3,5})\b/);
@@ -10494,12 +10536,12 @@ register({
     if (/^(EX|EN)$/i.test(label) && /^\d{4,}$/.test(BkkLib.rowTrainNumber(row))) return true;
     return false;
   },
-  platformFromText(text) {
-    const m = String(text || "").match(PLATFORM_IN_HEAD);
+  platformFromText(text2) {
+    const m = String(text2 || "").match(PLATFORM_IN_HEAD);
     return m ? m[1] : "";
   },
-  stripPlatform(text) {
-    return String(text || "").replace(PLATFORM_STRIP, "").replace(/\s+/g, " ").trim();
+  stripPlatform(text2) {
+    return String(text2 || "").replace(PLATFORM_STRIP, "").replace(/\s+/g, " ").trim();
   },
   /* Home Assistant hands over a new states object on every change and the
      same one in between, so one scan of all states serves every paint of
@@ -11340,7 +11382,7 @@ async function runBoard(poll, src, knownElvira) {
   const shown = () => poll.board();
   const hasFutar = () => BkkLib.hasFutar(apiKey(), hass());
   const nowSec = () => Math.floor(src.now() / 1e3);
-  const cap = maxDepartureRows(cfg.minutesAfter);
+  const cap = maxDepartureRows(cfg.minutesAfter, cfg.walkMinutes);
   const show = (phase, changes) => {
     const cur = shown();
     poll.show(Object.assign({
@@ -11586,7 +11628,7 @@ async function runBoard(poll, src, knownElvira) {
       cfg.stopId,
       cfg.destStopId || "",
       clampMinutesAfter(cfg.minutesAfter),
-      { apiKey: apiKey(), originName: cfg.stopName || "", destName: cfg.destName || "" }
+      { apiKey: apiKey(), originName: cfg.stopName || "", destName: cfg.destName || "", walkMinutes: cfg.walkMinutes }
     )).catch(() => null) : Promise.resolve(null);
     let earlyRows = [];
     let futarFull = null;
@@ -11600,7 +11642,7 @@ async function runBoard(poll, src, knownElvira) {
         cfg.stopId,
         cfg.destStopId || "",
         clampMinutesAfter(cfg.minutesAfter),
-        { originName: cfg.stopName || "", destName: cfg.destName || "" }
+        { originName: cfg.stopName || "", destName: cfg.destName || "", walkMinutes: cfg.walkMinutes }
       )).catch(() => null);
       if (!live() || !scheduled || !scheduled.length) return;
       const known = listedIn(elviraRows);
@@ -11653,6 +11695,7 @@ async function runBoard(poll, src, knownElvira) {
         mode,
         city: cfg.city || "",
         minutesAfter: cfg.minutesAfter,
+        walkMinutes: cfg.walkMinutes,
         deferTravel: true,
         deferGps: true,
         hass: hass(),
@@ -11787,7 +11830,8 @@ async function runBoard(poll, src, knownElvira) {
     if (!hosts.length) {
       let filled = await src.transitous(hosts, origin, dest, {
         mode,
-        minutesAfter: cfg.minutesAfter
+        minutesAfter: cfg.minutesAfter,
+        walkMinutes: cfg.walkMinutes
       });
       if (!live()) return;
       if (!Array.isArray(filled)) {
@@ -11837,7 +11881,8 @@ async function runBoard(poll, src, knownElvira) {
       try {
         filled = await src.transitous([], origin, dest, {
           mode,
-          minutesAfter: cfg.minutesAfter
+          minutesAfter: cfg.minutesAfter,
+          walkMinutes: cfg.walkMinutes
         }) || [];
       } catch (_e) {
         filled = [];
@@ -11854,7 +11899,8 @@ async function runBoard(poll, src, knownElvira) {
         stopName: cfg.stopName || "",
         dest: { id: cfg.destStopId || "", name: cfg.destName || "", key: cfg.destKey || "" },
         routeIds: cfg.routeIds || [],
-        minutesAfter: clampMinutesAfter(cfg.minutesAfter)
+        minutesAfter: clampMinutesAfter(cfg.minutesAfter),
+        walkMinutes: cfg.walkMinutes
       })).catch(() => null);
       if (!live()) return;
       if (scheduled && scheduled.length) {
@@ -11898,7 +11944,8 @@ register({
         ask.routeIds,
         ask.minutesAfter,
         ask.stopName,
-        Math.floor(ctx.now() / 1e3)
+        Math.floor(ctx.now() / 1e3),
+        ask.walkMinutes
       ),
       /* A city board's stop the config gives no coordinates for takes
          them (and its town) from the city index, as the planner's do, and
@@ -12492,6 +12539,72 @@ register({
   }
 });
 
+// src/lib/named-stops.js
+var FEED_MODES = { bkk: {}, volan: { volan: true }, mav: { mav: true }, gysev: { mav: true } };
+var FUTAR_ID = /^[A-Z]+_[A-Z0-9_]+$/;
+var text = (v) => typeof v === "string" ? v.trim() : "";
+register({
+  /* The card for a next departure sensor (the card picker's suggestion), or
+     null for any other entity. The sensor knows its stops by name: the card
+     finds their ids (resolveNamedStops). The card lists the departures
+     between two stops, so a sensor without a destination has none. */
+  sensorCardConfig(hass, entityId, type) {
+    const entry = ((hass || {}).entities || {})[entityId];
+    if (!entry || entry.platform !== "hungarian_transport" || entry.translation_key !== "next_departure") return null;
+    const attrs = (((hass || {}).states || {})[entityId] || {}).attributes || {};
+    const feed = text(attrs.feed);
+    const stopName = text(attrs.origin);
+    const destName = text(attrs.destination);
+    if (!feed || !stopName || !destName || FUTAR_ID.test(stopName) || FUTAR_ID.test(destName)) return null;
+    const own = Object.prototype.hasOwnProperty.call(FEED_MODES, feed);
+    return Object.assign({ type: `custom:${type}` }, own ? FEED_MODES[feed] : { helyi: true, city: feed }, { stopName, destName });
+  },
+  /* A config that names its stops and has no id for the first. */
+  hasNamedStops(cfg) {
+    return !!(cfg && !cfg.stopId && text(cfg.stopName) && text(cfg.destName));
+  },
+  /* What a pick of the two named stops in the editor would save, or
+     { missing: name } when the mode has no stop of that name. It rejects
+     when the stops could not be searched. */
+  async resolveNamedStops(ix, apiKey, cfg) {
+    const mode = BkkLib.mode(cfg);
+    const keys = (name) => {
+      const parts = mode === "helyi" ? BkkLib.splitCityPrefix(name) : null;
+      const other = mode === "helyi" ? parts && parts.rest : BkkLib.stationKey(name);
+      return [BkkLib.fold(name)].concat(other ? [BkkLib.fold(other)] : []);
+    };
+    const find = async (name) => {
+      const want = keys(name);
+      for (const q of mode === "helyi" ? [name, (BkkLib.splitCityPrefix(name) || {}).rest] : [name]) {
+        if (!q) continue;
+        const how = {};
+        const hits = await BkkLib.searchStops(ix, apiKey, q, mode, cfg.city, how) || [];
+        const hit = hits.find((s) => BkkLib.fold(s.name) === want[0]) || hits.find((s) => keys(s.name).some((k) => want.includes(k)));
+        if (hit) return hit;
+        if (how.indexError) throw how.indexError;
+      }
+      return null;
+    };
+    const from = await find(text(cfg.stopName));
+    if (!from) return { missing: text(cfg.stopName) };
+    const to = await find(text(cfg.destName));
+    if (!to) return { missing: text(cfg.destName) };
+    const place = (stop, prefix) => {
+      const lat = Number(stop.lat);
+      const lon = Number(stop.lon);
+      if (stop.lat == null || stop.lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) return {};
+      return { [`${prefix}Lat`]: lat, [`${prefix}Lon`]: lon };
+    };
+    return Object.assign({
+      stopId: String(from.id),
+      stopName: from.name,
+      destKey: BkkLib.norm(to.name),
+      destName: to.name,
+      destStopId: String(to.id)
+    }, place(from, "stop"), place(to, "dest"));
+  }
+});
+
 // src/lib/map-tiles.js
 var TILE_FAIL_SWITCH = 3;
 var TILE_WAIT_MS = 8 * 1e3;
@@ -12676,8 +12789,8 @@ function systemName(system) {
 function systemData(system, data = {}) {
   return system && system !== "molbubi" ? { ...data, system } : { ...data };
 }
-function systemText(text, system) {
-  return typeof text === "string" ? text.replace(/MOL Bubi/g, systemName(system)) : text;
+function systemText(text2, system) {
+  return typeof text2 === "string" ? text2.replace(/MOL Bubi/g, systemName(system)) : text2;
 }
 var TEXT = {
   en: {
@@ -12745,8 +12858,8 @@ function lang(hass) {
   const l = String(hass && (hass.locale && hass.locale.language) || hass && hass.language || "en");
   return l.toLowerCase().startsWith("hu") ? "hu" : "en";
 }
-function esc(text) {
-  return String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({
+function esc(text2) {
+  return String(text2 == null ? "" : text2).replace(/[&<>"']/g, (c) => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -13661,6 +13774,38 @@ var BKKHopCardEditor = class extends HTMLElement {
     if (stopId && this._canLoadDests() && this._destsStale(stopId) && !loading && !failed) {
       this._loadDests();
     }
+    this._adoptNamedStops();
+  }
+  /* Stops only named (a sensor's suggestion, YAML) are saved as picked, so
+     the fields show them. Once for a pair: a name not found stays as it is,
+     and a search that failed is repeated DEST_RETRY_MS later at the soonest
+     (hass comes with every state change), or with another key. */
+  async _adoptNamedStops() {
+    const cfg = this._config;
+    if (!this._hass || !BkkLib.hasNamedStops(cfg)) return;
+    const mode = this._mode();
+    if ((mode === "bkk" || mode === "mav") && !this._hasFutar()) return;
+    const key = JSON.stringify([mode, cfg.city, cfg.stopName, cfg.destName]);
+    if (this._namedKey === key) return;
+    const access = this._keyAccess();
+    const failed = this._namedFailed;
+    if (failed && failed.key === key && failed.access === access && Date.now() - failed.at < DEST_RETRY_MS) return;
+    this._namedKey = key;
+    let found = null;
+    try {
+      found = await BkkLib.resolveNamedStops(this._ctx.indexes(), this._apiKey(), cfg);
+    } catch (_e) {
+      if (this._namedKey === key) {
+        this._namedKey = "";
+        this._namedFailed = { key, access, at: Date.now() };
+      }
+      return;
+    }
+    const now = this._config;
+    if (found.missing || !BkkLib.hasNamedStops(now) || key !== JSON.stringify([this._mode(), now.city, now.stopName, now.destName])) return;
+    this._emit(found);
+    this._syncStopLabel();
+    this._syncDestLabel();
   }
   set hass(hass) {
     const first = !this._hass;
@@ -13676,6 +13821,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     const stopId = this._config.stopId;
     const retry = this._failedStop === stopId && this._failedAccess !== this._keyAccess() && this._canLoadDests();
     if (stopId && (this._loadedStop === stopId || retry) && this._destsStale(stopId) && !this._loadingDestsFor(stopId)) this._loadDests();
+    this._adoptNamedStops();
   }
   /* What a destination list depends on besides the stop. */
   _destScope(cfg) {
@@ -13867,6 +14013,11 @@ var BKKHopCardEditor = class extends HTMLElement {
           <div class="chips" id="minutesAfterChips" role="group" aria-labelledby="lblMinutesAfter"></div>
           <div class="hint" id="hintMinutesAfter"></div>
         </div>
+        <div class="f">
+          <div class="lbl" id="lblWalkMinutes"></div>
+          <div class="chips" id="walkMinutesChips" role="group" aria-labelledby="lblWalkMinutes"></div>
+          <div class="hint" id="hintWalkMinutes"></div>
+        </div>
         <div class="err" id="err"></div>
       </div>
     `;
@@ -13987,10 +14138,24 @@ var BKKHopCardEditor = class extends HTMLElement {
     }
   }
   _syncMinutesAfter() {
-    const cur = clampMinutesAfter(this._config.minutesAfter);
-    const box = this._el("minutesAfterChips");
+    this._syncMinuteChips(
+      "minutesAfterChips",
+      MINUTES_AFTER_PRESETS,
+      () => clampMinutesAfter(this._config.minutesAfter),
+      (n) => this._emit({ minutesAfter: n })
+    );
+    this._syncMinuteChips(
+      "walkMinutesChips",
+      WALK_MINUTES_PRESETS,
+      () => clampWalkMinutes(this._config.walkMinutes),
+      (n) => this._emit({ walkMinutes: n || void 0 })
+    );
+  }
+  _syncMinuteChips(id, presets, current, pick) {
+    const cur = current();
+    const box = this._el(id);
     if (!box) return;
-    const values = MINUTES_AFTER_PRESETS.includes(cur) ? MINUTES_AFTER_PRESETS : MINUTES_AFTER_PRESETS.concat([cur]).sort((x, y) => x - y);
+    const values = presets.includes(cur) ? presets : presets.concat([cur]).sort((x, y) => x - y);
     const mark = () => Array.from(box.children).forEach((b) => {
       const on = Number(b.getAttribute("data-min")) === cur;
       b.classList.toggle("on", on);
@@ -14011,8 +14176,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       b.setAttribute("data-min", String(n));
       b.textContent = String(n);
       b.addEventListener("click", () => {
-        if (n === clampMinutesAfter(this._config.minutesAfter)) return;
-        this._emit({ minutesAfter: n });
+        if (n !== current()) pick(n);
       });
       box.appendChild(b);
       if (focused && focused.getAttribute("data-min") === String(n)) b.focus({ preventScroll: true });
@@ -14106,9 +14270,9 @@ var BKKHopCardEditor = class extends HTMLElement {
     const lang2 = this._lang();
     this._syncLang();
     this._syncTheme();
-    const set = (id, text) => {
+    const set = (id, text2) => {
       const el = this._el(id);
-      if (el) el.textContent = text;
+      if (el) el.textContent = text2;
     };
     set("lblLang", t(lang2, "langLabel"));
     set("lblTheme", t(lang2, "themeLabel"));
@@ -14123,6 +14287,8 @@ var BKKHopCardEditor = class extends HTMLElement {
     set("lblCity", t(lang2, "cityLabel"));
     set("lblMinutesAfter", t(lang2, "minutesAfterLabel"));
     set("hintMinutesAfter", t(lang2, "minutesAfterHint", DEFAULT_MINUTES_AFTER));
+    set("lblWalkMinutes", t(lang2, "walkMinutesLabel"));
+    set("hintWalkMinutes", t(lang2, "walkMinutesHint"));
     this._syncMinutesAfter();
     const key = this._el("apiKey");
     if (key) key.placeholder = t(lang2, "apiKeyPlaceholder");
@@ -15255,6 +15421,14 @@ var BKKHopCard = class extends HTMLElement {
     if (this._pageHidden() || !this.isConnected) return;
     this._tick = setInterval(() => this._tickPaint(), 15e3);
   }
+  /* The rows the card shows at nowSec: not yet gone, and with walkMinutes
+     set, those the walk to the stop still catches: the board has more rows
+     then (maxDepartureRows), so they are cut to its usual length here. */
+  _reachableRows(nowSec) {
+    const { walkMinutes: walk, minutesAfter } = this._config || {};
+    const rows = (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
+    return walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows;
+  }
   /* Between refreshes only the countdowns change. Rewriting the whole table
      every 15 s dropped hover, keyboard focus and open tooltips, so update the
      text in place and repaint only when a departure falls off the list. */
@@ -15262,7 +15436,7 @@ var BKKHopCard = class extends HTMLElement {
     const shown = this._shownRows || [];
     if (!shown.length || !this._elBody) return;
     const nowSec = Math.floor(Date.now() / 1e3);
-    const due = (this._rows || []).filter((r) => departureStillDue(r.depTs, nowSec));
+    const due = this._reachableRows(nowSec);
     if (due.length !== shown.length || due.some((r, i) => r !== shown[i])) {
       this._paint();
       return;
@@ -15275,8 +15449,8 @@ var BKKHopCard = class extends HTMLElement {
       const row = (this._shownRows || [])[Number(tr.getAttribute("data-row-index"))];
       const cell = tr.querySelector(".cd");
       if (!row || !cell) return;
-      const text = this._countdown(row.depTs, lang2);
-      if (cell.textContent !== text) cell.textContent = text;
+      const text2 = this._countdown(row.depTs, lang2);
+      if (cell.textContent !== text2) cell.textContent = text2;
     });
   }
   /* The focused control of the board (a row's map pin or pictogram, the
@@ -15315,8 +15489,7 @@ var BKKHopCard = class extends HTMLElement {
     this._elErr.textContent = errMsg;
     this._elErr.style.display = errMsg ? "" : "none";
     const nowSec = Math.floor(Date.now() / 1e3);
-    const allRows = this._rows || [];
-    const rows = allRows.filter((r) => departureStillDue(r.depTs, nowSec));
+    const rows = this._reachableRows(nowSec);
     const before = this._shownRows;
     this._shownRows = rows;
     let html;
@@ -15367,7 +15540,7 @@ var BKKHopCard = class extends HTMLElement {
     const nowSec = Math.floor(Date.now() / 1e3);
     const seen = /* @__PURE__ */ new Map();
     if (cfg.headerBadges) {
-      (this._rows || []).filter((r) => departureStillDue(r.depTs, nowSec)).forEach((r) => {
+      this._reachableRows(nowSec).forEach((r) => {
         const key = String(r.label || "");
         if (key && !seen.has(key)) seen.set(key, r);
       });
@@ -15384,9 +15557,18 @@ var BKKHopCard = class extends HTMLElement {
     head.innerHTML = `<span class="ttl">${esc2(title)}</span><span class="hb">${shown}${more}</span>`;
   }
   _emptyBodyMessage(lang2, cfg) {
+    if (BkkLib.hasNamedStops(cfg)) {
+      if (this._loading) return t(lang2, "cardLoading");
+      if (this._missingStop) return t(lang2, "cardStopNotFound", this._missingStop);
+      if (this._err) return "";
+    }
     if (!cfg.stopId || !cfg.destKey) return t(lang2, "cardPickStops");
     if (this._loading) return t(lang2, "cardLoading");
     if (this._err) return "";
+    const nowSec = Math.floor(Date.now() / 1e3);
+    if (cfg.walkMinutes && (this._rows || []).some((r) => departureStillDue(r.depTs, nowSec))) {
+      return t(lang2, "cardNoneReachable", cfg.walkMinutes);
+    }
     return t(lang2, "cardNoDepartures");
   }
   _badgeStyle(row) {
@@ -16314,7 +16496,7 @@ ${this._stopPinCss()}
   _mapFoot(row, st, lang2) {
     if (!st.hasShape && !st.hasBoard && !st.hasPosition) return t(lang2, "mapNothingToShow");
     if (!st.hasShape) return t(lang2, "mapNoGeometry");
-    const text = this._mapFootText(
+    const text2 = this._mapFootText(
       row,
       st.hasShape,
       st.hasGps,
@@ -16324,7 +16506,7 @@ ${this._stopPinCss()}
       st.hasAlight,
       this._mapToBoardMeters(st)
     );
-    return st.approx ? t(lang2, "mapApproxLine") + " · " + text : text;
+    return st.approx ? t(lang2, "mapApproxLine") + " · " + text2 : text2;
   }
   /* A poll moves the vehicle on the open map, and puts it there once GPS
      shows up for a row that had none when the map opened. After a failed
@@ -16388,16 +16570,46 @@ ${this._stopPinCss()}
   _departMode() {
     return BkkLib.mode(this._config || {});
   }
+  /* A card that only names its stops (a sensor's suggestion, YAML) finds
+     their ids first. false: a newer run took over meanwhile. A stop not
+     found leaves the card as it is, saying which; a search that failed is
+     repeated at the card's poll interval (_reload clears it, as a poll). */
+  async _nameStops(mode, gen) {
+    const cfg = this._config;
+    if ((mode === "bkk" || mode === "mav") && !this._hasFutar()) {
+      this._err = codedError("errNoApiKey");
+      return true;
+    }
+    this._err = "";
+    this._loading = true;
+    this._paint();
+    let found = null;
+    try {
+      found = await BkkLib.resolveNamedStops(this._ctx.indexes(), this._apiKey(), cfg);
+    } catch (err) {
+      if (!this._runs.stale(gen)) this._err = err;
+    }
+    if (this._runs.stale(gen)) return false;
+    this._loading = false;
+    if (found && found.missing) this._missingStop = found.missing;
+    else if (found) this._config = Object.assign({}, this._config, found);
+    else if (this.isConnected && !this._pageHidden()) {
+      this._poll = setInterval(() => this._reloadSafe(), refreshSeconds(cfg.refresh) * 1e3);
+    }
+    return true;
+  }
   async _reload() {
     const gen = this._runs.bump();
     this._reloadActive = true;
-    const cfg = this._config || {};
     if (this._poll) {
       clearInterval(this._poll);
       this._poll = null;
     }
     this._pollRun = null;
     const mode = this._departMode();
+    this._missingStop = "";
+    if (BkkLib.hasNamedStops(this._config) && !await this._nameStops(mode, gen)) return;
+    const cfg = this._config || {};
     const ready = cfg.stopId && cfg.destKey && (this._hasFutar() || mode === "mav" && BkkLib.hasElvira(this._hass) || mode === "volan" || mode === "helyi" || mode === "all");
     if (!ready) {
       this._rows = [];
@@ -16659,6 +16871,10 @@ var BKKPlannerCard = class extends BKKHopCard {
      board stays for "now": FUTÁR, the GTFS indexes and ELVIRA all answer
      for the present, and the plan for now starts once its rows are in
      (_boardSettled). */
+  /* Its stops are picked on the card, never only named. */
+  async _nameStops() {
+    return true;
+  }
   async _reload() {
     this._plan.begin();
     this._liveAt = Date.now();
@@ -16927,8 +17143,8 @@ var BKKPlannerCard = class extends BKKHopCard {
       const head = BkkLib.alertText(a, lang2);
       const desc = BkkLib.alertText(a, lang2, "desc");
       const tip = desc && desc !== head ? ` title="${esc2(desc)}"` : "";
-      const text = a.url ? `<a href="${esc2(a.url)}" target="_blank" rel="noopener noreferrer">${esc2(head)}</a>` : esc2(head);
-      return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z"/></svg><span>${text}</span></li>`;
+      const text2 = a.url ? `<a href="${esc2(a.url)}" target="_blank" rel="noopener noreferrer">${esc2(head)}</a>` : esc2(head);
+      return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z"/></svg><span>${text2}</span></li>`;
     }).join("");
     return `<ul class="tl-alerts" aria-label="${esc2(t(lang2, "legAlerts", alerts.length))}">${items}</ul>`;
   }
@@ -17315,9 +17531,9 @@ var BKKPlannerCard = class extends BKKHopCard {
       head.classList.add("route-head");
       head.innerHTML = `<span class="rt"><span class="rt-a"><span class="rt-n rt-from"></span><span class="rt-arrow" aria-hidden="true">→</span><span class="rt-n rt-to"></span></span><span class="rt-meta"></span></span><button type="button" class="rt-btn" data-act="swap">${SWAP_SVG}</button><button type="button" class="rt-btn" data-act="edit" aria-controls="pplan"></button>`;
     }
-    const set = (sel, text) => {
+    const set = (sel, text2) => {
       const el = head.querySelector(sel);
-      if (el && el.textContent !== text) el.textContent = text;
+      if (el && el.textContent !== text2) el.textContent = text2;
     };
     set(".rt-from", cfg.stopName);
     set(".rt-to", cfg.destName);
@@ -18555,6 +18771,9 @@ var BKKPlannerCardEditor = class extends BKKHopCardEditor {
   _themeIds() {
     return THEME_IDS.filter((id) => id !== THEME_OPERATOR);
   }
+  /* Nor are its stops the editor's to look up. */
+  async _adoptNamedStops() {
+  }
   setConfig(config) {
     super.setConfig(config);
     this._hideModeControls();
@@ -18567,7 +18786,7 @@ var BKKPlannerCardEditor = class extends BKKHopCardEditor {
     const hb = this._el("headerBadges");
     const hbRow = hb && hb.closest("label");
     if (hbRow) hbRow.style.display = "none";
-    ["modeSwitches", "q", "dq", "minutesAfterChips"].forEach((id) => {
+    ["modeSwitches", "q", "dq", "minutesAfterChips", "walkMinutesChips"].forEach((id) => {
       const el = this._el(id);
       const field = el && el.closest(".f");
       if (field) field.style.display = "none";
@@ -18624,7 +18843,12 @@ if (!window.customCards.some((c) => c.type === BKK_HOP_TAG)) {
     type: BKK_HOP_TAG,
     name: "Hungarian transport",
     description: "BKK, MÁV, Volán and local-city departures between two stops",
-    preview: false
+    preview: false,
+    /* Home Assistant 2026.6: offered when a next departure sensor is picked. */
+    getEntitySuggestion: (hass, entityId) => {
+      const config = BkkLib.sensorCardConfig(hass, entityId, BKK_HOP_TAG);
+      return config ? { config } : null;
+    }
   });
 }
 if (!window.customCards.some((c) => c.type === BKK_PLANNER_TAG)) {

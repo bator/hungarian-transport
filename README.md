@@ -47,7 +47,8 @@ every screen, step by step, with screenshots.
   timestamp sensor, for automations (BKK from FUTÁR; Volán, MÁV and the
   city networks mavplusz.hu carries; the other city networks from their
   timetable; Home Assistant 2025.3 or newer), and the same board once with
-  the `get_departures` action. See the [manual][manual-en].
+  the `get_departures` action. Its delay and, for BKK, disruption events
+  tell an automation when something changed. See the [manual][manual-en].
 - **Service changes:** disruptions from BKK FUTÁR, the GTFS-Realtime feeds
   and Transitous, on the departure rows and the planner's rides.
 - **MOL Bubi:** bikes and free docks at a Budapest bike-sharing station, as
@@ -71,15 +72,20 @@ every screen, step by step, with screenshots.
   Bubi is Budapest's only), so this is for the feeds an operator gives you.
 - **Near me:** the planner offers the stops nearest to where you are.
 
+<!-- ha-marketplace:exclude-start -->
 ## Install
 
-Needs Home Assistant 2024.10.0 or newer.
+Needs Home Assistant 2024.10.0 or newer. It is in the default catalog of the
+Home Assistant Marketplace (**Settings → Marketplace**, built in since
+2026.11) and of HACS (before that): search for **Hungarian transport** there,
+or use the buttons.
 
-1. Open the repository in HACS and click **Download**:
+1. Open it in your Home Assistant, and install it (in HACS: **Download**):
 
    [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
 
-2. Restart Home Assistant.
+2. With HACS, restart Home Assistant. The Marketplace needs no restart for a
+   first install and goes straight on to the setup.
 3. Add the integration, and enter your free
    [BKK Open Data key](https://opendata.bkk.hu/data-sources) there (BKK
    cards need it, MÁV cards for the station search in the editor; Volán and
@@ -90,13 +96,12 @@ Needs Home Assistant 2024.10.0 or newer.
 4. Add the **Hungarian transport** or the **Hungarian transit stop planner**
    card to a dashboard, and pick two stops in its editor.
 
-Without the buttons: in HACS add `https://github.com/bator/hungarian-transport`
-as a custom repository with category **Integration**, and after the restart
-go to **Settings → Devices & services → Add integration → Hungarian
-transport**.
+Without the button of step 3: **Settings → Devices & services → Add
+integration → Hungarian transport**.
 
 Installed it earlier as a HACS **Dashboard** repository? Remove that
-repository first, then add it again as an **Integration**.
+repository first, then install the **Integration** as above.
+<!-- ha-marketplace:exclude-end -->
 
 | Budapest (BKK) | Volán | City network |
 | --- | --- | --- |
@@ -185,7 +190,8 @@ Timetables and live data: [BKK Open Data](https://opendata.bkk.hu/),
 [mavplusz.hu](https://mavplusz.hu/) (MÁV's journey planner), the Volán GTFS
 of [opendata.utas.hu](https://opendata.utas.hu/) and
 [KTI](https://gtfs.kti.hu/), [MÁV-csoport](https://www.mavcsoport.hu/gtfs-igenybejelento)
-(CC0), [Transitous](https://transitous.org/), the GTFS-Realtime exports of
+(CC0), [Transitous](https://transitous.org/) and
+[its sources](https://transitous.org/sources/), the GTFS-Realtime exports of
 [jbb.ghsq.de](https://jbb.ghsq.de/gtfs-feeds), and the city operators MVK,
 Tüke Busz, SZKT, Blaguss, V-Busz, Paksbusz, PTKE, Kecskeméti Kisvasút, HOMM,
 Bahart, HVSZ, KKZRT, Halasbusz, T-Busz, THURY-BUSZ,
@@ -217,7 +223,7 @@ Train routes matched to the rails with
 
 MIT, see [LICENSE](LICENSE).
 
-[hacs-badge]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
+[hacs-badge]: https://img.shields.io/badge/HACS-Default-41BDF5.svg
 [hacs-url]: https://github.com/hacs/integration
 [release-badge]: https://img.shields.io/github/v/release/bator/hungarian-transport
 [release-url]: https://github.com/bator/hungarian-transport/releases

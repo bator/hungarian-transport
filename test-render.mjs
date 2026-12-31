@@ -308,6 +308,31 @@ check('card size grows with the rows', card.getCardSize() >= 2, String(card.getC
     JSON.stringify({ same: same === kept }));
   card._rows = saved;
   card._paint();
+
+  /* walkMinutes: a departure one would no longer catch is not shown, and
+     one leaves the list as the clock runs, not at the next poll. */
+  const cfgWas = card._config;
+  const withStops = Object.assign({}, cfgWas, { stopId: 'BKK_1', destKey: 'x' });
+  const shownIn = (sec, walk) => {
+    Date.now = () => (now + sec) * 1000;
+    card._config = Object.assign({}, withStops, { walkMinutes: walk });
+    card._tickPaint();
+    card._paint();
+    return (card._shownRows || []).map((r) => r.label).join();
+  };
+  const all = shownIn(0, 0);
+  const atLeaving = shownIn(0, 5);
+  Date.now = () => (now + 1) * 1000;
+  card._tickPaint();
+  const late = (card._shownRows || []).length;
+  const said = card.shadowRoot.innerHTML;
+  check('a walk hides the departures sooner than it, and only those',
+    all.split(',').length === 2 && atLeaving === 'S40', JSON.stringify([all, atLeaving]));
+  check('a departure leaves the list once the walk is too long for it', late === 0, String(late));
+  check('an empty list after a walk says so', said.includes('5 perc s\u00e9t\u00e1val'), said.slice(-300));
+  Date.now = realNow;
+  card._config = cfgWas;
+  card._paint();
 }
 
 card._showErr(new Error('boom'));
@@ -342,6 +367,135 @@ if (chip180) chip180.click();
 check('chip click emits minutesAfter', emitted === 180, String(emitted));
 
 const Lib = globalThis.HungarianTransportLib;
+{
+  const walkChip = (n) => editor.querySelector(`#walkMinutesChips .chip[data-min="${n}"]`);
+  let saved = null;
+  editor.addEventListener('config-changed', (ev) => { saved = ev.detail.config; });
+  check('editor marks no walk by default', walkChip(0).classList.contains('on'));
+  walkChip(8).click();
+  check('walk chip saves walkMinutes', saved.walkMinutes === 8, JSON.stringify(saved));
+  editor.setConfig(Object.assign({}, saved, { walkMinutes: '12' }));
+  check('a walk set in YAML has a chip of its own, marked', walkChip(12) && walkChip(12).classList.contains('on'));
+  walkChip(0).click();
+  check('no walk leaves the option out', !('walkMinutes' in saved), JSON.stringify(saved));
+}
+
+/* The card picker's suggestion for a next departure sensor (HA 2026.6). */
+{
+  const offer = globalThis.window.customCards.find((c) => c.type === 'hungarian-transport-card').getEntitySuggestion;
+  const hassWith = (attributes, entry) => ({
+    entities: { 'sensor.x': Object.assign({ platform: 'hungarian_transport', translation_key: 'next_departure' }, entry) },
+    states: { 'sensor.x': { attributes } },
+  });
+  const conf = (attributes, entry) => (offer(hassWith(attributes, entry), 'sensor.x') || {}).config;
+  const pair = { origin: 'Eger, aut\u00f3busz-\u00e1llom\u00e1s', destination: 'Miskolc, B\u00faza t\u00e9r' };
+  const named = { stopName: pair.origin, destName: pair.destination };
+  const type = 'custom:hungarian-transport-card';
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check('a Vol\u00e1n sensor suggests a Vol\u00e1n card of its stops',
+    same(conf({ feed: 'volan', ...pair }), { type, volan: true, ...named }));
+  check('a BKK sensor suggests a BKK card', same(conf({ feed: 'bkk', ...pair }), { type, ...named }));
+  check('a city sensor suggests that city\u2019s card',
+    same(conf({ feed: 'pecs', ...pair }), { type, helyi: true, city: 'pecs', ...named }));
+  check('no card is suggested without a destination, for a FUT\u00c1R id or another entity',
+    [conf({ feed: 'volan', origin: 'Eger' }), conf({ feed: 'bkk', origin: 'BKK_F00941', destination: 'X' }),
+      conf({ feed: 'volan', ...pair }, { platform: 'other' }), conf({ feed: 'volan', ...pair }, { translation_key: 'volan_timetable' }),
+      (offer({}, 'sensor.none') || {}).config].every((c) => c === undefined));
+
+  /* The stops named are found as a pick in the editor finds them. */
+  const search = Lib.searchStops;
+  const asked = [];
+  Lib.searchStops = async (_ix, _key, q, mode, city) => {
+    asked.push([q, mode, city].join('|'));
+    return [{ id: 'pecs:1', name: '\u00c1rk\u00e1d parkol\u00f3' }, { id: 'pecs:2', name: '\u00c1rk\u00e1d', lat: 46.07, lon: 18.23 },
+      { id: 'pecs:3', name: 'F\u0151t\u00e9r' }];
+  };
+  const city = { helyi: true, city: 'pecs', stopName: 'P\u00e9cs, \u00c1rk\u00e1d', destName: 'F\u0151t\u00e9r' };
+  const got = await Lib.resolveNamedStops({}, '', city);
+  check('a named pair becomes the stops of those names, the town left out or not',
+    same(got, { stopId: 'pecs:2', stopName: '\u00c1rk\u00e1d', destKey: 'f\u0151t\u00e9r', destName: 'F\u0151t\u00e9r', destStopId: 'pecs:3',
+      stopLat: 46.07, stopLon: 18.23 }) && asked[0] === 'P\u00e9cs, \u00c1rk\u00e1d|helyi|pecs', JSON.stringify([got, asked]));
+  check('a name with no stop is told, a similar one is not taken',
+    same(await Lib.resolveNamedStops({}, '', { ...city, destName: '\u00c1rk\u00e1d park' }), { missing: '\u00c1rk\u00e1d park' }));
+  const pecsStops = Lib.searchStops;
+  /* The search lists a street stop and its metro under one name. */
+  Lib.searchStops = async () => [{ id: 'BKK_CSF01131', name: 'Keleti p\u00e1lyaudvar' }, { id: 'BKK_CSF1', name: 'Blaha Lujza t\u00e9r' }];
+  const metro = await Lib.resolveNamedStops({}, 'k', { stopName: 'Keleti p\u00e1lyaudvar M', destName: 'Blaha Lujza t\u00e9r M' });
+  check('a BKK stop named with its metro\u2019s M is found', metro.stopId === 'BKK_CSF01131' && metro.destStopId === 'BKK_CSF1', JSON.stringify(metro));
+  Lib.searchStops = async (_ix, _key, _q, _mode, _city, how) => { how.indexError = new Error('HTTP 503'); return []; };
+  check('an index that cannot be read is an error, not a missing stop',
+    await Lib.resolveNamedStops({}, '', city).then(() => false, (err) => err.message === 'HTTP 503'));
+  Lib.searchStops = pecsStops;
+
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  let out = null;
+  ed.addEventListener('config-changed', (ev) => { out = ev.detail.config; });
+  ed.setConfig({ type, ...city });
+  ed.hass = { states: {}, language: 'hu' };
+  await new Promise((r) => setTimeout(r, 20));
+  check('the editor saves the stops a suggestion only named', out && out.stopId === 'pecs:2' && out.destStopId === 'pecs:3', JSON.stringify(out));
+  ed.remove();
+
+  const lone = document.createElement('hungarian-transport-card');
+  const board = Lib.nextBoard;
+  let boards = 0;
+  Lib.nextBoard = async () => { boards += 1; };
+  lone.hass = { states: {}, language: 'en' };
+  lone.setConfig({ type, ...city });
+  document.body.appendChild(lone);
+  await new Promise((r) => setTimeout(r, 20));
+  check('a card that names its stops reads their board', boards > 0 && lone._config.stopId === 'pecs:2', JSON.stringify([boards, lone._config]));
+  boards = 0;
+  lone.setConfig({ type, ...city, destName: 'Nincs' });
+  await new Promise((r) => setTimeout(r, 20));
+  check('a stop not found is named on the card, with no board asked',
+    boards === 0 && lone.shadowRoot.innerHTML.includes('Stop not found: Nincs'), String(boards));
+
+  /* A search that failed is repeated by itself, at the poll's interval. */
+  const keepInterval = globalThis.setInterval;
+  const timers = [];
+  globalThis.setInterval = (fn, ms) => { timers.push([fn, ms]); return keepInterval(() => {}, 1e6); };
+  const again = () => timers.filter(([, ms]) => ms === 60000);
+  Lib.searchStops = async () => { throw new Error('HTTP 503'); };
+  lone.setConfig({ type, ...city, refresh: 60 });
+  await new Promise((r) => setTimeout(r, 20));
+  check('a failed stop search is told and tried again later',
+    boards === 0 && again().length === 1 && lone.shadowRoot.innerHTML.includes('503'), JSON.stringify([boards, again().length]));
+  Lib.searchStops = pecsStops;
+  again()[0][0]();
+  await new Promise((r) => setTimeout(r, 20));
+  check('the card reads its board once the search answers', boards > 0 && lone._config.stopId === 'pecs:2', JSON.stringify([boards, lone._config]));
+  globalThis.setInterval = keepInterval;
+
+  /* A title set while the stops are looked up stays. */
+  let answer = null;
+  Lib.searchStops = async (...args) => { await new Promise((r) => { answer = r; }); return pecsStops(...args); };
+  lone.setConfig({ type, ...city, name: 'Old' });
+  await new Promise((r) => setTimeout(r, 20));
+  lone.setConfig({ type, ...city, name: 'New' });
+  Lib.searchStops = pecsStops;
+  answer();
+  await new Promise((r) => setTimeout(r, 20));
+  check('a title set during the stop search is kept', lone._config.name === 'New' && lone._config.stopId === 'pecs:2', JSON.stringify(lone._config));
+  lone.remove();
+
+  /* The editor gets hass at every state change: no search at each. */
+  const busy = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(busy);
+  let searches = 0;
+  Lib.searchStops = async () => { searches += 1; throw new Error('HTTP 503'); };
+  busy.setConfig({ type, ...city });
+  for (let i = 0; i < 4; i += 1) {
+    busy.hass = { states: {}, language: 'hu' };
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  check('a failed stop search in the editor waits before the next', searches === 1, String(searches));
+  busy.remove();
+  Lib.searchStops = search;
+  Lib.nextBoard = board;
+}
+
 /* EMMA matching as enrichFromHass runs it: a row's keys against a vehicle's,
    and the positions onto the rows, one vehicle to one row. */
 const matchEmma = (row, vehicle) => Lib._emmaKeysMatch(Lib._emmaRowKey(row), Lib._emmaVehicleKey(vehicle));
@@ -13485,6 +13639,23 @@ const review5Planner = async (now) => {
   const bare = await Lib.attachRealtime({ states: {}, services: { hungarian_transport: {} } }, [plain], { mode: 'volan' });
   check('without an answer for the trip the row keeps its timetable time and no position; without the service no call',
     !none && !bare && plain.delay === 0 && !Lib.asRow(plain, '', 'hu').hasGps && calls.length === 0);
+
+  /* A board longer than a call takes (80 rows, or a walk to the stop): the
+     trips past the first 40 are asked too, in a call of their own. */
+  {
+    const many = Array.from({ length: 53 }, (_, i) => ({ tripId: 'gtfs:long:' + i, label: '1', sched: nowSec + 60 * i,
+      dep: nowSec + 60 * i, delay: 0, rt: { feed: 'volan', trip: 'long' + i, stops: ['hkir_1'], from: 0 } }));
+    answer = (msg) => ({ feed: 'volan', trips: Object.fromEntries(msg.service_data.trips.map((t) => [t.key, { delay: 120, approx: false }])) });
+    calls.length = 0;
+    Lib._rtCache.clear();
+    /* The first row twice: one trip is asked once. */
+    await Lib.attachRealtime(hass, [...many, { ...many[0] }], { mode: 'volan' });
+    const sizes = calls.map((c) => c.service_data.trips.length);
+    check('a board of more trips than one call takes has them all asked, at most 40 a call',
+      JSON.stringify(sizes) === '[40,13]' && many.every((r) => r.delay === 120 && r.rtAnswered),
+      JSON.stringify({ sizes, late: many.filter((r) => r.delay === 120).length }));
+    Lib._rtKnown.clear();
+  }
 
   /* rt_no_feed: that operator is not asked again; a failing call backs off. */
   answer = { feed: 'veszprem', trips: {}, error: 'rt_no_feed' };

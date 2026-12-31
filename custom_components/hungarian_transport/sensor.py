@@ -272,7 +272,7 @@ async def async_setup_entry(
             continue
         if subentry.subentry_type != departure.SUBENTRY_DEPARTURE:
             continue
-        coordinator = departure.DepartureCoordinator(hass, entry, subentry.data)
+        coordinator = departure.shared_coordinator(hass, entry, subentry_id, subentry.data)
         async_add_entities(
             [departure.NextDepartureSensor(coordinator, entry, subentry_id, subentry.title)],
             config_subentry_id=subentry_id,

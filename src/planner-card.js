@@ -254,6 +254,9 @@ export class BKKPlannerCard extends BKKHopCard {
      board stays for "now": FUTÁR, the GTFS indexes and ELVIRA all answer
      for the present, and the plan for now starts once its rows are in
      (_boardSettled). */
+  /* Its stops are picked on the card, never only named. */
+  async _nameStops() { return true; }
+
   async _reload() {
     this._plan.begin();
     /* A plan made now has this moment's live delays already. */

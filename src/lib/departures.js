@@ -55,13 +55,15 @@ register({
       });
     });
   },
+  /* opts takes back what the list may lack: partial (an alias's stops),
+     indexError (the timetable index's, why it could not be read). */
   async searchStops(ix, apiKey, q, mode, city, opts) {
     needIndexes(ix);
     const byId = new Map();
     if (mode === 'volan' || mode === 'all') {
       try {
         (await BkkLib.volanSearchStops(ix, q)).forEach((s) => byId.set(s.id, s));
-      } catch (_e) { /* GTFS index optional */ }
+      } catch (err) { if (opts) opts.indexError = err; /* GTFS index optional */ }
       try {
         if (!(opts && opts.skipTransitousVolan)) {
           await BkkLib.addTransitousVolanStops(ix, byId, q);
@@ -93,7 +95,7 @@ register({
       const limit = q ? 20 : CITY_LIST_MAX;
       try {
         (await BkkLib.citySearchStops(ix, q, city, limit)).forEach((s) => byId.set(s.id, s));
-      } catch (_e) { /* GTFS index optional */ }
+      } catch (err) { if (opts) opts.indexError = err; /* GTFS index optional */ }
       const grouped = BkkLib.groupStops(Array.from(byId.values()), true);
       if (!q) grouped.sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, 'hu'));
       return grouped.slice(0, limit);
@@ -656,13 +658,13 @@ register({
          board (board.js), as every other board is: there a failed fill
          keeps the fill-ins still due, which this one could not tell from
          the city's own rows. */
-      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon);
+      let cityRows = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, opts.city, horizon, opts.walkMinutes);
       /* mavplusz.hu's board first (planner-board.js), the city timetable's
          rows painted while it answers and kept when it cannot. */
       if (opts.city && BkkLib.hasPlannerBoard(opts.hass)) {
         if (cityRows.length && typeof opts.onPartial === 'function') opts.onPartial(cityRows);
         const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.city(), cityRows, {
-          stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon, onFailed: plannerFailed,
+          stopId, originName: opts.originName, city: opts.city, dest, minutesAfter: horizon, walkMinutes: opts.walkMinutes, onFailed: plannerFailed,
         }).catch(() => null);
         if (planned) {
           /* Coaches the city's own timetable lacks: their Volán trip's map,
@@ -687,7 +689,7 @@ register({
     const origin = { id: stopId, name: opts.originName || '' };
     const selected = new Set(routeIds || []);
     const destKey = dest && dest.key;
-    const maxRows = maxDepartureRows(horizon);
+    const maxRows = maxDepartureRows(horizon, opts.walkMinutes);
     const now = Math.floor(Date.now() / 1000);
     const latest = now + horizon * 60;
     let rows = [];
@@ -1039,7 +1041,7 @@ register({
           const at = mode === 'all' ? await BkkLib.coachStopAt(cityIx, {
             id: stopId, name: opts.originName, lat: opts.originLat, lon: opts.originLon,
           }) : null;
-          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at);
+          extraVolan = await BkkLib.volanDepartures(ix, stopId, dest, opts.originName, horizon, at, opts.walkMinutes);
           if (mode === 'all' && selected.size) {
             extraVolan = extraVolan.filter((row) => selected.has('gtfs:' + row.label));
           }
@@ -1051,7 +1053,7 @@ register({
               opts.onPartial(BkkLib.mergeRows(rows, extraVolan, maxRows));
             }
             const planned = await BkkLib.plannerGtfsRows(opts.hass, await ix.volan(), extraVolan, {
-              stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon, onFailed: plannerFailed,
+              stopId, originName: opts.originName, city: '', dest, minutesAfter: horizon, walkMinutes: opts.walkMinutes, onFailed: plannerFailed,
             }).catch(() => null);
             if (planned) {
               const kept = BkkLib.plannerRowsGeo(await ix.volan(), planned, { id: stopId, name: opts.originName }, dest);
@@ -1072,7 +1074,7 @@ register({
           const idx = await cityIx.city();
           const cityId = BkkLib.cityOpId(idx, { id: stopId, name: opts.originName || '' });
           if (cityId) {
-            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon);
+            extraCity = await BkkLib.cityDepartures(ix, stopId, dest, opts.originName, cityId, horizon, opts.walkMinutes);
           }
         } catch (err) {
           /* City stop ids are "<operator>:<id>". */

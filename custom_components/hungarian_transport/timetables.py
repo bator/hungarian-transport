@@ -266,6 +266,8 @@ class TimetableStatus:
         next_run: Callable[[], datetime | None] | None = None,
     ) -> None:
         self._hass = hass
+        # The next departure sensors' boards by subentry (departure.shared_coordinator).
+        self.departures: dict[str, Any] = {}
         self._reader = _Reader(www, mav.source_path(hass).parent)
         self.daily_enabled = daily_enabled
         self.pages_enabled = pages_enabled

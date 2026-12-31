@@ -178,6 +178,17 @@ def load_env_files() -> None:
             _parse_env_file(path)
 
 
+# Comma-separated feed ids (or "all") that may be missing from a rebuild
+# (docs/timetables.md).
+ALLOW_MISSING_ENV = "HUNGARIAN_TRANSPORT_ALLOW_MISSING"
+
+
+def allowed_missing() -> set[str]:
+    load_env_files()
+    raw = os.environ.get(ALLOW_MISSING_ENV) or ""
+    return {part.strip() for part in raw.split(",") if part.strip()}
+
+
 # feed_error's message. A keyed feed URL (BAHART_GTFS_URL=...?apikey=..., a
 # key in the path) can end up in an exception text: of a URL only its scheme
 # and host stay, and a query, an Authorization scheme's credentials or the

@@ -543,6 +543,46 @@ jobs:
           done
           ls -lh dist/hungarian-transport.js dist/volan-index.json.gz dist/city-index.json.gz
 
+      # BKK's timetable, for the departures without internet from the first
+      # start on: until the weekly one is downloaded (10-20 minutes later), or
+      # with that option off. A step of its own: when BKK's download or the
+      # builder fails (it refuses a truncated feed and one that has ended),
+      # the release still goes out, with the previous release's index when
+      # this code reads its schema, else with none, and the weekly timetables
+      # bring it.
+      - name: BKK timetable
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE: ${{ needs.resolve.outputs.baseline }}
+        run: |
+          set -euo pipefail
+          rm -rf bkk-index.json.gz .bkk
+          if timeout --kill-after=1m 14m python3 scripts/build_bkk_index.py; then
+            ls -lh bkk-index.json.gz
+            exit 0
+          fi
+          rm -f bkk-index.json.gz
+          keep_baseline() {
+            [ -n "$BASELINE" ] || return 1
+            gh release download "$BASELINE" --repo "$GITHUB_REPOSITORY" \
+              --pattern hungarian-transport.zip --dir .bkk || return 1
+            unzip -q -o -j .bkk/hungarian-transport.zip www/bkk-index.json.gz -d .bkk || return 1
+            python3 - <<'PY' || return 1
+          import gzip, json, sys
+          sys.path.insert(0, "scripts")
+          from gtfs_compact import INDEX_SCHEMA
+          with gzip.open(".bkk/bkk-index.json.gz") as fh:
+              sys.exit(0 if json.load(fh).get("v") == INDEX_SCHEMA else 1)
+          PY
+            cp -f .bkk/bkk-index.json.gz .
+          }
+          if keep_baseline; then
+            echo "::warning title=BKK timetable not rebuilt::BKK's download or builder failed (see this step's log); the previous release's bkk-index.json.gz ships again."
+          else
+            echo "::warning title=No BKK timetable::BKK's download or builder failed (see this step's log) and there is no previous one this code reads; the weekly timetables bring it."
+          fi
+
       # MÁV's GTFS needs a registered user: with the MAV_GTFS_USER and
       # MAV_GTFS_PASSWORD secrets the release ships a pfaedle-matched MÁV
       # index (release_mav_index.sh). Never one built on MÁV's own coarse
@@ -678,6 +718,9 @@ jobs:
           mkdir -p custom_components/hungarian_transport/www
           cp dist/hungarian-transport.js dist/volan-index.json.gz dist/city-index.json.gz custom_components/hungarian_transport/www/
           if [ -f dist/mav-index.json.gz ]; then cp dist/mav-index.json.gz custom_components/hungarian_transport/www/; fi
+          # Only the integration reads BKK's timetable, never the card: it is
+          # not in the frontend zip.
+          if [ -f bkk-index.json.gz ]; then cp bkk-index.json.gz custom_components/hungarian_transport/www/; fi
           # The integration's entry module; releases before it load the bundle directly.
           if [ -f dist/hungarian-transport-loader.js ]; then cp dist/hungarian-transport-loader.js custom_components/hungarian_transport/www/; fi
           # The vendored Leaflet, when the build has it.

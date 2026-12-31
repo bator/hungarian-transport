@@ -12,10 +12,12 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from build_volan_index import download_volan, is_helykozi
+from build_volan_index import download_volan, is_helykozi, refuse_regrouped
 from gtfs_compact import (
+    ALLOW_MISSING_ENV,
     PLATFORM_SPLIT_M,
     IndexGuardError,
+    allowed_missing,
     calendar_end,
     download_feed,
     early_start,
@@ -23,7 +25,6 @@ from gtfs_compact import (
     feed_urls,
     guard_basis,
     index_parts,
-    load_env_files,
     load_parts,
     operator_calendars,
     operator_running_trips_of,
@@ -51,8 +52,6 @@ OUT = Path("city-index.json.gz")
 # share of its trips; the previous index stays in place instead.
 MIN_TRIP_RATIO = 0.5
 MIN_GUARDED_TRIPS = 50
-# Comma-separated feed ids (or "all") that may be missing from a rebuild.
-ALLOW_MISSING_ENV = "HUNGARIAN_TRANSPORT_ALLOW_MISSING"
 # The weekly refresh (release.yml) downloads every city feed afresh, and
 # one publisher's outage would leave its feed out, so the guard refused the
 # whole release. With this naming the previous release's city index (its
@@ -797,6 +796,7 @@ def collect_parts(
     if volan_zip and volan_zip.exists():
         try:
             print("volan local", volan_zip)
+            refuse_regrouped(volan_zip)
             got = _with_trips(
                 load_parts(
                     volan_zip,
@@ -1121,12 +1121,6 @@ def _group_end(prev: dict[str, tuple[int, str]], group: str) -> str:
 # The cards saved with it move over by src/retired-cities.js
 # (scripts/retired_city_map.py).
 RETIRED_FEEDS = {"szekesfehervar": "volan-szekesfehervar"}
-
-
-def allowed_missing() -> set[str]:
-    load_env_files()
-    raw = os.environ.get(ALLOW_MISSING_ENV) or ""
-    return {part.strip() for part in raw.split(",") if part.strip()}
 
 
 class Previous(NamedTuple):

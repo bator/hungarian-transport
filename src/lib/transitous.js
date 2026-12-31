@@ -674,7 +674,7 @@ register({
         toPlace,
         timetableView: 'true',
         maxTransfers: '0',
-        numItineraries: String(maxDepartureRows(horizon)),
+        numItineraries: String(maxDepartureRows(horizon, opts.walkMinutes)),
         searchWindow: String(horizon * 60),
       };
       if (opts.time) params.time = String(opts.time);
@@ -1051,7 +1051,8 @@ register({
     const at = BkkLib.mapGpsLatLon(d.lat, d.lon);
     const placed = at ? at.join(',') : '';
     return [o.id || '', o.name || '', d.id || '', d.key || '', d.name || '', placed,
-      (opts && opts.mode) || 'all', clampMinutesAfter(opts && opts.minutesAfter)].join('|');
+      (opts && opts.mode) || 'all', clampMinutesAfter(opts && opts.minutesAfter),
+      maxDepartureRows(opts && opts.minutesAfter, opts && opts.walkMinutes)].join('|');
   },
   /* One plan for the pair: its rows ([] for none), or null when it
      failed. It never rejects, so every caller sharing it reads one
@@ -1085,7 +1086,7 @@ register({
     const failed = BkkLib._transitousFailed;
     const filled = BkkLib._transitousFilled;
     const now = Date.now();
-    const limit = maxDepartureRows(opts && opts.minutesAfter);
+    const limit = maxDepartureRows(opts && opts.minutesAfter, opts && opts.walkMinutes);
     /* Each caller gets row objects of its own: a board writes ride
        times and positions onto its rows. */
     const own = (extra) => BkkLib.mergeRows(list, extra.map((row) => Object.assign({}, row)), limit);

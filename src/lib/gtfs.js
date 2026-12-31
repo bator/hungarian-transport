@@ -1053,16 +1053,16 @@ register({
     return { dests, destRoutes };
   },
   /* `at` ({lat, lon}): where a stop of another source is, if known. */
-  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at) {
+  async volanDepartures(ix, stopId, dest, originName, minutesAfter, at, walkMinutes) {
     needIndexes(ix);
     const idx = await ix.volan();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, '#F9AB13', '#000000', 'coach', 'COACH', minutesAfter, at);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, null, '#F9AB13', '#000000', 'coach', 'COACH', minutesAfter, at, walkMinutes);
   },
-  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter) {
+  async cityDepartures(ix, stopId, dest, originName, city, minutesAfter, walkMinutes) {
     needIndexes(ix);
     if (!city) return [];
     const idx = await ix.city();
-    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), '#0F6FC6', '#ffffff', 'bus', 'BUS', minutesAfter);
+    return BkkLib.gtfsDepartures(idx, stopId, dest, originName, BkkLib.opIx(idx, city), '#0F6FC6', '#ffffff', 'bus', 'BUS', minutesAfter, null, walkMinutes);
   },
   /* GTFS route_type (basic and extended codes) to the card's vehicle kind.
      Buses keep the caller's default: coach for Volán, bus for city feeds.
@@ -1285,7 +1285,7 @@ register({
     };
     return { destKey, destFold, destOpts };
   },
-  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter, at) {
+  gtfsDepartures(idx, stopId, dest, originName, opIx, color, text, vehicle, rawType, minutesAfter, at, walkMinutes) {
     const { lat, lon } = at || {};
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '', lat, lon }, opIx == null ? null : opIx);
     if (!origin) return [];
@@ -1294,7 +1294,7 @@ register({
       : BkkLib.cityStopIndexes(idx, { id: stopId, name: originName || '' }, opIx);
     const { destKey, destFold, destOpts } = BkkLib.gtfsDestMatch(idx, dest, opIx);
     const horizon = clampMinutesAfter(minutesAfter);
-    const rowCap = maxDepartureRows(horizon);
+    const rowCap = maxDepartureRows(horizon, walkMinutes);
     const rows = [];
     /* Two trips of a line in one minute are two buses (the two ways round a
        loop), unless every call of theirs is the same: one bus filed under

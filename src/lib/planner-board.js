@@ -360,7 +360,7 @@ register({
   /* The planner_board request of a Volán (opIx null) or city card, or null
      when it cannot be named (the stop not in the index, a destination of
      too many stops). routes: the card's route filter, short names. */
-  plannerGtfsRequest(idx, stopId, originName, opIx, dest, minutesAfter, routes) {
+  plannerGtfsRequest(idx, stopId, originName, opIx, dest, minutesAfter, routes, walkMinutes) {
     const origin = BkkLib.volanMatchStop(idx, { id: stopId, name: originName || '' }, opIx);
     if (!origin) return null;
     const indexes = opIx == null
@@ -372,7 +372,7 @@ register({
       feed,
       origin: BkkLib._plannerEndpoint(idx, indexes, origin.name || originName),
       minutes_after: minutesAfter,
-      limit: maxDepartureRows(minutesAfter),
+      limit: maxDepartureRows(minutesAfter, walkMinutes),
     };
     if (!data.origin.stops.length) return null;
     if (dest && (dest.key || dest.name)) {
@@ -399,7 +399,9 @@ register({
     };
     const origin = feed ? end(opts.stopId, opts.originName) : null;
     if (!origin) return null;
-    const data = { feed, origin, minutes_after: opts.minutesAfter, limit: maxDepartureRows(opts.minutesAfter) };
+    const data = {
+      feed, origin, minutes_after: opts.minutesAfter, limit: maxDepartureRows(opts.minutesAfter, opts.walkMinutes),
+    };
     const dest = opts.dest;
     if (dest && (dest.key || dest.name)) {
       data.dest = end(dest.id || dest.stopId, dest.name || dest.key);
@@ -789,7 +791,7 @@ register({
     const data = opIx != null && opIx < 0
       ? BkkLib.plannerBareRequest(opts)
       : BkkLib.plannerGtfsRequest(idx, opts.stopId, opts.originName, opIx, opts.dest,
-        opts.minutesAfter, opts.routes);
+        opts.minutesAfter, opts.routes, opts.walkMinutes);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
     if ((rows === PLANNER_FAILED || rows === PLANNER_BUSY) && opts.onFailed) opts.onFailed();
@@ -971,7 +973,7 @@ register({
     const dest = !wantsDest ? '' : (BkkLib.elviraStationCode(destId)
       || await BkkLib.elviraResolveCode(ix, opts.apiKey, destId, opts.destName || ''));
     if (!origin || (wantsDest && !dest)) return null;
-    const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter);
+    const data = BkkLib.plannerMavRequest(origin, dest, minutesAfter, null, opts.walkMinutes);
     if (!data) return null;
     const rows = await BkkLib.plannerBoard(hass, data);
     if (!rows || rows === PLANNER_FAILED) return null;
@@ -995,7 +997,7 @@ register({
     const origin = end(originId, opts.originName);
     if (!origin) return null;
     const data = {
-      feed: 'mav', origin, minutes_after: minutesAfter, limit: maxDepartureRows(minutesAfter), timetable: true,
+      feed: 'mav', origin, minutes_after: minutesAfter, limit: maxDepartureRows(minutesAfter, opts.walkMinutes), timetable: true,
     };
     if (destId || opts.destName) data.dest = end(destId, opts.destName);
     if (data.dest === null) return null;
@@ -1007,7 +1009,7 @@ register({
      (planner_board with timetable), or null. routeIds: the card's own, a
      filter only without a destination (keepFutarCandidate): with one they
      are the lines found when the card was set up, by night the night ones. */
-  async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec) {
+  async bkkTimetableBoard(hass, originId, dest, routeIds, minutesAfter, originName, nowSec, walkMinutes) {
     if (!BkkLib.hasPlannerBoard(hass)) return null;
     const end = (id, name) => {
       const out = {};
@@ -1018,7 +1020,7 @@ register({
     };
     const origin = end(originId, originName);
     if (!origin) return null;
-    const limit = maxDepartureRows(minutesAfter);
+    const limit = maxDepartureRows(minutesAfter, walkMinutes);
     const data = { feed: 'bkk', origin, minutes_after: minutesAfter, limit, timetable: true };
     if (dest && (dest.id || dest.name || dest.key)) data.dest = end(dest.id, dest.name || dest.key);
     if (data.dest === null) return null;
@@ -1043,13 +1045,13 @@ register({
       }, BkkLib.gtfsRouteKind(p.route_type, 'bus', 'BUS')));
   },
   /* A MÁV card's planner request: its stations' codes. */
-  plannerMavRequest(originCode, destCode, minutesAfter, at) {
+  plannerMavRequest(originCode, destCode, minutesAfter, at, walkMinutes) {
     if (!/^\d{9}$/.test(String(originCode || ''))) return null;
     const data = {
       feed: 'mav',
       origin: { code: String(originCode) },
       minutes_after: minutesAfter,
-      limit: maxDepartureRows(minutesAfter),
+      limit: maxDepartureRows(minutesAfter, walkMinutes),
     };
     if (destCode) {
       if (!/^\d{9}$/.test(String(destCode)) || destCode === originCode) return null;

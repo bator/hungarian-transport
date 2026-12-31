@@ -22,8 +22,8 @@ about half a megabyte:
 
 fallback_departure.py reads it; the browser never does. The daily Pages
 workflow builds and publishes it once a week with the latest stable
-release's copy of this script (pages_timetables.py EXTRA); releases do not
-ship the index.
+release's copy of this script (pages_timetables.py EXTRA); a release ships
+the index of its day in the integration's zip (release.yml).
 """
 from __future__ import annotations
 

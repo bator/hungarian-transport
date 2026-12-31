@@ -420,6 +420,18 @@ async def test_a_failure_before_any_match_is_an_error_past_a_trip_known_not_to_g
     assert answer["error"] == FUTAR_RATE_LIMITED and answer["departures"] == []
 
 
+async def test_the_stop_s_own_alerts_are_told_with_no_departure() -> None:
+    board = _board()
+    board["data"]["entry"]["alertIds"] = ["a1", "over", "gone"]
+    board["data"]["references"]["alerts"] = {
+        "a1": {"header": {"translations": {"hu": "A megálló nem üzemel"}}, "start": NOW - 60},
+        "over": {"header": {"translations": {"hu": "Véget ért"}}, "end": NOW - 60},
+    }
+    boards = bkk.BkkDepartures(_proxy(board), clock=lambda: NOW)
+    answer = await boards.query("Móricz Zsigmond körtér M", None, 60, limit=5)
+    assert answer == {"feed": "bkk", "departures": [], "stop_alerts": ["A megálló nem üzemel"]}
+
+
 async def test_a_query_waits_for_the_proxy() -> None:
     import asyncio
 

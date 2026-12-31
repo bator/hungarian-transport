@@ -317,6 +317,108 @@
     }
   },
   "entity": {
+    "event": {
+      "departure_delay": {
+        "name": "Delay",
+        "state_attributes": {
+          "event_type": {
+            "name": "Event",
+            "state": {
+              "delayed": "Delayed"
+            }
+          },
+          "departure": {
+            "name": "Departure"
+          },
+          "origin": {
+            "name": "From"
+          },
+          "destination": {
+            "name": "To"
+          },
+          "scheduled": {
+            "name": "Scheduled"
+          },
+          "delay": {
+            "name": "Delay"
+          },
+          "realtime": {
+            "name": "Live"
+          },
+          "line": {
+            "name": "Line"
+          },
+          "train": {
+            "name": "Train"
+          },
+          "headsign": {
+            "name": "Headsign"
+          },
+          "platform": {
+            "name": "Platform"
+          },
+          "arrival": {
+            "name": "Arrival"
+          },
+          "travel_time": {
+            "name": "Ride time"
+          },
+          "departures": {
+            "name": "Departures"
+          }
+        }
+      },
+      "departure_disruption": {
+        "name": "Disruption",
+        "state_attributes": {
+          "event_type": {
+            "name": "Event",
+            "state": {
+              "disruption": "New disruption"
+            }
+          },
+          "departure": {
+            "name": "Departure"
+          },
+          "origin": {
+            "name": "From"
+          },
+          "destination": {
+            "name": "To"
+          },
+          "scheduled": {
+            "name": "Scheduled"
+          },
+          "delay": {
+            "name": "Delay"
+          },
+          "realtime": {
+            "name": "Live"
+          },
+          "line": {
+            "name": "Line"
+          },
+          "train": {
+            "name": "Train"
+          },
+          "headsign": {
+            "name": "Headsign"
+          },
+          "platform": {
+            "name": "Platform"
+          },
+          "arrival": {
+            "name": "Arrival"
+          },
+          "travel_time": {
+            "name": "Ride time"
+          },
+          "alerts": {
+            "name": "Service changes"
+          }
+        }
+      }
+    },
     "sensor": {
       "mav_route_index": {
         "name": "MÁV route index",

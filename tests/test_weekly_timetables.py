@@ -212,7 +212,7 @@ async def _until(condition, ticks: int = 1000) -> None:
 async def _round(hass: HomeAssistant, www: Path) -> dict[str, str]:
     done = await wt.async_update(hass, www)
     await hass.async_block_till_done()
-    # BKK's index has a test of its own (test_bkk_index_comes_from_pages_only).
+    # BKK's index has a test of its own (test_bkk_index_comes_from_pages).
     return {name: res.result for name, res in done.results.items() if name != "bkk"}
 
 
@@ -347,9 +347,9 @@ async def test_a_missing_index_installs(hass: HomeAssistant, aioclient_mock, car
     assert (card_assets / timetables.CITY_INDEX).read_bytes() == raw
 
 
-async def test_bkk_index_comes_from_pages_only(hass: HomeAssistant, aioclient_mock, card_assets) -> None:
-    """No release ships bkk-index.json.gz: the first round installs it, a
-    later timetable replaces it, and the same one is left alone."""
+async def test_bkk_index_comes_from_pages(hass: HomeAssistant, aioclient_mock, card_assets) -> None:
+    """Missing from www/, the first round installs bkk-index.json.gz; a later
+    timetable replaces it (a release's too), the same or an older one does not."""
     async def bkk_round(feed: str) -> tuple[bytes, str]:
         site = Site()
         raw, _, _ = site.publish("bkk", feed)
@@ -371,7 +371,7 @@ async def test_bkk_index_comes_from_pages_only(hass: HomeAssistant, aioclient_mo
 
 
 async def test_a_bkk_only_round_names_it_in_the_notification(hass: HomeAssistant, monkeypatch) -> None:
-    """BKK's index is in no release, but its weekly install is news too."""
+    """BKK's index is the integration's only, but its weekly install is news too."""
     created = []
 
     async def notify(_self, _nid, _title, message):

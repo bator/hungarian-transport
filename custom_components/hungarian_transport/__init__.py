@@ -306,7 +306,7 @@ WWW_PATH = Path(__file__).parent / "www"
 ISSUE_MISSING_ASSETS = "missing_assets"
 # The detail of a card's answer while the entry is reloading or starting.
 NOT_READY = "Hungarian transport is starting or reloading"
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.EVENT, Platform.SENSOR]
 
 
 def _entry_loaded(hass: HomeAssistant) -> bool:
