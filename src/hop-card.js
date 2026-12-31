@@ -1914,7 +1914,10 @@ ${this._stopPinCss()}
       try { closeBtn.focus(); } catch (_e) { /* ignore */ }
       [L, geo] = await Promise.all([this._ensureLeaflet(), BkkLib.alertMap(alert, this._ctx)]);
       if (this._mapStale(seq) || this._mapOverlay !== overlay) return;
-      overlay.querySelector('.ht-alert-lines').innerHTML = this._alertLines(geo.routes, lang);
+      const list = overlay.querySelector('.ht-alert-lines');
+      list.innerHTML = this._alertLines(geo.routes, lang);
+      /* Safari's Tab key does not stop at a scrolling box by itself. */
+      if (list.scrollHeight > list.clientHeight) list.tabIndex = 0;
       this._drawAlertMap(L, overlay, geo, lang);
       this._openingMap = '';
     } catch (err) {

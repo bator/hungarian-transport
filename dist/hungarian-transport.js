@@ -16765,7 +16765,9 @@ ${this._stopPinCss()}
       }
       [L, geo] = await Promise.all([this._ensureLeaflet(), BkkLib.alertMap(alert, this._ctx)]);
       if (this._mapStale(seq) || this._mapOverlay !== overlay) return;
-      overlay.querySelector(".ht-alert-lines").innerHTML = this._alertLines(geo.routes, lang2);
+      const list = overlay.querySelector(".ht-alert-lines");
+      list.innerHTML = this._alertLines(geo.routes, lang2);
+      if (list.scrollHeight > list.clientHeight) list.tabIndex = 0;
       this._drawAlertMap(L, overlay, geo, lang2);
       this._openingMap = "";
     } catch (err) {
