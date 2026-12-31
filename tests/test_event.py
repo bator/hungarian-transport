@@ -149,6 +149,42 @@ async def test_a_timetable_standing_in_is_no_start(hass, freezer, board, monkeyp
 
 
 @needs_subentries
+@pytest.mark.parametrize("cut", [{"incomplete": True}, {"partial": ["A"]}])
+async def test_a_board_not_whole_is_no_start(hass, freezer, board, monkeypatch, cut) -> None:  # noqa: F811
+    """What the first board had not come to yet, or its failed stop area has,
+    is no news with the next one."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    board["answers"] = [
+        {**_rows(), **cut},
+        _rows(_row(20, delay_s=600, alerts=["Régi"])),
+        _rows(_row(20, delay_s=900, alerts=["Régi", "Új"])),
+    ]
+    await _setup(hass, [_subentry(feed="bkk")])
+    await _next_poll(hass, freezer)
+    assert [hass.states.get(e).state for e in (DELAY, DISRUPTION)] == [STATE_UNKNOWN] * 2
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DELAY).attributes["delay"] == 15
+    assert hass.states.get(DISRUPTION).attributes["alerts"] == ["Új"]
+
+
+@needs_subentries
+async def test_a_board_never_whole_does_not_silence_the_events(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
+    """A stop area that never answers is waited for START_WAIT."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    late = {**_rows(_row(50, delay_s=600)), "partial": ["A"]}
+    board["answers"] = [late]
+    await _setup(hass, [_subentry(feed="bkk")])
+    freezer.tick(event.START_WAIT)
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DELAY).state == STATE_UNKNOWN
+    board["answers"] = [{**_rows(_row(50, delay_s=900)), "partial": ["A"]}]
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DELAY).attributes["delay"] == 15
+
+
+@needs_subentries
 async def test_disruption_event_of_a_bkk_sensor(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
     freezer.move_to(NOW)
     monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))

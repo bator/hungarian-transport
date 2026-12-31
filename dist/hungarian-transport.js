@@ -1566,10 +1566,11 @@ register({
      is not a station code. Behind a station prefix the code may carry a
      pole suffix: FUTÁR names some halts so (Erdőkertes is BKK_005510579_0
      and BKK_CS005510579_0, issue #121), Transitous its platforms
-     (hu-mav_005501289_4). */
+     (hu-mav_005501289_4), with MÁV's agency before the code since the end
+     of 2026 (hu-mav_1:005513748). */
   elviraStationCode(id) {
     const s = String(id || "");
-    const m = s.match(/^(?:BKK_(?:CS)?|hu-mav_)(\d{9})(?:_\d{1,3})?$/i) || s.match(/^(\d{9})$/);
+    const m = s.match(/^(?:BKK_(?:CS)?|hu-mav_(?:\d+:)?)(\d{9})(?:_\d{1,3})?$/i) || s.match(/^(\d{9})$/);
     return m ? m[1] : "";
   },
   /* BKK street/metro parents (CSF…) sit next to MÁV stations but have no
@@ -4668,7 +4669,7 @@ register({
       byFold.get(st.fold).push(st.i);
     });
     byFold.forEach((group) => {
-      if (group.length < 2 || group.length > 8) return;
+      if (group.length < 2) return;
       group.forEach((from) => {
         group.forEach((to) => {
           if (from === to || BkkLib.stopsTooFar(stops[from], stops[to])) return;
@@ -4854,6 +4855,9 @@ register({
      still be it: a bus stand by its station, not the next station along
      (Sopron-Déli is ~1.3 km from Sopron, Győr-Szabadhegy 2.2 km from Győr). */
   DEST_HUB_M: 1e3,
+  /* When no hub's name says it is the destination, those this near are it
+     (a station's bays under several names), else the nearest one's name. */
+  DEST_HUB_BAY_M: 300,
   /* How far a station found by the hub's or the town's name may be from a
      hub with a place: a "Vasútállomás" bus stand sits by its station, a
      town's other station 20 km off is no walk. */
@@ -4905,7 +4909,20 @@ register({
       return byName && !!destFold && rule(hub);
     };
     const townHubs = idx.stops.filter((st) => st && st.op === originStop.op && st.fold && BkkLib.isRailHubName(st.name));
-    const isDestHub = destFold || destPt ? [sameName, ownStation, anyStation].map(placed).find((rule) => townHubs.some(rule)) : null;
+    const hubGap = (hub) => {
+      const hubPt = BkkLib.finiteLatLon(hub.lat, hub.lon);
+      return hubPt && destPt ? BkkLib.haversineMeters(hubPt, destPt) : null;
+    };
+    const nearHubs = townHubs.map((hub) => ({ hub, gap: hubGap(hub) })).filter((h) => h.gap != null && h.gap <= BkkLib.DEST_HUB_M);
+    const nearestHubs = () => {
+      const reach = Math.max(BkkLib.DEST_HUB_BAY_M, Math.min(...nearHubs.map((h) => h.gap)));
+      return nearHubs.filter((h) => h.gap <= reach);
+    };
+    const named = nearHubs.filter((h) => sameName(h.hub) || ownStation(h.hub));
+    const destFolds = new Set((named.length || !nearHubs.length ? named : nearestHubs()).map((h) => h.hub.fold));
+    const isPlacedHub = (hub) => destFolds.has(hub.fold) && !(hubGap(hub) > BkkLib.DEST_HUB_M);
+    const byRule = destFold || destPt ? [sameName, ownStation, anyStation].map(placed).find((rule) => townHubs.some(rule)) : null;
+    const isDestHub = destFolds.size ? isPlacedHub : byRule;
     const toDest = isDestHub ? paths.filter((path) => path.hubFold && isDestHub({ fold: path.hubFold, lat: path.hubLat, lon: path.hubLon })) : [];
     const destIsHub = toDest.length > 0;
     const startSec = Math.floor((atMs || Date.now()) / 1e3);

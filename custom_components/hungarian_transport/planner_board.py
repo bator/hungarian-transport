@@ -136,6 +136,10 @@ SAME_SPOT_M = 15
 # on every poll.
 RESOLVE_TTL = 12 * 3600
 UNRESOLVED_TTL = 30 * 60
+# But a stop the planner had before is asked about again after this long, for
+# UNRESOLVED_TTL from when it went: a planner reloading its timetable knows
+# none of its stops for a minute or two.
+LOST_TTL = 2 * 60
 MAX_RESOLVED = 1024
 # A board is asked at most this often for the same stops, destination and
 # horizon, whatever the number of cards and browsers: a card polls every 45 s
@@ -203,6 +207,9 @@ MAX_FAILING = 1024
 # Google encoded polyline of 1e5) and its stops' places. A trip's shape
 # does not change within the day: kept this long for every card.
 TRIP_SHAPE_TTL = 6 * 3600
+# That the planner has no such trip is kept this long only (as
+# realtime.NULL_INTERVAL): it can be its own passing trouble.
+NO_TRIP_TTL = 10 * 60
 MAX_TRIP_SHAPES = 256
 MAX_POLYLINE_CHARS = 100_000
 MAX_TRIP_STOPS = 200
@@ -1057,9 +1064,14 @@ class PlannerDepartures:
             BOARD_TTL, MAX_BOARDS, task_factory, call_later, monotonic, keep=BOARD_STALE - BOARD_TTL
         )
         self._shapes = SharedTTLCache(TRIP_SHAPE_TTL, MAX_TRIP_SHAPES, task_factory, call_later, monotonic)
+        # The trips the planner did not have -> monotonic when (NO_TRIP_TTL).
+        self._no_trips: dict[Any, float] = {}
         # (feed, Endpoint) -> (monotonic expiry, the planner's stop ids to
         # ask, the stops found themselves: parse_resolve's own).
         self._resolved: dict[tuple[str, Endpoint], tuple[float, tuple[str, ...], frozenset[str]]] = {}
+        # The stops ever found: (feed, Endpoint) -> monotonic when the planner
+        # first did not know it since, None while it does (LOST_TTL).
+        self._lost: dict[tuple[str, Endpoint], float | None] = {}
         # (feed, Endpoint) -> the lookup under way that it is part of
         # (_resolve): its task, for every caller that needs the stop.
         self._resolving: dict[tuple[str, Endpoint], asyncio.Future[dict[Endpoint, tuple[str, ...]]]] = {}
@@ -1186,6 +1198,9 @@ class PlannerDepartures:
         key = ("trip", trip_id, date)
         if self._is_failing(key):
             return error_answer(empty, PLANNER_UNAVAILABLE, "the last such request failed")
+        if self._monotonic() - self._no_trips.get(key, float("-inf")) >= NO_TRIP_TTL:
+            if self._no_trips.pop(key, None) is not None:
+                self._shapes.drop(key)
         try:
             shape = await self._shapes.get(key, lambda: self._fetch_shape(key, trip_id, date))
         except _Backoff as err:
@@ -1204,10 +1219,17 @@ class PlannerDepartures:
 
     async def _fetch_shape(self, key: Any, trip_id: str, date: str) -> TripShape:
         try:
-            return await self._post(build_trip_shape_query(trip_id, date), parse_trip_shape, "trip", shared=False)
+            shape = await self._post(build_trip_shape_query(trip_id, date), parse_trip_shape, "trip", shared=False)
         except _RequestFailed:
             self._fail(key)
             raise
+        if not shape.known:
+            self._no_trips[key] = self._monotonic()
+            while len(self._no_trips) > MAX_TRIP_SHAPES:
+                gone = next(iter(self._no_trips))
+                del self._no_trips[gone]
+                self._shapes.drop(gone)
+        return shape
 
     # Stop lookup
 
@@ -1273,16 +1295,30 @@ class PlannerDepartures:
                 raise
         now = self._monotonic()
         for n, (ep, ids) in enumerate(zip(endpoints, results)):
-            ttl = RESOLVE_TTL if ids else UNRESOLVED_TTL
-            if n in in_part:
-                # The failure is no fact about the stop: asked again as
-                # soon as a request that failed is.
-                ttl = REQUEST_FAIL_TTL
+            # A failure is no fact about the stop: asked again as soon as a
+            # request that failed is.
+            ttl = REQUEST_FAIL_TTL if n in in_part else self._resolve_ttl((prefix, ep), bool(ids), now)
             self._resolved.pop((prefix, ep), None)
             self._resolved[(prefix, ep)] = (now + ttl, ids, frozenset(own[n]))
         while len(self._resolved) > MAX_RESOLVED:
             del self._resolved[next(iter(self._resolved))]
         return dict(zip(endpoints, results))
+
+    def _resolve_ttl(self, key: tuple[str, Endpoint], found: bool, now: float) -> float:
+        """How long a lookup's answer is kept (RESOLVE_TTL, UNRESOLVED_TTL,
+        LOST_TTL)."""
+        if found:
+            self._lost.pop(key, None)
+            self._lost[key] = None
+            while len(self._lost) > MAX_RESOLVED:
+                del self._lost[next(iter(self._lost))]
+            return RESOLVE_TTL
+        if key not in self._lost:
+            return UNRESOLVED_TTL
+        since = self._lost[key]
+        if since is None:
+            since = self._lost[key] = now
+        return LOST_TTL if now - since < UNRESOLVED_TTL else UNRESOLVED_TTL
 
     def _forget(self, prefix: str, ep: Endpoint) -> None:
         self._resolved.pop((prefix, ep), None)

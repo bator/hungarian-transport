@@ -1428,6 +1428,10 @@ test('a FUTÁR station id with a pole suffix still carries its ELVIRA code (Erd�
   assert.deepEqual(e.sent.map((d) => [d.origin_code, d.dest_code]),
     [['005510579', '005510009'], ['005510579', '005510009']]);
   assert.equal(BkkLib.elviraStationCode('hu-mav_005501289_4'), '005501289');
+  /* Transitous's ids since the end of 2026: MÁV's agency before the code. */
+  assert.equal(BkkLib.elviraStationCode('hu-mav_1:005513748'), '005513748');
+  assert.equal(BkkLib.elviraStationCode('hu-mav_1:005501024_0'), '005501024');
+  assert.equal(BkkLib.elviraStationCode('hu-mav_x:005501024'), '');
   /* Still nine digits exactly, and only behind a station prefix. */
   assert.equal(BkkLib.elviraStationCode('BKK_0055105790_0'), '');
   assert.equal(BkkLib.elviraStationCode('005510579_0'), '');
@@ -2754,8 +2758,9 @@ test('Székesfehérvár keeps its look after the move: the city blue, no Volán 
 
 test('a migrated Székesfehérvár card lists the Volán town trips, asked by their trip id', async () => {
   const day = BkkLib.volanDay(0);
-  /* A departure 20 minutes from now, today; not across midnight. */
-  const dep = Math.min(day.mins + 20, 1400);
+  /* A departure 20 minutes from now; late at night one of today's service
+     day past 24:00. */
+  const dep = day.mins + 20;
   const idx = {
     v: 29, feed: 'test', sh: {},
     o: [['volan-szekesfehervar', 'Székesfehérvár']],

@@ -1241,9 +1241,11 @@ class PlannerBoards:
             del self._dates[next(iter(self._dates))]
 
     def _poles(self, stop: str) -> tuple[str, ...]:
-        """The planner ids of a station's poles, learnt or seeded."""
+        """The planner ids of a station's poles, learnt or seeded, sorted:
+        they are part of the boards' keys, and FUTÁR's answers name them in
+        another order each time."""
         station = self._stations.get(stop) or SEED_STATIONS.get(stop)
-        return tuple(p for p in (planner_id(p) for p in station["poles"]) if p) if station else ()
+        return tuple(sorted({p for p in (planner_id(p) for p in station["poles"]) if p})) if station else ()
 
     def _board_ids(self, stop: str) -> tuple[str, ...] | None:
         """The planner stops a FUTÁR stop's board is asked of: the stop

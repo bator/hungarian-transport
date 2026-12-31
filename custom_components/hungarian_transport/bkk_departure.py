@@ -18,9 +18,10 @@ is configured.
 - With a destination, a trip counts when it stops there after the row's
   own call at the origin (reach: a loop line calls there twice;
   trip-details.json, kept per trip for TRIP_TTL, at most NEW_TRIPS new
-  trips a refresh, none after one FUTÁR did not answer); its ride time is from the same answer. The rows end
-  before a trip not known to go there or not (its details failed, or are
-  left for the next refresh): the one after it is not the next departure.
+  trips a refresh, none after one FUTÁR did not answer); its ride time is
+  from the same answer. The rows end before a trip not known to go there or
+  not (its details failed, or are left for the next refresh): the one after
+  it is not the next departure. Such a board is marked "incomplete".
 
 query() answers as planner_board.PlannerDepartures.query does: {"feed",
 "departures"}, or with "error" (PLANNER_NO_STOP for a name FUTÁR does not
@@ -30,7 +31,9 @@ rows are the others' only, and the sensor keeps the ones it knew of those
 (departure.py; a row's "area"); with "stop_alerts", the disruptions of the
 stop itself, which are on its rows too when it has any; with "no_alerts",
 an area's board that mavplusz.hu gave in FUTÁR's place: it tells of none,
-which does not say there is none. It never raises.
+which does not say there is none; with "incomplete", rows that end before
+the board does (above): there may be more, also when there are none. It never
+raises.
 """
 from __future__ import annotations
 
@@ -83,6 +86,10 @@ TRIPS_KEPT = 512
 # trip-details.json calls one refresh makes at most: a first refresh of a
 # busy board checks the first few trips, the next ones the rest.
 NEW_TRIPS = 12
+# The same for an action (get_departures), which asks once and has no next
+# refresh: at a hub a dozen departures may go elsewhere before the first one
+# to the destination (Széll Kálmán tér to Hűvösvölgy, 2026-12-31).
+ACTION_TRIPS = 48
 # A query made before the proxy is attached (a sensor's first refresh while
 # the integration is still starting) waits for it this long at most.
 ATTACH_WAIT = 30.0
@@ -417,7 +424,10 @@ class BkkDepartures:
         *,
         limit: int,
         routes: Iterable[str] = (),
+        new_trips: int | None = None,
     ) -> dict[str, Any]:
+        """new_trips: the trip-details.json calls made at most (NEW_TRIPS)."""
+        most = NEW_TRIPS if new_trips is None else new_trips
         empty: dict[str, Any] = {"feed": FEED, "departures": []}
         if not self._ready.is_set():
             try:
@@ -478,7 +488,7 @@ class BkkDepartures:
             if len(out) >= limit:
                 break
             found = self._known(row, dest)
-            if found is None and asked < NEW_TRIPS:
+            if found is None and asked < most:
                 asked += 1
                 try:
                     found = await self._ask_trip(row, origin_ids, dest, frozenset(dest_ids))
@@ -488,7 +498,7 @@ class BkkDepartures:
                         # FUTÁR does not answer (a status is its answer about
                         # this trip): the others would each wait for their
                         # timeout, one after the other. The next refresh asks.
-                        asked = NEW_TRIPS
+                        asked = most
             if found is None:
                 # Not asked now, or in vain: what an earlier answer said
                 # stands in.
@@ -499,6 +509,7 @@ class BkkDepartures:
                         # there is unknown: the next departure is too. The
                         # error lets the sensor keep its last rows.
                         return {"feed": FEED, "departures": [], **_error(failure)}
+                    empty["incomplete"] = True
                     break
             reaches, travel = found
             if not reaches:

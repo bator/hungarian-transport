@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 
 from .jsonsafe import loads_by_row
 from .planner_board import LOOP_GAP, fold
-from .responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_UNAVAILABLE
+from .responses import PLANNER_NO_FEED, PLANNER_NO_STOP, PLANNER_RATE_LIMITED, PLANNER_UNAVAILABLE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -289,6 +289,33 @@ def board_rows(
     return rows[:limit]
 
 
+# What the actions may read: any user may call planner_board (timetable) and
+# get_departures with any stop, and a board not extracted yet reads a whole
+# index (seconds and up to 200 MB on a small machine). A dashboard's cards
+# opened together fit in the burst; the boards extracted are free.
+READ_BURST = 20
+READ_EVERY = 10.0
+
+
+class ReadLimit:
+    """READ_BURST index reads for the actions, one more every READ_EVERY s."""
+
+    def __init__(self, monotonic: Callable[[], float] = time.monotonic) -> None:
+        self._monotonic = monotonic
+        self._reads = float(READ_BURST)
+        self._at = monotonic()
+
+    def take(self) -> bool:
+        """Whether one more read is allowed; it is counted then."""
+        now = self._monotonic()
+        self._reads = min(READ_BURST, self._reads + (now - self._at) / READ_EVERY)
+        self._at = now
+        if self._reads < 1:
+            return False
+        self._reads -= 1
+        return True
+
+
 # One index in memory at a time, whichever file it is: an outage makes the
 # sensors and cards of every operator read theirs in the same minute, and one
 # takes up to 200 MB. Always taken after an IndexBoards' own lock.
@@ -346,7 +373,9 @@ class IndexBoards:
                 del index
             got = {k: self._boards[k] for k in keys}
             while len(self._boards) > MAX_BOARDS:
-                self._boards.pop(next(iter(self._boards)))
+                # A stop the index lacks goes first: an action's made-up ones
+                # must not push out the sensors' boards.
+                self._boards.pop(next((k for k, (b, _why) in self._boards.items() if b is None), next(iter(self._boards))))
             return got
 
     def has(self, key: tuple[Any, ...]) -> bool:
@@ -374,11 +403,13 @@ class TimetableDepartures(IndexBoards):
         www: Path,
         run: Callable[..., Any],
         clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(
             www / INDEX_NAME, run, lambda index, feed, origin, dest: extract(index, feed, origin, dest or None)
         )
         self._clock = clock
+        self._limit = ReadLimit(monotonic)
 
     async def query(
         self,
@@ -389,12 +420,18 @@ class TimetableDepartures(IndexBoards):
         *,
         limit: int,
         routes: Sequence[str] = (),
+        limited: bool = False,
     ) -> dict[str, Any]:
+        """limited: an action any user may call (get_departures), whose index
+        reads are counted (ReadLimit); a sensor's are not."""
         empty: dict[str, Any] = {"feed": feed, "departures": []}
         if feed not in FEEDS:
             return {**empty, "error": PLANNER_NO_FEED, "detail": f"{feed} has no timetable board"}
+        key = (feed, origin, dest or "")
+        if limited and not self.has(key) and not self._limit.take():
+            return {**empty, "error": PLANNER_RATE_LIMITED, "detail": "too many new timetable boards at once"}
         try:
-            board, missing = await self.board((feed, origin, dest or ""))
+            board, missing = await self.board(key)
         except (OSError, ValueError, EOFError) as err:
             _LOGGER.debug("City index not read: %s", err)
             return {**empty, "error": PLANNER_UNAVAILABLE, "detail": "the city timetable cannot be read"}

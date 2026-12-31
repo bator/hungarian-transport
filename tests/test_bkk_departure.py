@@ -369,6 +369,24 @@ async def test_no_trip_is_listed_past_one_left_for_the_next_refresh(monkeypatch)
     assert await rows() == ["b3", "b9", "b15"]
 
 
+async def test_a_board_whose_trips_were_not_all_looked_at_says_so(monkeypatch) -> None:
+    """The one trip looked at goes elsewhere: not "no departures". An action,
+    which asks once, may look at more."""
+    monkeypatch.setattr(bkk, "NEW_TRIPS", 1)
+    proxy, _ = _every_six_minutes(lambda: NOW, 3, 9)
+    proxy.answers[(bkk.TRIP, "b3")] = _trip("Móricz Zsigmond körtér M", "Máshol", start_min=3)
+
+    async def ask(boards: bkk.BkkDepartures, **kwargs) -> tuple[list[str], bool]:
+        answer = await boards.query("Móricz Zsigmond körtér M", DEST, 60, limit=10, **kwargs)
+        assert "error" not in answer
+        return [r["trip_id"] for r in answer["departures"]], bool(answer.get("incomplete"))
+
+    boards = bkk.BkkDepartures(proxy, clock=lambda: NOW)
+    assert await ask(boards) == ([], True)
+    assert await ask(boards) == (["b9"], False)
+    assert await ask(bkk.BkkDepartures(proxy, clock=lambda: NOW), new_trips=bkk.ACTION_TRIPS) == (["b9"], False)
+
+
 async def test_trips_whose_time_ran_out_together_stay_until_each_is_asked_again(monkeypatch) -> None:
     """More of them than one refresh asks for: the rest stay as known."""
     now = [float(NOW)]

@@ -8016,6 +8016,40 @@ const settle = async (el) => {
   check('faster ways to the station that do not run now leave room for the one that does',
     direct === '2 08:20-08:45' && change === '3 08:20-08:30, 4 08:30-08:40', JSON.stringify({ direct, change }));
 
+  /* Miskolc's Búza tér has ten poles: a change between any two of them. */
+  const square = ['Avas', 'Tiszai pályaudvar'].concat(Array(10).fill('Búza tér'));
+  const manyPoles = await ridesTo(square, all('28', [0, 2], [0, 5]).concat(all('3', [11, 1], [8, 12])),
+    [48.1, 48.2].concat(Array.from({ length: 10 }, (_x, i) => 48.11 + i * 0.0002)));
+  check('a change at a stop of ten poles is found', manyPoles === '28 08:20-08:25, 3 08:28-08:32', JSON.stringify(manyPoles));
+
+  /* Two stations 0.9 km apart: the ride ends at the one named, else at the
+     nearer one, not at whichever is sooner reached. */
+  const endAt = async (dest) => {
+    const idx = cityOf(['Búza tér', 'Tiszai pályaudvar', 'Gömöri pályaudvar'],
+      all('1', [0, 1], [0, 5]).concat(all('32', [0, 2], [0, 15])));
+    [48.09, 48.1, 48.108].forEach((lat, i) => { idx.stops[i].lat = lat; });
+    IX.city = async () => idx;
+    Date.now = () => at(8, 17);
+    try {
+      const j = await Lib.cityRailJourney(IX, '', null, idx.stops[0], { id: 'BKK_005510000', lon: 20.78, ...dest });
+      return j && j.legs.filter((l) => !l.walk).map((l) => l.to).join(', ');
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const ends = [
+    await endAt({ name: 'Miskolc-Gömöri', lat: 48.107 }),
+    await endAt({ name: 'Miskolc-Tiszai', lat: 48.101 }),
+    /* Its name says which, also from nearer the other. */
+    await endAt({ name: 'Miskolc-Gömöri', lat: 48.103 }),
+    /* Neither is named so. */
+    await endAt({ name: 'Miskolc', lat: 48.107 }),
+    await endAt({ name: 'Miskolc', lat: 48.101 }),
+  ];
+  check('of two stations near each other the ride ends at the destination, not at the other one',
+    JSON.stringify(ends) === JSON.stringify(['Gömöri', 'Tiszai', 'Gömöri', 'Gömöri', 'Tiszai'].map((n) => n + ' pályaudvar')),
+    JSON.stringify(ends));
+
   /* A line of 40 stops; the origin and the station are its last two. */
   const long = ['Búza tér', 'Tiszai pályaudvar'];
   for (let i = 0; i < 38; i++) long.push('Megálló ' + i);

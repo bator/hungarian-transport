@@ -1237,7 +1237,10 @@ def _main() -> int:
         elif city_retry:
             try:
                 info = build_city_index(
-                    base, city_out, zip_path if zip_path.exists() else None, zips=dict(city_staged)
+                    base, city_out, zip_path if zip_path.exists() else None, zips=dict(city_staged),
+                    # A Volán zip whose towns ended or lost most of their
+                    # trips must not hold the cities' new zips back.
+                    volan_from=city_out,
                 )
                 # The new zips the index was built from replace the old ones;
                 # a rejected one goes (its fingerprint stays, see below).

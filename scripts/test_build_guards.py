@@ -577,6 +577,50 @@ with tempfile.TemporaryDirectory() as tmp:
     check("the carry fixture: b's trips have a shape", bool(b_trips) and all(t[5] >= 0 for t in b_trips),
           repr(b_trips[:1]))
 
+    # b's new zip loads, but ended already or lost most of its trips: the
+    # other cities' new timetables go in, b keeps the one it has.
+    good_b, good_c = feeds["b"], feeds["c"]
+    feeds["c"] = city_feed("3", trips=70)
+    for label, bad_b in (("ended", city_feed("2", trips=60, end="20261031")), ("lost most", city_feed("2", trips=20))):
+        feeds["b"] = bad_b
+        err = raises(release_build)
+        check(f"a city zip that {label}, without a previous index to carry from: the guard refuses the rebuild",
+              isinstance(err, IndexGuardError) and "b " in str(err), repr(err))
+        buf = io.StringIO()
+        actions = os.environ.get("GITHUB_ACTIONS")
+        os.environ["GITHUB_ACTIONS"] = "true"
+        try:
+            with contextlib.redirect_stdout(buf):
+                info = release_build(carry=carry)
+        finally:
+            os.environ.pop("GITHUB_ACTIONS")
+            if actions is not None:
+                os.environ["GITHUB_ACTIONS"] = actions
+        check(f"a city zip that {label}: its previous timetable stays, the others' new ones go in",
+              operator_trips(out) == {"a": 60, "b": 60, "c": 70, "d": 60} and set(info["carried"]) == {"b"}
+              and "b" not in {*info["skipped"], *info["expired"]}
+              and buf.getvalue().count("::warning title=City feed carried over::") == 1, repr((info, buf.getvalue())))
+        os.environ[bci.ALLOW_MISSING_ENV] = "b"
+        try:
+            info = release_build(carry=carry)
+        finally:
+            os.environ.pop(bci.ALLOW_MISSING_ENV, None)
+        check(f"a city zip that {label} and that HUNGARIAN_TRANSPORT_ALLOW_MISSING names is taken as it is",
+              operator_trips(out).get("b", 0) == (20 if label == "lost most" else 0) and info["carried"] == {},
+              repr((operator_trips(out), info)))
+        shutil.copy(carry, out)
+    # Many at once are a bug here, not the publishers' mistake.
+    feeds["b"] = city_feed("2", trips=20)
+    real_max, bci.MAX_CARRIED = bci.MAX_CARRIED, 1
+    good_a, feeds["a"] = feeds["a"], city_feed("1", trips=20)
+    try:
+        err = raises(lambda: release_build(carry=carry))
+        check("more cut city zips than MAX_CARRIED: none is carried, the guard refuses the rebuild",
+              isinstance(err, IndexGuardError) and out.read_bytes() == previous_bytes, repr(err))
+    finally:
+        bci.MAX_CARRIED = real_max
+    feeds.update(a=good_a, b=good_b, c=good_c)
+
     down |= {"b"}
     err = raises(release_build)
     check("without a previous index to carry from, a failed city download still refuses the rebuild",
@@ -2170,6 +2214,29 @@ with tempfile.TemporaryDirectory() as tmp:
                   and "volan-local" not in info["skipped"]
                   and "::warning title=City feed carried over::" in said, repr((err, info, said)))
             shutil.copy(kept / out.name, out)
+        # Its towns alone ended or lost most of their trips: nothing in the
+        # zip says it is refused, the guard would have been the first to.
+
+        def towns_feed(trips: int, end: str = FAR_END) -> dict[str, str]:
+            files = city_feed("5", trips=trips, end=end)
+            regional = town_feed(HELYKOZI)
+            files["trips.txt"] = files["trips.txt"].replace("R1,", "T1,")
+            return {**files, "agency.txt": regional["agency.txt"], "routes.txt": regional["routes.txt"]}
+
+        full = gtfs_zip(Path(tmp) / "full.zip", towns_feed(60))
+        _, err, said = city_build(full, 5)
+        shutil.copy(out, Path(tmp) / "full.json.gz")
+        with_towns = operator_trips(out)
+        check("the Volán town fixture has 60 trips", err is None and max(with_towns.values()) == 60, repr((err, said)))
+        for label, files in (("lost most of their trips", towns_feed(20)), ("ended", towns_feed(60, "20261031"))):
+            zpath = gtfs_zip(Path(tmp) / "towns.zip", files)
+            for how, kw in (("carry", {"carry": Path(tmp) / "full.json.gz"}), ("volan_from", {"volan_from": out})):
+                shutil.copy(Path(tmp) / "full.json.gz", out)
+                info, err, said = city_build(zpath, 8, today="20261115", **kw)
+                check(f"Volán towns that {label} ({how}): they keep their previous timetable, the city gets its new one",
+                      err is None and operator_trips(out) == {**with_towns, "a": 8}
+                      and set(info["carried"]) == {"volan-local"}, repr((err, info, said)))
+        shutil.copy(kept / out.name, out)
         # The Volán zip's host counts towards MAX_CARRIED with the cities';
         # that of a zip refused for its content answers.
         real_max, bci.MAX_CARRIED = bci.MAX_CARRIED, 1

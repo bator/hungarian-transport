@@ -2881,13 +2881,17 @@ def _find_trip(cfg: FeedConfig, loaded, req: dict[str, Any], now: float, strict:
         # day's of the same trip id.
         days = (wanted_date,) if wanted_date else _run_days(req, now)
         others = req.get(OTHER_RUNS) or ()
+        sched = None if wanted_date else req.get("sched") or req.get(ALERT_SCHED)
         cands = []
         for _src, tu, vp, trains in loaded:
             for tid in (trains or {}).get(number, ()):
                 # One day's run from both feeds: today's update and last
                 # night's vehicle are two trains.
                 for d in days:
-                    if (tid, d) in others:
+                    # Nor a run whose timetable has no call at the row's
+                    # sched: with the planner down (or off) last night's
+                    # train on its way is not tonight's canceled one.
+                    if (tid, d) in others or _off_hours(trains, tid, d, sched):
                         continue
                     t = tu.trip_update(tid, d) if tu else None
                     v = vp.vehicle(tid, d) if vp else None
@@ -3122,6 +3126,55 @@ def _split_sched(req: dict[str, Any], now: float) -> dict[str, Any]:
     return out
 
 
+def _day_base(day: str) -> float:
+    """What a GTFS time of the service day (YYYYMMDD) counts from: noon less
+    twelve hours."""
+    noon = datetime.strptime(day, "%Y%m%d").replace(hour=12, tzinfo=mavplusz.BUDAPEST)
+    return noon.timestamp() - 12 * 3600
+
+
+def _off_hours(trains: TrainMap, tid: str, day: str, sched: float | None) -> bool:
+    """Whether the static feed's hours say the day's run of the trip has no
+    call at sched (epoch seconds), its delay allowed for: a sched may be the
+    predicted time (a row without one). False when either is not known."""
+    if not sched or tid not in trains.times or not mavplusz.valid_date(day):
+        return False
+    base = _day_base(day)
+    first, last = trains.times[tid]
+    return not base + first + MIN_DELAY <= sched <= base + last + MAX_DELAY
+
+
+def _found_day(loaded, req: dict[str, Any], tid: str, now: float) -> str:
+    """The service day of a train's run found in feeds that do not date it:
+    the request's, else the only one of _run_days left by the planner, the
+    calendar and the hours at the row's sched; "" when several are."""
+    if req.get("date"):
+        return req["date"]
+    others = req.get(OTHER_RUNS) or ()
+    sched = req.get("sched") or req.get(ALERT_SCHED)
+    maps = [trains for *_feeds, trains in loaded if trains]
+    days = [
+        day for day in dict.fromkeys(_run_days(req, now))
+        if (tid, day) not in others
+        and not any(trains.runs(tid, day) is False or _off_hours(trains, tid, day, sched) for trains in maps)
+    ]
+    return days[0] if len(days) == 1 else ""
+
+
+def _found_run(loaded, tid: str, day: str, now: float) -> tuple[float, float] | None:
+    """(start of the service day and end) of a train's run the feeds have
+    live data of, for its alerts, as _train_run's; None for a day not said.
+    It is not over yet, whether or not the static feed's hours are known."""
+    if not mavplusz.valid_date(day):
+        return None
+    start = datetime.strptime(day, "%Y%m%d").replace(tzinfo=mavplusz.BUDAPEST)
+    ends = [(start + timedelta(days=1)).timestamp(), now + 1]
+    for *_feeds, trains in loaded:
+        if trains and tid in trains.times:
+            ends.append(_day_base(day) + trains.times[tid][1] + MAX_DELAY)
+    return start.timestamp(), max(ends)
+
+
 def _train_run(
     loaded, req: dict[str, Any], now: float
 ) -> tuple[list[str], tuple[float, float] | None]:
@@ -3142,19 +3195,14 @@ def _train_run(
         if not mavplusz.valid_date(day):
             continue
         start = datetime.strptime(day, "%Y%m%d").replace(tzinfo=mavplusz.BUDAPEST)
-        base = start.replace(hour=12).timestamp() - 12 * 3600
         end = (start + timedelta(days=1)).timestamp()
         tids: dict[str, None] = {}
         for *_feeds, trains in loaded:
             for tid in (trains or {}).get(number, ()):
-                if (tid, day) in others or trains.runs(tid, day) is False:
+                if (tid, day) in others or trains.runs(tid, day) is False or _off_hours(trains, tid, day, sched):
                     continue
                 if tid in trains.times:
-                    first, last = (base + t for t in trains.times[tid])
-                    # A sched may be the predicted time (a row without one).
-                    if sched and not first + MIN_DELAY <= sched <= last + MAX_DELAY:
-                        continue
-                    end = max(end, last + MAX_DELAY)
+                    end = max(end, _day_base(day) + trains.times[tid][1] + MAX_DELAY)
                 tids[tid] = None
         if tids:
             return list(tids), (start.timestamp(), end)
@@ -3214,7 +3262,13 @@ def _answer(
     route_id = (vp.route_id if vp else "") or (tu.route_id if tu else "")
     # An alert may name a stop by the timetable's id or the feed's own.
     alert_stops = [*req_stops[ride:], *stops[ride:]]
-    alerts = trip_alerts(loaded, tid, route_id or _request_routes(cfg, loaded, req), alert_stops, now)
+    # A train's are those of the run found: the coming night's "does not run"
+    # is not about last night's, still on its way.
+    run = None
+    if "train" in cfg.match and req.get("train"):
+        day = (tu.start_date if tu else "") or (vp.start_date if vp else "") or _found_day(loaded, req, tid, now)
+        run = _found_run(loaded, tid, day, now)
+    alerts = trip_alerts(loaded, tid, route_id or _request_routes(cfg, loaded, req), alert_stops, now, run)
     if (
         delay is None and when is None and dest_delay is None and dest_when is None
         and vehicle is None and not canceled and not skipped and not alerts

@@ -695,9 +695,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             departure.CONF_MINUTES_AFTER: call.data["minutes_after"],
             departure.CONF_ROUTES: call.data["routes"],
         }
-        answer = await departure.async_board(board, settings)
+        answer = await departure.async_board(board, settings, action=True)
         departure.start_reauth_if_rejected(hass, entry, call.data["feed"], board, answer)
         found = list(answer.get("departures") or [])
+        if answer.get("incomplete") and not found:
+            # Not "no departures": the ones looked at go elsewhere.
+            return error_answer(empty, FUTAR_RATE_LIMITED, "too many departures to look at in one call; ask again")
         if answer.get("error"):
             scheduled = await departure.async_timetable(hass, settings, answer["error"], limited=True)
             if scheduled is None:

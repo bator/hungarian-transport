@@ -53,7 +53,7 @@ function plannerHass(answer, opts) {
    of line 44 from the bus station to Halász utca, 20 minutes from now. */
 function szfvIndex() {
   const day = BkkLib.volanDay(0);
-  const dep = Math.min(day.mins + 20, 1400);
+  const dep = day.mins + 20;
   const idx = {
     v: 29, feed: 'test', sh: {},
     o: [['volan-szekesfehervar', 'Székesfehérvár']],

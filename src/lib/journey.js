@@ -387,7 +387,9 @@ register({
       byFold.get(st.fold).push(st.i);
     });
     byFold.forEach((group) => {
-      if (group.length < 2 || group.length > 8) return;
+      /* However many: Miskolc's Búza tér has ten poles, its greatest
+         interchange. stopsTooFar keeps the ones across the town out. */
+      if (group.length < 2) return;
       group.forEach((from) => {
         group.forEach((to) => {
           if (from === to || BkkLib.stopsTooFar(stops[from], stops[to])) return;
@@ -551,6 +553,9 @@ register({
      still be it: a bus stand by its station, not the next station along
      (Sopron-Déli is ~1.3 km from Sopron, Győr-Szabadhegy 2.2 km from Győr). */
   DEST_HUB_M: 1000,
+  /* When no hub's name says it is the destination, those this near are it
+     (a station's bays under several names), else the nearest one's name. */
+  DEST_HUB_BAY_M: 300,
   /* How far a station found by the hub's or the town's name may be from a
      hub with a place: a "Vasútállomás" bus stand sits by its station, a
      town's other station 20 km off is no walk. */
@@ -581,9 +586,11 @@ register({
     const op = (idx.ops || [])[originStop.op];
     const cityName = op ? String(op.name).split(' — ')[0] : '';
     /* The destination is the station the city ride ends at. By place when
-       both have one: only a hub within DEST_HUB_M of the destination is it,
-       however its name reads ("Vasútállomás" in Székesfehérvár is not
-       Szombathely's; "Győr" is not Győr-Szabadhegy 2.2 km off). Else by
+       both have one: only a hub within DEST_HUB_M of the destination is it
+       ("Vasútállomás" in Székesfehérvár is not Szombathely's; "Győr" is not
+       Győr-Szabadhegy 2.2 km off), and of several so near those its name
+       fits, else the nearest: Miskolc's Tiszai and Gömöri pályaudvar are
+       two stations 0.9 km apart. Else by
        name, and only for a destination of this town's own feed or one
        outside every city feed: another town's "Vasútállomás" is never ours.
        By name, every word of the destination is the town's or the hub's
@@ -620,8 +627,22 @@ register({
        Kiskundorozsma instead. */
     const townHubs = idx.stops.filter((st) => st && st.op === originStop.op && st.fold
       && BkkLib.isRailHubName(st.name));
-    const isDestHub = destFold || destPt
+    const hubGap = (hub) => {
+      const hubPt = BkkLib.finiteLatLon(hub.lat, hub.lon);
+      return hubPt && destPt ? BkkLib.haversineMeters(hubPt, destPt) : null;
+    };
+    const nearHubs = townHubs.map((hub) => ({ hub, gap: hubGap(hub) }))
+      .filter((h) => h.gap != null && h.gap <= BkkLib.DEST_HUB_M);
+    const nearestHubs = () => {
+      const reach = Math.max(BkkLib.DEST_HUB_BAY_M, Math.min(...nearHubs.map((h) => h.gap)));
+      return nearHubs.filter((h) => h.gap <= reach);
+    };
+    const named = nearHubs.filter((h) => sameName(h.hub) || ownStation(h.hub));
+    const destFolds = new Set((named.length || !nearHubs.length ? named : nearestHubs()).map((h) => h.hub.fold));
+    const isPlacedHub = (hub) => destFolds.has(hub.fold) && !(hubGap(hub) > BkkLib.DEST_HUB_M);
+    const byRule = destFold || destPt
       ? [sameName, ownStation, anyStation].map(placed).find((rule) => townHubs.some(rule)) : null;
+    const isDestHub = destFolds.size ? isPlacedHub : byRule;
     /* A path to the destination's own station needs no train: only those
        count when there is one. */
     const toDest = isDestHub

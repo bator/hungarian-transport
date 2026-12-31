@@ -296,13 +296,14 @@ class Fake:
         dest.write_bytes(self.body.get(url) or b"PK" + url.encode() + self.etag.get(url, "").encode())
         return {"size": dest.stat().st_size}
 
-    def build_city_index(self, base: Path, out: Path, _volan: Path | None, *, zips=None) -> dict:
+    def build_city_index(self, base: Path, out: Path, _volan: Path | None, *, zips=None, volan_from=None) -> dict:
         """A zip (new or in place) starting with BROKEN fails to load, as
         build_city_index treats one: a new one is rejected for the zip in
         place, a zip in place is skipped. A new zip starting with SMALL
         loads but the guard refuses it: rejected for its content (refused,
         until self.until). self.built has the bytes used."""
         self.city_builds += 1
+        self.volan_from_place = volan_from == out
         if self.city_fails is not None:
             raise self.city_fails
         info = dict(self.city_info)
@@ -406,6 +407,7 @@ with tempfile.TemporaryDirectory() as tmp:
           code == 0 and fake.city_builds == builds + 1 and fake.state()["cities"]["a"]["etag"] == "a-2",
           repr(fake.state()))
     check("retry flag cleared after a good build", fake.state().get("city_retry") is False)
+    check("a Volán zip with bad towns leaves them as in the index in place", fake.volan_from_place)
 
     builds, downloads = fake.city_builds, len(fake.downloads)
     fake.run()
@@ -1501,7 +1503,7 @@ class RealCity(Fake):
         uvi._today = lambda: self.day
         uvi.notify = lambda message, *_a, **_k: self.sent.append(message)
         today = lambda: self.day.strftime("%Y%m%d")  # noqa: E731
-        uvi.build_city_index = lambda b, o, _v, *, zips=None: REAL_BUILD_CITY_INDEX(b, o, None, today=today(), zips=zips)
+        uvi.build_city_index = lambda b, o, _v, *, zips=None, volan_from=None: REAL_BUILD_CITY_INDEX(b, o, None, today=today(), zips=zips, volan_from=volan_from)
 
     def start(self, a: Path, b: Path) -> None:
         """The index in place, built from a and b on self.day."""

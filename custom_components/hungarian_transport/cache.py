@@ -138,6 +138,10 @@ class SharedTTLCache:
         hit = self._data.get(key)
         return hit[1] if hit is not None and self._monotonic() - hit[0] < self._held else None
 
+    def drop(self, key: Hashable) -> None:
+        """Forget key's value: get(key) fetches it anew."""
+        self._data.pop(key, None)
+
     def pending(self, key: Hashable) -> bool:
         """Whether a fetch of key is under way (get(key) would join it)."""
         return key in self._inflight

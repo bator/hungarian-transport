@@ -601,10 +601,11 @@ register({
      is not a station code. Behind a station prefix the code may carry a
      pole suffix: FUTÁR names some halts so (Erdőkertes is BKK_005510579_0
      and BKK_CS005510579_0, issue #121), Transitous its platforms
-     (hu-mav_005501289_4). */
+     (hu-mav_005501289_4), with MÁV's agency before the code since the end
+     of 2026 (hu-mav_1:005513748). */
   elviraStationCode(id) {
     const s = String(id || '');
-    const m = s.match(/^(?:BKK_(?:CS)?|hu-mav_)(\d{9})(?:_\d{1,3})?$/i) || s.match(/^(\d{9})$/);
+    const m = s.match(/^(?:BKK_(?:CS)?|hu-mav_(?:\d+:)?)(\d{9})(?:_\d{1,3})?$/i) || s.match(/^(\d{9})$/);
     return m ? m[1] : '';
   },
   /* BKK street/metro parents (CSF…) sit next to MÁV stations but have no
