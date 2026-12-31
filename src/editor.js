@@ -1,4 +1,4 @@
-import { DEFAULT_FAVORITES, DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, clampMinutesAfter, destRouteIds, normalizeCardConfig } from './config.js';
+import { DEFAULT_FAVORITES, DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, WALK_MINUTES_PRESETS, clampMinutesAfter, clampWalkMinutes, destRouteIds, normalizeCardConfig } from './config.js';
 import { codedError, errText, modeCopy, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import { BkkLib } from './lib/core.js';
@@ -112,6 +112,32 @@ export class BKKHopCardEditor extends HTMLElement {
     if (stopId && this._canLoadDests() && this._destsStale(stopId) && !loading && !failed) {
       this._loadDests();
     }
+    this._adoptNamedStops();
+  }
+
+  /* Stops only named (a sensor's suggestion, YAML) are saved as picked, so
+     the fields show them. Once for a pair: a name not found stays as it is. */
+  async _adoptNamedStops() {
+    const cfg = this._config;
+    if (!this._hass || !BkkLib.hasNamedStops(cfg)) return;
+    const mode = this._mode();
+    if ((mode === 'bkk' || mode === 'mav') && !this._hasFutar()) return;
+    const key = JSON.stringify([mode, cfg.city, cfg.stopName, cfg.destName]);
+    if (this._namedKey === key) return;
+    this._namedKey = key;
+    let found = null;
+    try {
+      found = await BkkLib.resolveNamedStops(this._ctx.indexes(), this._apiKey(), cfg);
+    } catch (_e) {
+      if (this._namedKey === key) this._namedKey = '';
+      return;
+    }
+    const now = this._config;
+    if (found.missing || !BkkLib.hasNamedStops(now)
+      || key !== JSON.stringify([this._mode(), now.city, now.stopName, now.destName])) return;
+    this._emit(found);
+    this._syncStopLabel();
+    this._syncDestLabel();
   }
 
   set hass(hass) {
@@ -137,6 +163,7 @@ export class BKKHopCardEditor extends HTMLElement {
     const retry = this._failedStop === stopId && this._failedAccess !== this._keyAccess() && this._canLoadDests();
     if (stopId && (this._loadedStop === stopId || retry) && this._destsStale(stopId)
         && !this._loadingDestsFor(stopId)) this._loadDests();
+    this._adoptNamedStops();
   }
 
   /* What a destination list depends on besides the stop. */
@@ -349,6 +376,11 @@ export class BKKHopCardEditor extends HTMLElement {
           <div class="chips" id="minutesAfterChips" role="group" aria-labelledby="lblMinutesAfter"></div>
           <div class="hint" id="hintMinutesAfter"></div>
         </div>
+        <div class="f">
+          <div class="lbl" id="lblWalkMinutes"></div>
+          <div class="chips" id="walkMinutesChips" role="group" aria-labelledby="lblWalkMinutes"></div>
+          <div class="hint" id="hintWalkMinutes"></div>
+        </div>
         <div class="err" id="err"></div>
       </div>
     `;
@@ -476,14 +508,20 @@ export class BKKHopCardEditor extends HTMLElement {
   }
 
   _syncMinutesAfter() {
-    const cur = clampMinutesAfter(this._config.minutesAfter);
-    const box = this._el('minutesAfterChips');
+    this._syncMinuteChips('minutesAfterChips', MINUTES_AFTER_PRESETS,
+      () => clampMinutesAfter(this._config.minutesAfter), (n) => this._emit({ minutesAfter: n }));
+    /* 0 is the default: it leaves the option out. */
+    this._syncMinuteChips('walkMinutesChips', WALK_MINUTES_PRESETS,
+      () => clampWalkMinutes(this._config.walkMinutes), (n) => this._emit({ walkMinutes: n || undefined }));
+  }
+
+  _syncMinuteChips(id, presets, current, pick) {
+    const cur = current();
+    const box = this._el(id);
     if (!box) return;
-    /* A look-ahead set in YAML that no preset has (45) gets a chip of its
-       own, marked, so the editor shows what the card uses. */
-    const values = MINUTES_AFTER_PRESETS.includes(cur)
-      ? MINUTES_AFTER_PRESETS
-      : MINUTES_AFTER_PRESETS.concat([cur]).sort((x, y) => x - y);
+    /* A value set in YAML that no preset has (a look-ahead of 45) gets a
+       chip of its own, marked, so the editor shows what the card uses. */
+    const values = presets.includes(cur) ? presets : presets.concat([cur]).sort((x, y) => x - y);
     const mark = () => Array.from(box.children).forEach((b) => {
       const on = Number(b.getAttribute('data-min')) === cur;
       b.classList.toggle('on', on);
@@ -502,8 +540,7 @@ export class BKKHopCardEditor extends HTMLElement {
       b.setAttribute('data-min', String(n));
       b.textContent = String(n);
       b.addEventListener('click', () => {
-        if (n === clampMinutesAfter(this._config.minutesAfter)) return;
-        this._emit({ minutesAfter: n });
+        if (n !== current()) pick(n);
       });
       box.appendChild(b);
       if (focused && focused.getAttribute('data-min') === String(n)) b.focus({ preventScroll: true });
@@ -631,6 +668,8 @@ export class BKKHopCardEditor extends HTMLElement {
     set('lblCity', t(lang, 'cityLabel'));
     set('lblMinutesAfter', t(lang, 'minutesAfterLabel'));
     set('hintMinutesAfter', t(lang, 'minutesAfterHint', DEFAULT_MINUTES_AFTER));
+    set('lblWalkMinutes', t(lang, 'walkMinutesLabel'));
+    set('hintWalkMinutes', t(lang, 'walkMinutesHint'));
     this._syncMinutesAfter();
     const key = this._el('apiKey');
     if (key) key.placeholder = t(lang, 'apiKeyPlaceholder');

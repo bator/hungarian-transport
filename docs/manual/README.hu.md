@@ -400,6 +400,13 @@ lefoglalt és a hibás járműveket kihagyja.
    hozzáadása**.
 2. Keress rá a **Hungarian transport** kártyára, és válaszd ki.
 
+A Home Assistant 2026.6-tól van rövidebb út is, ha már van
+[következő indulás szenzorod](#35-következő-indulás-szenzorok-automatizálásokhoz):
+ugyanebben az ablakban kártya helyett a szenzort válaszd ki, és a közösségi
+kártyák közt felkínálja hozzá ezt a kártyát, a szenzor szolgáltatójával és
+megállóival. Cél nélküli vagy
+FUTÁR-azonosítóval megadott szenzorhoz nincs ilyen ajánlat.
+
 A szerkesztő mellett ott a kártya élő előnézete. Amíg nincs kiválasztva két
 megálló, az előnézet erre kér.
 
@@ -419,6 +426,7 @@ A szerkesztő mezői fentről lefelé:
 | **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
 | **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. |
 | **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz egy gyorsgombbal (30–480 perc), alapból 180. YAML-ben bármely érték 15 és 480 között megadható. |
+| **Séta a megállóig (perc)** | Elrejti azokat az indulásokat, amelyeket már nem érnél el: 8-ra állítva a 7 perc múlva induló járat nem látszik. Az élő idő számít, ezért a késő busz tovább marad a listán. Alapból 0: minden indulás látszik. YAML-ben legfeljebb 60. |
 
 ### 4.2 A BKK kulcs a szerkesztőben
 
@@ -916,10 +924,11 @@ refresh: 45               # másodperc, legalább 20
 | `apiKey` | — | A kártya saját BKK kulcsa. Elavult, a 2.0-s verzióban megszűnik: a kulcs helye az integráció. |
 | `mav` / `volan` / `helyi` | `false` | Üzemmód. Legfeljebb egy lehet bekapcsolva; ha egyik sem, BKK. |
 | `city` | — | A helyi hálózat azonosítója `helyi` módhoz (`szeged`, `pecs`, `miskolc`, `szombathely`, …). |
-| `stopId`, `stopName` | — | A forrás, a szerkesztő állítja be. |
+| `stopId`, `stopName` | — | A forrás, a szerkesztő állítja be. Ha csak `stopName` és `destName` van megadva, a kártya név szerint keresi meg az azonosítókat. |
 | `destKey`, `destName` | — | A cél, a szerkesztő állítja be. |
 | `routeIds` | a szerkesztő tölti ki | A célba menő vonalak. |
 | `minutesAfter` | `180` | Előretekintés percben (15–480). |
+| `walkMinutes` | `0` | Séta a megállóig percben (legfeljebb 60): amelyik járatot már nem érnéd el, az nem látszik. |
 | `refresh` | `45` | Ennyi másodpercenként tölt újra (legalább 20). |
 | `favorites` | fő csomópontok | Saját gyorsgombok: `{ id, name }` elemek listája. |
 | `volanIndex`, `cityIndex`, `mavIndex` | a kártya mellett | Más menetrend-indexek címe. |

@@ -19,6 +19,7 @@ import './lib/planner-board.js';
 import './lib/board.js';
 import './lib/journey-plan.js';
 import './lib/ride-map.js';
+import './lib/named-stops.js';
 import { BKK_PLANNER_TAG, BKK_PLANNER_TAG_ALIAS, CARD_VERSION } from './config.js';
 import { BUBI_CARD_TAG, BUBI_EDITOR_TAG, BubiMapCard, BubiMapCardEditor } from './bubi-card.js';
 import { BKKHopCardEditor } from './editor.js';
@@ -88,6 +89,11 @@ if (!window.customCards.some((c) => c.type === BKK_HOP_TAG)) {
     name: 'Hungarian transport',
     description: 'BKK, M\u00c1V, Vol\u00e1n and local-city departures between two stops',
     preview: false,
+    /* Home Assistant 2026.6: offered when a next departure sensor is picked. */
+    getEntitySuggestion: (hass, entityId) => {
+      const config = BkkLib.sensorCardConfig(hass, entityId, BKK_HOP_TAG);
+      return config ? { config } : null;
+    },
   });
 }
 if (!window.customCards.some((c) => c.type === BKK_PLANNER_TAG)) {

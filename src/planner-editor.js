@@ -15,6 +15,9 @@ export class BKKPlannerCardEditor extends BKKHopCardEditor {
     return THEME_IDS.filter((id) => id !== THEME_OPERATOR);
   }
 
+  /* Nor are its stops the editor's to look up. */
+  async _adoptNamedStops() {}
+
   setConfig(config) {
     super.setConfig(config);
     this._hideModeControls();
@@ -32,8 +35,9 @@ export class BKKPlannerCardEditor extends BKKHopCardEditor {
     /* Origin, destination and look-ahead are picked on the planner card
        itself (its fields and its "3 h" select), so the editor does not
        offer them. A YAML stopId/destName/minutesAfter still sets the pair
-       and look-ahead the card opens with. */
-    ['modeSwitches', 'q', 'dq', 'minutesAfterChips'].forEach((id) => {
+       and look-ahead the card opens with. The walk is the departure card's:
+       an itinerary has its own. */
+    ['modeSwitches', 'q', 'dq', 'minutesAfterChips', 'walkMinutesChips'].forEach((id) => {
       const el = this._el(id);
       const field = el && el.closest('.f');
       if (field) field.style.display = 'none';

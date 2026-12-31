@@ -380,6 +380,12 @@ vehicles are left out.
 1. Open a dashboard, choose **Edit dashboard → Add card**.
 2. Search for **Hungarian transport** and pick it.
 
+From Home Assistant 2026.6 there is a shorter way when you have a
+[next departure sensor](#35-next-departure-sensors-automations): choose the
+sensor in the same window instead of a card, and the card is offered for it
+under *Community*, with the sensor's operator and stops. A sensor without a destination,
+or one set by a FUTÁR stop id, has no such offer.
+
 The editor opens with the card's live preview next to it. Until you pick two
 stops, the preview asks you to.
 
@@ -399,6 +405,7 @@ The editor fields, from top to bottom:
 | **Origin stop** | Search box, with shortcut chips for the main hubs. In Local mode a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
 | **Destination stop** | Only stops that a vehicle from the origin actually reaches. A click lists them, the first 50 when there are more; type a name to find the rest. |
 | **Look-ahead (minutes)** | How far ahead to list departures: pick a preset chip (30 to 480 minutes), default 180. In YAML any value from 15 to 480 works. |
+| **Walk to the stop (minutes)** | Hides the departures you would no longer catch: with 8 set, one leaving in 7 minutes is not shown. The live time counts, so a late bus stays on the list longer. Default 0: every departure is shown. In YAML up to 60. |
 
 ### 4.2 The BKK key in the editor
 
@@ -877,10 +884,11 @@ refresh: 45               # seconds, at least 20
 | `apiKey` | — | The card's own BKK key. Deprecated, removed in 2.0: keep the key in the integration. |
 | `mav` / `volan` / `helyi` | `false` | Mode. At most one is on; none means BKK. |
 | `city` | — | City network id for `helyi` (`szeged`, `pecs`, `miskolc`, `szombathely`, …). |
-| `stopId`, `stopName` | — | Origin, set by the editor. |
+| `stopId`, `stopName` | — | Origin, set by the editor. With `stopName` and `destName` alone the card looks the ids up by name. |
 | `destKey`, `destName` | — | Destination, set by the editor. |
 | `routeIds` | filled by the editor | Lines that serve the destination. |
 | `minutesAfter` | `180` | Look-ahead in minutes (15–480). |
+| `walkMinutes` | `0` | The walk to the stop in minutes (up to 60): departures you would no longer catch are not shown. |
 | `refresh` | `45` | Seconds between reloads (at least 20). |
 | `favorites` | main hubs | Your own shortcut chips: a list of `{ id, name }`. |
 | `volanIndex`, `cityIndex`, `mavIndex` | next to the card | Other timetable index URLs. |

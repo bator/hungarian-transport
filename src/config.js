@@ -33,12 +33,33 @@ export function clampMinutesAfter(value) {
   return Math.min(MAX_MINUTES_AFTER, Math.max(MIN_MINUTES_AFTER, Math.round(n)));
 }
 
+/* The walk to the stop in minutes: a departure sooner than that is not
+   shown. 0 (the default) shows every one. */
+export const MAX_WALK_MINUTES = 60;
+export const WALK_MINUTES_PRESETS = [0, 3, 5, 8, 10, 15, 20];
+
+export function clampWalkMinutes(value) {
+  const n = Number(value);
+  if (value == null || value === '' || !Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(MAX_WALK_MINUTES, Math.round(n));
+}
+
+/* Whether someone setting off now is at the stop in time. Without a walk it
+   is due as before, its minute of grace included. */
+export function departureReachable(dep, nowSec, walkMinutes) {
+  if (!departureStillDue(dep, nowSec)) return false;
+  const walk = clampWalkMinutes(walkMinutes);
+  const ts = Number(dep);
+  if (!walk || !Number.isFinite(ts) || ts <= 0) return true;
+  return ts >= (nowSec || Math.floor(Date.now() / 1000)) + walk * 60;
+}
+
 /* Keys that only change how the card looks: a change to them alone must not
    refetch the departures. Everything else selects or filters the data.
    Home Assistant hands its own layout keys (sections grid, visibility,
    card-mod) to setConfig too. */
 export const PRESENTATION_KEYS = [
-  'name', 'language', 'theme', 'headerBadges', 'type',
+  'name', 'language', 'theme', 'headerBadges', 'walkMinutes', 'type',
   'grid_options', 'view_layout', 'visibility', 'layout_options', 'card_mod',
 ];
 const STRING_KEYS = ['name', 'stopId', 'stopName', 'destKey', 'destName', 'destStopId', 'city', 'apiKey', 'language', 'theme', 'stopKind', 'destKind'];
@@ -162,6 +183,7 @@ export function normalizeCardConfig(config) {
   });
   migrateRetiredCity(cfg);
   if (cfg.minutesAfter != null && cfg.minutesAfter !== '') cfg.minutesAfter = clampMinutesAfter(cfg.minutesAfter);
+  if ('walkMinutes' in cfg) cfg.walkMinutes = clampWalkMinutes(cfg.walkMinutes);
   /* YAML may carry "true"/"false" as text. */
   if ('headerBadges' in cfg) cfg.headerBadges = cfg.headerBadges === true || cfg.headerBadges === 'true';
   return cfg;
