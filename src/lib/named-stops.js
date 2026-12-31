@@ -13,7 +13,9 @@ register({
   /* The card for a next departure sensor (the card picker's suggestion), or
      null for any other entity. The sensor knows its stops by name: the card
      finds their ids (resolveNamedStops). The card lists the departures
-     between two stops, so a sensor without a destination has none. */
+     between two stops, so a sensor without a destination has none; nor has a
+     MÁV or GYSEV sensor without the BKK key: only FUTÁR's search finds their
+     stations by name, so the card would just ask for the key. */
   sensorCardConfig(hass, entityId, type) {
     const entry = ((hass || {}).entities || {})[entityId];
     if (!entry || entry.platform !== 'hungarian_transport' || entry.translation_key !== 'next_departure') return null;
@@ -22,6 +24,7 @@ register({
     const stopName = text(attrs.origin);
     const destName = text(attrs.destination);
     if (!feed || !stopName || !destName || FUTAR_ID.test(stopName) || FUTAR_ID.test(destName)) return null;
+    if ((feed === 'mav' || feed === 'gysev') && !BkkLib.integrationHasKey(hass)) return null;
     const own = Object.prototype.hasOwnProperty.call(FEED_MODES, feed);
     return Object.assign({ type: `custom:${type}` }, own ? FEED_MODES[feed] : { helyi: true, city: feed }, { stopName, destName });
   },

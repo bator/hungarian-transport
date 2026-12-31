@@ -283,6 +283,37 @@ def test_mav_board_rows() -> None:
     assert [r["dep"] for r in rows] == sorted(r["dep"] for r in rows)
 
 
+def _icons_only(case: dict) -> dict:
+    """The MÁV case as mavplusz.hu answers since the end of 2026: a route's
+    short name only its line's icon, the line in the long name."""
+    names = iter(("IC BÉKÉS", "G43", "S10", "Sz 5011"))
+    for alias in case["board"]["data"].values():
+        for call in alias["stoptimesWithoutPatterns"] or ():
+            route = call["trip"].get("route")
+            if route:
+                route.update(shortName='<span class="MNR2007">&#474;</span>', longName=next(names, "IC TOKAJ"))
+    return case
+
+
+@pytest.mark.parametrize(
+    ("name", "line"), [("S10", "S10"), ("G43", "G43"), ("IC TOKAJ", "IC"), ("Sz 5011", "Sz"), ("IC", "IC"), ("", "")]
+)
+def test_a_trains_line_is_its_routes_kind_or_number(name, line) -> None:
+    assert pb.train_line(name) == line
+
+
+async def test_a_mav_line_that_is_only_an_icon_is_read_from_the_long_name(make_departures) -> None:
+    deps, fake, _clock = make_departures("mav")
+    _icons_only(fake.case)
+    lines = [r["route"] for r in (await _query(deps, "mav"))["departures"]]
+    assert lines and all(lines) and {"IC", "S10"} <= set(lines)
+    assert "longName" in fake.asked[-1]["query"]
+    # The sensor's line filter finds them.
+    only = (await _query(deps, "mav", routes=["s10"]))["departures"]
+    assert [r["route"] for r in only] == ["S10"] * lines.count("S10")
+    deps.close()
+
+
 def test_volan_and_city_board_rows() -> None:
     volan = pb.parse_board(CASES["volan"]["board"], *CASES["volan"]["ids"]).rows
     assert [(r["route"], r["travel"], r["platform"]) for r in volan] == [("7315", 55, "12"), ("1626", 55, "12")]

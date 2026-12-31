@@ -109,6 +109,23 @@ check('vehicle icon rendered', out.includes('mdi:train') && out.includes('mdi:bu
 check('delay shown as late with struck scheduled time',
   out.includes('at late') && out.includes('class="sched">10:03'));
 check('countdown from the epoch', out.includes('5 perc'));
+
+{
+  /* The delay said is the difference of the two times on the row: each is
+     cut to its minute, so 4:40 late from 09:55:10 reads 4 minutes. */
+  const minute = Math.floor(now / 60) * 60 + 20 * 60;
+  const late = (sched, dep) => {
+    const row = Object.assign({}, card._rows[0], { schedTs: minute + sched, depTs: minute + dep, delay: dep - sched,
+      attime: '09:55', predicted_attime: '09:59' });
+    const el = document.createElement('table');
+    el.innerHTML = card._rowHtml(row, 'hu', 0);
+    return { min: (el.textContent.match(/\+(\d+)/) || [])[1], marked: !!el.querySelector('.very-late') };
+  };
+  const short = late(10, 290);
+  const long = late(50, 305);
+  check('the delay is the difference of the times shown, and so is the mark of a late row',
+    short.min === '4' && !short.marked && long.min === '5' && long.marked, JSON.stringify({ short, long }));
+}
 check('travel time shown', out.includes('47 perc'));
 check('pictogram tooltip is a data-tip bubble, not a title',
   out.includes('data-tip="Akad\u00e1lymentes, alacsonypadl\u00f3s j\u00e1rm\u0171"'));
@@ -393,6 +410,14 @@ const Lib = globalThis.HungarianTransportLib;
   check('a Vol\u00e1n sensor suggests a Vol\u00e1n card of its stops',
     same(conf({ feed: 'volan', ...pair }), { type, volan: true, ...named }));
   check('a BKK sensor suggests a BKK card', same(conf({ feed: 'bkk', ...pair }), { type, ...named }));
+  /* Only FUTÁR's search finds a MÁV station by its name: without the key the
+     suggested card would just ask for it. */
+  const rail = { origin: 'Szolnok', destination: 'Kecskem\u00e9t' };
+  const railCard = (feed, services) => (offer(Object.assign(hassWith({ feed, ...rail }), { services }), 'sensor.x') || {}).config;
+  check('a M\u00c1V or GYSEV sensor suggests a card only with the BKK key set up',
+    ['mav', 'gysev'].every((feed) => railCard(feed, { hungarian_transport: { elvira_between: {} } }) === undefined)
+      && same(railCard('mav', { hungarian_transport: { futar: {} } }),
+        { type, mav: true, stopName: rail.origin, destName: rail.destination }));
   check('a city sensor suggests that city\u2019s card',
     same(conf({ feed: 'pecs', ...pair }), { type, helyi: true, city: 'pecs', ...named }));
   check('no card is suggested without a destination, for a FUT\u00c1R id or another entity',
@@ -1172,6 +1197,9 @@ check('bkk mode still drops volan',
 const plan = document.createElement('hungarian-transit-stop-card-plan');
 document.body.appendChild(plan);
 plan.hass = { states: {}, language: 'hu' };
+plan.setConfig({ language: 'hu' });
+plan.setConfig({ language: 'hu', walkMinutes: 12 });
+check('the planner card drops the departure card’s walk to the stop', !plan._config.walkMinutes, String(plan._config.walkMinutes));
 plan.setConfig({ language: 'hu' });
 check('planner does not auto-refresh, but its countdowns tick',
   plan._shouldPoll() === false

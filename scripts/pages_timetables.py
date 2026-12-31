@@ -29,8 +29,8 @@ site. The integration reads timetables.json
                               build_volan_index.py / build_city_index.py
                               wrote them
   bkk-index.json.gz           BKK's timetable (build_bkk_index.py), listed
-                              in timetables.json as bkk, without shapes; in
-                              no release (EXTRA)
+                              in timetables.json as bkk, without shapes
+                              (EXTRA)
   volan-shapes-<hash>/NN.json.gz, city-shapes-<hash>/NN.json.gz
                               the shapes shards each index names in its head
 
@@ -102,8 +102,10 @@ gtfs_compact.INDEX_SCHEMA), not this checkout's:
            left the index because their calendar ended in the last days).
            Exit 1 for an index that does not hold up, 3 (nothing packed,
            the published one stays) for one built only to look for the next
-           zip of operators it still has nothing new of. With --baseline, a notice says
-           when the content (index_digest.py) is the baseline's.
+           zip of operators when it has nothing new of them, nor (--baseline)
+           of any the baseline lacks or soon loses (newly_running). With
+           --baseline, a notice says when the content (index_digest.py) is
+           the baseline's.
   assemble --out SITE --commit SHA (--live-url URL | --live-dir DIR)
            [--mav-part DIR] [--timetables-part DIR] [--schema N]
            [--max-bytes N] [--now ISO] [--settle SECONDS]
@@ -198,9 +200,9 @@ MAX_SIG = 1024
 PART_NAME = "part.json"
 # Index name -> its file, in the manifest's order.
 INDEXES = {"volan": "volan-index.json.gz", "city": "city-index.json.gz"}
-# Published beside them, but in no release: BKK's timetable, read only for the
-# departures shown without internet (build_bkk_index.py). Due by its age
-# alone; a failed build never holds back the others.
+# Published beside them: BKK's timetable, read only for the departures shown
+# without internet (build_bkk_index.py). The integration's zip ships one too,
+# since 1.12.0. Due by its age alone; a failed build never holds back the others.
 EXTRA = {"bkk": "bkk-index.json.gz"}
 ALL_INDEXES = {**INDEXES, **EXTRA}
 # A week less the spread of GitHub's late cron starts: an index built on one
@@ -221,6 +223,12 @@ STALE_AFTER = timedelta(days=9)
 # publishers nor the installs get a daily rebuild while a zip stays away, or
 # a season is over.
 LOOK_DAYS = (0, 1, 3, 6)
+# A build made for such a look also tells of the other operators: one the
+# published index lacks (a town whose looks are over), or one whose timetable
+# there ends within this many days, about when the weekly rebuild comes. One
+# that ends later waits for that: a feed of the next two weeks (Budapest's
+# depot trams) is longer in every build.
+NEAR_END_DAYS = 7
 LOOK_HOUR = 12
 MAX_MANIFEST = 64 * 1024
 # The integration's caps (weekly_timetables.py): an index, a shard, and an
@@ -1167,6 +1175,39 @@ def read_ends(path: Path | None, key: str, name: str) -> dict[str, str]:
     return entry_ends({"ends": ends.get(name)}) if isinstance(ends, dict) else {}
 
 
+def published_ends(path: Path | None, today: date) -> dict[str, str] | None:
+    """Operator -> last day in the index the build was made against
+    (part's --baseline), "" for one without a calendar end; None without an
+    index that reads."""
+    if path is None or not path.is_file():
+        return None
+    try:
+        data = read_index(path)
+        ends = operator_ends(data, today.strftime("%Y%m%d"))
+        return {str(row[0]): ends.get(str(row[0]), "") for row in data["o"]}
+    except (OSError, SiteError, ValueError, KeyError, IndexError, TypeError) as err:
+        print(f"no comparison with the baseline's operators ({type(err).__name__})")
+        return None
+
+
+def newly_running(ends: dict[str, str], look: dict[str, str], published: dict[str, str] | None,
+                  today: date) -> list[str]:
+    """The operators a build made for a look (operator -> the last day known)
+    has a newer timetable of than the published index (published_ends):
+    those looked for, those it lacks, and those that end there within
+    NEAR_END_DAYS."""
+    found = {op for op, end in look.items() if ends.get(op, "") > end}
+    for op, end in ends.items() if published is not None else ():
+        old = published.get(op)
+        if old is None and end > look.get(op, ""):
+            found.add(op)
+        elif old and end > old:
+            ago = days_since(old, today)
+            if ago is not None and ago >= -NEAR_END_DAYS:
+                found.add(op)
+    return sorted(found)
+
+
 def cmd_part(args: argparse.Namespace, now: datetime) -> int:
     try:
         entry = build_entry(args.index, utc_text(now), args.schema, now)
@@ -1175,11 +1216,15 @@ def cmd_part(args: argparse.Namespace, now: datetime) -> int:
         return 1
     name = next(k for k, v in ALL_INDEXES.items() if v == args.index.name)
     look = read_ends(args.release_feeds, "look", name)
-    if look and not any(entry.get("ends", {}).get(op, "") > end for op, end in look.items()):
-        print(f"::notice title=No new timetable yet::The {name} index was built to look for the next zip of"
-              f" {', '.join(sorted(look))}, whose timetable ends or has ended; there is none yet, and the published"
-              " index stays.")
-        return 3
+    if look:
+        today = now.astimezone(timezone.utc).date()
+        found = newly_running(entry.get("ends", {}), look, published_ends(args.baseline, today), today)
+        if not found:
+            print(f"::notice title=No new timetable yet::The {name} index was built to look for the next zip of"
+                  f" {', '.join(sorted(look))}, whose timetable ends or has ended; there is none yet, nor a newer one"
+                  " of a town the published index lacks or is about to lose, and the published index stays.")
+            return 3
+        print(f"{name}: a newer timetable of {', '.join(found)}")
     if "ends" in entry:
         # The builder leaves an operator out once its calendar has ended;
         # its end stays here for the looks still to come.

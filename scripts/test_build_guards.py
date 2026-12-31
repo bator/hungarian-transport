@@ -2122,6 +2122,83 @@ with tempfile.TemporaryDirectory() as tmp:
                 os.environ.pop(bci.ALLOW_MISSING_ENV, None)
             check(f"intercity agency {name}: HUNGARIAN_TRANSPORT_ALLOW_MISSING={allow} takes it", err is None, repr(err))
 
+# A Volán zip refused so does not hold back the other cities: with a previous
+# index to carry from (the Pages build, a release), its towns stay as they
+# were there. Before, the guard refused the whole city index for them.
+with tempfile.TemporaryDirectory() as tmp:
+    base = Path(tmp) / "base"
+    kept = Path(tmp) / "baseline"
+    base.mkdir()
+    kept.mkdir()
+
+    def town_feed(agency: str) -> dict[str, str]:
+        """regional_feed, its three trips on the town's line."""
+        files = regional_feed(agency, bvi.MIN_REGIONAL_LINES)
+        return {**files, "trips.txt": files["trips.txt"].replace("R1,", "T1,")}
+
+    good = gtfs_zip(Path(tmp) / "good.zip", town_feed(HELYKOZI))
+    bad = gtfs_zip(Path(tmp) / "bad.zip", town_feed("BKK Budapesti Várostérségi busz"))
+    out = base / "city-index.json.gz"
+    feeds, bci.CITY_FEEDS = bci.CITY_FEEDS, [
+        {"id": "a", "name": "A", "url": "https://a.example/a.zip", "file": "a.zip"}]
+
+    def city_build(volan: Path | None, trips: int, **kw) -> tuple[dict | None, BaseException | None, str]:
+        """info, the error and what was said of a build with trips in a."""
+        gtfs_zip(base / "a.zip", city_feed("1", trips=trips))
+        got: list[dict] = []
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            err = raises(lambda: got.append(bci.build_city_index(base, out, volan, **kw)))
+        return (got[0] if got else None), err, said.getvalue()
+
+    try:
+        _, err, _ = city_build(good, 5)
+        shutil.copy(out, kept / out.name)
+        for d in base.glob("city-shapes-*"):
+            shutil.copytree(d, kept / d.name)
+        before = operator_trips(out)
+        towns = {op: n for op, n in before.items() if op.startswith("volan-")}
+        check("the refused Volán fixture: a city and a Volán town", err is None and before.get("a") == 5
+              and sum(towns.values()) == 3, repr((err, before)))
+        _, err, _ = city_build(bad, 8)
+        check("a refused Volán zip without an index to carry from: the guard refuses the city index",
+              isinstance(err, IndexGuardError) and "volan-local missing" in str(err), repr(err))
+        for label, zpath in (("refused", bad), ("missing", None)):
+            info, err, said = city_build(zpath, 8, carry=kept / out.name)
+            check(f"a Volán zip that is {label}: the city's new timetable goes in, the Volán towns' previous one stays",
+                  err is None and operator_trips(out) == {**before, "a": 8} and set(info["carried"]) == {"volan-local"}
+                  and "volan-local" not in info["skipped"]
+                  and "::warning title=City feed carried over::" in said, repr((err, info, said)))
+            shutil.copy(kept / out.name, out)
+        # The Volán zip's host counts towards MAX_CARRIED with the cities';
+        # that of a zip refused for its content answers.
+        real_max, bci.MAX_CARRIED = bci.MAX_CARRIED, 1
+        (base / "a.zip").unlink()
+        try:
+            for label, zpath, carries in (("did not download", None, False), ("was refused", bad, True)):
+                got: list[dict] = []
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                    err = raises(lambda z=zpath, g=got: g.append(
+                        bci.build_city_index(base, out, z, carry=kept / out.name)))
+                ok = (err is None and set(got[0]["carried"]) == {"a", "volan-local"}) if carries else (
+                    err is not None and "City feeds not carried over::2 city feeds" in said.getvalue()
+                    and "City feed carried over" not in said.getvalue())
+                check(f"a city's host down and a Volán zip that {label}, MAX_CARRIED 1:"
+                      f" {'both are' if carries else 'neither is'} carried", ok, repr((err, got, said.getvalue())))
+                shutil.copy(kept / out.name, out)
+        finally:
+            bci.MAX_CARRIED = real_max
+        os.environ[bci.ALLOW_MISSING_ENV] = "volan-local"
+        try:
+            info, err, _ = city_build(bad, 8, carry=kept / out.name)
+        finally:
+            os.environ.pop(bci.ALLOW_MISSING_ENV, None)
+        check("Volán towns that HUNGARIAN_TRANSPORT_ALLOW_MISSING names leave, they are not carried",
+              err is None and operator_trips(out) == {"a": 8} and info["carried"] == {}, repr((err, info)))
+    finally:
+        bci.CITY_FEEDS = feeds
+
 # A publisher that puts up its next timetable before it starts: V-Busz's
 # December zip (1-30 December), published 26 November, went into the 27
 # November release alone, and Veszprém had no departures until 1 December.

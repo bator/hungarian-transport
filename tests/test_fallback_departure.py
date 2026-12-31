@@ -153,7 +153,7 @@ async def test_trains_by_code_and_by_name(boards) -> None:
     now = boards(2026, 12, 30, 9, 50)
     by_code = await now.query("mav", Endpoint(code=SZF), Endpoint(code=KEL), 180, limit=5)
     assert by_code["timetable"] is True and "error" not in by_code
-    assert _hours(by_code["departures"]) == [("IC 856 TOPART", "30 10:00"), ("VP", "30 12:00")]
+    assert _hours(by_code["departures"]) == [("IC", "30 10:00"), ("VP", "30 12:00")]
     train = by_code["departures"][0]
     assert (train["trip_id"], train["date"], train["travel"]) == ("1:T2", "20261230", 35)
     assert train["realtime"] is False and train["delay"] == 0 and train["dep"] == train["sched"]
@@ -350,6 +350,24 @@ async def test_bkk_from_the_index_its_builder_writes(tmp_path) -> None:
     # Past midnight it is still the day before's trip.
     night = await at(2026, 12, 31, 0, 1).query("bkk", by_name("Széll Kálmán tér M"), None, 60, limit=5)
     assert _hours(night["departures"]) == [("4", "31 00:05")]
+    # So it is after the timetable's last day.
+    last = await at(2027, 1, 1, 0, 1).query("bkk", by_name("Széll Kálmán tér M"), None, 60, limit=5)
+    assert _hours(last["departures"]) == [("4", "01 00:05")]
     assert (await now.query("bkk", by_name("Sehol"), None, 60, limit=5))["error"] == PLANNER_NO_STOP
     over = await at(2027, 1, 3, 10, 0).query("bkk", by_name("Oktogon M"), None, 60, limit=5)
     assert over["error"] == PLANNER_UNAVAILABLE
+
+
+def test_a_combined_bkk_station_has_the_stops_of_both_its_names() -> None:
+    """The station of a preset (BKK_CSF01131) is not in BKK's timetable: at
+    Keleti the stops of exactly its name are the metro's alone."""
+    stops = [
+        ["CSF1", "Keleti pályaudvar", "CSF1"],
+        ["F2", "Keleti pályaudvar M", "CSF2"],
+        ["F3", "Keleti pályaudvar (Festetics utca)", "CSF3"],
+    ]
+    name = "Keleti pályaudvar"
+    assert fb._bkk_stops(stops, ("BKK_CSF01131",), name) == {0, 1}
+    # An id it has is that stop, a name alone is exactly it.
+    assert fb._bkk_stops(stops, ("BKK_F2",), name) == {1}
+    assert fb._bkk_stops(stops, (), name) == {0}

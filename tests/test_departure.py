@@ -407,6 +407,10 @@ async def test_sensor_without_internet_goes_on_from_the_timetable(hass, freezer,
     await refresh(departure.STALE_FOR)
     assert rows() == [(20, True), (80, True), (100, True)]
     assert hass.states.get(ENTITY_ID).attributes["timetable_only"] is True
+    # Our own request limit, used up by requests that hang, ends no outage.
+    board["answers"] = [error_answer({"feed": "volan", "departures": []}, PLANNER_RATE_LIMITED)]
+    await refresh(61)
+    assert rows() == [(80, True), (100, True)]
 
     # A connection again: its board.
     board["answers"] = [{"feed": "volan", "departures": [_row(80, delay_s=60)]}]

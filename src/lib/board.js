@@ -1,4 +1,4 @@
-import { DEFAULT_MINUTES_AFTER, clampMinutesAfter, departureStillDue, maxDepartureRows } from '../config.js';
+import { DEFAULT_MINUTES_AFTER, boardMinutes, departureStillDue, maxDepartureRows } from '../config.js';
 import { codedError } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
 import { BkkLib, register } from '../lib/core.js';
@@ -35,8 +35,8 @@ const fromTimetable = (rows) => rows.map((row) => Object.assign({}, row, { fromT
 /* The service schema's own limit on dest_name. */
 const ELVIRA_DEST_NAME_MAX = 100;
 /* How long a MÁV board's planner trains wait for ELVIRA before they are
-   listed without it, when a train's line is not known yet (from the last
-   poll or the browser's memo, keepPlannerLines): ELVIRA names their line
+   listed without it, when a train's line is not known yet (from the planner,
+   the last poll or the browser's memo, keepPlannerLines): ELVIRA names their line
    (G43, Z30, S30), and the line gives the badge its colour. Listed first
    by the planner's kind alone, a G43 showed as a grey Sz and turned green
    a moment later. */
@@ -206,6 +206,8 @@ async function runBoard(poll, src, knownElvira) {
   const hasFutar = () => BkkLib.hasFutar(apiKey(), hass());
   const nowSec = () => Math.floor(src.now() / 1000);
   const cap = maxDepartureRows(cfg.minutesAfter, cfg.walkMinutes);
+  /* The services take 15..480 and reject the call otherwise. */
+  const minutesAfter = boardMinutes(cfg.minutesAfter, cfg.walkMinutes);
   const show = (phase, changes) => {
     const cur = shown();
     poll.show(Object.assign({
@@ -279,10 +281,11 @@ async function runBoard(poll, src, knownElvira) {
     src.sensors(hass(), merged);
     show(phase, Object.assign({ rows: merged, filled: false, banner: '', loading: false }, changes));
   };
-  /* Every poll lists the planner's trains anew, by their kind (Sz): the
-     line ELVIRA named for the same trip on the last list (G43, S30), else
-     for its train number before (rememberTrainLines, kept between page
-     loads), goes on it until this poll's ELVIRA answers, so its colour
+  /* The planner names a train's line itself (plannerLine); an older
+     integration's answer does not. Every poll lists such trains anew, by
+     their kind (Sz): the line ELVIRA named for the same trip on the last
+     list (G43, S30), else for its train number before (rememberTrainLines,
+     kept between page loads), goes on it until this poll's ELVIRA answers, so its colour
      does not blink from the kind's to the line's. known: every train's
      line is known, none waits for ELVIRA to be painted. */
   const keepPlannerLines = (list) => {
@@ -293,6 +296,7 @@ async function runBoard(poll, src, knownElvira) {
     const branded = (lab) => !!lab && !/^\d+$/.test(lab) && !BkkLib.genericRailLabel(lab);
     let known = true;
     const rows = list.map((row) => {
+      if (row.plannerLine) return row;
       const old = prev.get(String(row.tripId || ''));
       const oldLab = old ? String(old.label || '').trim() : '';
       /* plannerLabel, plannerRailKind: the planner's own, which this
@@ -305,7 +309,8 @@ async function runBoard(poll, src, knownElvira) {
       }
       const memo = BkkLib.knownTrainLine(row.trainNumber);
       if (memo == null) {
-        if (!old) known = false;
+        /* The planner that says the train's kind would say its line too. */
+        if (!old && !row.plannerRoute) known = false;
         return row;
       }
       return memo && memo !== row.label ? carried(memo, row.railKind) : row;
@@ -524,8 +529,7 @@ async function runBoard(poll, src, knownElvira) {
         hass(),
         cfg.stopId,
         cfg.destStopId || '',
-        /* The service takes 15..480 and rejects the call otherwise. */
-        clampMinutesAfter(cfg.minutesAfter),
+        minutesAfter,
         cfg.destName || '',
         { apiKey: apiKey(), originName: cfg.stopName || '' },
       ).catch((err) => ({ rows: [], error: 'elvira_call_failed', detail: BkkLib.elviraErrText(err) }))
@@ -538,7 +542,7 @@ async function runBoard(poll, src, knownElvira) {
         hass(),
         cfg.stopId,
         cfg.destStopId || '',
-        clampMinutesAfter(cfg.minutesAfter),
+        minutesAfter,
         { apiKey: apiKey(), originName: cfg.stopName || '', destName: cfg.destName || '', walkMinutes: cfg.walkMinutes },
       )).catch(() => null)
       : Promise.resolve(null);
@@ -558,7 +562,7 @@ async function runBoard(poll, src, knownElvira) {
         ctx.hass(),
         cfg.stopId,
         cfg.destStopId || '',
-        clampMinutesAfter(cfg.minutesAfter),
+        minutesAfter,
         { originName: cfg.stopName || '', destName: cfg.destName || '', walkMinutes: cfg.walkMinutes },
       )).catch(() => null);
       if (!live() || !scheduled || !scheduled.length) return;
@@ -621,7 +625,7 @@ async function runBoard(poll, src, knownElvira) {
         cache: ctx.tripCache(),
         mode,
         city: cfg.city || '',
-        minutesAfter: cfg.minutesAfter,
+        minutesAfter,
         walkMinutes: cfg.walkMinutes,
         deferTravel: true,
         deferGps: true,
@@ -790,7 +794,7 @@ async function runBoard(poll, src, knownElvira) {
     if (!hosts.length) {
       let filled = await src.transitous(hosts, origin, dest, {
         mode,
-        minutesAfter: cfg.minutesAfter,
+        minutesAfter,
         walkMinutes: cfg.walkMinutes,
       });
       if (!live()) return;
@@ -860,7 +864,7 @@ async function runBoard(poll, src, knownElvira) {
       try {
         filled = (await src.transitous([], origin, dest, {
           mode,
-          minutesAfter: cfg.minutesAfter,
+          minutesAfter,
           walkMinutes: cfg.walkMinutes,
         })) || [];
       } catch (_e) {
@@ -881,7 +885,7 @@ async function runBoard(poll, src, knownElvira) {
         stopName: cfg.stopName || '',
         dest: { id: cfg.destStopId || '', name: cfg.destName || '', key: cfg.destKey || '' },
         routeIds: cfg.routeIds || [],
-        minutesAfter: clampMinutesAfter(cfg.minutesAfter),
+        minutesAfter,
         walkMinutes: cfg.walkMinutes,
       })).catch(() => null);
       if (!live()) return;

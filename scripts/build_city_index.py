@@ -56,7 +56,9 @@ MIN_GUARDED_TRIPS = 50
 # one publisher's outage would leave its feed out, so the guard refused the
 # whole release. With this naming the previous release's city index (its
 # shapes folder next to it), a feed that fails to download or load keeps
-# that index's part instead, with a ::warning::. A feed the previous index
+# that index's part instead, with a ::warning::. So do the towns of the
+# Volán zip when that is refused (refuse_regrouped): the other cities' new
+# timetables do not wait for it. A feed the previous index
 # lacks has nothing to keep and is left out as before.
 CARRY_ENV = "HUNGARIAN_TRANSPORT_CARRY_INDEX"
 # A publisher may put up its next timetable before it starts: V-Busz
@@ -699,7 +701,8 @@ def collect_parts(
     fails to download or load, or has no trips, takes its part from there, unless allow
     names it (it is meant to go), the index lacks it or its calendar ended
     there too; with those feeds on more than MAX_CARRIED hosts, none is
-    carried.
+    carried. So do the Volán towns, whose host counts unless their zip was
+    refused for its content.
 
     zips: feed id -> a newly downloaded zip to read instead of the one in
     base. One that fails to load or has no trips is rejected and the feed
@@ -792,7 +795,9 @@ def collect_parts(
                 failed.append(fid)
                 expired[fid] = end
         parts.extend(got)
-    carried = _carry(parts, failed, unloaded, carry, allow, today) if carry is not None else {}
+    # Why the Volán towns have no zip of this build, and whether a zip that
+    # came was refused (its host answers, so it is no download failure).
+    volan_why, refused_volan = "no Volán zip", False
     if volan_zip and volan_zip.exists():
         try:
             print("volan local", volan_zip)
@@ -809,7 +814,10 @@ def collect_parts(
             )
         except Exception as err:
             got = []
-            print(f"warn volan-local: {err}", file=sys.stderr)
+            volan_why, refused_volan = feed_error("volan-local", err), isinstance(err, IndexGuardError)
+            print(f"warn {volan_why}", file=sys.stderr)
+        else:
+            volan_why = "volan-local: no trips"
         had_any = bool(got)
         got, end = _fresh(got, "volan-local", today)
         if not got:
@@ -819,6 +827,10 @@ def collect_parts(
         parts.extend(got)
     else:
         failed.append("volan-local")
+    carried: dict[str, str] = {}
+    if carry is not None:
+        volan = (volan_why, refused_volan) if "volan-local" in failed and "volan-local" not in expired else None
+        carried = _carry(parts, failed, unloaded, carry, allow, today, volan)
     if not parts:
         raise RuntimeError("no city GTFS parts" + (f" ({', '.join(failed)})" if failed else ""))
     if failed:
@@ -827,12 +839,15 @@ def collect_parts(
 
 
 def _carry(parts: list[dict], failed: list[str], unloaded: dict[str, tuple[str, int]], carry: Path,
-           allow: set[str], today: str) -> dict[str, str]:
+           allow: set[str], today: str, volan: tuple[str, bool] | None = None) -> dict[str, str]:
     """Put the previous index's part of each unloaded feed (id -> (why, its
     place in parts)) into parts, in its place, and off failed; feed id ->
-    why for those carried (collect_parts' carry)."""
+    why for those carried (collect_parts' carry). volan: why the Volán zip
+    gave no town, and whether it was refused for its content; its towns are
+    carried after the others, and its host counts like theirs unless it was."""
     todo = {fid: v for fid, v in unloaded.items() if fid not in allow and "all" not in allow}
-    if not todo:
+    towns = _volan_towns(carry, today) if volan and not allow & {"volan-local", "all"} else []
+    if not todo and not towns:
         return {}
     found: dict[str, list[dict]] = {}
     for fid in todo:
@@ -844,9 +859,13 @@ def _carry(parts: list[dict], failed: list[str], unloaded: dict[str, tuple[str, 
             print(f"warn {fid}: {carry.name} has no running timetable of it either; nothing to carry over",
                   file=sys.stderr)
     hosts = {urlsplit(feed["url"]).hostname for feed in CITY_FEEDS if feed["id"] in found}
+    down = sorted(found)
+    if towns and not volan[1]:
+        hosts.add("volan-local")
+        down.append("volan-local")
     if len(hosts) > MAX_CARRIED:
-        print(f"::warning title=City feeds not carried over::{len(found)} city feeds failed to download"
-              f" ({', '.join(sorted(found))}); more than {MAX_CARRIED} hosts at once is not one publisher's outage,"
+        print(f"::warning title=City feeds not carried over::{len(down)} city feeds failed to download"
+              f" ({', '.join(down)}); more than {MAX_CARRIED} hosts at once is not one publisher's outage,"
               " so none keeps the previous release's timetable.")
         return {}
     carried: dict[str, str] = {}
@@ -859,7 +878,24 @@ def _carry(parts: list[dict], failed: list[str], unloaded: dict[str, tuple[str, 
         trips = sum(len(p["t"]) for p in got)
         print(f"::warning title=City feed carried over::{why}; the previous release's {fid} timetable"
               f" ({trips} trips) ships again.")
+    if towns:
+        parts.extend(towns)
+        failed.remove("volan-local")
+        carried["volan-local"] = volan[0]
+        print(f"::warning title=City feed carried over::{volan[0]}; the previous release's timetables of {len(towns)}"
+              f" Volán towns ({sum(len(p['t']) for p in towns)} trips) ship again.")
     return carried
+
+
+def _volan_towns(carry: Path, today: str) -> list[dict]:
+    """The previous index's Volán towns still running (_carry)."""
+    ops = (read_index(carry) or {}).get("o") or []
+    old = index_parts(carry, [op[0] for op in ops if _feed_group(op[0]) == "volan-local"])
+    got, _end = _fresh(_with_trips(old or []), "volan-local", today)
+    if not got:
+        print(f"warn volan-local: {carry.name} has no running timetable of it either; nothing to carry over",
+              file=sys.stderr)
+    return got
 
 
 def _without_replaced(part: dict) -> dict:
@@ -1673,9 +1709,15 @@ def _build_city_index(base: Path, out: Path, volan_zip: Path | None, *, today: s
 def main() -> None:
     base = Path(".")
     volan = Path("volanbusz_gtfs.zip")
-    if not volan.exists():
-        download_volan(volan)
     carry = (os.environ.get(CARRY_ENV) or "").strip()
+    if not volan.exists():
+        try:
+            download_volan(volan)
+        except Exception as err:
+            # With an index to carry the towns from, as for any other feed.
+            if not carry:
+                raise
+            print(f"warn {feed_error('volan-local', err)}", file=sys.stderr)
     bridge = (os.environ.get(BRIDGE_ENV) or "").strip()
     info = build_city_index(base, OUT, volan, carry=Path(carry) if carry else None,
                             bridge=Path(bridge) if bridge else None)

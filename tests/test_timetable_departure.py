@@ -85,6 +85,32 @@ async def test_query_reads_the_index_once_per_change(tmp_path) -> None:
     assert (await boards.query("budaors", "Sehol", None, 180, limit=5))["error"] == PLANNER_NO_STOP
 
 
+async def test_a_timetable_that_ended_is_no_empty_board(tmp_path) -> None:
+    index = _index()
+    # Another network's timetable goes on.
+    index["c"].append(["1111111", "20260101", "20271231"])
+    index["a"].append([])
+    index["r"].append([])
+    index["t"].append([2, "1", [3, 3], [700, 710]])
+    with gzip.open(tmp_path / td.INDEX_NAME, "wt", encoding="utf-8") as fh:
+        json.dump(index, fh)
+
+    async def run(func, *args):
+        return func(*args)
+
+    async def ask(*when: int) -> dict:
+        now = datetime(*when, 9, 50, tzinfo=td.TZ).timestamp()
+        return await td.TimetableDepartures(tmp_path, run, clock=lambda: now).query(
+            "budaors", "Városi uszoda", None, 180, limit=5
+        )
+
+    over = await ask(2027, 1, 4)
+    assert over["error"] == PLANNER_UNAVAILABLE and "ended on 20261231" in over["detail"]
+    # A day without a trip before the end is an empty board.
+    quiet = await ask(2026, 12, 15)
+    assert "error" not in quiet and quiet["departures"] == []
+
+
 async def test_queries_waiting_together_share_one_read(tmp_path, monkeypatch) -> None:
     """Every sensor asks at a start: one read of the index for all, decoded
     row by row (the decoder keeps the GIL). A broken index is asked again."""

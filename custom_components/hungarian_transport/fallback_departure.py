@@ -48,6 +48,7 @@ from .timetable_departure import (
     day_base,
     extract_trips,
     last_day,
+    network_services,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -86,12 +87,7 @@ def _extract_dated(
     board, missing = extract_trips(index, ops, origin, dest or None, names_of)
     if board is None:
         return None, missing
-    own = None if ops is None else {i for i, s in enumerate(index.get("s") or ()) if len(s) > 3 and s[3] in ops}
-    services = {
-        t[0]
-        for t in index.get("t") or ()
-        if isinstance(t, list) and len(t) > 3 and t[2] and (own is None or t[2][0] in own)
-    }
+    services = network_services(index, ops)
     return _Dated(board, last_day(index, services)), None
 
 
@@ -121,7 +117,7 @@ class _RailBoard(NamedTuple):
             for trip in self.trips:
                 if not mav_timetable.runs(trip.service, day):
                     continue
-                route = planner_board.route_name(trip.route[0])
+                route = planner_board.train_line(planner_board.route_name(trip.route[0]))
                 if wanted and planner_board.fold(route) not in wanted:
                     continue
                 for stop, dep_min, arr_min in trip.calls:
@@ -284,8 +280,11 @@ class _BkkBoard(NamedTuple):
 
 def _bkk_stops(stops: list[Any], ids: tuple[str, ...], name: str, dest: bool = False) -> set[int]:
     """The stops of FUTÁR's ids (a stop's or its station's), else of the
-    name, as bkk_departure finds them: exactly it, else but for a trailing
-    " M"; a destination is any stop of the ids or of the name so."""
+    name: a name alone as bkk_departure finds it, exactly it, else but for a
+    trailing " M"; that of ids BKK's timetable lacks (a combined station,
+    BKK_CSF01131) with the " M" ones too, since the station holds them all:
+    at Keleti the exact name is the metro's alone. A destination is any stop
+    of the ids or of the name so."""
     if bkk_departure.is_id(name):
         ids, name = (*ids, name), ""
     own = {sid.upper().removeprefix("BKK_") for sid in ids}
@@ -294,7 +293,7 @@ def _bkk_stops(stops: list[Any], ids: tuple[str, ...], name: str, dest: bool = F
         return found
     want = planner_board.fold(name)
     exact = {i for i, s in enumerate(stops) if planner_board.fold(s[1]) == want}
-    if exact and not dest:
+    if exact and not dest and not ids:
         return exact
     same = bkk_departure.name_matcher(name)
     return found | {i for i, s in enumerate(stops) if same(s[1])}
@@ -421,11 +420,14 @@ class FallbackDepartures:
                 continue
             if board is None:
                 why.append(str(missing))
-            elif board.last < today:
+                continue
+            found = board.rows(now, minutes, limit, routes)
+            if not found and board.last < today:
+                # Past its last day, and that day's night trips are gone too.
                 why.append("ended")
             else:
                 valid = True
-                rows += board.rows(now, minutes, limit, routes)
+                rows += found
         if valid:
             # A town's coach may be in both of Volán's timetables.
             once: dict[tuple[str, int, str], dict[str, Any]] = {}

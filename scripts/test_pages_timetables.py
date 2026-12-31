@@ -278,7 +278,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
     rc, out, err, _ = run("part", "--schema", S, "--index", str(city_new), "--out", str(tmp / "p-new"), "--baseline", str(city))
     check("no notice for an index whose content changed", rc == 0 and "unchanged" not in out, out)
 
-    # ---- BKK's index: in no release, without shapes, its trips grouped ------
+    # ---- BKK's index: without shapes, its trips grouped ------
     bkk = tmp / "b-bkk" / "bkk-index.json.gz"
     bkk.parent.mkdir()
     bkk.write_bytes(gzip.compress(json.dumps(
@@ -1173,6 +1173,34 @@ with tempfile.TemporaryDirectory() as tmp_name:
           builds == ["17.15", "18.15", "19.05", "20.15", "23.15"]
           and published == ["19.05", "23.15"] and last["ends"].get("pecs") == "20270331",
           repr((builds, published, last.get("ends"))))
+    # A build made to look for one operator's next zip has the others' too.
+    def city_of(name: str, last_days: dict[str, str], today: str = "20261118") -> Path:
+        folder = tmp / f"others-{name}"
+        folder.mkdir()
+        gtfs_compact.write_index(
+            [{**part(op, "20261101"), "c": [["1111111", "20261101", end]]} for op, end in last_days.items()],
+            folder / "city-index.json.gz", with_operators=True, today=today)
+        return folder / "city-index.json.gz"
+
+    look_day = datetime(2026, 11, 18, 15, tzinfo=timezone.utc)
+    old_days = {"pecs": "20261117", "szeged": "20261122", "depot": "20261202"}
+    old_city = city_of("published", old_days, "20261116")
+    look_file = tmp / "others-look.json"
+    look_file.write_text(json.dumps({"indexes": {}, "look": {"city": {"pecs": "20261117"}},
+                                     "ends": {"city": {"pecs": "20261117"}}}))
+    left = {op: end for op, end in old_days.items() if op != "pecs"}
+    for label, days, want_rc in (
+        ("nothing new", left, 3),
+        ("only a feed of the next two weeks longer, as in every build", {**left, "depot": "20261204"}, 3),
+        ("the operator looked for", {**left, "pecs": "20270331"}, 0),
+        ("a town the published index lacks (its looks are over)", {**left, "kaposvar": "20270331"}, 0),
+        ("a later timetable of a town about to end", {**left, "szeged": "20270331"}, 0),
+    ):
+        folder = tmp / f"others-part-{len(label)}"
+        rc = main_("part", "--index", str(city_of(str(len(label)), days)), "--out", str(folder), "--now",
+                   look_day.isoformat(), "--release-feeds", str(look_file), "--baseline", str(old_city))[0]
+        check(f"a build to look for P\u00e9cs's next zip, with {label}: {'published' if want_rc == 0 else 'thrown away'}",
+              rc == want_rc and folder.exists() == (want_rc == 0), repr(rc))
     check("the Volán index has no operators, and so no ends", "ends" not in fresh["indexes"]["volan"])
     for label, ends in (("no ends (built before they were recorded)", None), ("ends that are no object", ["20261116"]),
                         ("an end that is no date", {"pecs": "20261399"}), ("an end that is no text", {"pecs": 1}),

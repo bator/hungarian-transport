@@ -303,7 +303,9 @@ and GYSEV's own) are read this way:
   shared by every card and browser; one trip or route-list request at a
   time (the vehicle requests go beside them). An answer that
   no longer changes is kept three hours too: a trip the planner does not
-  know or lists without a call that day, a run without realtime data whose
+  know (its first such answer, a trip's, a route's or an agency's, only ten
+  minutes: a planner reloading its data gives it for ones it has) or lists
+  without a call that day, a run without realtime data whose
   last call was over six hours ago (the most a delay is taken to be), and
   a run of an earlier service day over for 15 minutes, so last night's
   runs of the trains asked by number are asked once in a while, not every
@@ -622,7 +624,10 @@ is the board again.
 Only an outage (`planner_unavailable`, `elvira_unavailable`, FUTÁR out of
 reach, a call that failed or timed out) switches to the timetable, not a refusal (a rate limit,
 an unknown stop, a refused API key, the option off). A timetable whose last day has passed is
-not used. The first scheduled board reads a whole index, which takes up to
+not used, except for that day's trips after midnight: a sensor of a network
+only the timetable has is unavailable then, not empty. A sensor on the
+timetable stays on it while the integration's own request limit refuses its
+polls, which requests that hang can use up. The first scheduled board reads a whole index, which takes up to
 200 MB of memory for a moment; afterwards only the trips of the stops asked
 for are kept.
 
