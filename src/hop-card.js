@@ -1470,7 +1470,7 @@ export class BKKHopCard extends HTMLElement {
         .ht-map-foot{padding:8px 12px;font:12px/1.35 system-ui,sans-serif;opacity:.85;border-top:1px solid var(--divider-color,rgba(0,0,0,.08))}
         .ht-alert-sign{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--warning-color,#ffa600);background:rgba(var(--rgb-warning-color,255,166,0),.18)}
         .ht-alert-sign svg{width:20px;height:20px;fill:currentColor}
-        .ht-alert-lines{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:8px 14px;font:13px/1.4 system-ui,sans-serif}
+        .ht-alert-lines{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;max-height:88px;overflow:auto;box-sizing:border-box;padding:8px 14px;font:13px/1.4 system-ui,sans-serif}
         .ht-alert-lines:empty{display:none}
         .ht-alert-lines .badge{min-width:2.4em;padding:2px 6px;border-radius:6px;font-weight:800;font-size:12px;text-align:center;box-sizing:border-box}
         .ht-alert-view{flex:1;min-height:0;position:relative;display:flex}

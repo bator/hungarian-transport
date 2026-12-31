@@ -13,6 +13,10 @@ import './geo.js';
    another change of the same line. */
 const DETAILS_TTL_MS = 60 * 60 * 1000;
 
+/* Lines drawn at most, each a request of its own: a holiday's change names
+   dozens. The rest are listed, and the map says that it lacks some. */
+export const MAX_DRAWN_LINES = 12;
+
 /* Consecutive affected stops of a variant, as [first, last] positions. */
 function runsOf(ids, hit) {
   const out = [];
@@ -30,10 +34,11 @@ function runsOf(ids, hit) {
    - lines: { shape, color, hit } — hit: the affected part, else the rest of
      the line, for orientation;
    - routes: the alert's, with the name and colours its details know;
-   - partial: a line's details could not be read. */
+   - partial: a line is not drawn (its details could not be read, or it is
+     past MAX_DRAWN_LINES). */
 export async function alertGeometry(alert, sources) {
   const map = (alert && alert.map) || { routes: [], stops: [] };
-  const got = await Promise.all(map.routes.map((r) => (
+  const got = await Promise.all(map.routes.slice(0, MAX_DRAWN_LINES).map((r) => (
     sources.routeDetails(r.id).catch(() => null)
   )));
   const known = {};
@@ -101,7 +106,7 @@ export async function alertGeometry(alert, sources) {
     stops: Array.from(stops.values()),
     lines: rest.concat(hits),
     routes,
-    partial: got.some((d) => !d),
+    partial: got.length < map.routes.length || got.some((d) => !d),
   };
 }
 

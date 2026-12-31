@@ -1731,7 +1731,7 @@ var secs = (value) => {
   if (!Number.isFinite(n) || n <= 0) return 0;
   return n >= 1e11 ? Math.floor(n / 1e3) : Math.floor(n);
 };
-var MAX_MAP_ROUTES = 12;
+var MAX_MAP_ROUTES = 100;
 var MAX_MAP_STOPS = 300;
 var idList = (value) => Array.from(new Set((Array.isArray(value) ? value : []).filter((id) => id && typeof id === "string"))).slice(0, MAX_MAP_STOPS);
 var affected = (raw, refs) => {
@@ -1936,7 +1936,7 @@ var I18N = {
     alertMapTip: "Az érintett megállók és vonalak térképen",
     alertMapLoading: "Az érintett megállók betöltése…",
     alertMapNone: "A BKK nem adott meg térképen megjeleníthető helyet ehhez a változáshoz.",
-    alertMapPartial: "Nem minden érintett vonal adata töltődött be.",
+    alertMapPartial: "Nem minden érintett vonal látszik a térképen.",
     alertMapClosed: "Kimaradó megálló",
     alertMapChanged: "Érintett megálló",
     plannerNearMe: "Közelben",
@@ -2182,7 +2182,7 @@ var I18N = {
     alertMapTip: "The affected stops and lines on a map",
     alertMapLoading: "Loading the affected stops…",
     alertMapNone: "BKK gave no place to show on a map for this change.",
-    alertMapPartial: "Not every affected line could be loaded.",
+    alertMapPartial: "Not every affected line is on the map.",
     alertMapClosed: "Stop not served",
     alertMapChanged: "Affected stop",
     plannerNearMe: "Near me",
@@ -14874,6 +14874,7 @@ var BKKHopCardEditor = class extends HTMLElement {
 
 // src/lib/alert-map.js
 var DETAILS_TTL_MS = 60 * 60 * 1e3;
+var MAX_DRAWN_LINES = 12;
 function runsOf(ids, hit) {
   const out = [];
   ids.forEach((id, i) => {
@@ -14886,7 +14887,7 @@ function runsOf(ids, hit) {
 }
 async function alertGeometry(alert, sources) {
   const map = alert && alert.map || { routes: [], stops: [] };
-  const got = await Promise.all(map.routes.map((r) => sources.routeDetails(r.id).catch(() => null)));
+  const got = await Promise.all(map.routes.slice(0, MAX_DRAWN_LINES).map((r) => sources.routeDetails(r.id).catch(() => null)));
   const known = {};
   got.forEach((d) => Object.assign(known, d && d.stops));
   const stops = /* @__PURE__ */ new Map();
@@ -14949,7 +14950,7 @@ async function alertGeometry(alert, sources) {
     stops: Array.from(stops.values()),
     lines: rest.concat(hits),
     routes,
-    partial: got.some((d) => !d)
+    partial: got.length < map.routes.length || got.some((d) => !d)
   };
 }
 register({
@@ -16280,7 +16281,7 @@ var BKKHopCard = class extends HTMLElement {
         .ht-map-foot{padding:8px 12px;font:12px/1.35 system-ui,sans-serif;opacity:.85;border-top:1px solid var(--divider-color,rgba(0,0,0,.08))}
         .ht-alert-sign{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--warning-color,#ffa600);background:rgba(var(--rgb-warning-color,255,166,0),.18)}
         .ht-alert-sign svg{width:20px;height:20px;fill:currentColor}
-        .ht-alert-lines{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:8px 14px;font:13px/1.4 system-ui,sans-serif}
+        .ht-alert-lines{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;max-height:88px;overflow:auto;box-sizing:border-box;padding:8px 14px;font:13px/1.4 system-ui,sans-serif}
         .ht-alert-lines:empty{display:none}
         .ht-alert-lines .badge{min-width:2.4em;padding:2px 6px;border-radius:6px;font-weight:800;font-size:12px;text-align:center;box-sizing:border-box}
         .ht-alert-view{flex:1;min-height:0;position:relative;display:flex}

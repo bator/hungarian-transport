@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { BkkLib } from './src/lib/core.js';
 import './src/lib/alerts.js';
 import './src/lib/geo.js';
-import { alertGeometry } from './src/lib/alert-map.js';
+import { MAX_DRAWN_LINES, alertGeometry } from './src/lib/alert-map.js';
 
 const LON = 19.0;
 const lat = (i) => Math.round(4740 + i) / 100;
@@ -135,6 +135,15 @@ test('a line whose details fail leaves the rest, and says so', async () => {
   assert.equal(geo.partial, true);
   assert.deepEqual(geo.stops.map((s) => s.id), ['S2', 'S3', 'S1']);
   assert.deepEqual(geo.routes.map((r) => r.label), ['33', '10']);
+});
+
+test('a change of more lines than are drawn lists them all, and says so', async () => {
+  const many = Array.from({ length: MAX_DRAWN_LINES + 3 }, (_v, i) => route({ id: `L${i}`, label: String(i) }));
+  const asked = [];
+  const geo = await alertGeometry(alertOf(many), { routeDetails: async (id) => { asked.push(id); return details(); } });
+  assert.equal(asked.length, MAX_DRAWN_LINES);
+  assert.equal(geo.routes.length, many.length);
+  assert.equal(geo.partial, true);
 });
 
 test('nothing known of the place gives an empty map, not an error', async () => {

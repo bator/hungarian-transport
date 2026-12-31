@@ -74,7 +74,7 @@ const secs = (value) => {
    runs with a change; note: how the alert words it ("nem közlekedik");
    from and to: its period in BKK's words; places: the stops this answer
    has, for one that is on none of the alert's lines. */
-const MAX_MAP_ROUTES = 12;
+const MAX_MAP_ROUTES = 100;
 const MAX_MAP_STOPS = 300;
 const idList = (value) => Array.from(new Set((Array.isArray(value) ? value : [])
   .filter((id) => id && typeof id === 'string'))).slice(0, MAX_MAP_STOPS);
