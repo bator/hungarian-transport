@@ -19,7 +19,8 @@ name: Daily timetables (GitHub Pages)
 # decide); both when the manifest is missing or of another schema, or
 # the dispatch input timetables asks for it, as release.yml's does after a
 # stable release; the city one also on a few days after an operator's
-# calendar ends, published then only when there is a newer timetable:
+# calendar ends, published then only when there is a newer timetable (that
+# operator's, or one of a town the published index lacks or soon loses):
 # pages_timetables.py LOOK_DAYS) with the release's builders and guards, and the
 # integration installs them from the same site (weekly_timetables.py, by
 # timetables.json and its signature timetables.json.sig). The
@@ -35,9 +36,8 @@ name: Daily timetables (GitHub Pages)
 #
 # BKK's timetable (bkk-index.json.gz, scripts/build_bkk_index.py) is built
 # in the same job, also once a week and with the stable release's builder;
-# no release ships it, since the integration reads it only for the
-# departures it shows without internet. Until a stable release has the
-# builder there is none.
+# the integration reads it only for the departures it shows without
+# internet, and starts from the one in its own zip (since 1.12.0).
 #
 # Every Pages deploy replaces the whole site, so the site job assembles it
 # from this run's new parts and everything else carried over from the live
@@ -465,7 +465,8 @@ jobs:
       # its index out of this run's part with a warning, and the site job
       # carries the published one over. A city feed whose download fails
       # keeps the baseline's part (build_city_index.py, CARRY_ENV; its shapes
-      # are next to it in .baseline). Plain http only for a feed whose entry
+      # are next to it in .baseline), and so do the Volán towns when the Volán
+      # zip is refused. Plain http only for a feed whose entry
       # says "insecure" (Miskolc, whose https certificate names another
       # host), with a warning, as in a release: HUNGARIAN_TRANSPORT_HTTPS_ONLY
       # (gtfs_compact.py) is left unset here, since Miskolc would never
@@ -474,7 +475,8 @@ jobs:
       # Each part records the release's feed of its index (release_feed) and
       # the release's tag (release_version). An index that is due only to look
       # for the next zip of an operator whose calendar ended is packed only
-      # when it has one (part's exit 3): the published one stays otherwise.
+      # when it has one, or a newer timetable of a town the published index
+      # lacks or soon loses (part's exit 3): the published one stays otherwise.
       - name: Build the Volán and city indexes
         id: indexes
         if: steps.due.outputs.due == 'true'

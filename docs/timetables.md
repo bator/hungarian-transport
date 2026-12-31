@@ -423,8 +423,11 @@ builds the city index on the last day of any operator's timetable in it, and
 last day with at least a quarter of the trips of its fullest day around the
 build: a few trips that go on for longer (Kaposvár's one Sunday trip in
 November 2026) are no timetable. When one of
-them has a later timetable, the index is published like any other build;
-otherwise it is thrown away and the published one stays, so an operator whose
+them has a later timetable, the index is published like any other build. So
+it is when it has a town the published index lacks (one whose looks are over:
+every build of the city index goes on looking for it), or a later timetable of
+a town that the published index would lose within a week. Otherwise it is
+thrown away and the published one stays, so an operator whose
 season is over (Bahart) costs a few builds, not a daily one, and the installs
 download nothing. After the sixth day the weekly rebuild finds it.
 
@@ -448,7 +451,8 @@ are compared with are the ones on the site (checked against
 out, the stable release's. A city feed whose download fails keeps
 its part of that previous index (*City feed carried over*, see [When an
 update fails](#when-an-update-fails)), so one publisher's outage does not
-hold back the other feeds. Volán and city are independent: a builder that
+hold back the other feeds; so do the Volán towns while the Volán zip is
+refused or does not download. Volán and city are independent: a builder that
 fails, or whose guard refuses its index, leaves only that index as it is on
 the site, with a warning on the run.
 
@@ -1276,7 +1280,8 @@ trips of the one in place. The message names the feed:
   *City feed carried over* warning that names the error, when the previous
   index has a running timetable of it and the feeds failing so are on no more
   than three hosts (more is the network, not one publisher; menetbrand and
-  gy-mate.hu serve eight feeds each); a feed listed in
+  gy-mate.hu serve eight feeds each); the towns of the Volán zip
+  (`volan-local`) are kept the same way when that zip is refused; a feed listed in
   `HUNGARIAN_TRANSPORT_ALLOW_MISSING` is left out as before. A release run
   carries since 1.10.27: menetbrand's empty Debrecen zip of 2 December 2026
   (every file 0 bytes) failed the release before.
