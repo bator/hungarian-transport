@@ -1426,6 +1426,16 @@ test('an elvira_between call that never answers ends at the card’s own timeout
   }
 });
 
+test('ELVIRA is asked through the integration’s own service, with a response', async () => {
+  const sent = [];
+  const hass = { connection: { sendMessagePromise: async (msg) => { sent.push(msg); return { response: { departures: [] } }; } } };
+  await BkkLib._elviraCall(hass, { origin_code: '005501024' });
+  assert.deepEqual(sent, [{
+    type: 'call_service', domain: 'hungarian_transport', service: 'elvira_between',
+    service_data: { origin_code: '005501024' }, return_response: true,
+  }]);
+});
+
 /* The Transitous fill (fillTransitousIfEmpty): what it asks the
    volunteer-run service for, and how often. */
 
