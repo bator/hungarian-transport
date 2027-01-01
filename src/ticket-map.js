@@ -25,8 +25,27 @@ const STILL = {
    blue on the motorways). */
 const REST_CASE = { color: '#fff', weight: 7, opacity: 0.9, dashArray: null };
 const REST = { weight: 4, opacity: 0.65 };
+const RIDE_CASE = { color: '#fff', weight: 9, opacity: 1, dashArray: null };
+const RIDE = { weight: 5, opacity: 1 };
 /* The map has room for this much of it at each end, of the ride's length. */
 const REST_ROOM = 0.08;
+
+/* The part of a route the rider rides: the whole of it without both stops. */
+export const ridePart = (shape, board, alight) => (
+  board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight) : shape);
+
+/* A route as its lines in drawing order, [points, style] each: the rest of
+   it, where it goes on past the ride, and the ride over that. */
+export function routeLines(shape, part, color) {
+  const at = (pts, i) => String(pts[i < 0 ? pts.length + i : i]);
+  const goesOn = shape.length > 1
+    && (shape.length !== part.length || at(shape, 0) !== at(part, 0) || at(shape, -1) !== at(part, -1));
+  const inked = (style) => Object.assign({ color }, style);
+  return [
+    ...(goesOn ? [[shape, REST_CASE], [shape, inked(REST)]] : []),
+    ...(part.length > 1 ? [[part, RIDE_CASE], [part, inked(RIDE)]] : []),
+  ];
+}
 
 /* `card`: the departure card, which loads the geometry and draws the pins. */
 export class TicketMap {
@@ -167,7 +186,7 @@ export class TicketMap {
       || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
     let alight = geo.alight || null;
     if (alight && board && BkkLib.haversineMeters(board, alight) < 30) alight = null;
-    const part = board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight) : shape;
+    const part = ridePart(shape, board, alight);
     const view = part.length > 1 ? part : [board, alight].filter(Boolean);
     if (view.length < 2) return null;
     return {
@@ -205,14 +224,7 @@ export class TicketMap {
     const line = (pts, style) => L.polyline(pts, Object.assign({
       lineJoin: 'round', lineCap: 'round', interactive: false,
     }, ride.approx ? { dashArray: '8 8' } : {}, style)).addTo(this.layer);
-    if (ride.shape.length > 1) {
-      line(ride.shape, REST_CASE);
-      line(ride.shape, Object.assign({ color }, REST));
-    }
-    if (ride.part.length > 1) {
-      line(ride.part, { color: '#fff', weight: 9, opacity: 1, dashArray: null });
-      line(ride.part, { color, weight: 5, opacity: 1 });
-    }
+    routeLines(ride.shape, ride.part, color).forEach(([pts, style]) => line(pts, style));
     const pins = [
       ride.board && { kind: 'board', pt: ride.board, name: ride.boardName, color },
       ride.alight && { kind: 'alight', pt: ride.alight, name: ride.alightName, color },

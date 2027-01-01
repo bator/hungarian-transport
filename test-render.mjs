@@ -3449,6 +3449,7 @@ check('mavRouteForRow G43 uses the line code',
     drawn.join() === 'line,line,fit' && lines.every((o) => o.noClip === true && o.pane === 'overlayPane')
     && maps.length === 1 && maps[0].preferCanvas === false && maps[0].renderer.svg.padding > 1,
     JSON.stringify({ drawn, lines, maps }));
+  const rideLines = lines.length;
   const board = made.find((m) => m.html.includes('ht-stop-board'));
   const alight = made.find((m) => m.html.includes('ht-stop-alight'));
   check('row map marks the boarding stop with its name',
@@ -3478,6 +3479,18 @@ check('mavRouteForRow G43 uses the line code',
   pinCard._closeVehicleMap();
   check('closing the map clears both stop markers',
     !pinCard._mapBoardMarker && !pinCard._mapAlightMarker && !document.querySelector('.ht-map-overlay'));
+
+  /* A line that goes on past the alighting stop. */
+  lines.length = 0;
+  pinCard._loadRowMapShape = async () => ({
+    shape: [[47.5701, 19.1202], [47.5163, 19.0889], [47.49, 19.05]], board: [47.5701, 19.1202], alight: [47.5163, 19.0889],
+  });
+  await pinCard._openVehicleMap({ label: '7', headsign: 'Albertfalva', color: '009EE3', tripId: 'BKK_T3' });
+  check('the large map draws the rest of the line paler and thinner than the ride',
+    rideLines === 2 && lines.length === 4 && lines[1].opacity < 1 && lines[1].weight < lines[3].weight
+    && lines[3].opacity === 1 && lines[1].color === lines[3].color && lines.every((o) => o.noClip === true),
+    JSON.stringify(lines));
+  pinCard._closeVehicleMap();
 
   pinCard.remove();
 

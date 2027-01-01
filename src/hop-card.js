@@ -10,7 +10,7 @@ import { createMap } from './lib/map-view.js';
 import { inCardEditor, previewBefore, previewGone, samplePair, sampleRide, sampleRows } from './preview.js';
 import { BKK_HOP_EDITOR } from './tags.js';
 import { BIKE_ICON, DESIGN_TICKET, GRAY_MAP_CSS, TICKET_CSS, TICKET_MAP_CSS, WHEELCHAIR_ICON, leafletPaneCss, rideProgress, splitCount } from './ticket.js';
-import { TicketMap } from './ticket-map.js';
+import { ridePart, routeLines, TicketMap } from './ticket-map.js';
 import { THEME_CSS, THEME_VAR_KEYS, inkVars, resolveTheme, themeVars } from './themes.js';
 
 let leafletPromise = null;
@@ -104,7 +104,6 @@ export class BKKHopCard extends HTMLElement {
     this._mapMarker = null;
     this._mapBoardMarker = null;
     this._mapAlightMarker = null;
-    this._mapRoute = null;
     this._openMapKey = null;
     this._onMapKey = null;
     this._mapClicksBound = false;
@@ -1556,14 +1555,6 @@ export class BKKHopCard extends HTMLElement {
       document.removeEventListener('keydown', this._onMapKey);
       this._onMapKey = null;
     }
-    if (this._mapRoute && this._map) {
-      try { this._map.removeLayer(this._mapRoute); } catch (_e) { /* ignore */ }
-      this._mapRoute = null;
-    }
-    if (this._mapRouteOutline && this._map) {
-      try { this._map.removeLayer(this._mapRouteOutline); } catch (_e) { /* ignore */ }
-      this._mapRouteOutline = null;
-    }
     [this._mapBoardMarker, this._mapAlightMarker].forEach((marker) => {
       if (!marker || !this._map) return;
       try { this._map.removeLayer(marker); } catch (_e) { /* ignore */ }
@@ -2121,15 +2112,10 @@ ${this._stopPinCss()}
       };
       if (hasShape) {
         const dash = approx ? { dashArray: '10 10' } : {};
-        const outline = L.polyline(shape, Object.assign({
-          color: '#1a1a1a', weight: 7, opacity: 0.45, interactive: false,
-        }, lineBase, dash)).addTo(map);
-        const line = L.polyline(shape, Object.assign({
-          color: routeColor, weight: 5, opacity: 0.98,
-        }, lineBase, dash)).addTo(map);
-        this._mapRouteLayers.push(outline, line);
-        this._mapRouteOutline = outline;
-        this._mapRoute = line;
+        const part = approx ? shape : ridePart(shape, board, alight);
+        routeLines(shape, part, routeColor).forEach(([pts, style]) => {
+          this._mapRouteLayers.push(L.polyline(pts, Object.assign({ interactive: false }, lineBase, dash, style)).addTo(map));
+        });
       }
       const stopPin = (pin) => L.marker(pin.pt, {
         icon: this._stopPinIcon(L, pin, lang, true), zIndexOffset: 500, keyboard: false,

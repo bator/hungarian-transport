@@ -16396,7 +16396,19 @@ var STILL = {
 };
 var REST_CASE = { color: "#fff", weight: 7, opacity: 0.9, dashArray: null };
 var REST = { weight: 4, opacity: 0.65 };
+var RIDE_CASE = { color: "#fff", weight: 9, opacity: 1, dashArray: null };
+var RIDE = { weight: 5, opacity: 1 };
 var REST_ROOM = 0.08;
+var ridePart = (shape, board, alight) => board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight) : shape;
+function routeLines(shape, part, color) {
+  const at = (pts, i) => String(pts[i < 0 ? pts.length + i : i]);
+  const goesOn = shape.length > 1 && (shape.length !== part.length || at(shape, 0) !== at(part, 0) || at(shape, -1) !== at(part, -1));
+  const inked = (style) => Object.assign({ color }, style);
+  return [
+    ...goesOn ? [[shape, REST_CASE], [shape, inked(REST)]] : [],
+    ...part.length > 1 ? [[part, RIDE_CASE], [part, inked(RIDE)]] : []
+  ];
+}
 var TicketMap = class {
   constructor(card, el) {
     this.card = card;
@@ -16531,7 +16543,7 @@ var TicketMap = class {
     const board = geo.board || BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon) || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
     let alight = geo.alight || null;
     if (alight && board && BkkLib.haversineMeters(board, alight) < 30) alight = null;
-    const part = board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight) : shape;
+    const part = ridePart(shape, board, alight);
     const view = part.length > 1 ? part : [board, alight].filter(Boolean);
     if (view.length < 2) return null;
     return {
@@ -16576,14 +16588,7 @@ var TicketMap = class {
       lineCap: "round",
       interactive: false
     }, ride.approx ? { dashArray: "8 8" } : {}, style)).addTo(this.layer);
-    if (ride.shape.length > 1) {
-      line2(ride.shape, REST_CASE);
-      line2(ride.shape, Object.assign({ color }, REST));
-    }
-    if (ride.part.length > 1) {
-      line2(ride.part, { color: "#fff", weight: 9, opacity: 1, dashArray: null });
-      line2(ride.part, { color, weight: 5, opacity: 1 });
-    }
+    routeLines(ride.shape, ride.part, color).forEach(([pts, style]) => line2(pts, style));
     const pins = [
       ride.board && { kind: "board", pt: ride.board, name: ride.boardName, color },
       ride.alight && { kind: "alight", pt: ride.alight, name: ride.alightName, color }
@@ -16709,7 +16714,6 @@ var BKKHopCard = class extends HTMLElement {
     this._mapMarker = null;
     this._mapBoardMarker = null;
     this._mapAlightMarker = null;
-    this._mapRoute = null;
     this._openMapKey = null;
     this._onMapKey = null;
     this._mapClicksBound = false;
@@ -18007,20 +18011,6 @@ var BKKHopCard = class extends HTMLElement {
       document.removeEventListener("keydown", this._onMapKey);
       this._onMapKey = null;
     }
-    if (this._mapRoute && this._map) {
-      try {
-        this._map.removeLayer(this._mapRoute);
-      } catch (_e) {
-      }
-      this._mapRoute = null;
-    }
-    if (this._mapRouteOutline && this._map) {
-      try {
-        this._map.removeLayer(this._mapRouteOutline);
-      } catch (_e) {
-      }
-      this._mapRouteOutline = null;
-    }
     [this._mapBoardMarker, this._mapAlightMarker].forEach((marker) => {
       if (!marker || !this._map) return;
       try {
@@ -18587,20 +18577,10 @@ ${this._stopPinCss()}
       };
       if (hasShape) {
         const dash = approx ? { dashArray: "10 10" } : {};
-        const outline = L.polyline(shape, Object.assign({
-          color: "#1a1a1a",
-          weight: 7,
-          opacity: 0.45,
-          interactive: false
-        }, lineBase, dash)).addTo(map);
-        const line3 = L.polyline(shape, Object.assign({
-          color: routeColor,
-          weight: 5,
-          opacity: 0.98
-        }, lineBase, dash)).addTo(map);
-        this._mapRouteLayers.push(outline, line3);
-        this._mapRouteOutline = outline;
-        this._mapRoute = line3;
+        const part = approx ? shape : ridePart(shape, board, alight);
+        routeLines(shape, part, routeColor).forEach(([pts, style]) => {
+          this._mapRouteLayers.push(L.polyline(pts, Object.assign({ interactive: false }, lineBase, dash, style)).addTo(map));
+        });
       }
       const stopPin = (pin) => L.marker(pin.pt, {
         icon: this._stopPinIcon(L, pin, lang2, true),
