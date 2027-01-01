@@ -345,7 +345,7 @@ test('a departure that skips the stop is never the large one', () => {
 test('a white line is drawn in the colour of its text', async () => {
   const { card } = ticket([busRow('1', 5, { color: 'fefefe', textcolor: 'c82227' })]);
   await settle();
-  assert.deepEqual([...new Set(lines(card).map((l) => l.options.color))], ['#c82227', '#fff']);
+  assert.deepEqual([...new Set(lines(card).map((l) => l.options.color))].sort(), ['#c82227', '#fff']);
 });
 
 test('the vehicle is live only while its fix is of now', async () => {

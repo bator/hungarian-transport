@@ -16394,6 +16394,9 @@ var STILL = {
   zoomAnimation: false,
   attributionControl: true
 };
+var REST_CASE = { color: "#fff", weight: 7, opacity: 0.9, dashArray: null };
+var REST = { weight: 4, opacity: 0.65 };
+var REST_ROOM = 0.08;
 var TicketMap = class {
   constructor(card, el) {
     this.card = card;
@@ -16573,7 +16576,10 @@ var TicketMap = class {
       lineCap: "round",
       interactive: false
     }, ride.approx ? { dashArray: "8 8" } : {}, style)).addTo(this.layer);
-    if (ride.shape.length > 1) line2(ride.shape, { color, weight: 3, opacity: 0.4 });
+    if (ride.shape.length > 1) {
+      line2(ride.shape, REST_CASE);
+      line2(ride.shape, Object.assign({ color }, REST));
+    }
     if (ride.part.length > 1) {
       line2(ride.part, { color: "#fff", weight: 9, opacity: 1, dashArray: null });
       line2(ride.part, { color, weight: 5, opacity: 1 });
@@ -16635,6 +16641,10 @@ var TicketMap = class {
       const size = map.getSize();
       if (!size.x || !size.y) return;
       const bounds = L.latLngBounds(ride.view);
+      const ends = [ride.board, ride.alight].filter(Boolean);
+      ride.shape.forEach((pt) => {
+        if (ends.some((end) => BkkLib.haversineMeters(end, pt) <= ride.length * REST_ROOM)) bounds.extend(pt);
+      });
       if (this.marker) bounds.extend(this.marker.getLatLng());
       map.fitBounds(bounds, { padding: [Math.min(40, size.x / 8), 24], maxZoom: 16, animate: false });
     } catch (_e) {

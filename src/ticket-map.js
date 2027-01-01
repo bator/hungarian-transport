@@ -19,6 +19,15 @@ const STILL = {
   keyboard: false, zoomSnap: 0.5, zoomControl: false, zoomAnimation: false, attributionControl: true,
 };
 
+/* The rest of the line, before the boarding stop and after the alighting
+   one: pale, on white of its own. A translucent line alone was lost on a
+   road of its own colour (Volán's amber on the trunk roads, a town bus's
+   blue on the motorways). */
+const REST_CASE = { color: '#fff', weight: 7, opacity: 0.9, dashArray: null };
+const REST = { weight: 4, opacity: 0.65 };
+/* The map has room for this much of it at each end, of the ride's length. */
+const REST_ROOM = 0.08;
+
 /* `card`: the departure card, which loads the geometry and draws the pins. */
 export class TicketMap {
   constructor(card, el) {
@@ -196,7 +205,10 @@ export class TicketMap {
     const line = (pts, style) => L.polyline(pts, Object.assign({
       lineJoin: 'round', lineCap: 'round', interactive: false,
     }, ride.approx ? { dashArray: '8 8' } : {}, style)).addTo(this.layer);
-    if (ride.shape.length > 1) line(ride.shape, { color, weight: 3, opacity: 0.4 });
+    if (ride.shape.length > 1) {
+      line(ride.shape, REST_CASE);
+      line(ride.shape, Object.assign({ color }, REST));
+    }
     if (ride.part.length > 1) {
       line(ride.part, { color: '#fff', weight: 9, opacity: 1, dashArray: null });
       line(ride.part, { color, weight: 5, opacity: 1 });
@@ -257,6 +269,10 @@ export class TicketMap {
       const size = map.getSize();
       if (!size.x || !size.y) return;
       const bounds = L.latLngBounds(ride.view);
+      const ends = [ride.board, ride.alight].filter(Boolean);
+      ride.shape.forEach((pt) => {
+        if (ends.some((end) => BkkLib.haversineMeters(end, pt) <= ride.length * REST_ROOM)) bounds.extend(pt);
+      });
       if (this.marker) bounds.extend(this.marker.getLatLng());
       map.fitBounds(bounds, { padding: [Math.min(40, size.x / 8), 24], maxZoom: 16, animate: false });
     } catch (_e) { /* the map is gone */ }

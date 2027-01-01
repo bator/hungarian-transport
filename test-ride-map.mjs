@@ -21,6 +21,7 @@ import './src/lib/rows.js';
 import './src/lib/context.js';
 import { rideGeometry } from './src/lib/ride-map.js';
 import { rideProgress, splitCount, vehicleInView } from './src/ticket.js';
+import { TicketMap } from './src/ticket-map.js';
 
 const M_PER_DEG = 6371000 * Math.PI / 180;
 const LON = 19.0;
@@ -631,4 +632,43 @@ test('a planner train takes its number from the trip where the route has none', 
       from: { name: 'A', stopId: 'hu-mav_005501024' }, to: { name: 'B' } },
   ] });
   assert.deepEqual(BkkLib.journeyTrains([journey])[0].numbers, ['914']);
+});
+
+/* 9 · The ticket's small map */
+
+test('the small map draws the rest of the line pale on white, and leaves it some room', () => {
+  const lines = [];
+  let fitted = null;
+  const layer = { addTo: () => layer, remove() {}, on() {} };
+  const map = {
+    setView: () => map, on() {}, remove() {}, invalidateSize() {}, getSize: () => ({ x: 400, y: 170 }),
+    fitBounds: (b) => { fitted = b.pts; },
+  };
+  const L = {
+    map: () => map,
+    layerGroup: () => layer,
+    tileLayer: () => layer,
+    marker: () => layer,
+    polyline: (pts, o) => { lines.push({ pts, o }); return layer; },
+    latLngBounds: (pts) => ({ pts: pts.slice(), extend(pt) { this.pts.push(pt); } }),
+  };
+  const card = {
+    _config: PAIR, _hass: null, _rowTone: () => '#F9AB13', _lang: () => 'hu', _rideTimes: () => [],
+    _pinSides: (pins) => pins, _stopPinIcon: () => ({}), _gpsIsLive: () => false,
+  };
+  const el = { hidden: true, classList: { add() {}, toggle() {} }, querySelector: () => null, appendChild() {} };
+  const shape = line(47.4, 47.8, 401);
+  const tm = new TicketMap(card, el);
+  tm.row = { tripId: 'x' };
+  tm.draw(L, tm.rideOf(tm.row, { shape, board: BOARD, alight: DEST }, []));
+  const [restCase, rest, rideCase, ride] = lines;
+  assert.equal(lines.length, 4);
+  assert.deepEqual([restCase.pts.length, rest.pts.length], [401, 401]);
+  assert.equal(restCase.o.color, '#fff');
+  assert.equal(rideCase.o.color, '#fff');
+  assert.ok(rest.o.opacity < 1 && rest.o.weight < ride.o.weight && ride.o.opacity === 1);
+  assert.ok(near(ride.pts[0], BOARD) && near(ride.pts[ride.pts.length - 1], DEST));
+  const lats = fitted.map((pt) => pt[0]);
+  assert.ok(Math.min(...lats) < 47.495 && Math.min(...lats) > 47.48);
+  assert.ok(Math.max(...lats) > 47.605 && Math.max(...lats) < 47.62);
 });
