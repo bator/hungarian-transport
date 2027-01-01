@@ -1,6 +1,15 @@
 import { BKK_RAIL_BADGE, PLATFORM_IN_HEAD, PLATFORM_STRIP, RAIL_KIND_BADGE } from '../config.js';
 import { BkkLib, register } from '../lib/core.js';
 
+/* FUTÁR's word for a train's kind, as the MÁV board's badge (config.js). */
+const KIND_BADGE = {
+  INTERCITY: 'IC', IC: 'IC', EUROCITY: 'IC', EC: 'IC', EURONIGHT: 'IC', EN: 'IC', EX: 'IC',
+  RAILJET: 'IC', RJ: 'IC', RJX: 'IC', INTERREGIO: 'IC', IR: 'IC',
+  SEBES: 'SV', SEBESVONAT: 'SV', SV: 'SV', GYORS: 'GY', GYORSVONAT: 'GY', GY: 'GY',
+};
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const hasHue = (hex) => !!hex && Math.max(...rgbOf(hex)) - Math.min(...rgbOf(hex)) >= 40;
+
 register({
   trainNumberFromTripId(tripId) {
     const s = String(tripId || '');
@@ -440,5 +449,26 @@ register({
       row.text = '#' + badge[1];
     }
     return row;
+  },
+  /* A train's badge in the MÁV board's colours, for the planner. FUTÁR
+     writes the line's colour on white or black ("InterCity 852", "SZ 3542")
+     where the MÁV board fills the badge with it: the kind's colours, or the
+     line's whose shade it is (G43, Z30), or that shade itself. null for a
+     train that already has a fill of its own (a HÉV). */
+  mavBadge(label, color, text) {
+    const key = String(label || '').trim().toUpperCase().normalize('NFC');
+    const word = key.split(/\s+/)[0];
+    const pair = (b) => ({ color: b[0], text: b[1] });
+    if (BKK_RAIL_BADGE[word] && word !== 'SZ') return pair(BKK_RAIL_BADGE[word]);
+    const kind = KIND_BADGE[word] || (/^IR\d+$/.test(word) ? 'IC' : '');
+    if (kind) return pair(BKK_RAIL_BADGE[kind] || RAIL_KIND_BADGE[kind]);
+    const bg = BkkLib.normMapHex(color);
+    const stopping = /^(SZ|S|SZEMÉLY|SZEMÉLYVONAT)$/.test(word);
+    if (!stopping && hasHue(bg)) return null;
+    const hue = [bg, BkkLib.normMapHex(text)].find(hasHue);
+    if (!hue) return stopping ? pair(BKK_RAIL_BADGE.SZ) : null;
+    const near = [...Object.values(BKK_RAIL_BADGE), ...Object.values(RAIL_KIND_BADGE)]
+      .find((b) => rgbOf('#' + b[0]).every((v, i) => Math.abs(v - rgbOf(hue)[i]) <= 48));
+    return near ? pair(near) : { color: hue.slice(1), text: BkkLib.mapTextOn(hue).slice(1) };
   },
 });

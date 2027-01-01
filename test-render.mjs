@@ -5348,6 +5348,145 @@ const waitForPoll = async (hop, ms) => {
   check('Bubi card: one station id not in a list is that station', single.shadowRoot.querySelectorAll('.bubi-row').length === 1);
   single.remove();
 
+  /* design: panels. The sum and the nearest station float over the map. */
+  stations = [
+    { id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 3, docks: 4 },
+    { id: '2', name: 'B', lat: 47.51, lon: 19.07, bikes: 2, docks: 5 },
+  ];
+  hass.config = { latitude: 47.5095, longitude: 19.07 };
+  const panels = await bubiCard({ design: 'panels', stations: ['1', '2'] });
+  const pq = (sel) => panels.shadowRoot.querySelector(sel);
+  check('Bubi card, panels: the bikes of the stations and the one nearest home, the rest in the list',
+    pq('.bubi-total').textContent === '5' && pq('.bubi-sum').textContent === '2 stations, the nearest 56 m away'
+      && pq('.bubi-near').textContent === '2B2 bikes, 5 free docks56 m'
+      && [...panels.shadowRoot.querySelectorAll('.bubi-row')].map((el) => el.getAttribute('data-id')).join() === '1',
+    `${pq('.bubi-sum').textContent} | ${pq('.bubi-near').textContent}`);
+  pq('.bubi-near').click();
+  check('Bubi card, panels: the nearest station opens on the map', !!pq('.bubi-pop') && pq('.bubi-pop b').textContent === 'B', '');
+  delete hass.config;
+  const homeless = await bubiCard({ design: 'panels' });
+  check('Bubi card, panels: no home and no picked station, no panel for one',
+    homeless.shadowRoot.querySelector('.bubi-near').hidden
+      && homeless.shadowRoot.querySelector('.bubi-sum').textContent === '2 stations, 5 bikes', '');
+  const mapless = await bubiCard({ design: 'panels', show_map: false, stations: ['1'] });
+  check('Bubi card, panels: without a map it is the plain list',
+    !mapless.shadowRoot.querySelector('.bubi-view') && mapless.shadowRoot.querySelectorAll('.bubi-row').length === 1, '');
+{
+  /* design: ticket. The next departure that runs on top, with its map, the
+     rest under it; the table stays what a card without the option shows. */
+  const tkNow = Math.floor(Date.now() / 1000);
+  const tkRow = (label, min, more) => ({ type: 'BUS', label, headsign: 'Cél ' + label, depTs: tkNow + min * 60 + 5, schedTs: tkNow + min * 60 + 5,
+    attime: '08:0' + label, predicted_attime: '08:0' + label, color: '009EE3', textcolor: 'FFFFFF', icon: 'mdi:bus', tripId: 'T' + label, ...more });
+  const tk = document.createElement('hungarian-transport-card');
+  document.body.appendChild(tk);
+  tk.hass = { states: {}, language: 'hu' };
+  tk._reloadSafe = () => {};
+  const board = [[47.48, 19.05], [47.49, 19.06], [47.50, 19.07], [47.51, 19.08]];
+  let loads = 0;
+  tk._loadRowMapShape = async () => { loads += 1; return { shape: board, board: board[1], alight: board[2] }; };
+  tk._rowTimedStops = async () => [];
+  const opened = [];
+  tk._openVehicleMap = (r) => { opened.push(r.label); };
+  const q = (sel) => tk.shadowRoot.querySelector(sel);
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  const cfg = { name: 'A → B', language: 'hu', stopId: 'x', destKey: 'y' };
+  const rows = () => [tkRow('1', 2, { canceled: true }), tkRow('2', 5, { travelMin: 10, lat: 47.489, lon: 19.059, hasGps: true }),
+    tkRow('3', 9, { platform: '4', type: 'RAIL', vehicle: 'RAIL', wheelchair: true })];
+  tk.setConfig(cfg);
+  tk._rows = rows();
+  tk._paint();
+  check('a card without `design` keeps the table and loads no map',
+    !!q('table') && !q('.tk-hero') && q('.tk-map').hidden && loads === 0, String(loads));
+  tk.setConfig({ ...cfg, design: 'ticket' });
+  await settle();
+  const list = [...tk.shadowRoot.querySelectorAll('.tk-row .badge')].map((b) => b.textContent);
+  check('ticket: the next departure that runs is the large one, a cancelled one stays in the list',
+    !q('table') && q('.tk-hero .badge').textContent === '2' && q('.tk-hero .cd').textContent === '5'
+      && q('.tk-hero .cdu').textContent === 'perc' && !!q('.tk-hero .tk-arr') && list.join() === '1,3'
+      && !!q('.tk-row.canceled .rt-tag') && q('.tk-row .plat').textContent === '4. vg.',
+    JSON.stringify({ list, hero: (q('.tk-hero') || {}).textContent }));
+  const pins = () => tk.shadowRoot.querySelectorAll('.tk-map .ht-stop-pin').length;
+  check('ticket: its map shows the ride, its two stops and the vehicle',
+    !q('.tk-map').hidden && loads === 1 && pins() === 2 && tk.shadowRoot.querySelectorAll('.tk-map .ht-veh-dot-live').length === 1,
+    JSON.stringify({ hidden: q('.tk-map').hidden, loads, pins: pins() }));
+  tk._rows = rows();
+  tk._rows[1].lat = 47.4895;
+  tk._paint();
+  await settle();
+  const moved = tk._ticketMap.marker && tk._ticketMap.marker.getLatLng().lat;
+  check('ticket: a poll moves the vehicle and loads no route again', loads === 1 && moved === 47.4895, JSON.stringify({ loads, moved }));
+  q('.tk-hero').dispatchEvent(new window.MouseEvent('click', { bubbles: true, composed: true }));
+  tk.shadowRoot.querySelectorAll('.tk-row')[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true, composed: true }));
+  check('ticket: every departure opens its own map', opened.join() === '2,3', opened.join());
+  tk._shownRows[1].depTs = Math.floor(Date.now() / 1000);
+  tk._paintCountdowns();
+  check('ticket: the countdown moves on in place, "most" without a unit',
+    q('.tk-hero .cd').textContent === 'most' && q('.tk-hero .cdu').textContent === '' && q('.tk-hero .cd').classList.contains('word'),
+    q('.tk-hero .tk-count').textContent);
+  tk._loadRowMapShape = async () => ({ shape: [], board: null, alight: null });
+  tk._rows = [tkRow('7', 4)];
+  tk._paint();
+  await settle();
+  check('ticket: a ride without a route shows no empty map', q('.tk-map').hidden && !tk._ticketMap.map, String(q('.tk-map').hidden));
+  tk._rows = [];
+  tk._paint();
+  check('ticket: an empty board says so on the ticket', !!q('.tk-top .msg') && q('.tk-map').hidden, q('.body').textContent);
+  tk.setConfig({ ...cfg, design: 'kacsa' });
+  check('an unknown `design` is the table', !q('ha-card').classList.contains('tk') && !('design' in tk._config), JSON.stringify(tk._config));
+  tk.remove();
+  check('a new card starts as a ticket', customElements.get('hungarian-transport-card').getStubConfig().design === 'ticket', '');
+}
+{
+  const ed = document.createElement('hungarian-transport-card-editor');
+  document.body.appendChild(ed);
+  ed._probeKey = () => {};
+  ed.setConfig({ language: 'hu' });
+  const emits = [];
+  ed.addEventListener('config-changed', (ev) => emits.push(ev.detail.config));
+  const sel = ed.querySelector('#design');
+  const was = sel.value;
+  sel.value = 'ticket';
+  sel.dispatchEvent(new window.Event('change'));
+  sel.value = 'table';
+  sel.dispatchEvent(new window.Event('change'));
+  ed.remove();
+  check('the editor offers the two layouts; the table drops the key',
+    was === 'table' && emits.length === 2 && emits[0].design === 'ticket' && !('design' in emits[1]), JSON.stringify({ was, emits }));
+}
+{
+  /* The planner as a ticket: the open itinerary folds its timeline unless a
+     ride has something to say, and no second map shows under its own. */
+  const pc = document.createElement('hungarian-transit-stop-card-plan');
+  document.body.appendChild(pc);
+  pc._reloadSafe = () => {};
+  pc._ensureDests = () => {};
+  pc._mountPlannerInlineMap = () => {};
+  const t0 = Date.now() + 600000;
+  const ride = { label: 'Gyors 842', color: 'fefefe', text: 'c82227', from: 'A', to: 'B', headsign: 'C', startMs: t0, endMs: t0 + 3600000, minutes: 60 };
+  const trip = { startMs: t0, endMs: t0 + 3600000, durationMin: 60, transfers: 0, legs: [ride] };
+  const late = { ...trip, durationMin: 145, legs: [{ ...ride, canceled: true }] };
+  const real = pc._plan;
+  const fake = { timed: true, list: [trip, late], openIndex: 0, shown: trip, loading: false, failed: false, stale: false, when: { mode: 'depart', at: t0 } };
+  pc._plan = new Proxy(real, { get: (o, k) => (k in fake ? fake[k] : (typeof o[k] === 'function' ? o[k].bind(o) : o[k])) });
+  pc.setConfig({ language: 'hu', design: 'ticket', stopId: 'x', destKey: 'y', stopName: 'A', destName: 'B' });
+  pc._paint();
+  const pq = (sel) => pc.shadowRoot.querySelector(sel);
+  const brief = () => pq('.itin-body').classList.contains('brief');
+  const first = { brief: brief(), dur: pq('.itin-dur').textContent, bar: pq('.leg-bar i').getAttribute('style'), map: pc._ticketMapRow() };
+  pq('#plegs').click();
+  pc._paintJourney();
+  const opened = { brief: brief(), aria: pq('#plegs').getAttribute('aria-expanded') };
+  pc._legsOpen = null;
+  fake.openIndex = 1;
+  fake.shown = late;
+  pc._paintJourney();
+  const marked = { brief: brief(), dur: pc.shadowRoot.querySelectorAll('.itin-dur')[1].textContent };
+  pc.remove();
+  check('planner ticket: the timeline folds, opens on request, and stays open for a cancelled ride',
+    first.brief && !opened.brief && opened.aria === 'true' && !marked.brief, JSON.stringify({ first, opened, marked }));
+  check('planner ticket: the length as a number, the leg in a colour that shows, one map',
+    first.dur === '60 perc' && marked.dur === '2:25 óra' && /#c82227/.test(first.bar) && first.map === null, JSON.stringify({ first, marked }));
+}
   document.querySelectorAll('hungarian-transport-bubi-card').forEach((el) => el.remove());
   restoreBubi();
 }
@@ -7589,7 +7728,7 @@ const settle = async (el) => {
   const labels = [...ed.querySelectorAll('label[id]')];
   const missing = labels.filter((l) => !l.htmlFor || !ed.querySelector('#' + l.htmlFor)).map((l) => l.id);
   ed.remove();
-  check('editor labels point at their fields', labels.length === 7 && missing.length === 0,
+  check('editor labels point at their fields', labels.length === 8 && missing.length === 0,
     JSON.stringify({ n: labels.length, missing }));
 }
 

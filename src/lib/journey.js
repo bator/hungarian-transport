@@ -108,6 +108,9 @@ register({
       const fromLon = Number(from.lon);
       const toLat = Number(to.lat);
       const toLon = Number(to.lon);
+      const look = (/RAIL/i.test(String(leg.mode || ''))
+        && BkkLib.mavBadge(leg.routeShortName, leg.routeColor, leg.routeTextColor))
+        || { color: leg.routeColor, text: leg.routeTextColor };
       legs.push({
         walk,
         startMs: startMs || undefined,
@@ -116,8 +119,8 @@ register({
         meters,
         label: String(leg.routeShortName || ''),
         headsign: String(leg.headsign || ''),
-        color: String(leg.routeColor || '').replace(/#/g, ''),
-        text: String(leg.routeTextColor || '').replace(/#/g, ''),
+        color: String(look.color || '').replace(/#/g, ''),
+        text: String(look.text || '').replace(/#/g, ''),
         from: String(from.name || ''),
         to: String(to.name || ''),
         waitMin,

@@ -798,19 +798,41 @@ In a **sections** dashboard the card can be resized freely; resizing does
 not reload its data. With fewer rows than the departures or the planner
 need, the card scrolls inside.
 
-### 8.2 Language
+### 8.2 Ticket or table
+
+**Layout** in the card's editor has two values, for the departure card and
+the planner:
+
+- **Ticket, with a map**: the next departure is large, with its ride on a
+  small map (and the vehicle, once it is near), the rest of the board is
+  under it. In the planner the open itinerary is the ticket; **Details**
+  unfolds its timeline. New cards start with this one.
+- **Table**: a row for every departure. Cards made before the ticket stay
+  tables until you switch them.
+
+![Departure cards as tickets](images/en/card-ticket.webp)
+
+A tap on the map or on a departure opens the large map, as in the table. A
+cancelled departure is never the large one. The MOL Bubi map card has a
+**Layout** of its own: the map fills the card with panels over it, or a
+title, the map and the list one under the other.
+
+The planner's trains wear the colours of the MÁV card: InterCity blue, fast
+trains red, stopping trains in the colour of their line (G43, Z30).
+
+### 8.3 Language
 
 The cards and editors speak Hungarian and English. With **Automatic** they
 follow the Home Assistant user's language. Error messages follow the
 language too.
 
-### 8.3 Dark theme
+### 8.4 Dark theme
 
 The cards use your Home Assistant theme colours:
 
 ![The BKK card with a dark theme](images/en/card-dark.webp)
 
-### 8.4 Operator colours
+### 8.5 Operator colours
 
 The **Theme** field tints the card's title band with an operator's colour,
 taken from its passenger site: a soft tint on the card background, the title
@@ -940,6 +962,7 @@ refresh: 45               # seconds, at least 20
 | Option | Default | Description |
 | --- | --- | --- |
 | `language` | `auto` | `auto`, `hu` or `en`. |
+| `design` | `table` | `ticket`: the next departure large with its map, the rest under it. The MOL Bubi map card has `panels` here. |
 | `headerBadges` | `false` | Shows the board's lines as badges beside the title, in their own colours (four, then "+N"). |
 | `theme` | `ha` | Title colours: `ha`, `operator` or `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`, `kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`, `bkv`, `dunakomp`. |
 | `name` | origin → destination | Card title. |

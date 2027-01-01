@@ -10,12 +10,14 @@ import './src/lib/futar.js';
 import './src/lib/transitous.js';
 import './src/lib/geo.js';
 import './src/lib/gtfs.js';
+import './src/lib/journey.js';
 import './src/lib/services.js';
 import './src/lib/departures.js';
 import './src/lib/vehicles.js';
 import './src/lib/rows.js';
 import './src/lib/context.js';
 import { rideGeometry } from './src/lib/ride-map.js';
+import { rideProgress, splitCount, vehicleInView } from './src/ticket.js';
 
 const M_PER_DEG = 6371000 * Math.PI / 180;
 const LON = 19.0;
@@ -495,4 +497,48 @@ test('BkkLib.shapeMetersTo: along the route to a stop ahead, none for a passed o
   assert.equal(BkkLib.shapeMetersTo(loop, [47.5, 19.009], stop), null);
   /* Off the route. */
   assert.equal(BkkLib.shapeMetersTo(loop, [47.55, 19.05], stop), null);
+});
+
+test('a white line is drawn in the colour of its text, any other in its own', () => {
+  assert.equal(BkkLib.rideMapColor({ color: 'fefefe', text: 'c82227' }), '#c82227');
+  assert.equal(BkkLib.rideMapColor({ color: 'ffd800', text: '000000' }), '#ffd800');
+  assert.equal(BkkLib.lineTone('#ffffff', 'ffffff'), '#0F6FC6');
+  assert.equal(BkkLib.lineTone('', 'c82227'), '');
+});
+
+test('the ticket: countdown in two parts, ride progress, and a vehicle too far to show', () => {
+  assert.deepEqual(splitCount('12 perc'), { n: '12', unit: 'perc' });
+  assert.deepEqual(splitCount('most'), { n: 'most', unit: '' });
+  assert.equal(rideProgress(1000, 10, 900), 0);
+  assert.equal(rideProgress(1000, 10, 1300), 0.5);
+  assert.equal(rideProgress(1000, 10, 5000), 1);
+  assert.equal(rideProgress(1000, null, 1300), 0);
+  assert.equal(vehicleInView(1400, 300), true);
+  assert.equal(vehicleInView(9000, 300), false);
+  assert.equal(vehicleInView(9000, 50000), true);
+  assert.equal(vehicleInView(NaN, 300), false);
+});
+
+test("the planner's trains wear the MÁV board's colours", () => {
+  const look = (label, color, text) => {
+    const b = BkkLib.mavBadge(label, color, text);
+    return b && `${b.color}/${b.text}`;
+  };
+  assert.equal(look('InterCity 852', 'fefefe', '22579a'), '2E5EA8/FFFFFF');
+  assert.equal(look('IR 18494', 'fefefe', '227d55'), '2E5EA8/FFFFFF');
+  assert.equal(look('Gyors 842', 'fefefe', 'c82227'), 'C82227/FFFFFF');
+  assert.equal(look('SV 9704', 'fefefe', '227d55'), '29803C/FFFFFF');
+  /* The stopping trains in the shade of their line: G43 and Z30. */
+  assert.equal(look('SZ 3542', '000000', 'b0cb1f'), 'AACD46/FFFFFF');
+  assert.equal(look('SZ 4542', 'fecc00', '000000'), 'FFCD28/3C3C3C');
+  assert.equal(look('SZ 2611', 'ffffff', '000000'), '5C6B7A/FFFFFF');
+  assert.equal(look('G43', '', ''), 'AACD46/FFFFFF');
+  /* A second pass changes nothing; a HÉV keeps its own. */
+  assert.equal(look('SZ 3542', 'AACD46', 'FFFFFF'), 'AACD46/FFFFFF');
+  assert.equal(look('H5', '821066', 'ffffff'), null);
+  const plan = (mode) => BkkLib.futarJourney({ startTime: 1, duration: 60, legs: [
+    { mode, routeShortName: 'SZ 3542', routeColor: '000000', routeTextColor: 'b0cb1f', duration: 600000, startTime: 1, endTime: 600001 },
+  ] }).legs[0].color;
+  assert.equal(plan('RAIL'), 'AACD46');
+  assert.equal(plan('BUS'), '000000');
 });

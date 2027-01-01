@@ -7,6 +7,7 @@ import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { BKK_PLANNER_EDITOR } from './tags.js';
+import { DESIGN_TICKET, TICKET_MAP_CSS, leafletPaneCss } from './ticket.js';
 
 /* After a failed stop-history read, the next one waits this long: hass
    changes many times a minute. */
@@ -97,6 +98,7 @@ export class BKKPlannerCard extends BKKHopCard {
   static getStubConfig() {
     return {
       name: '',
+      design: DESIGN_TICKET,
       language: 'auto',
       minutesAfter: DEFAULT_MINUTES_AFTER,
       stopId: '',
@@ -417,12 +419,16 @@ export class BKKPlannerCard extends BKKHopCard {
     /* Boarding and alighting stop of every ride; names only on the big map,
        where there is room for them. */
     const lang = this._lang();
-    this._pinSides(BkkLib.journeyStopPins(segs), allPts).forEach((pin) => {
+    const pins = BkkLib.journeyStopPins(segs);
+    const ends = opts.labels === 'ends' ? pins.filter((_pin, i) => i === 0 || i === pins.length - 1) : pins;
+    this._pinSides(ends, allPts);
+    pins.forEach((pin) => {
+      const named = !!opts.labels && ends.includes(pin);
       L.marker(pin.pt, {
-        icon: this._stopPinIcon(L, pin, lang, !!opts.labels),
+        icon: this._stopPinIcon(L, opts.labels === 'ends' ? { ...pin, label: '' } : pin, lang, named),
         zIndexOffset: pin.kind === 'alight' ? 500 : 520,
         keyboard: false,
-        interactive: clickable || !!opts.labels,
+        interactive: clickable || opts.labels === true,
       }).addTo(map);
     });
     return allPts;
@@ -432,7 +438,7 @@ export class BKKPlannerCard extends BKKHopCard {
      a 250 ms timer of Leaflet's own that throws once the map is removed (an
      itinerary folded or swapped right away), and remove() cannot cancel it.
      A refit due after that skips the removed map. */
-  _fitJourneyView(L, map, allPts, pad, alive, touched) {
+  _fitJourneyView(L, map, allPts, pad, alive, touched, below = 0) {
     if (!map || !allPts || allPts.length < 2) return;
     const bounds = L.latLngBounds(allPts);
     const apply = () => {
@@ -441,7 +447,7 @@ export class BKKPlannerCard extends BKKHopCard {
         map.invalidateSize();
         /* The rider already zoomed or dragged: keep their view. */
         if (touched && touched()) return;
-        map.fitBounds(bounds, { padding: [pad, pad], maxZoom: 14, animate: false });
+        map.fitBounds(bounds, { paddingTopLeft: [pad, pad], paddingBottomRight: [pad, pad + below], maxZoom: 14, animate: false });
       } catch (_e) { /* ignore */ }
     };
     apply();
@@ -491,7 +497,7 @@ export class BKKPlannerCard extends BKKHopCard {
           + `<div class="tl-b">${esc(t(lang, 'plannerWait', leg.waitMin))}</div></li>`);
       }
       const hex = String(leg.color || '').replace('#', '');
-      const tone = /^[0-9a-fA-F]{6}$/.test(hex) ? `#${hex}` : 'var(--ht-ac)';
+      const tone = /^[0-9a-fA-F]{6}$/.test(hex) ? BkkLib.rideMapColor(leg) : 'var(--ht-ac)';
       /* A timetable ride the realtime feeds answered: its live times, in
          the departure board's red (late) or green (early). */
       const liveAt = (sec) => {
@@ -607,9 +613,10 @@ export class BKKPlannerCard extends BKKHopCard {
     if (journey.walkMin) meta.push(t(lang, 'plannerWalkTotal', journey.walkMin));
     if (journey.waitMin) meta.push(t(lang, 'plannerWait', journey.waitMin));
     const body = open
-      ? `<div class="itin-body"><div class="itin-meta">${esc(meta.join(' \u00b7 '))}</div>`
+      ? `<div class="itin-body${this._isTicket() && !this._legsShown(journey) ? ' brief' : ''}">${this._isTicket() ? this._legBar(journey) : ''}<div class="itin-meta">${esc(meta.join(' \u00b7 '))}</div>`
         + `<div id="pjmap" class="j-map" hidden></div>${this._legTimeline(journey)}`
-        + `<button type="button" id="pmap">${esc(t(lang, 'plannerShowMap'))}</button></div>`
+        + `<button type="button" id="pmap">${esc(t(lang, 'plannerShowMap'))}</button>${this._isTicket()
+          ? `<button type="button" id="plegs" aria-expanded="${this._legsShown(journey)}">${esc(t(lang, 'ticketDetails'))}</button>` : ''}</div>`
       : '';
     return `<div class="itin${open ? ' open' : ''}">`
       + `<button type="button" class="itin-head" data-i="${idx}" aria-expanded="${open ? 'true' : 'false'}">`
@@ -617,7 +624,7 @@ export class BKKPlannerCard extends BKKHopCard {
       + `<span class="itin-legs">${this._rideChips(journey)}</span>`
       + `<span class="itin-x">${esc(Number(journey.transfers) || 0)}</span>`
       + `<span class="itin-end">${end}</span>`
-      + `<span class="itin-dur">${esc(t(lang, 'plannerDuration', journey.durationMin))}</span>`
+      + `<span class="itin-dur">${this._durationHtml(journey)}</span>`
       + `</button>${body}</div>`;
   }
 
@@ -628,6 +635,48 @@ export class BKKPlannerCard extends BKKHopCard {
     return `<div class="itin-cols"><span>${esc(t(lang, 'plannerColDepart'))}</span>`
       + `<span>${esc(t(lang, 'plannerColLines'))}</span><span>${esc(t(lang, 'plannerColTransfers'))}</span>`
       + `<span>${esc(t(lang, 'plannerColArrive'))}</span><span>${esc(t(lang, 'plannerColTime'))}</span></div>`;
+  }
+
+  /* Whether the plan for now has an itinerary to show over the board. */
+  _journeyLeads(visible) {
+    const journey = this._plan.shown;
+    return !!(journey && journey.legs && journey.legs.length
+      && (!visible.length || BkkLib.journeyBeatsBoard(journey, visible)));
+  }
+
+  /* One map on the card: an itinerary brings its own. */
+  _ticketMapRow() {
+    if (this._plan.timed || this._journeyLeads(this._visibleRows())) return null;
+    return super._ticketMapRow();
+  }
+
+  /* The ticket's bar of an itinerary: each leg as long as it takes. */
+  _legBar(journey) {
+    const part = (min, color) => (min > 0
+      ? `<i${color ? ` style="flex-grow:${min};--c:${BkkLib.esc(color)}"` : ` class="gap" style="flex-grow:${min}"`}></i>` : '');
+    return `<div class="leg-bar" aria-hidden="true">${(journey.legs || []).map((leg) => {
+      const min = Number(leg.minutes) || 0;
+      if (leg.walk) return part(min);
+      return part(Number(leg.waitMin) || 0) + part(min, BkkLib.normMapHex(leg.color) ? BkkLib.rideMapColor(leg) : 'var(--ht-ac)');
+    }).join('')}</div>`;
+  }
+
+  /* The ticket folds the timeline away until asked for, but not one that has
+     something to say: a disruption, or a ride that cannot be taken. */
+  _legsShown(journey) {
+    if (this._legsOpen != null) return this._legsOpen;
+    const lang = this._lang();
+    return (journey.legs || []).some((leg) => !leg.walk && (this._legMark(leg) || this._legAlertsHtml(leg, lang)));
+  }
+
+  /* An itinerary's length: in the ticket its number stands out. */
+  _durationHtml(journey) {
+    const lang = this._lang();
+    const esc = BkkLib.esc;
+    const min = Number(journey.durationMin) || 0;
+    if (!this._isTicket() || !min) return esc(t(lang, 'plannerDuration', journey.durationMin));
+    return min < 100 ? `<b>${min}</b> ${esc(t(lang, 'ticketMin'))}`
+      : `<b>${Math.floor(min / 60)}:${pad2(min % 60)}</b> ${esc(t(lang, 'ticketHour'))}`;
   }
 
   /* What the journey box shows: its class and markup, and whether its map
@@ -654,8 +703,7 @@ export class BKKPlannerCard extends BKKHopCard {
     }
     const visible = this._visibleRows();
     const journey = plan.shown;
-    const showJourney = !!(journey && journey.legs && journey.legs.length
-      && (!visible.length || BkkLib.journeyBeatsBoard(journey, visible)));
+    const showJourney = this._journeyLeads(visible);
     if (visible.length && !showJourney) {
       return {
         className: 'journey-plan j-map-only',
@@ -684,6 +732,8 @@ export class BKKPlannerCard extends BKKHopCard {
   /* Redrawn only when what it shows changes: a board repaint (an error
      banner, a late hass) keeps the box and its inline map as they are. */
   _paintJourney() {
+    /* An itinerary that takes the board's place takes its map's too. */
+    this._syncTicketMap();
     const host = this._journeyHost;
     if (!host) return;
     /* The Budapest day its "ma" and "holnap" are read against. */
@@ -700,7 +750,7 @@ export class BKKPlannerCard extends BKKHopCard {
        keyboard user stays on it. */
     const active = this.shadowRoot.activeElement;
     const focus = !active || !host.contains(active) ? ''
-      : active.id === 'pmap' ? '#pmap'
+      : active.id === 'pmap' || active.id === 'plegs' ? `#${active.id}`
         : active.classList.contains('itin-head') ? `.itin-head[data-i="${active.getAttribute('data-i')}"]` : '';
     host.innerHTML = '';
     if (!view) return;
@@ -721,6 +771,17 @@ export class BKKPlannerCard extends BKKHopCard {
         const first = this._visibleRows()[0];
         if (first) return this._openVehicleMap(first);
         this._showMapNotice(t(this._lang(), 'mapNoData'));
+      });
+    }
+    const legs = box.querySelector('#plegs');
+    if (legs) {
+      legs.addEventListener('click', () => {
+        this._legsOpen = legs.getAttribute('aria-expanded') !== 'true';
+        legs.setAttribute('aria-expanded', String(this._legsOpen));
+        legs.closest('.itin-body').classList.toggle('brief', !this._legsOpen);
+        /* The box as it is now: the next paint has nothing to redraw. */
+        const view = this._journeyView();
+        this._journeySig = view ? view.className + '\n' + view.html : '';
       });
     }
     box.querySelectorAll('.itin-head').forEach((head) => {
@@ -776,7 +837,7 @@ export class BKKPlannerCard extends BKKHopCard {
       }).setView(start, 8);
       this._plannerMap = map;
       addMapTiles(L, map, this._hass);
-      const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false });
+      const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false, labels: this._isTicket() && 'ends' });
       map.on('click', () => this._openJourneyMap());
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
     } catch (_e) {
@@ -907,15 +968,15 @@ export class BKKPlannerCard extends BKKHopCard {
         journey && journey.walkMin,
         (journey && journey.waitMin) || 0,
       ]);
+      const ticket = this._isTicket();
+      const close = `<button type="button" class="ht-map-close" aria-label="${BkkLib.esc(t(lang, 'mapClose'))}">\u00d7</button>`;
+      const foot = `<div class="ht-map-foot">${BkkLib.esc(footText)}</div>`;
       overlay.innerHTML = `
-        <style>${this._mapChromeCss()}</style>
-        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(title)}">
-          <div class="ht-map-head">
-            <div class="meta">${BkkLib.esc(title)}</div>
-            <button type="button" class="ht-map-close" aria-label="${BkkLib.esc(t(lang, 'mapClose'))}">\u00d7</button>
-          </div>
+        <style>${this._mapChromeCss()}${ticket ? TICKET_MAP_CSS : ''}</style>
+        <div class="ht-map-panel${ticket ? ' ht-map-tk' : ''}" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(title)}">
+          ${ticket ? '' : `<div class="ht-map-head"><div class="meta">${BkkLib.esc(title)}</div>${close}</div>`}
           <div class="ht-map-canvas"></div>
-          <div class="ht-map-foot">${BkkLib.esc(footText)}</div>
+          ${ticket ? `${close}<div class="ht-map-float"><div class="ht-float-ride"><b>${BkkLib.esc(title)}</b></div>${foot}</div>` : foot}
         </div>
       `;
       (document.documentElement || document.body).appendChild(overlay);
@@ -929,6 +990,7 @@ export class BKKPlannerCard extends BKKHopCard {
         if (ev.target === overlay) this._closeVehicleMap();
       });
       const canvas = overlay.querySelector('.ht-map-canvas');
+      canvas.style.setProperty('--float', `${this._mapFloatHeight()}px`);
       const start = segs[0].shape[0];
       let map;
       try {
@@ -941,7 +1003,7 @@ export class BKKPlannerCard extends BKKHopCard {
       }
       this._map = map;
       const allPts = this._drawJourneyPolylines(L, map, segs, { labels: true });
-      this._fitJourneyView(L, map, allPts, 36, () => this._map === map, this._mapUserTouched(canvas));
+      this._fitJourneyView(L, map, allPts, 36, () => this._map === map, this._mapUserTouched(canvas), this._mapFloatHeight());
       this._openingMap = '';
       return false;
     } catch (_e) {
@@ -1041,6 +1103,16 @@ export class BKKPlannerCard extends BKKHopCard {
   /* The planner spans every operator: `operator` keeps Home Assistant's look. */
   _themeMode() { return 'all'; }
 
+  /* Trains in the MÁV board's colours, as in the itineraries. */
+  _reachableRows(nowSec) {
+    const rows = super._reachableRows(nowSec);
+    rows.forEach((row) => {
+      const look = BkkLib.isTrainRow(row) && BkkLib.mavBadge(row.label, row.color, row.textcolor);
+      if (look) Object.assign(row, { color: look.color, textcolor: look.text });
+    });
+    return rows;
+  }
+
   _render() {
     const first = !this._painted;
     super._render();
@@ -1094,14 +1166,14 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!this._journeyHost || !this._journeyHost.isConnected) {
       this._journeyHost = document.createElement('div');
       this._journeyHost.className = 'pjourney';
-      this._elBody.parentNode.insertBefore(this._journeyHost, this._elBody);
+      this._elBody.parentNode.insertBefore(this._journeyHost, this._elMap);
     }
     if (this.shadowRoot.getElementById('pdeps')) return;
     const cap = document.createElement('div');
     cap.id = 'pdeps';
     cap.className = 'deps-label';
     cap.textContent = t(this._lang(), 'plannerDepartures');
-    this._elBody.parentNode.insertBefore(cap, this._elBody);
+    this._elBody.parentNode.insertBefore(cap, this._elMap);
   }
 
   _paint() {
@@ -1390,22 +1462,7 @@ export class BKKPlannerCard extends BKKHopCard {
       .journey-plan .j-map[hidden] { display: none; }
       .journey-plan .j-map.leaflet-container,
       .journey-plan .j-map .leaflet-container{width:100%;height:100%;min-height:200px;overflow:hidden}
-      .journey-plan .j-map .leaflet-pane,.journey-plan .j-map .leaflet-tile,.journey-plan .j-map .leaflet-marker-icon,.journey-plan .j-map .leaflet-marker-shadow,.journey-plan .j-map .leaflet-tile-container,.journey-plan .j-map .leaflet-zoom-box,.journey-plan .j-map .leaflet-image-layer,.journey-plan .j-map .leaflet-layer{position:absolute;left:0;top:0}
-      .journey-plan .j-map .leaflet-pane>svg,.journey-plan .j-map .leaflet-pane>canvas{position:absolute}
-      .journey-plan .j-map svg,.journey-plan .j-map .leaflet-container svg{max-width:none!important;max-height:none!important}
-      .journey-plan .j-map .leaflet-tile{max-width:none!important}
-      .journey-plan .j-map .leaflet-tile-pane{z-index:200}
-      .journey-plan .j-map .leaflet-overlay-pane{z-index:400}
-      .journey-plan .j-map .leaflet-marker-pane{z-index:600}
-      .journey-plan .j-map .leaflet-top,.journey-plan .j-map .leaflet-bottom{position:absolute;z-index:1000;pointer-events:none}
-      .journey-plan .j-map .leaflet-top{top:0}
-      .journey-plan .j-map .leaflet-bottom{bottom:0}
-      .journey-plan .j-map .leaflet-left{left:0}
-      .journey-plan .j-map .leaflet-right{right:0}
-      .journey-plan .j-map .leaflet-control{position:relative;z-index:800;float:left;clear:both;pointer-events:auto}
-      .journey-plan .j-map .leaflet-right .leaflet-control{float:right}
-      .journey-plan .j-map .leaflet-control-attribution{margin:0;padding:0 5px;font-size:10px;line-height:1.4;color:#333;background:rgba(255,255,255,.72)}
-      .journey-plan .j-map .leaflet-control-attribution a{color:#0078a8;text-decoration:none}
+${leafletPaneCss('.journey-plan .j-map')}
       .journey-plan .j-map .leaflet-attribution-flag{display:inline!important;vertical-align:baseline!important;width:1em;height:.6669em}
 ${this._stopPinCss()}
       .journey-plan #pmap {

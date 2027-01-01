@@ -3,6 +3,7 @@ import { codedError, errText, modeCopy, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
+import { DESIGN_TABLE, DESIGN_TICKET } from './ticket.js';
 import { THEMES, THEME_DEFAULT, THEME_IDS, THEME_OPERATOR, themeKey } from './themes.js';
 
 const DEST_RETRY_MS = 30 * 1000;
@@ -331,6 +332,11 @@ export class BKKHopCardEditor extends HTMLElement {
           <select id="theme">${this._themeIds().map((id) => `<option value="${id}"></option>`).join('')}</select>
           <div class="hint" id="hintTheme"></div>
         </div>
+        <div class="f">
+          <label id="lblDesign" for="design"></label>
+          <select id="design"><option value="${DESIGN_TICKET}"></option><option value="${DESIGN_TABLE}"></option></select>
+          <div class="hint" id="hintDesign"></div>
+        </div>
         <div class="f" id="apiKeyWrap">
           <label id="lblApiKey" for="apiKey"></label>
           <div class="keyrow">
@@ -397,6 +403,9 @@ export class BKKHopCardEditor extends HTMLElement {
     });
     this._el('theme').addEventListener('change', (ev) => {
       this._emit({ theme: ev.target.value === THEME_DEFAULT ? undefined : ev.target.value });
+    });
+    this._el('design').addEventListener('change', (ev) => {
+      this._emit({ design: ev.target.value === DESIGN_TICKET ? DESIGN_TICKET : undefined });
     });
     this._el('lang').addEventListener('change', (ev) => {
       this._emit({ language: ev.target.value });
@@ -651,6 +660,13 @@ export class BKKHopCardEditor extends HTMLElement {
     const want = themeKey(this._config.theme);
     const cur = this._themeIds().indexOf(want) >= 0 ? want : THEME_DEFAULT;
     if (!this._isEditing(el)) el.value = cur;
+    const design = this._el('design');
+    if (design) {
+      Array.from(design.options).forEach((opt) => {
+        opt.textContent = t(lang, opt.value === DESIGN_TICKET ? 'designTicket' : 'designTable');
+      });
+      if (!this._isEditing(design)) design.value = this._config.design === DESIGN_TICKET ? DESIGN_TICKET : DESIGN_TABLE;
+    }
     const hb = this._el('headerBadges');
     if (hb && !this._isEditing(hb)) hb.checked = this._config.headerBadges === true;
   }
@@ -667,6 +683,8 @@ export class BKKHopCardEditor extends HTMLElement {
     set('lblTheme', t(lang, 'themeLabel'));
     set('lblHeaderBadges', t(lang, 'headerBadgesLabel'));
     set('hintTheme', t(lang, 'themeHint'));
+    set('lblDesign', t(lang, 'designLabel'));
+    set('hintDesign', t(lang, 'designHint'));
     set('lblApiKey', t(lang, 'apiKeyLabel'));
     set('hintApiKey', t(lang, 'apiKeyHint'));
     set('apiKeyOkText', t(lang, 'apiKeyOk'));

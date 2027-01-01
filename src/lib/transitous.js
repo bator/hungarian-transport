@@ -1199,6 +1199,7 @@ register({
         });
         row.color = String(badge.color || row.color).replace(/#/g, '');
         if (badge.text) row.text = String(badge.text).replace(/#/g, '');
+        if (rail) Object.assign(row, BkkLib.mavBadge(row.label, row.color, row.text));
       }
       legs.push(row);
     });

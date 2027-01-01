@@ -836,19 +836,41 @@ külön sort kap.
 átméretezés nem tölti újra az adatokat. Ha kevesebb sort kap, mint amennyi
 az indulásoknak vagy a tervezőnek kell, a kártya belül görgethető.
 
-### 8.2 Nyelv
+### 8.2 Jegy vagy táblázat
+
+A kártya szerkesztőjében a **Megjelenés** két értéket vehet fel, az
+indulási kártyán és a tervezőn is:
+
+- **Jegy, térképpel**: a következő járat nagyban látszik, kis térképen az
+  úttal (és a járművel, ha már közel van), alatta a többi indulás. A
+  tervezőben a nyitott útiterv a jegy; az idővonalát a **Részletek** nyitja
+  ki. Az új kártyák így indulnak.
+- **Táblázat**: minden indulásnak egy sor. A korábban készült kártyák
+  táblázatok maradnak, amíg át nem állítod őket.
+
+![Indulási kártyák jegyként](images/hu/card-ticket.webp)
+
+A térképre vagy egy indulásra koppintva a nagy térkép nyílik meg, mint a
+táblázatban. Törölt járat sosem kerül a kiemelt helyre. A MOL Bubi
+térképkártyának saját **Megjelenés** beállítása van: a térkép kitölti a
+kártyát, rajta panelekkel, vagy egymás alatt a cím, a térkép és a lista.
+
+A tervező vonatai a MÁV kártya színeit viselik: az InterCity kék, a
+gyorsvonat piros, a személyvonat a vonala színét kapja (G43, Z30).
+
+### 8.3 Nyelv
 
 A kártyák és a szerkesztők magyarul és angolul beszélnek. **Automatikus**
 beállítással a Home Assistant felhasználó nyelvét követik. A hibaüzenetek
 is.
 
-### 8.3 Sötét téma
+### 8.4 Sötét téma
 
 A kártyák a Home Assistant témád színeit használják:
 
 ![A BKK kártya sötét témával](images/hu/card-dark.webp)
 
-### 8.4 Szolgáltatói színek
+### 8.5 Szolgáltatói színek
 
 A **Téma** mező a kártya fejlécsávját egy szolgáltató utasoldalának színével
 árnyalja: halvány árnyalat a kártya hátterén, a cím a témád szövegszínében,
@@ -983,6 +1005,7 @@ refresh: 45               # másodperc, legalább 20
 | Kulcs | Alapérték | Leírás |
 | --- | --- | --- |
 | `language` | `auto` | `auto`, `hu` vagy `en`. |
+| `design` | `table` | `ticket`: a következő járat nagyban, térképpel, alatta a többi. A MOL Bubi térképkártyán itt `panels` adható meg. |
 | `headerBadges` | `false` | A cím mellett a táblán szereplő járatok jelvényei, a saját színükben (négy, utána „+N”). |
 | `theme` | `ha` | Fejlécszínek: `ha`, `operator` vagy `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`, `kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`, `bkv`, `dunakomp`. |
 | `name` | forrás → cél | A kártya címe. |

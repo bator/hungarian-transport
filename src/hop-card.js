@@ -7,6 +7,8 @@ import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { BKK_HOP_EDITOR } from './tags.js';
+import { BIKE_ICON, DESIGN_TICKET, TICKET_CSS, TICKET_MAP_CSS, WHEELCHAIR_ICON, leafletPaneCss, rideProgress, splitCount } from './ticket.js';
+import { TicketMap } from './ticket-map.js';
 import { THEME_CSS, THEME_VAR_KEYS, resolveTheme, themeVars } from './themes.js';
 
 let leafletPromise = null;
@@ -121,11 +123,15 @@ export class BKKHopCard extends HTMLElement {
     /* The open map's row as the last poll listed it: once it has left the
        board, the timetable places it from there. */
     this._mapRow = null;
+    /* Its stops' names, for the ticket window's panel. */
+    this._mapStops = null;
     this._hiddenAt = 0;
     this._pollRun = null;
     /* Until then a MÁV card with a key reads FUTÁR: the entry was not loaded. */
     /* The board module's memory across polls (lib/board.js). */
     this._boardState = { viaFutarUntil: 0 };
+    /* The map on top of a `design: ticket` board. */
+    this._ticketMap = null;
   }
 
   static async getConfigElement() {
@@ -136,6 +142,7 @@ export class BKKHopCard extends HTMLElement {
   static getStubConfig() {
     return {
       name: '',
+      design: DESIGN_TICKET,
       stopId: '',
       stopName: '',
       routeIds: [],
@@ -321,6 +328,8 @@ export class BKKHopCard extends HTMLElement {
 
   getCardSize() {
     const rows = Math.max(1, (this._rows || []).length);
+    /* The ticket: its map, the next ride, then a line each. */
+    if (this._isTicket()) return Math.round((300 + rows * 33) / 50);
     return Math.max(1, Math.round((44 + rows * 30) / 50));
   }
 
@@ -353,6 +362,7 @@ export class BKKHopCard extends HTMLElement {
     if (!this._painted) return;
     this._startTick();
     this._bindMapClicks();
+    this._syncTicketMap();
     if (this._poll || this._reloadActive) return;
     if (this._accessArrived || this._shouldReloadOnConnect()) this._reloadSafe();
   }
@@ -389,6 +399,7 @@ export class BKKHopCard extends HTMLElement {
     if (!this.isConnected || !this._painted) return;
     this._startTick();
     this._tickPaint();
+    this._syncTicketMap();
     if (this._poll || this._reloadActive || !this._shouldReloadOnConnect()) return;
     if (away < refreshSeconds((this._config || {}).refresh) * 1000 && this._resumePoll()) return;
     this._reloadSafe();
@@ -443,6 +454,7 @@ export class BKKHopCard extends HTMLElement {
     /* The overlay hangs off <html>, outside the card: navigating away (or
        the back gesture) must not leave it over the next view. */
     this._closeVehicleMap();
+    if (this._ticketMap) this._ticketMap.drop();
   }
 
   /* Keep the rows on screen and put the failure in a banner above them: a
@@ -478,6 +490,14 @@ export class BKKHopCard extends HTMLElement {
     return t(this._lang(), 'cardTitle');
   }
 
+  _rowTone(row) {
+    return BkkLib.lineTone(BkkLib.mapRouteColor(row, {}), row.textcolor);
+  }
+
+  _isTicket() {
+    return (this._config || {}).design === DESIGN_TICKET;
+  }
+
   /* The data source the `operator` theme follows. */
   _themeMode() {
     return BkkLib.mode(this._config || {});
@@ -497,7 +517,9 @@ export class BKKHopCard extends HTMLElement {
       });
       this._themeVars = vars;
     }
-    if (this._elCard) this._elCard.classList.toggle('themed', !!theme);
+    if (!this._elCard) return;
+    this._elCard.classList.toggle('themed', !!theme);
+    this._elCard.classList.toggle('tk', this._isTicket());
   }
 
   _render() {
@@ -747,7 +769,7 @@ export class BKKHopCard extends HTMLElement {
         td.flags { order: 6; flex: 1 1 0; }
         td.mapbtn { order: 7; }
       }
-    ` + THEME_CSS;
+    ` + THEME_CSS + leafletPaneCss('.tk-map') + this._vehicleCss() + this._stopPinCss() + TICKET_CSS;
     const card = document.createElement('ha-card');
     this._elCard = card;
     const wrap = document.createElement('div');
@@ -761,6 +783,11 @@ export class BKKHopCard extends HTMLElement {
     this._bodyHtml = null;
     wrap.appendChild(this._elHead);
     wrap.appendChild(this._elErr);
+    this._elMap = document.createElement('div');
+    this._elMap.className = 'tk-map';
+    this._elMap.hidden = true;
+    this._ticketMap = new TicketMap(this, this._elMap);
+    wrap.appendChild(this._elMap);
     wrap.appendChild(this._elBody);
     card.appendChild(wrap);
     this._elTip = document.createElement('div');
@@ -803,6 +830,8 @@ export class BKKHopCard extends HTMLElement {
      every 15 s dropped hover, keyboard focus and open tooltips, so update the
      text in place and repaint only when a departure falls off the list. */
   _tickPaint() {
+    if (this._ticketMap) this._ticketMap.place();
+    this._paintMapFloat();
     const shown = this._shownRows || [];
     if (!shown.length || !this._elBody) return;
     const nowSec = Math.floor(Date.now() / 1000);
@@ -816,12 +845,16 @@ export class BKKHopCard extends HTMLElement {
 
   _paintCountdowns() {
     const lang = this._lang();
-    this._elBody.querySelectorAll('tr[data-row-index]').forEach((tr) => {
+    this._elBody.querySelectorAll('[data-row-index]').forEach((tr) => {
       const row = (this._shownRows || [])[Number(tr.getAttribute('data-row-index'))];
       const cell = tr.querySelector('.cd');
       if (!row || !cell) return;
-      const text = this._countdown(row.depTs, lang);
-      if (cell.textContent !== text) cell.textContent = text;
+      const unit = tr.querySelector('.cdu');
+      const count = unit ? splitCount(this._countdown(row.depTs, lang)) : { n: this._countdown(row.depTs, lang) };
+      if (cell.textContent !== count.n) cell.textContent = count.n;
+      if (!unit) return;
+      if (unit.textContent !== count.unit) unit.textContent = count.unit;
+      cell.classList.toggle('word', !count.unit);
     });
   }
 
@@ -830,7 +863,7 @@ export class BKKHopCard extends HTMLElement {
   _bodyFocus(rows) {
     const el = this.shadowRoot.activeElement;
     if (!el || !this._elBody.contains(el)) return null;
-    const tr = el.closest('tr[data-row-index]');
+    const tr = el.closest('[data-row-index]');
     return {
       ref: tr ? this._mapRefOf((rows || [])[Number(tr.getAttribute('data-row-index'))]) : null,
       tag: el.localName, cls: el.className, tip: el.getAttribute('data-tip'), href: el.getAttribute('href'),
@@ -845,7 +878,7 @@ export class BKKHopCard extends HTMLElement {
     if (was.ref) {
       const rows = this._shownRows || [];
       const idx = rows.indexOf(this._findMapRow(was.ref, rows));
-      within = this._elBody.querySelector(`tr[data-row-index="${idx}"]`);
+      within = this._elBody.querySelector(`[data-row-index="${idx}"]`);
     }
     const like = within ? [...within.querySelectorAll(was.tag)].filter((el) => el.className === was.cls) : [];
     const el = like.find((e) => e.getAttribute('data-tip') === was.tip && e.getAttribute('href') === was.href
@@ -869,25 +902,50 @@ export class BKKHopCard extends HTMLElement {
     const before = this._shownRows;
     this._shownRows = rows;
     let html;
-    if (rows.length) {
+    if (rows.length && this._isTicket()) {
+      html = this._ticketHtml(rows, lang);
+    } else if (rows.length) {
       html = `${this._alertsHtml(rows, lang)}<table><tbody>${
         rows.map((r, i) => this._rowHtml(r, lang, i)).join('')
       }</tbody></table>`;
     } else {
       const msg = this._emptyBodyMessage(lang, cfg);
       html = msg ? `<div class="msg">${BkkLib.esc(msg)}</div>` : '';
+      if (html && this._isTicket()) html = `<div class="tk-top">${html}</div>`;
     }
     /* A poll sends several snapshots of the same rows: the same table is
        not written again, which would drop hover and keyboard focus. The
        countdowns move on between two polls: they are left out of the
        comparison and written in place. */
-    const key = html.replace(/(<span class="cd">)[^<]*/g, '$1');
+    const key = html.replace(/<span class="cd(?: word)?">[^<]*/g, '<span class="cd">')
+      .replace(/(<small class="cdu">)[^<]*/g, '$1');
+    this._syncTicketMap();
     if (key === this._bodyHtml) { this._paintCountdowns(); return; }
     this._bodyHtml = key;
     const focused = this._bodyFocus(before);
     this._elBody.innerHTML = html;
     if (focused) this._refocusBody(focused);
     this._placeTip();
+  }
+
+  /* The departure the ticket opens with: the next one that runs. */
+  _ticketIndex(rows) {
+    return Math.max(0, rows.findIndex((r) => !r.canceled && !r.skipped));
+  }
+
+  /* The ride the ticket's map shows; null for a board without one. */
+  _ticketMapRow() {
+    const rows = this._shownRows || [];
+    return rows.length ? rows[this._ticketIndex(rows)] : null;
+  }
+
+  _syncTicketMap() {
+    const map = this._ticketMap;
+    if (!map) return;
+    const row = this._isTicket() ? this._ticketMapRow() : null;
+    if (!row) { map.drop(); return; }
+    /* Nobody looks: loaded when the card is back on the page. */
+    if (this.isConnected && !this._pageHidden()) map.show(row);
   }
 
   /* The bubble of a card of a fixed height (fit-rows): under the pictogram
@@ -964,7 +1022,9 @@ export class BKKHopCard extends HTMLElement {
     const bg = hex(row.color, '');
     if (!bg) return 'background:var(--ht-fill, var(--primary-color));color:var(--ht-fill-ink, #fff)';
     const fg = hex(row.textcolor, '#fff');
-    return `background:${bg};color:${fg}`;
+    /* A white badge (red on white: MÁV's fast trains) has an edge. */
+    const edge = BkkLib.lineTone(bg, fg) === bg ? '' : ';box-shadow:inset 0 0 0 1px var(--divider-color, #c3c8ce)';
+    return `background:${bg};color:${fg}${edge}`;
   }
 
   /* The disruptions of the rows shown (alerts.js), above the rows, but
@@ -1041,10 +1101,11 @@ export class BKKHopCard extends HTMLElement {
       : `<span class="picto alert" tabindex="0" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${icon}</span>`;
   }
 
-  _picto(glyph, tip, cls) {
+  _picto(glyph, tip, cls, path) {
     const extra = cls ? ` ${cls}` : '';
     return `<span class="picto${extra}" tabindex="0" role="img" aria-label="${BkkLib.esc(tip)}"`
-      + ` data-tip="${BkkLib.esc(tip)}">${BkkLib.esc(glyph)}</span>`;
+      + ` data-tip="${BkkLib.esc(tip)}">${path
+        ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>` : BkkLib.esc(glyph)}</span>`;
   }
 
   _countdown(ts, lang) {
@@ -1053,8 +1114,11 @@ export class BKKHopCard extends HTMLElement {
     return mins <= 0 ? t(lang, 'now') : t(lang, 'minutes', mins);
   }
 
-  _rowHtml(r, lang, idx) {
+  /* What a row says, as the pieces of markup the table and the ticket lay
+     out each in its own way. */
+  _rowParts(r, lang) {
     const esc = BkkLib.esc;
+    const ticket = this._isTicket();
     const delayMin = shownDelayMin(r);
     let atClass = 'at';
     let sched = '';
@@ -1080,8 +1144,8 @@ export class BKKHopCard extends HTMLElement {
       atTip = t(lang, canceled ? 'tipCanceled' : 'tipSkipped');
     }
     const pictos = [];
-    if (r.wheelchair) pictos.push(this._picto('\u267f', t(lang, 'tipWheelchair')));
-    if (r.bikesAllowed) pictos.push(this._picto('\ud83d\udeb2', t(lang, 'tipBike')));
+    if (r.wheelchair) pictos.push(this._picto('\u267f', t(lang, 'tipWheelchair'), '', ticket && WHEELCHAIR_ICON));
+    if (r.bikesAllowed) pictos.push(this._picto('\ud83d\udeb2', t(lang, 'tipBike'), '', ticket && BIKE_ICON));
     if (Array.isArray(r.alerts) && r.alerts.length) {
       /* Each alert's header, description and link: a trip's own alerts are
          not in the banner, so the row's tooltip is where they are read. */
@@ -1104,9 +1168,9 @@ export class BKKHopCard extends HTMLElement {
        stand code (B1, I1) as well: that one is shown plain, as a stop. */
     const rail = BkkLib.isTrainRow(r);
     const plat = r.platform
-      ? `<span class="plat${rail ? '' : ' stand'}" title="${
+      ? `<span class="plat${rail ? (ticket ? ' track' : '') : ' stand'}" title="${
         esc(t(lang, rail ? 'tipPlatform' : 'tipStand', r.platform))}">${
-        esc(r.platform)}</span>`
+        esc(ticket && rail ? t(lang, 'ticketTrack', r.platform) : r.platform)}</span>`
       : '';
     const travel = r.travelMin
       ? `<span class="travel" title="${esc(t(lang, 'tipTravel', r.travelMin))}">${
@@ -1119,25 +1183,75 @@ export class BKKHopCard extends HTMLElement {
     const tip = esc(t(lang, 'mapOpenTip'));
     const rowClass = 'row-clickable' + (canceled ? ' canceled'
       : (skipped ? ' skipped' : (delayMin >= LATE_MARK_MIN ? ' very-late' : '')));
-    const clickable = ` class="${rowClass}" data-row-index="${idx}" title="${tip}"`;
     const rtTag = canceled || skipped
       ? `<span class="rt-tag" title="${esc(atTip)}">${esc(t(lang, canceled ? 'rowCanceled' : 'rowSkipped'))}</span>`
       : '';
     const late = delayMin >= 1 && !canceled && !skipped
       ? `<span class="delay" title="${esc(atTip)}">+${esc(t(lang, 'minutes', delayMin))}</span>` : '';
-    const mapBtn = `<td class="mapbtn"><button type="button" class="map-open" aria-label="${tip}" title="${tip}"><ha-icon icon="mdi:map-marker-outline"></ha-icon></button></td>`;
-    return `<tr${clickable}>
+    return {
+      atClass, atTip, sched, plat, travel, num, tip, rowClass, rtTag, late,
+      pictos: pictos.length ? `<span class="pictos">${pictos.join('')}</span>` : '',
+      time: rtTag ? (r.attime || r.predicted_attime || '') : (r.predicted_attime || r.attime || ''),
+      badge: `<span class="badge${String(r.label || '').length > 4 ? ' long' : ''}" style="${esc(this._badgeStyle(r))}">${
+        esc(r.label || '?')}</span>`,
+      mapBtn: `<button type="button" class="map-open" aria-label="${tip}" title="${tip}"><ha-icon icon="mdi:map-marker-outline"></ha-icon></button>`,
+    };
+  }
+
+  _rowHtml(r, lang, idx) {
+    const esc = BkkLib.esc;
+    const p = this._rowParts(r, lang);
+    return `<tr class="${p.rowClass}" data-row-index="${idx}" title="${p.tip}">
       <td class="icon"><ha-icon icon="${esc(r.icon || 'mdi:bus')}"></ha-icon></td>
-      <td class="route"><span class="badge${String(r.label || '').length > 4 ? ' long' : ''}" style="${esc(this._badgeStyle(r))}">${
-      esc(r.label || '?')}</span></td>
-      <td class="dest" title="${esc(r.headsign || '')}">${esc(r.headsign || '')}${num}</td>
-      <td class="flags">${plat}${pictos.length ? `<span class="pictos">${pictos.join('')}</span>` : ''}</td>
-      ${mapBtn}
-      <td class="when"><span class="${atClass}" title="${esc(atTip)}">${
-      esc(rtTag ? (r.attime || r.predicted_attime || '') : (r.predicted_attime || r.attime || ''))}</span>${
-      sched ? `<span class="sched">${esc(sched)}</span>` : ''}${late}</td>
-      <td class="in">${rtTag || `<span class="cd">${esc(this._countdown(r.depTs, lang))}</span>${travel}`}</td>
+      <td class="route">${p.badge}</td>
+      <td class="dest" title="${esc(r.headsign || '')}">${esc(r.headsign || '')}${p.num}</td>
+      <td class="flags">${p.plat}${p.pictos}</td>
+      <td class="mapbtn">${p.mapBtn}</td>
+      <td class="when"><span class="${p.atClass}" title="${esc(p.atTip)}">${esc(p.time)}</span>${
+      p.sched ? `<span class="sched">${esc(p.sched)}</span>` : ''}${p.late}</td>
+      <td class="in">${p.rtTag || `<span class="cd">${esc(this._countdown(r.depTs, lang))}</span>${p.travel}`}</td>
     </tr>`;
+  }
+
+  /* `design: ticket`: the next departure large, the change notices under
+     it, and the rest of the board below the perforation. */
+  _ticketHtml(rows, lang) {
+    const first = this._ticketIndex(rows);
+    const rest = rows.map((r, i) => (i === first ? '' : this._ticketRowHtml(r, lang, i))).join('');
+    return `<div class="tk-top">${this._ticketHeroHtml(rows[first], lang, first)}${this._alertsHtml(rows, lang)}</div>`
+      + (rest ? `<div class="tk-rest"><div class="tk-list">${rest}</div></div>` : '');
+  }
+
+  _ticketCount(r, p, lang) {
+    if (p.rtTag) return p.rtTag;
+    const count = splitCount(this._countdown(r.depTs, lang));
+    return `<span class="cd${count.unit ? '' : ' word'}">${BkkLib.esc(count.n)}</span><small class="cdu">${BkkLib.esc(count.unit)}</small>`;
+  }
+
+  _ticketHeroHtml(r, lang, idx) {
+    const esc = BkkLib.esc;
+    const p = this._rowParts(r, lang);
+    const rides = Number(r.travelMin) > 0 && Number(r.depTs) > 0 && !p.rtTag;
+    const rail = rides
+      ? `<span class="tk-rail"></span><span class="tk-arr">${esc(BkkLib.hm(Number(r.depTs) + Number(r.travelMin) * 60))}</span>` : '';
+    const note = `<span>${p.sched ? `<span class="sched">${esc(p.sched)}</span>` : ''}${p.late}</span>`;
+    const ride = rides ? `<span title="${esc(t(lang, 'tipTravel', r.travelMin))}">${esc(t(lang, 'ticketRide', r.travelMin))}</span>` : '';
+    return `<div class="tk-hero ${p.rowClass}" data-row-index="${idx}" title="${p.tip}">`
+      + `<div class="tk-ride"><div class="tk-l1">${p.badge}<span class="tk-name">${esc(r.headsign || '')}${p.num}</span>${p.plat}${p.pictos}</div>`
+      + `<div class="tk-l2" style="--c:${esc(this._rowTone(r))}"><span class="${p.atClass}" title="${esc(p.atTip)}">${esc(p.time)}</span>`
+      + `<ha-icon icon="${esc(r.icon || 'mdi:bus')}"></ha-icon>${rail}</div>`
+      + `${p.sched || p.late || ride ? `<div class="tk-l3">${note}${ride}</div>` : ''}</div>`
+      + `<div class="tk-count">${this._ticketCount(r, p, lang)}</div>${p.mapBtn}</div>`;
+  }
+
+  _ticketRowHtml(r, lang, idx) {
+    const esc = BkkLib.esc;
+    const p = this._rowParts(r, lang);
+    return `<div class="tk-row ${p.rowClass}" data-row-index="${idx}" title="${p.tip}">${p.badge}`
+      + `<span class="tk-dest"><span class="tk-name">${esc(r.headsign || '')}${p.num}</span>${p.plat}${p.pictos}</span>`
+      + `<span class="tk-when">${p.sched ? `<span class="sched">${esc(p.sched)}</span> ` : ''}`
+      + `<span class="${p.atClass}" title="${esc(p.atTip)}">${esc(p.time)}</span></span>`
+      + `<span class="tk-in">${this._ticketCount(r, p, lang)}</span>${p.mapBtn}</div>`;
   }
 
   _bindMapClicks() {
@@ -1161,7 +1275,7 @@ export class BKKHopCard extends HTMLElement {
     }
     if (!tr) {
       const start = ev.target;
-      if (start && start.closest) tr = start.closest('tr[data-row-index]');
+      if (start && start.closest) tr = start.closest('[data-row-index]');
     }
     if (!tr) return null;
     const idx = Number(tr.getAttribute('data-row-index'));
@@ -1315,6 +1429,7 @@ export class BKKHopCard extends HTMLElement {
     this._mapEstimate = null;
     this._mapGeo = null;
     this._mapRow = null;
+    this._mapStops = null;
     const back = this._mapReturnFocus;
     this._mapReturnFocus = null;
     if (hadOverlay) this._restoreFocus(back);
@@ -1366,7 +1481,7 @@ export class BKKHopCard extends HTMLElement {
     if (!el.isConnected && (back.alert || back.ref) && this._elBody) {
       const rows = this._shownRows || [];
       const idx = back.ref ? rows.indexOf(this._findMapRow(back.ref, rows)) : -1;
-      const tr = idx >= 0 ? this._elBody.querySelector(`tr[data-row-index="${idx}"]`) : null;
+      const tr = idx >= 0 ? this._elBody.querySelector(`[data-row-index="${idx}"]`) : null;
       const same = (root) => (back.alert ? [...root.querySelectorAll('[data-alert]')] : [])
         .find((b) => b.getAttribute('data-alert') === back.alert && b.className === back.el.className);
       /* Its own row first: departures share a change. The change is over
@@ -1413,7 +1528,8 @@ export class BKKHopCard extends HTMLElement {
     }[pin.kind] || 'mapBoardStop';
     const tip = t(lang, word) + (pin.name ? ': ' + pin.name : '');
     const line = BkkLib.normMapHex(pin.color) || '#1a1a1a';
-    const ink = BkkLib.normMapHex(pin.text) || BkkLib.mapTextOn(line);
+    const own = BkkLib.normMapHex(pin.text);
+    const ink = own && own !== line ? own : BkkLib.mapTextOn(line);
     const badge = pin.label && pin.kind !== 'alight'
       ? `<b class="ht-stop-line">${esc(pin.label)}</b>` : '';
     const label = withLabel && pin.name
@@ -1456,6 +1572,17 @@ export class BKKHopCard extends HTMLElement {
     const icon = String((row && row.icon) || 'mdi:bus');
     return `<div class="ht-veh-dot ${pulse}" style="--bg:${esc(color)};--ink:${esc(ink)}" title="${esc(tip)}">`
       + `<span class="ht-veh-dot-core"><ha-icon icon="${esc(icon)}"></ha-icon></span></div>`;
+  }
+
+  /* Its look, in the map window and on the ticket's own map. */
+  _vehicleCss() {
+    return `
+        .ht-veh-dot{width:32px;height:32px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
+        .ht-veh-dot-core{width:26px;height:26px;border-radius:50%;background:var(--bg,#2E5EA8);color:var(--ink,#fff);border:2.5px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center}
+        .ht-veh-dot-core ha-icon{--mdc-icon-size:15px;display:flex}
+        .ht-veh-dot-live .ht-veh-dot-core{box-shadow:0 0 0 4px color-mix(in srgb, var(--bg,#2E5EA8) 35%, transparent)}
+        .ht-veh-dot-est .ht-veh-dot-core{border-style:dashed;opacity:.95}
+    `;
   }
 
   /* The card's colour for a window over the page. A theme's may be
@@ -1501,11 +1628,7 @@ export class BKKHopCard extends HTMLElement {
         .ht-alert-closed{color:#d5202a;border-color:#d5202a;font-size:18px}
         .ht-alert-many .ht-stop-pin .ht-alert-stop{width:15px;height:15px;border-width:1.5px;font-size:11px}
         .ht-alert-many .ht-stop-pin .ht-alert-closed{font-size:14px}
-        .ht-veh-dot{width:32px;height:32px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
-        .ht-veh-dot-core{width:26px;height:26px;border-radius:50%;background:var(--bg,#2E5EA8);color:var(--ink,#fff);border:2.5px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center}
-        .ht-veh-dot-core ha-icon{--mdc-icon-size:15px;display:flex}
-        .ht-veh-dot-live .ht-veh-dot-core{box-shadow:0 0 0 4px color-mix(in srgb, var(--bg,#2E5EA8) 35%, transparent)}
-        .ht-veh-dot-est .ht-veh-dot-core{border-style:dashed;opacity:.95}
+${this._vehicleCss()}
 ${this._stopPinCss()}
         .ht-map-canvas .leaflet-container{width:100%;height:100%;overflow:hidden}
         .ht-map-canvas .leaflet-pane,.ht-map-canvas .leaflet-tile,.ht-map-canvas .leaflet-marker-icon,.ht-map-canvas .leaflet-marker-shadow,.ht-map-canvas .leaflet-tile-container,.ht-map-canvas .leaflet-zoom-box,.ht-map-canvas .leaflet-image-layer,.ht-map-canvas .leaflet-layer{position:absolute;left:0;top:0}
@@ -1670,18 +1793,20 @@ ${this._stopPinCss()}
       const sub = this._mapTypeLabel(row.vehicle || row.type, lang)
         + (row.model ? ' \u00b7 ' + row.model : '');
       const title = `${row.label || ''} \u2192 ${row.headsign || ''}`;
+      const ticket = this._isTicket();
+      const close = `<button type="button" class="ht-map-close" aria-label="${BkkLib.esc(t(lang, 'mapClose'))}">\u00d7</button>`;
+      const foot0 = `<div class="ht-map-foot">${BkkLib.esc(t(lang, 'mapLoadingRoute'))}</div>`;
       overlay.innerHTML = `
-        <style>${this._mapChromeCss()}</style>
-        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(title)}">
-          <div class="ht-map-head">
+        <style>${this._mapChromeCss()}${ticket ? TICKET_MAP_CSS : ''}</style>
+        <div class="ht-map-panel${ticket ? ' ht-map-tk' : ''}" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(title)}">
+          ${ticket ? '' : `<div class="ht-map-head">
             <div class="meta">
               <div>${BkkLib.esc(this._mapGlyph(row.vehicle || row.type))} ${BkkLib.esc(title)}</div>
               <div class="sub">${BkkLib.esc(sub)}</div>
-            </div>
-            <button type="button" class="ht-map-close" aria-label="${BkkLib.esc(t(lang, 'mapClose'))}">\u00d7</button>
-          </div>
+            </div>${close}
+          </div>`}
           <div class="ht-map-canvas"></div>
-          <div class="ht-map-foot">${BkkLib.esc(t(lang, 'mapLoadingRoute'))}</div>
+          ${ticket ? `${close}<div class="ht-map-float"><div class="ht-float-body"></div>${foot0}</div>` : foot0}
         </div>
       `;
       (document.documentElement || document.body).appendChild(overlay);
@@ -1706,6 +1831,7 @@ ${this._stopPinCss()}
       try { closeBtn.focus(); } catch (_e) { /* ignore */ }
       const canvas = overlay.querySelector('.ht-map-canvas');
       const foot = overlay.querySelector('.ht-map-foot');
+      this._paintMapFloat();
       const startLat = hasGps ? lat : 47.5;
       const startLon = hasGps ? lon : 19.05;
       let map;
@@ -1741,7 +1867,7 @@ ${this._stopPinCss()}
       };
       if (hasGps) {
         drawMarker();
-        foot.textContent = this._mapFootText(row, false, true, false, lang);
+        if (!ticket) foot.textContent = this._mapFootText(row, false, true, false, lang);
       }
       let board = BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon)
         || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
@@ -1773,12 +1899,7 @@ ${this._stopPinCss()}
       /* No stop list (a MÁV train known from Transitous and ELVIRA only, or a
          list that failed to load): the row's own departure and travel time
          still place it between the boarding and alighting stops. */
-      if (timed.length < 2 && !hasGps && board && alight && Number(row.depTs) > 0 && Number(row.travelMin) > 0) {
-        const arr = Number(row.depTs) + Number(row.travelMin) * 60;
-        /* fromBoard: the trip starts somewhere up the line, so before this
-           departure there is no position (not "waiting" at the rider's stop). */
-        timed = [{ pt: board, arr: Number(row.depTs), dep: Number(row.depTs), fromBoard: true }, { pt: alight, arr, dep: arr }];
-      }
+      if (timed.length < 2 && !hasGps) timed = this._rideTimes(row, board, alight);
       /* Same spot as the boarding stop (a loop line, a bad lookup): one pin. */
       if (alight && board && BkkLib.haversineMeters(board, alight) < 30) alight = null;
       if (this._mapStale(seq) || !this._map || this._map !== map || !this._mapOverlay) return;
@@ -1809,20 +1930,21 @@ ${this._stopPinCss()}
         lat = pos[0];
         lon = pos[1];
       }
-      const routeColor = BkkLib.mapRouteColor(row, {});
+      const routeColor = this._rowTone(row);
       const lineBase = {
         lineJoin: 'round', lineCap: 'round', noClip: true, pane: 'overlayPane',
       };
       const applyView = () => {
         try { map.invalidateSize(); } catch (_e) { /* ignore */ }
         if (touched()) return;
+        const pad = { paddingTopLeft: [36, 36], paddingBottomRight: [36, 36 + this._mapFloatHeight()] };
         const points = [board, alight, hasPosition ? [lat, lon] : null].filter(Boolean);
         if (hasShape) {
           const bounds = L.latLngBounds(shape);
           points.forEach((pt) => bounds.extend(pt));
-          map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12, animate: false });
+          map.fitBounds(bounds, { ...pad, maxZoom: 12, animate: false });
         } else if (points.length >= 2) {
-          map.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 12, animate: false });
+          map.fitBounds(L.latLngBounds(points), { ...pad, maxZoom: 12, animate: false });
         } else if (points.length) {
           map.setView(points[0], 13, { animate: false });
         }
@@ -1859,7 +1981,8 @@ ${this._stopPinCss()}
         ready: true, hasShape, approx, hasGps, estimated: positionEstimated,
         hasBoard: !!board, hasAlight: !!alight, hasPosition,
       });
-      foot.textContent = this._mapFoot(row, st, lang);
+      this._mapStops = [boardPin, alightPin].map((pin) => (pin ? pin.name : ''));
+      this._paintMapFoot(row, st, lang);
       /* Closed within these 80 ms, the map is gone: fitBounds on it throws. */
       setTimeout(() => { if (this._map === map) applyView(); }, 80);
       this._openingMap = '';
@@ -2062,6 +2185,16 @@ ${this._stopPinCss()}
     return shift ? timed.map((s) => ({ pt: s.pt, arr: s.arr + shift, dep: s.dep + shift })) : timed;
   }
 
+  /* A ride's two stops with the times the row itself has; none without both.
+     fromBoard: the trip starts somewhere up the line, so before this
+     departure there is no position (not "waiting" at the rider's stop). */
+  _rideTimes(row, board, alight) {
+    const dep = Number(row.depTs);
+    const ride = Number(row.travelMin) * 60;
+    if (!board || !alight || !(dep > 0) || !(ride > 0)) return [];
+    return [{ pt: board, arr: dep, dep, fromBoard: true }, { pt: alight, arr: dep + ride, dep: dep + ride }];
+  }
+
   /* A poll's turn for the dashed marker: the timetable (re-read with this
      poll's departure: a delay that grew moves it) has moved the vehicle on;
      at its last stop the marker goes. */
@@ -2073,9 +2206,9 @@ ${this._stopPinCss()}
         const timed = await this._rowTimedStops(row);
         if (this._mapEstimate !== est) return;
         if (timed.length >= 2) est.timed = timed;
-        else if (est.board && est.alight && Number(row.depTs) > 0 && Number(row.travelMin) > 0) {
-          const arr = Number(row.depTs) + Number(row.travelMin) * 60;
-          est.timed = [{ pt: est.board, arr: Number(row.depTs), dep: Number(row.depTs), fromBoard: true }, { pt: est.alight, arr, dep: arr }];
+        else {
+          const ride = this._rideTimes(row, est.board, est.alight);
+          if (ride.length) est.timed = ride;
         }
         est.row = row;
       } catch (_e) { /* the stored times still place it */ }
@@ -2108,8 +2241,7 @@ ${this._stopPinCss()}
       st.hasPosition = true;
     }
     if (!st.ready) return;
-    const foot = this._mapOverlay && this._mapOverlay.querySelector('.ht-map-foot');
-    if (foot) foot.textContent = this._mapFoot(row, st, lang);
+    this._paintMapFoot(row, st, lang);
   }
 
   /* How far the vehicle on the map still has to go along the route to the
@@ -2127,6 +2259,59 @@ ${this._stopPinCss()}
     if (m < 1000) return `${Math.round(m / 10) * 10} m`;
     const km = (m / 1000).toFixed(m < 10000 ? 1 : 0);
     return `${lang === 'hu' ? km.replace('.', ',') : km} km`;
+  }
+
+  /* The map window's words: a line under the map, or in the ticket's
+     window the panel over its foot. */
+  _paintMapFoot(row, st, lang) {
+    const foot = this._mapOverlay && this._mapOverlay.querySelector('.ht-map-foot');
+    if (!foot) return;
+    foot.textContent = this._isTicket() ? this._mapFloatText(row, st, lang) : this._mapFoot(row, st, lang);
+    this._paintMapFloat();
+  }
+
+  /* What the floating panel's stops, times and line do not show already. */
+  _mapFloatText(row, st, lang) {
+    if (!st.hasShape) return this._mapFoot(row, st, lang);
+    const bits = [this._mapTypeLabel(row.vehicle || row.type, lang) + (row.model ? ` ${row.model}` : '')];
+    const late = shownDelayMin(row);
+    if (late) bits.push(t(lang, late > 0 ? 'tipDelay' : 'tipEarly', Math.abs(late)));
+    const status = VEHICLE_STATUS[String(row.vehicleStatus || '').toUpperCase()];
+    if (st.hasGps && status) bits.push(t(lang, status));
+    else if (st.hasGps) bits.push(t(lang, 'mapLivePos'));
+    else bits.push(t(lang, st.estimated === 'waiting' ? 'mapWaiting' : (st.estimated ? 'mapEstPos' : 'mapNoGps')));
+    const toBoard = this._mapToBoardMeters(st);
+    if (Number.isFinite(toBoard) && toBoard >= MAP_AT_STOP_M) bits.push(t(lang, 'mapToBoard', this._mapDistanceText(toBoard, lang)));
+    if (row.licensePlate) bits.push(String(row.licensePlate));
+    if (st.approx) bits.push(t(lang, 'mapApproxLine'));
+    return bits.join(' \u00b7 ');
+  }
+
+  /* The room the floating panel takes of the map. */
+  _mapFloatHeight() {
+    const el = this._mapOverlay && this._mapOverlay.querySelector('.ht-map-float');
+    return el ? el.offsetHeight + 12 : 0;
+  }
+
+  /* The ride on the floating panel: its line, when it leaves, and how far
+     it has got between the two stops. */
+  _paintMapFloat() {
+    const el = this._mapOverlay && this._mapOverlay.querySelector('.ht-float-body');
+    const row = this._mapRow;
+    if (!el || !row) return;
+    const esc = BkkLib.esc;
+    const lang = this._lang();
+    const p = this._rowParts(row, lang);
+    const [from, to] = this._mapStops || [];
+    const at = Math.round(rideProgress(row.depTs, row.travelMin, Date.now() / 1000) * 100);
+    const line = from && to
+      ? `<div class="ht-float-line" style="--line:${esc(this._rowTone(row))}"><i class="at" style="left:${at}%"></i><i></i></div>`
+        + `<div class="ht-float-stops"><span>${esc(from)}</span><span>${esc(to)}</span></div>` : '';
+    const html = `<div class="ht-float-ride">${p.badge}<b>${esc(row.headsign || '')}${p.num}</b>`
+      + `<span><strong class="${p.atClass}">${esc(p.time)}</strong>${p.rtTag || esc(this._countdown(row.depTs, lang))}</span></div>${line}`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+    /* The credit line stays in sight above the panel. */
+    this._mapOverlay.querySelector('.ht-map-canvas').style.setProperty('--float', `${this._mapFloatHeight()}px`);
   }
 
   _mapFoot(row, st, lang) {
@@ -2195,8 +2380,7 @@ ${this._stopPinCss()}
     st.hasPosition = true;
     st.estimated = false;
     if (!st.ready) return;
-    const foot = this._mapOverlay && this._mapOverlay.querySelector('.ht-map-foot');
-    if (foot) foot.textContent = this._mapFoot(row, st, lang);
+    this._paintMapFoot(row, st, lang);
   }
 
   _departMode() {

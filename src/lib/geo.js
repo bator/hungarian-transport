@@ -427,8 +427,18 @@ register({
   },
   rideMapColor(leg) {
     const hex = String((leg && leg.color) || '').replace('#', '');
-    if (/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(hex)) return '#' + hex;
+    if (/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(hex)) return BkkLib.lineTone('#' + hex, leg && leg.text);
     return '#0F6FC6';
+  },
+  /* A line's colour where it is drawn on a map or a card: MÁV's fast trains
+     are red on white, and white shows on neither, so they are drawn in the
+     colour of their text. */
+  lineTone(color, text) {
+    const hex = BkkLib.normMapHex(color);
+    const pale = (h) => [1, 3, 5].every((i) => parseInt(h.slice(i, i + 2), 16) >= 0xe6);
+    if (!hex || !pale(hex)) return color;
+    const ink = BkkLib.normMapHex(text);
+    return ink && !pale(ink) ? ink : '#0F6FC6';
   },
   MAP_ROUTE_PALETTE: [
     '#e53935', '#8e24aa', '#3949ab', '#00897b', '#f9a825', '#6d4c41',
