@@ -677,6 +677,38 @@ test('coupons: a part for every ride, and on the tears what lies between them', 
   assert.equal(count(card, '#plegs'), 0);
 });
 
+test('coupons: a map that cannot be drawn leaves its button, and one that can takes it back', async () => {
+  const shape = [[47.5, 19], [47.51, 19.05]];
+  const journey = two();
+  journey.legs.forEach((l) => Object.assign(l, { shape }));
+  const { card } = planner([journey], null, {}, 'coupons');
+  delete card._mountPlannerInlineMap;
+  let asked = 0;
+  card._ensureLeaflet = async () => { asked += 1; throw new Error('offline'); };
+  const box = q(card, '.tq-map');
+  await card._mountPlannerInlineMap(card._journeyHost);
+  assert.equal(asked, 1);
+  assert.equal(box.classList.contains('failed'), true);
+  assert.equal(q(card, '#pjmap').hidden, true);
+  assert.equal(q(card, '#pmap').textContent, 'Térkép');
+
+  /* Leaflet is there on the next try: the button is over the map again. */
+  let during = null;
+  card._ensureLeaflet = async () => ({
+    map: () => { during = box.classList.contains('failed'); throw new Error('far enough'); },
+  });
+  await card._mountPlannerInlineMap(card._journeyHost);
+  assert.equal(during, false);
+});
+
+test('the same lines by another transfer stop are another way', () => {
+  const other = two(70);
+  other.legs[1].to = 'Máshol';
+  const { card } = planner([two(), two(40), other], null, {}, 'coupons');
+  assert.equal(count(card, '.tq-same button'), 1);
+  assert.equal(count(card, '.tq-row'), 1);
+});
+
 test('two times: no map on the card, the rides under Details', () => {
   const { card } = planner([two()], null, {}, 'times');
   assert.equal(count(card, '#pjmap'), 0);

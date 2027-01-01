@@ -910,6 +910,10 @@ export class BKKPlannerCard extends BKKHopCard {
   async _mountPlannerInlineMap(host) {
     const el = host && host.querySelector('#pjmap');
     if (!el) return;
+    const fail = () => {
+      el.hidden = true;
+      el.parentElement.classList.add('failed');
+    };
     try {
       const cfg = this._config || {};
       const journey = this._plan.shown;
@@ -919,19 +923,20 @@ export class BKKPlannerCard extends BKKHopCard {
       if (!el.isConnected) return;
       const segs = BkkLib.journeyMapSegments(journey, cfg, cfg);
       if (!segs.length) {
-        el.hidden = true;
+        fail();
         return;
       }
       let L;
       try {
         L = await this._ensureLeaflet();
       } catch (_e) {
-        el.hidden = true;
+        fail();
         return;
       }
       if (!el.isConnected) return;
       this._teardownPlannerInlineMap();
       el.hidden = false;
+      el.parentElement.classList.remove('failed');
       const quiet = this._isQuiet();
       const start = segs[0].shape[0];
       const map = L.map(el, {
@@ -955,7 +960,7 @@ export class BKKPlannerCard extends BKKHopCard {
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
     } catch (_e) {
       this._teardownPlannerInlineMap();
-      el.hidden = true;
+      fail();
     }
   }
 

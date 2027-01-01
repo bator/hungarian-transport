@@ -18540,7 +18540,7 @@ var sumWalk = (legs) => legs.reduce((n, leg) => n + (leg.walk ? Number(leg.minut
 var shortLabel = (leg) => String(leg.label || "?").replace(/(\D)\s+\d{4,}$/, "$1").replace(/^FlixBus /, "Flix ");
 var labelsOf = (journey, lang2) => ridesOf(journey).map(shortLabel).join(", ") || t(lang2, "plannerJourneyWalk");
 function sameWay(a, b) {
-  const way = (journey) => JSON.stringify(ridesOf(journey).map((leg) => [leg.label, leg.from]));
+  const way = (journey) => JSON.stringify(ridesOf(journey).map((leg) => [leg.label, leg.from, leg.to]));
   return way(a) === way(b);
 }
 function changeBefore(journey, ride) {
@@ -18615,7 +18615,7 @@ function couponsHtml(list, open, view) {
   const others = othersHtml(list, open, view);
   const end = walkEnd(journey, lang2);
   const length = `${t(lang2, "plannerDurationLong", journey.durationMin)}, ${t(lang2, "plannerTransfers", journey.transfers)}`;
-  return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc2(t(lang2, "plannerShowMap"))}" title="${esc2(t(lang2, "plannerShowMap"))}"></button></div><div class="tq-pc"><div class="tq-ends" tabindex="-1"><b>${esc2(view.from)}</b><span>${time.start}</span><b>${esc2(view.to)}</b><span>${time.end}</span></div><div class="tq-meta"><span>${esc2(length)}</span>${leaveHtml(journey, view, journey.walkMin ? t(lang2, "plannerWalkTotal", journey.walkMin) : "")}</div></div>` + ridesOf(journey).map((leg) => {
+  return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc2(t(lang2, "plannerShowMap"))}" title="${esc2(t(lang2, "plannerShowMap"))}"><span>${esc2(t(lang2, "plannerShowMap"))}</span></button></div><div class="tq-pc"><div class="tq-ends" tabindex="-1"><b>${esc2(view.from)}</b><span>${time.start}</span><b>${esc2(view.to)}</b><span>${time.end}</span></div><div class="tq-meta"><span>${esc2(length)}</span>${leaveHtml(journey, view, journey.walkMin ? t(lang2, "plannerWalkTotal", journey.walkMin) : "")}</div></div>` + ridesOf(journey).map((leg) => {
     const change = changeText(journey, leg, lang2);
     return `${tear(change.text, change.bad)}<div class="tq-pc">${rideHtml(leg, view)}</div>`;
   }).join("") + (others ? `${tear(end)}<div class="tq-pc tq-others">${others}</div>` : end ? `<div class="tq-pc tq-last">${aside({ text: end })}</div>` : "");
@@ -18728,7 +18728,13 @@ var QUIET_CSS = `
   .tq-map { position: relative; isolation: isolate; }
   .tk .tq .tq-map .j-map, .tk .tq .tq-map .j-map.leaflet-container { background: var(--tk-bg); height: 112px; min-height: 0; margin: 0; border-radius: 0; }
   .tk .tq .tq-map #pmap { position: absolute; inset: 0; z-index: 900; width: 100%; height: auto; margin: 0; padding: 0; border-radius: 0; background: none; }
+  .tq-map #pmap span { display: none; }
   .tq-map:has(.j-map[hidden]) { height: 0; overflow: hidden; }
+  /* No map could be drawn: its button stays as a line of text, to try again. */
+  .tq-map.failed:has(.j-map[hidden]) { height: auto; text-align: right; }
+  .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: var(--ht-ac);
+    font-size: 14px; font-weight: 500; }
+  .tq-map.failed:has(.j-map[hidden]) #pmap span { display: inline; }
   .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 13px 0 7px;
     font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
   .tq-ends b { font-weight: 700; overflow-wrap: anywhere; }
@@ -19585,6 +19591,10 @@ var BKKPlannerCard = class extends BKKHopCard {
   async _mountPlannerInlineMap(host) {
     const el = host && host.querySelector("#pjmap");
     if (!el) return;
+    const fail = () => {
+      el.hidden = true;
+      el.parentElement.classList.add("failed");
+    };
     try {
       const cfg = this._config || {};
       const journey = this._plan.shown;
@@ -19595,19 +19605,20 @@ var BKKPlannerCard = class extends BKKHopCard {
       if (!el.isConnected) return;
       const segs = BkkLib.journeyMapSegments(journey, cfg, cfg);
       if (!segs.length) {
-        el.hidden = true;
+        fail();
         return;
       }
       let L;
       try {
         L = await this._ensureLeaflet();
       } catch (_e) {
-        el.hidden = true;
+        fail();
         return;
       }
       if (!el.isConnected) return;
       this._teardownPlannerInlineMap();
       el.hidden = false;
+      el.parentElement.classList.remove("failed");
       const quiet = this._isQuiet();
       const start = segs[0].shape[0];
       const map = L.map(el, {
@@ -19631,7 +19642,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
     } catch (_e) {
       this._teardownPlannerInlineMap();
-      el.hidden = true;
+      fail();
     }
   }
   async _openJourneyMap() {

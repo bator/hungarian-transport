@@ -16,9 +16,10 @@ const shortLabel = (leg) => String(leg.label || '?').replace(/(\D)\s+\d{4,}$/, '
 const labelsOf = (journey, lang) => ridesOf(journey).map(shortLabel).join(', ')
   || t(lang, 'plannerJourneyWalk');
 
-/* Two itineraries of one way: the same lines from the same stops. */
+/* Two itineraries of one way: the same lines between the same stops, by
+   name, since a later train may use another platform. */
 export function sameWay(a, b) {
-  const way = (journey) => JSON.stringify(ridesOf(journey).map((leg) => [leg.label, leg.from]));
+  const way = (journey) => JSON.stringify(ridesOf(journey).map((leg) => [leg.label, leg.from, leg.to]));
   return way(a) === way(b);
 }
 
@@ -131,7 +132,7 @@ function couponsHtml(list, open, view) {
   const others = othersHtml(list, open, view);
   const end = walkEnd(journey, lang);
   const length = `${t(lang, 'plannerDurationLong', journey.durationMin)}, ${t(lang, 'plannerTransfers', journey.transfers)}`;
-  return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc(t(lang, 'plannerShowMap'))}" title="${esc(t(lang, 'plannerShowMap'))}"></button></div>`
+  return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc(t(lang, 'plannerShowMap'))}" title="${esc(t(lang, 'plannerShowMap'))}"><span>${esc(t(lang, 'plannerShowMap'))}</span></button></div>`
     + `<div class="tq-pc"><div class="tq-ends" tabindex="-1"><b>${esc(view.from)}</b><span>${time.start}</span>`
     + `<b>${esc(view.to)}</b><span>${time.end}</span></div>`
     + `<div class="tq-meta"><span>${esc(length)}</span>${leaveHtml(journey, view, journey.walkMin ? t(lang, 'plannerWalkTotal', journey.walkMin) : '')}</div></div>`
@@ -266,7 +267,13 @@ export const QUIET_CSS = `
   .tq-map { position: relative; isolation: isolate; }
   .tk .tq .tq-map .j-map, .tk .tq .tq-map .j-map.leaflet-container { background: var(--tk-bg); height: 112px; min-height: 0; margin: 0; border-radius: 0; }
   .tk .tq .tq-map #pmap { position: absolute; inset: 0; z-index: 900; width: 100%; height: auto; margin: 0; padding: 0; border-radius: 0; background: none; }
+  .tq-map #pmap span { display: none; }
   .tq-map:has(.j-map[hidden]) { height: 0; overflow: hidden; }
+  /* No map could be drawn: its button stays as a line of text, to try again. */
+  .tq-map.failed:has(.j-map[hidden]) { height: auto; text-align: right; }
+  .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: var(--ht-ac);
+    font-size: 14px; font-weight: 500; }
+  .tq-map.failed:has(.j-map[hidden]) #pmap span { display: inline; }
   .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 13px 0 7px;
     font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
   .tq-ends b { font-weight: 700; overflow-wrap: anywhere; }
