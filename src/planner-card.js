@@ -359,13 +359,21 @@ export class BKKPlannerCard extends BKKHopCard {
 
   _hint(box, key) {
     box.innerHTML = `<span class="hint" data-hint="${BkkLib.esc(key)}">${BkkLib.esc(this._hintText(key))}</span>`;
-    /* Not one painted while the reader is elsewhere on the page. */
-    if (this.shadowRoot.activeElement) this._say('psay', this._hintText(key));
+    this._sayAt(box, this._hintText(key));
   }
 
   /* How many hits a search ended with. */
-  _sayHits(n) {
-    this._say('psay', this.shadowRoot.activeElement ? t(this._lang(), 'plannerHitsSay', n) : '');
+  _sayHits(box, n) {
+    this._sayAt(box, t(this._lang(), 'plannerHitsSay', n));
+  }
+
+  /* What happened under a search field, read out only while the focus is at
+     that field. With the focus elsewhere it takes back its own last message,
+     never the other field's. */
+  _sayAt(box, text) {
+    const here = box.closest('.place').contains(this.shadowRoot.activeElement);
+    if (here) this._sayBox = box;
+    if (this._sayBox === box) this._say('psay', here ? text : '');
   }
 
   /* Reads a message out: into a region that is always there, since one that
@@ -2118,7 +2126,7 @@ ${this._stopPinCss()}
         return;
       }
       const lang = this._lang();
-      this._sayHits(hits.length);
+      this._sayHits(box, hits.length);
       box.innerHTML = hits.map((st) => (
         `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${
           BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
@@ -2132,7 +2140,7 @@ ${this._stopPinCss()}
       });
     } catch (err) {
       if (this._originSearch.stale(seq)) return;
-      this._say('psay', '');
+      this._sayAt(box, '');
       box.innerHTML = '';
       this._showSearchErr(err);
     }
@@ -2310,7 +2318,7 @@ ${this._stopPinCss()}
     if (!box) return;
     /* A cleared or too short query also cancels the search still running. */
     const seq = this._originSearch.bump();
-    this._say('psay', '');
+    this._sayAt(box, '');
     if (!q || q.length < 2) { box.innerHTML = ''; return; }
     try {
       if (!this._hasFutar()) await this._fillKey();
@@ -2322,7 +2330,7 @@ ${this._stopPinCss()}
         this._hint(box, 'mode.empty');
         return;
       }
-      this._sayHits(hits.length);
+      this._sayHits(box, hits.length);
       box.innerHTML = hits.map((s) => (
         `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`
       )).join('');
@@ -2335,7 +2343,7 @@ ${this._stopPinCss()}
       });
     } catch (err) {
       if (this._originSearch.stale(seq)) return;
-      this._say('psay', '');
+      this._sayAt(box, '');
       box.innerHTML = '';
       this._showSearchErr(err);
     }
@@ -2474,7 +2482,7 @@ ${this._stopPinCss()}
       return;
     }
     const seq = this._destSearch.bump();
-    this._say('psay', '');
+    this._sayAt(box, '');
     if (!q || q.length < 2) {
       this._paintDestHits(q || '');
       return;
@@ -2509,7 +2517,7 @@ ${this._stopPinCss()}
       return;
     }
     const shown = this._destHits.slice(0, 20);
-    this._sayHits(shown.length);
+    this._sayHits(box, shown.length);
     /* By position: two towns' "autóbusz-állomás" can share a key. */
     box.innerHTML = shown.map((d, i) => (
       `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || '')}">${BkkLib.esc(BkkLib.plannerHitLabel(d, this._lang()))}</button>`

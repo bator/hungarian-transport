@@ -11799,6 +11799,22 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     check('a failed destination search still matches the known destinations, and reads out how many',
       offered.length === 1 && offered[0].startsWith('Blaha') && read === '1 találat' && banner().length > boardBanner.length,
       JSON.stringify({ offered, read }));
+    /* An origin search that ends with the focus already at the destination. */
+    const search = Lib.searchPlannerStops;
+    let land;
+    Lib.searchPlannerStops = () => new Promise((res) => { land = res; });
+    pc.shadowRoot.getElementById('pq').classList.remove('compact-hide');
+    pc._planEl('pq').focus();
+    const slow = pc._searchOrigin('Deák');
+    await settleTicks();
+    Lib.searchPlannerStops = search;
+    pc._planEl('pdq').focus();
+    await pc._searchDest('blaha');
+    land([{ id: 'BKK_F1', name: 'Deák 1' }, { id: 'BKK_F2', name: 'Deák 2' }]);
+    await slow;
+    const late = { hits: pc._planEl('phits').querySelectorAll('.hit').length, read: pc._planEl('psay').textContent };
+    check('an origin search that ends late leaves the destination\'s count to be read',
+      late.hits === 2 && late.read === '1 találat', JSON.stringify(late));
     check('a stop search keeps the board\'s error banner up',
       !!boardBanner && afterSearch === boardBanner, JSON.stringify({ boardBanner, afterSearch }));
     check('a failed search shows its error beside the board\'s, gone after a search that succeeds or half a minute',
