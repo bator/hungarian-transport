@@ -46,6 +46,22 @@ def test_the_city_index_by_operator(tmp_path, monkeypatch, chunk) -> None:
     assert has.names == {"a": "A — X", "b": "B", "c": "C", "d": "D", "e": "E"}
 
 
+@pytest.mark.parametrize("back", range(7))
+def test_a_timetable_that_goes_on_at_the_windows_edge_has_no_end(tmp_path, back) -> None:
+    """Whatever weekday the last day looked at is, and with holidays on it."""
+    index = _city()
+    index["c"][5] = ["1111100", "20200101", "20991231"]
+    index["r"][5] = ["20271224", "20271227", "20280103"]
+    ends = timetable_ends.read(_write(tmp_path / "city.gz", index), "city", TODAY - timedelta(back)).ends
+    assert "e" not in ends and ends["a"] == date(2027, 3, 20)
+
+
+def test_a_few_trips_for_years_do_not_hide_the_end(tmp_path) -> None:
+    index = _city()
+    index["c"][1] = [DAILY, "20261201", "20991231"]
+    assert timetable_ends.read(_write(tmp_path / "city.gz", index), "city", TODAY).ends["a"] == date(2027, 3, 20)
+
+
 def test_the_rule_is_the_one_of_the_pages_build(tmp_path, monkeypatch) -> None:
     monkeypatch.syspath_prepend(str(SCRIPTS))
     fresh = "gtfs_compact" not in sys.modules
@@ -56,6 +72,7 @@ def test_the_rule_is_the_one_of_the_pages_build(tmp_path, monkeypatch) -> None:
                            ("TAIL_DAYS", "TAIL_DAYS"), ("ENDS_WITHIN", "WITHIN_DAYS")):
             assert getattr(gtfs_compact, name) == getattr(timetable_ends, ours)
         index = _city()
+        index["c"][1][2] = "20991231"
         theirs = gtfs_compact.operator_ends(index, "20270101")
         ours = timetable_ends.read(_write(tmp_path / "city.gz", index), "city", TODAY).ends
         # Theirs is the calendar's end, a day without service too (c).

@@ -12690,6 +12690,7 @@ function journeyPlan(deps) {
   let done = false;
   let failed = false;
   let loadedAt = 0;
+  let cut = false;
   let lang2 = "";
   const timed = () => when.mode !== "now" && when.at > 0;
   const shown = () => own || (timed() ? null : held);
@@ -12806,6 +12807,7 @@ function journeyPlan(deps) {
        the plan on screen is held over until this run's lands. */
     begin() {
       loadedAt = deps.now();
+      cut = false;
       runs.bump();
       key = "";
       failed = false;
@@ -12854,12 +12856,13 @@ function journeyPlan(deps) {
       if (held) held = journey;
     },
     /* The plan as it stands, for the card that takes this one's place in
-       the card editor (preview.js). A search still running is not in it. */
+       the card editor (preview.js). A search still running answers only
+       the card that asked: `cut` has the next one ask again. */
     save() {
-      return { when, own: shown(), list, open, key: loading ? "" : key, done, failed, loadedAt, lang: lang2 };
+      return { when, own: shown(), list, open, key: loading ? "" : key, done, failed, loadedAt, lang: lang2, cut: cut || loading };
     },
     restore(saved) {
-      ({ when, own, list, open, key, done, failed, loadedAt, lang: lang2 } = saved);
+      ({ when, own, list, open, key, done, failed, loadedAt, lang: lang2, cut } = saved);
       held = null;
       loading = false;
     },
@@ -12871,13 +12874,13 @@ function journeyPlan(deps) {
     samePair(token) {
       return !pairs.stale(token);
     },
-    /* Back on the view: plan again when nothing is on screen or "now" is
-       stale. A chosen time does not go stale, nor do its itineraries when
+    /* Back on the view: plan again when nothing is on screen, "now" is
+       stale or a search was cut off. A chosen time does not go stale, nor do its itineraries when
        all are folded or none was found. */
     wantsReload(boardHasRows) {
       const planned = timed() && (list.length || done);
       const idle = !(planned || shown() || loading || boardHasRows);
-      return idle || this.stale;
+      return idle || cut || this.stale;
     }
   };
 }

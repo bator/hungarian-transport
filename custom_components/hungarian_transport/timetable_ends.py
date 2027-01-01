@@ -31,8 +31,10 @@ PAST_DAYS = 28
 NEAR_DAYS = 35
 TAIL_DAYS = 2
 # A timetable that still runs this many days after the first day looked at
-# (today - PAST_DAYS) has no end worth telling.
+# (today - PAST_DAYS) has no end worth telling. One whose last day is in the
+# last EDGE_DAYS of them goes on: the days left are a weekend or holidays.
 WITHIN_DAYS = 400
+EDGE_DAYS = 14
 
 CHUNK = 256 * 1024
 TRIPS_KEY = b',"t":['
@@ -82,13 +84,15 @@ def last_day(runs: Iterable[tuple[set[int], int]], first: date) -> date | None:
         for day in days:
             trips[day] += count
     last = max((n for n, count in enumerate(trips) if count), default=None)
-    if last is None or last == WITHIN_DAYS - 1:
+    if last is None:
         return None
     most = max(trips[:PAST_DAYS + NEAR_DAYS + 1])
     if most:
         end = max(n for n, count in enumerate(trips) if count >= most * THIN)
         if last - end > TAIL_DAYS:
             last = end
+    if last >= WITHIN_DAYS - EDGE_DAYS:
+        return None
     return first + timedelta(days=last)
 
 

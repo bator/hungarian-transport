@@ -135,10 +135,23 @@ test('planner: a choice keeps the plan on screen and does not ask for it again',
   const next = show({ ...pair, theme: 'bkk' }, plan);
   assert.equal(next._plan.shown, journey);
   assert.equal(asked, 1);
+  /* One still being searched for is asked for by the next card: its answer
+     would come to the card that is gone. The old plan stays meanwhile. */
+  next._planner.now = () => new Promise(() => {});
+  next._plan.begin();
+  next._considerJourney();
+  const row = { label: '4', head: 'B', dep: Date.now() / 1000 + 600, sched: Date.now() / 1000 + 600 };
+  next._rawRows = [row];
+  const searching = show({ ...pair, theme: 'mav' }, plan);
+  assert.deepEqual([searching._plan.shown, asked], [journey, 2]);
+  const again = show({ ...pair, theme: 'volan' }, plan);
+  assert.deepEqual([again._plan.shown, asked], [journey, 3]);
+  again._plan.begin();
+  again._plan.adopt(journey);
   /* Another pair is another plan. */
   const other = show({ ...pair, destName: 'Kertváros', destKey: 'kertvaros' }, plan);
   assert.equal(other._plan.shown, null);
-  assert.equal(asked, 2);
+  assert.equal(asked, 4);
 });
 
 test('planner: stops picked on the preview stay there through the next choice', async () => {
