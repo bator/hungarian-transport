@@ -11950,7 +11950,9 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   pc.setConfig({ language: 'hu', stopId: 'BKK_A', stopName: 'Alpha', destKey: 'beta', destName: 'Beta', destStopId: 'BKK_B' });
   await settleTicks();
   const ride = { walk: false, minutes: 10, meters: 0, label: 'OLDLINE', headsign: 'Beta', from: 'Alpha', to: 'Beta', color: '', text: '' };
-  pc._plan.adopt({ durationMin: 10, transfers: 0, walkMin: 0, waitMin: 0, legs: [ride] });
+  /* With a change: a direct plan would wait for the board still loading. */
+  const onward = Object.assign({}, ride, { label: 'OLDNEXT' });
+  pc._plan.adopt({ durationMin: 20, transfers: 1, walkMin: 0, waitMin: 0, legs: [ride, onward] });
   pc._paint();
   const shownBefore = pc.shadowRoot.innerHTML.includes('OLDLINE');
   const pair0 = pc._plan.pairToken();
