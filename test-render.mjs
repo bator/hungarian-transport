@@ -6995,6 +6995,12 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
   await Lib.transitousPlan({ name: 'A', lat: 47.5, lon: 19.0 }, { name: 'B', lat: 47.4, lon: 19.1 }, {});
   check('a Transitous journey asks for 12 itineraries by default',
     asked.length === 1 && asked[0].numItineraries === '12', JSON.stringify(asked));
+  /* The plan for now shows one: searching on for more, hours past the
+     look-ahead, only made it slow. The look-ahead stays whole. */
+  asked.length = 0;
+  await Lib.planJourney(IX, '', { name: 'A', lat: 47.5, lon: 19.0 }, { name: 'B', lat: 47.4, lon: 19.1 }, null, { minutesAfter: 180 });
+  check('the plan for now asks Transitous for no more than it needs',
+    asked.length === 1 && asked[0].numItineraries === '5' && asked[0].searchWindow === '10800', JSON.stringify(asked));
   Lib.transitousFetch = keep.transitousFetch;
   const prevFetch = globalThis.fetch;
   const sent = [];

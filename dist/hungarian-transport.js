@@ -4463,6 +4463,7 @@ var LIVE_AHEAD_S = 3 * 3600;
 var LIVE_ALT_BACK_S = 30 * 60;
 var LIVE_ALT_AHEAD_S = 30 * 60;
 var LIVE_ALTS = 3;
+var NOW_ITINERARIES = 5;
 var LIVE_ROUNDS = 4;
 var liveAskable = (leg, nowSec, behindS) => {
   const lv = leg && !leg.walk && leg.live;
@@ -4712,7 +4713,12 @@ register({
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
     const asked = { failed: false, answered: false, railFailed: false };
-    const motis = await BkkLib.transitousJourney(origin, dest, opts, asked);
+    const motis = await BkkLib.transitousJourney(
+      origin,
+      dest,
+      Object.assign({ numItineraries: NOW_ITINERARIES }, opts),
+      asked
+    );
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
     let futar = null;
     try {

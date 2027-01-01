@@ -15,6 +15,10 @@ const LIVE_AHEAD_S = 3 * 3600;
 const LIVE_ALT_BACK_S = 30 * 60;
 const LIVE_ALT_AHEAD_S = 30 * 60;
 const LIVE_ALTS = 3;
+/* How many itineraries the plan for now asks for at least: one is shown.
+   All that leave within the look-ahead come back anyway; a greater number
+   only has Transitous search on, for hours or days, on a rural pair. */
+const NOW_ITINERARIES = 5;
 /* How often a plan is chosen again after asking the rides it newly takes. */
 const LIVE_ROUNDS = 4;
 /* Is a leg a city ride the feeds may know something of now? */
@@ -278,7 +282,8 @@ register({
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
     const asked = { failed: false, answered: false, railFailed: false };
-    const motis = await BkkLib.transitousJourney(origin, dest, opts, asked);
+    const motis = await BkkLib.transitousJourney(origin, dest,
+      Object.assign({ numItineraries: NOW_ITINERARIES }, opts), asked);
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
     let futar = null;
     try {
