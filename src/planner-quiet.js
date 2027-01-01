@@ -5,6 +5,7 @@
    badges (`view`, built by _quietView). */
 import { t } from './i18n.js';
 import { BkkLib } from './lib/core.js';
+import { MIX_SUPPORTS } from './themes.js';
 import { DESIGN_COUPONS, notch } from './ticket.js';
 
 const esc = (s) => BkkLib.esc(s);
@@ -13,8 +14,26 @@ const sumWalk = (legs) => legs.reduce((n, leg) => n + (leg.walk ? Number(leg.min
 /* A line's name among others: "TramTrain 33141" is its name and a train
    number, and "FlixBus N982" is long. The badge has it in full. */
 const shortLabel = (leg) => String(leg.label || '?').replace(/(\D)\s+\d{4,}$/, '$1').replace(/^FlixBus /, 'Flix ');
-const labelsOf = (journey, lang) => ridesOf(journey).map(shortLabel).join(', ')
-  || t(lang, 'plannerJourneyWalk');
+const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+/* The lines of an itinerary in words, one that cannot be taken with why. */
+const labelsOf = (journey, view) => ridesOf(journey).map((leg) => {
+  const mark = view.mark(leg);
+  return shortLabel(leg) + (mark ? ` ${lower(mark.text)}` : '');
+}).join(', ') || t(view.lang, 'plannerJourneyWalk');
+/* The same for the eye: that line struck through. */
+const offHtml = (leg, mark) => `<s>${esc(shortLabel(leg))}</s> <span class="late">${esc(lower(mark.text))}</span>`;
+const linesHtml = (journey, view) => ridesOf(journey).map((leg) => {
+  const mark = view.mark(leg);
+  return mark ? offHtml(leg, mark) : esc(shortLabel(leg));
+}).join(', ') || esc(t(view.lang, 'plannerJourneyWalk'));
+
+/* A delay in its colour and in words. */
+function lateness(sec, lang, early) {
+  const min = Math.round(Number(sec || 0) / 60);
+  return min >= 1 ? { cls: 'late', text: t(lang, 'tipDelay', min) }
+    : min <= -1 ? { cls: 'early', text: t(lang, early, -min) } : { cls: '', text: '' };
+}
+const noted = ({ cls, text }) => (text ? `, <span class="${cls}">${esc(text)}</span>` : '');
 
 /* Two itineraries of one way: the same lines between the same stops, by
    name, since a later train may use another platform. */
@@ -56,25 +75,20 @@ const aside = ({ text, bad }) => (text ? `<div class="tq-aside${bad ? ' bad' : '
 /* A ride: its two stops on a thin line in its colour. */
 function rideHtml(leg, view) {
   const { lang } = view;
-  const late = (sec) => {
-    const min = Math.round(Number(sec || 0) / 60);
-    return min >= 1 ? { cls: ' late', text: t(lang, 'tipDelay', min) }
-      : min <= -1 ? { cls: ' early', text: t(lang, 'tipEarly', -min) } : { cls: '', text: '' };
-  };
-  const dep = late(leg.delay);
-  const arr = late(leg.arrDelay);
   const mark = leg.missed ? null : view.mark(leg);
-  const tip = (x) => (x.text ? ` title="${esc(x.text)}"` : '');
-  const live = mark ? `, <span class="late" title="${esc(mark.tip)}">${esc(mark.text)}</span>`
-    : dep.text ? `, <span class="${dep.cls.trim()}">${esc(dep.text)}</span>` : '';
+  const dep = lateness(mark ? 0 : leg.delay, lang, 'tipEarly');
+  const arr = lateness(mark ? 0 : leg.arrDelay, lang, 'plannerEarlyArr');
+  const live = mark ? `, <span class="late" title="${esc(mark.tip)}">${esc(mark.text)}</span>` : noted(dep);
+  /* As late as it left needs no second word. */
+  const end = arr.text === dep.text ? '' : noted(arr);
   return `<div class="tq-ride${mark ? mark.cls : ''}" style="--c:${esc(view.tone(leg))}">`
     + '<span class="tq-rail" aria-hidden="true"><i></i><i></i></span>'
-    + `<span class="tq-t${dep.cls}"${tip(dep)}>${esc(view.clock(leg.startMs))}</span>`
+    + `<span class="tq-t ${dep.cls}">${esc(view.clock(leg.startMs))}</span>`
     + `<span class="tq-stop">${esc(leg.from || '')}</span><span class="tq-badge">${view.badge(leg)}</span>`
     + `<span class="tq-to-head"><span class="tq-dir">${esc(t(lang, 'plannerTowards', leg.headsign || leg.to || ''))}</span>, `
     + `${esc(t(lang, 'plannerDuration', leg.minutes))}${live}</span>`
-    + `<span class="tq-t tq-t2${arr.cls}"${tip(arr)}>${esc(view.clock(leg.endMs))}</span>`
-    + `<span class="tq-stop tq-stop2">${esc(leg.to || '')}</span>`
+    + `<span class="tq-t tq-t2 ${arr.cls}">${esc(view.clock(leg.endMs))}</span>`
+    + `<span class="tq-stop tq-stop2">${esc(leg.to || '')}${end && `<span class="tq-note">${end}</span>`}</span>`
     + `${view.alerts(leg)}</div>`;
 }
 
@@ -82,7 +96,7 @@ function rideHtml(leg, view) {
    length. Up to two fit their badge on it, more have their names above. */
 function lineHtml(journey, view) {
   const rides = ridesOf(journey);
-  const labels = labelsOf(journey, view.lang);
+  const labels = labelsOf(journey, view);
   const parts = rides.length
     ? rides.map((leg) => `<span class="tq-part${leg.canceled || leg.skipped ? ' off' : ''}" style="--c:${esc(view.tone(leg))}">${
       rides.length > 2 ? `<b>${esc(shortLabel(leg))}</b>` : view.badge(leg)}</span>`)
@@ -110,16 +124,21 @@ function othersHtml(list, open, view) {
   const all = list.map((j, i) => ({ j, i })).filter((x) => x.i !== open);
   const same = all.filter((x) => sameWay(x.j, journey));
   const rest = all.filter((x) => !same.includes(x));
+  /* A time has no lines beside it, so only those that cannot be taken. */
+  const offOf = (j) => {
+    const off = ridesOf(j).filter((leg) => view.mark(leg));
+    return off.length ? ` (${off.map((leg) => offHtml(leg, view.mark(leg))).join(', ')})` : '';
+  };
   let html = '';
   if (same.length) {
     const key = same.every((x) => x.j.startMs >= journey.startMs) ? 'plannerSameLater' : 'plannerSameOther';
     html += `<div class="tq-same">${esc(t(lang, key))} ${same.map(({ j, i }) => (
-      `<button type="button" data-i="${i}" title="${esc(`${view.clock(j.startMs)} \u2013 ${view.clock(j.endMs)}`)}">${view.times(j).start}</button>`)).join(', ')}</div>`;
+      `<button type="button" data-i="${i}" title="${esc(`${view.clock(j.startMs)} \u2013 ${view.clock(j.endMs)}`)}"><span class="tq-at">${view.times(j).start}</span>${offOf(j)}</button>`)).join(', ')}</div>`;
   }
   return html + rest.map(({ j, i }) => {
     const time = view.times(j);
     return `<button type="button" class="tq-row" data-i="${i}"><span class="tq-span">${time.start}<i>\u2013</i>${time.end}</span>`
-      + `<span class="tq-lines">${esc(labelsOf(j, lang))}</span><span class="tq-dur">${esc(t(lang, 'plannerDuration', j.durationMin))}</span></button>`;
+      + `<span class="tq-lines">${linesHtml(j, view)}</span><span class="tq-dur">${esc(t(lang, 'plannerDuration', j.durationMin))}</span></button>`;
   }).join('');
 }
 
@@ -152,14 +171,17 @@ function timesHtml(list, open, view) {
   const time = view.times(journey);
   const rides = ridesOf(journey);
   const others = othersHtml(list, open, view);
-  const changes = rides.slice(1).map((leg) => {
-    const change = changeText(journey, leg, lang);
-    const mark = leg.missed ? { text: change.text.charAt(0).toLowerCase() + change.text.slice(1) } : view.mark(leg);
-    const late = Math.round(Number(leg.delay || 0) / 60) >= 1;
+  /* What is off about a ride, or its delay: seen with Details closed too. */
+  const news = (leg) => {
+    const mark = leg.missed ? changeText(journey, leg, lang) : view.mark(leg);
+    return mark ? { cls: 'late', text: lower(mark.text) } : lateness(leg.delay, lang, 'tipEarly');
+  };
+  const changes = rides.map((leg, i) => {
+    const now = news(leg);
+    if (!i) return now.text ? `<div><b>${esc(shortLabel(leg))}</b>${noted(now)}</div>` : '';
     return `<div>${esc(t(lang, 'plannerChangeAt'))} <b>${esc(leg.from || '')}</b>, ${leg.missed
       ? '' : `${esc(t(lang, 'plannerRide', changeBefore(journey, leg).gap))}, `}`
-      + `${esc(t(lang, 'plannerOnwards'))} <b${late ? ' class="late"' : ''}>${esc(view.clock(leg.startMs))}</b>${
-        mark ? `, <span class="late">${esc(mark.text)}</span>` : ''}</div>`;
+      + `${esc(t(lang, 'plannerOnwards'))} <b class="${now.cls}">${esc(view.clock(leg.startMs))}</b>${noted(now)}</div>`;
   }).join('');
   const details = view.details && rides.length ? `<div class="tq-legs">${rides.map((leg) => (
     aside(changeText(journey, leg, lang)) + rideHtml(leg, view))).join('')}${aside({ text: walkEnd(journey, lang) })}</div>` : '';
@@ -168,7 +190,7 @@ function timesHtml(list, open, view) {
     + `${changes ? `<div class="tq-changes">${changes}</div>` : ''}`
     + `<div class="tq-meta">${leaveHtml(journey, view, t(lang, 'plannerDurationLong', journey.durationMin))}<span class="tq-links">`
     + `<button type="button" id="pmap">${esc(t(lang, 'plannerShowMap'))}</button>${rides.length
-      ? `<button type="button" id="plegs" aria-expanded="${!!view.details}">${esc(t(lang, view.details ? 'plannerDetailsClose' : 'ticketDetails'))}</button>` : ''}`
+      ? `<button type="button" id="plegs" aria-expanded="${!!view.details}">${esc(t(lang, 'ticketDetails'))}</button>` : ''}`
     + `</span></div>${details}</div>${others ? `${tear('')}<div class="tq-pc tq-others">${others}</div>` : ''}`;
 }
 
@@ -200,7 +222,11 @@ export const QUIET_CSS = `
   .plan.folded.when-folded { display: none; }
 
   .tq { border-radius: var(--tk-r); overflow: hidden; color: ${INK}; font-size: 14px; line-height: 1.35;
-    font-variant-numeric: tabular-nums; }
+    font-variant-numeric: tabular-nums; --tq-late: var(--error-color, #db4437); --tq-early: var(--success-color, #2e9e4f); }
+  /* Home Assistant's red and green are too pale for small text. */
+  ${MIX_SUPPORTS} {
+    .tq { --tq-late: color-mix(in srgb, var(--error-color, #db4437) 80%, ${INK}); --tq-early: color-mix(in srgb, var(--success-color, #2e9e4f) 80%, ${INK}); }
+  }
   .tq button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: left; }
   .tq button:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; border-radius: 4px; }
   .tq [tabindex="-1"]:focus { outline: none; }
@@ -209,8 +235,8 @@ export const QUIET_CSS = `
   .tq > .tq-pc:first-child, .tq-map:has(.j-map[hidden]) + .tq-pc { border-top-width: ${BORDER}; border-radius: var(--tk-r) var(--tk-r) 0 0; }
   .tq > .tq-pc:last-child { border-bottom-width: ${BORDER}; border-radius: 0 0 var(--tk-r) var(--tk-r); padding-bottom: 12px; }
   .tq > .tq-pc:only-child { border-radius: var(--tk-r); }
-  .tq .late { color: var(--error-color, #db4437); }
-  .tq .early { color: var(--success-color, #2e9e4f); }
+  .tq .late { color: var(--tq-late); }
+  .tq .early { color: var(--tq-early); }
   .tq small { font-size: 12px; font-weight: 500; letter-spacing: 0; color: ${SUB}; margin-right: 4px; }
   .tq sup { font-size: 10px; font-weight: 600; margin-left: 1px; line-height: 0; color: ${SUB}; }
 
@@ -221,7 +247,7 @@ export const QUIET_CSS = `
   .tq-tear::before, .tq-tear::after { content: ''; flex: 1 1 12px; border-top: 2px dashed var(--divider-color); }
   .tq-tear:empty::after { display: none; }
   .tq-tear span { flex: 0 1 auto; text-align: center; }
-  .tq-tear.bad, .tq-aside.bad { color: var(--error-color, #db4437); font-weight: 600; }
+  .tq-tear.bad, .tq-aside.bad { color: var(--tq-late); font-weight: 600; }
 
   .tq-meta { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; color: ${SUB}; }
   .tq-go.soon { color: ${INK}; font-weight: 700; }
@@ -243,6 +269,7 @@ export const QUIET_CSS = `
   .tq .j-badge { box-sizing: border-box; min-width: 28px; height: 21px; padding: 0 6px; border-radius: 4px; font-size: 12px; line-height: 21px;
     text-align: center; }
   .tq .num { margin: 0; font-size: 12px; font-weight: 400; color: ${SUB}; }
+  .tq-note { font-size: 13px; font-weight: 400; color: ${SUB}; }
   .tq-to-head { grid-column: 3 / -1; grid-row: 2; padding: 1px 0 7px; font-size: 13px; color: ${SUB}; overflow-wrap: anywhere; }
   .tq-ride.gone :is(.tq-t, .tq-stop, .tq-dir) { text-decoration: line-through; }
   .tq-ride.gone :is(.tq-rail, .j-badge) { opacity: 0.5; }
@@ -254,14 +281,17 @@ export const QUIET_CSS = `
 
   .tq-others { padding-bottom: 6px; }
   .tq > .tq-others:last-child { padding-bottom: 7px; }
-  .tq-same { padding: 2px 0 4px; color: ${SUB}; line-height: 1.9; }
-  .tq-same button { padding: 4px 1px; margin: -4px 0; font-weight: 500; color: ${INK}; }
+  .tq-same { padding: 2px 0 4px; color: ${SUB}; line-height: 2; }
+  .tq-same button { padding: 0 1px; }
+  .tq-at { font-weight: 500; color: ${INK}; }
+  /* Buttons that look like text say so without a pointer over them. */
+  .tq-at, .tk .tq .tq-links button, .tq-map.failed #pmap { text-decoration: underline; text-underline-offset: 3px; }
   .tq .tq-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 14px; align-items: baseline; width: 100%; padding: 8px 0; }
   .tq-span { font-size: 15px; font-weight: 500; white-space: nowrap; }
   .tq-span i { font-style: normal; font-weight: 400; color: ${SUB}; padding: 0 4px; }
   .tq-lines { font-weight: 500; overflow-wrap: anywhere; }
   .tq-dur { white-space: nowrap; color: ${SUB}; }
-  @media (hover: hover) { .tq :is(.tq-same button, .tq-row .tq-span, .tq-links button):hover, .tq-row:hover .tq-span { text-decoration: underline; text-underline-offset: 3px; } }
+  @media (hover: hover) { .tq-row:hover .tq-span { text-decoration: underline; text-underline-offset: 3px; } }
 
   /* Coupons. */
   .tq-map { position: relative; isolation: isolate; }
@@ -271,7 +301,7 @@ export const QUIET_CSS = `
   .tq-map:has(.j-map[hidden]) { height: 0; overflow: hidden; }
   /* No map could be drawn: its button stays as a line of text, to try again. */
   .tq-map.failed:has(.j-map[hidden]) { height: auto; text-align: right; }
-  .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: var(--ht-ac);
+  .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: ${INK};
     font-size: 14px; font-weight: 500; }
   .tq-map.failed:has(.j-map[hidden]) #pmap span { display: inline; }
   .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 13px 0 7px;
@@ -293,6 +323,7 @@ export const QUIET_CSS = `
   .tq-part { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; position: relative; }
   .tq-part::before, .tq-part::after { content: ''; flex: 1 1 8px; height: 3px; background: var(--c); }
   .tq-part.off { opacity: 0.5; }
+  .tq-part.off :is(b, .j-badge) { text-decoration: line-through; }
   .tq-part .num { display: none; }
   .tq-line.above { height: 11px; margin-top: 32px; margin-bottom: 11px; }
   .tq-line.above .tq-part { gap: 0; }
@@ -301,14 +332,14 @@ export const QUIET_CSS = `
   .tq-part.walk::before { background: none; height: 0; border-top: 3px dotted ${SUB}; }
   .tq-part.walk::after { display: none; }
   .tq-changes { color: ${SUB}; line-height: 1.5; }
-  .tq-changes b { font-weight: 500; color: ${INK}; }
-  .tq-changes b.late { color: var(--error-color, #db4437); }
+  .tq-changes b { font-weight: 500; }
+  .tq-changes b:not(.late, .early) { color: ${INK}; }
   .tq-big ~ .tq-meta { padding-top: 7px; }
   .tq > .tq-pc:not(:last-child) .tq-big ~ .tq-meta { padding-bottom: 5px; }
   .tq-links { display: flex; gap: 16px; margin-left: auto; }
-  .tk .tq .tq-links :is(#pmap, #plegs) { height: auto; margin: -6px 0; padding: 6px 0; border-radius: 4px; background: none; color: var(--ht-ac);
-    font-size: 14px; font-weight: 500; }
-  .tk .tq #plegs::after { display: none; }
+  .tk .tq .tq-links :is(#pmap, #plegs) { height: auto; min-height: 0; margin: -6px 0; padding: 6px 0; border: 0; border-radius: 4px;
+    background: none; color: ${INK}; font-size: 14px; font-weight: 500; }
+  .tk .tq #plegs::after { margin-right: 2px; }
   .tq-legs { padding: 4px 0 2px; }
 
   /* A dark line's colour (a city bus in navy) does not show on a dark card. */

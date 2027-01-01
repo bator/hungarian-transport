@@ -878,8 +878,8 @@ jelvényén és egy vékony vonalon látszik:
   van a járatok között: séta, várakozás, vagy pirosan, hogy nem éred el a
   csatlakozást.
 - **Két időpont** (`design: times`): nagyban az indulás és az érkezés,
-  közöttük a járatok egy vonalon, alatta az átszállások. Térkép nincs a
-  kártyán, a **Térkép** gomb nyitja meg. A **Részletek** mutatja az
+  közöttük a járatok egy vonalon, alatta az átszállások és a késés. Térkép
+  nincs a kártyán, a **Térkép** gomb nyitja meg. A **Részletek** mutatja az
   összes megállót és időt, és magától kinyílik, ha egy járat elmarad vagy
   forgalmi változás van rajta.
 
@@ -888,6 +888,7 @@ jelvényén és egy vékony vonalon látszik:
 Mindkettőn egy útvonal van nyitva. Alatta azok az időpontok állnak,
 amikor ugyanígy, ugyanezekkel a járatokkal is eljutsz a célhoz, a más
 útvonalak pedig külön sorban; koppints arra, amelyiket látni szeretnéd.
+Az elmaradó vagy nem elérhető járat itt is áthúzva látszik, mellette az okkal.
 **Most** állásban a kártya azt is kiírja, hány perc múlva indulj.
 
 A vonatok minden kártyán a MÁV menetrendje szerinti nevet és színt kapják: a

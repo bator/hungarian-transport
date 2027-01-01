@@ -219,7 +219,7 @@ export const I18N = {
     plannerTowards: (stop) => `${stop} felé`,
     plannerSameLater: 'Ugyanígy később:',
     plannerSameOther: 'Ugyanígy máskor:',
-    plannerDetailsClose: 'Bezárás',
+    plannerEarlyArr: (min) => `${min} perccel korábban érkezik`,
     plannerToday: 'ma',
     plannerTomorrow: 'holnap',
     mode: {
@@ -295,8 +295,8 @@ export const I18N = {
     designTable: 'Table',
     designHint: 'The ticket shows the next departure large, with its map, and the rest under it. The table gives every departure a row.',
     designCoupons: 'Coupons, with a pale map',
-    designTimes: 'Two times',
-    designHintPlanner: 'The ticket and the coupons show the open itinerary with its map; on the coupons every ride has its own part. The two times put the departure and the arrival first, without a map. The table gives every itinerary a row.',
+    designTimes: 'Departure and arrival',
+    designHintPlanner: 'The ticket and the coupons show the open itinerary with its map; on the coupons every ride has its own part. Departure and arrival has the two times first, without a map. The table gives every itinerary a row.',
     ticketTrack: (p) => `Pl. ${p}`,
     ticketRide: (n) => `${n} min ride`,
     ticketMin: 'min',
@@ -498,7 +498,7 @@ export const I18N = {
     plannerTowards: (stop) => `towards ${stop}`,
     plannerSameLater: 'Same way later:',
     plannerSameOther: 'Same way at:',
-    plannerDetailsClose: 'Close',
+    plannerEarlyArr: (min) => `${min} min early`,
     plannerToday: 'today',
     plannerTomorrow: 'tomorrow',
     mode: {

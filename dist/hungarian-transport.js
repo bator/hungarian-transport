@@ -2153,7 +2153,7 @@ var I18N = {
     plannerTowards: (stop) => `${stop} felé`,
     plannerSameLater: "Ugyanígy később:",
     plannerSameOther: "Ugyanígy máskor:",
-    plannerDetailsClose: "Bezárás",
+    plannerEarlyArr: (min) => `${min} perccel korábban érkezik`,
     plannerToday: "ma",
     plannerTomorrow: "holnap",
     mode: {
@@ -2229,8 +2229,8 @@ var I18N = {
     designTable: "Table",
     designHint: "The ticket shows the next departure large, with its map, and the rest under it. The table gives every departure a row.",
     designCoupons: "Coupons, with a pale map",
-    designTimes: "Two times",
-    designHintPlanner: "The ticket and the coupons show the open itinerary with its map; on the coupons every ride has its own part. The two times put the departure and the arrival first, without a map. The table gives every itinerary a row.",
+    designTimes: "Departure and arrival",
+    designHintPlanner: "The ticket and the coupons show the open itinerary with its map; on the coupons every ride has its own part. Departure and arrival has the two times first, without a map. The table gives every itinerary a row.",
     ticketTrack: (p) => `Pl. ${p}`,
     ticketRide: (n) => `${n} min ride`,
     ticketMin: "min",
@@ -2432,7 +2432,7 @@ var I18N = {
     plannerTowards: (stop) => `towards ${stop}`,
     plannerSameLater: "Same way later:",
     plannerSameOther: "Same way at:",
-    plannerDetailsClose: "Close",
+    plannerEarlyArr: (min) => `${min} min early`,
     plannerToday: "today",
     plannerTomorrow: "tomorrow",
     mode: {
@@ -18538,7 +18538,21 @@ var esc2 = (s) => BkkLib.esc(s);
 var ridesOf = (journey) => (journey.legs || []).filter((leg) => !leg.walk);
 var sumWalk = (legs) => legs.reduce((n, leg) => n + (leg.walk ? Number(leg.minutes) || 0 : 0), 0);
 var shortLabel = (leg) => String(leg.label || "?").replace(/(\D)\s+\d{4,}$/, "$1").replace(/^FlixBus /, "Flix ");
-var labelsOf = (journey, lang2) => ridesOf(journey).map(shortLabel).join(", ") || t(lang2, "plannerJourneyWalk");
+var lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+var labelsOf = (journey, view) => ridesOf(journey).map((leg) => {
+  const mark = view.mark(leg);
+  return shortLabel(leg) + (mark ? ` ${lower(mark.text)}` : "");
+}).join(", ") || t(view.lang, "plannerJourneyWalk");
+var offHtml = (leg, mark) => `<s>${esc2(shortLabel(leg))}</s> <span class="late">${esc2(lower(mark.text))}</span>`;
+var linesHtml = (journey, view) => ridesOf(journey).map((leg) => {
+  const mark = view.mark(leg);
+  return mark ? offHtml(leg, mark) : esc2(shortLabel(leg));
+}).join(", ") || esc2(t(view.lang, "plannerJourneyWalk"));
+function lateness(sec, lang2, early) {
+  const min = Math.round(Number(sec || 0) / 60);
+  return min >= 1 ? { cls: "late", text: t(lang2, "tipDelay", min) } : min <= -1 ? { cls: "early", text: t(lang2, early, -min) } : { cls: "", text: "" };
+}
+var noted = ({ cls, text: text2 }) => text2 ? `, <span class="${cls}">${esc2(text2)}</span>` : "";
 function sameWay(a, b) {
   const way = (journey) => JSON.stringify(ridesOf(journey).map((leg) => [leg.label, leg.from, leg.to]));
   return way(a) === way(b);
@@ -18569,20 +18583,16 @@ var tear = (text2, bad) => `<div class="tq-tear${bad ? " bad" : ""}">${text2 ? `
 var aside = ({ text: text2, bad }) => text2 ? `<div class="tq-aside${bad ? " bad" : ""}">${esc2(text2)}</div>` : "";
 function rideHtml(leg, view) {
   const { lang: lang2 } = view;
-  const late = (sec) => {
-    const min = Math.round(Number(sec || 0) / 60);
-    return min >= 1 ? { cls: " late", text: t(lang2, "tipDelay", min) } : min <= -1 ? { cls: " early", text: t(lang2, "tipEarly", -min) } : { cls: "", text: "" };
-  };
-  const dep = late(leg.delay);
-  const arr = late(leg.arrDelay);
   const mark = leg.missed ? null : view.mark(leg);
-  const tip = (x) => x.text ? ` title="${esc2(x.text)}"` : "";
-  const live = mark ? `, <span class="late" title="${esc2(mark.tip)}">${esc2(mark.text)}</span>` : dep.text ? `, <span class="${dep.cls.trim()}">${esc2(dep.text)}</span>` : "";
-  return `<div class="tq-ride${mark ? mark.cls : ""}" style="--c:${esc2(view.tone(leg))}"><span class="tq-rail" aria-hidden="true"><i></i><i></i></span><span class="tq-t${dep.cls}"${tip(dep)}>${esc2(view.clock(leg.startMs))}</span><span class="tq-stop">${esc2(leg.from || "")}</span><span class="tq-badge">${view.badge(leg)}</span><span class="tq-to-head"><span class="tq-dir">${esc2(t(lang2, "plannerTowards", leg.headsign || leg.to || ""))}</span>, ${esc2(t(lang2, "plannerDuration", leg.minutes))}${live}</span><span class="tq-t tq-t2${arr.cls}"${tip(arr)}>${esc2(view.clock(leg.endMs))}</span><span class="tq-stop tq-stop2">${esc2(leg.to || "")}</span>${view.alerts(leg)}</div>`;
+  const dep = lateness(mark ? 0 : leg.delay, lang2, "tipEarly");
+  const arr = lateness(mark ? 0 : leg.arrDelay, lang2, "plannerEarlyArr");
+  const live = mark ? `, <span class="late" title="${esc2(mark.tip)}">${esc2(mark.text)}</span>` : noted(dep);
+  const end = arr.text === dep.text ? "" : noted(arr);
+  return `<div class="tq-ride${mark ? mark.cls : ""}" style="--c:${esc2(view.tone(leg))}"><span class="tq-rail" aria-hidden="true"><i></i><i></i></span><span class="tq-t ${dep.cls}">${esc2(view.clock(leg.startMs))}</span><span class="tq-stop">${esc2(leg.from || "")}</span><span class="tq-badge">${view.badge(leg)}</span><span class="tq-to-head"><span class="tq-dir">${esc2(t(lang2, "plannerTowards", leg.headsign || leg.to || ""))}</span>, ${esc2(t(lang2, "plannerDuration", leg.minutes))}${live}</span><span class="tq-t tq-t2 ${arr.cls}">${esc2(view.clock(leg.endMs))}</span><span class="tq-stop tq-stop2">${esc2(leg.to || "")}${end && `<span class="tq-note">${end}</span>`}</span>${view.alerts(leg)}</div>`;
 }
 function lineHtml(journey, view) {
   const rides = ridesOf(journey);
-  const labels = labelsOf(journey, view.lang);
+  const labels = labelsOf(journey, view);
   const parts = rides.length ? rides.map((leg) => `<span class="tq-part${leg.canceled || leg.skipped ? " off" : ""}" style="--c:${esc2(view.tone(leg))}">${rides.length > 2 ? `<b>${esc2(shortLabel(leg))}</b>` : view.badge(leg)}</span>`) : [`<span class="tq-part walk"><b>${esc2(labels)}</b></span>`];
   return `<div class="tq-line${rides.length > 2 || !rides.length ? " above" : ""}" role="img" aria-label="${esc2(labels)}"><i></i>${parts.join("<i></i>")}<i></i></div>`;
 }
@@ -18598,14 +18608,18 @@ function othersHtml(list, open, view) {
   const all = list.map((j, i) => ({ j, i })).filter((x) => x.i !== open);
   const same = all.filter((x) => sameWay(x.j, journey));
   const rest = all.filter((x) => !same.includes(x));
+  const offOf = (j) => {
+    const off = ridesOf(j).filter((leg) => view.mark(leg));
+    return off.length ? ` (${off.map((leg) => offHtml(leg, view.mark(leg))).join(", ")})` : "";
+  };
   let html = "";
   if (same.length) {
     const key = same.every((x) => x.j.startMs >= journey.startMs) ? "plannerSameLater" : "plannerSameOther";
-    html += `<div class="tq-same">${esc2(t(lang2, key))} ${same.map(({ j, i }) => `<button type="button" data-i="${i}" title="${esc2(`${view.clock(j.startMs)} – ${view.clock(j.endMs)}`)}">${view.times(j).start}</button>`).join(", ")}</div>`;
+    html += `<div class="tq-same">${esc2(t(lang2, key))} ${same.map(({ j, i }) => `<button type="button" data-i="${i}" title="${esc2(`${view.clock(j.startMs)} – ${view.clock(j.endMs)}`)}"><span class="tq-at">${view.times(j).start}</span>${offOf(j)}</button>`).join(", ")}</div>`;
   }
   return html + rest.map(({ j, i }) => {
     const time = view.times(j);
-    return `<button type="button" class="tq-row" data-i="${i}"><span class="tq-span">${time.start}<i>–</i>${time.end}</span><span class="tq-lines">${esc2(labelsOf(j, lang2))}</span><span class="tq-dur">${esc2(t(lang2, "plannerDuration", j.durationMin))}</span></button>`;
+    return `<button type="button" class="tq-row" data-i="${i}"><span class="tq-span">${time.start}<i>–</i>${time.end}</span><span class="tq-lines">${linesHtml(j, view)}</span><span class="tq-dur">${esc2(t(lang2, "plannerDuration", j.durationMin))}</span></button>`;
   }).join("");
 }
 function couponsHtml(list, open, view) {
@@ -18626,14 +18640,17 @@ function timesHtml(list, open, view) {
   const time = view.times(journey);
   const rides = ridesOf(journey);
   const others = othersHtml(list, open, view);
-  const changes = rides.slice(1).map((leg) => {
-    const change = changeText(journey, leg, lang2);
-    const mark = leg.missed ? { text: change.text.charAt(0).toLowerCase() + change.text.slice(1) } : view.mark(leg);
-    const late = Math.round(Number(leg.delay || 0) / 60) >= 1;
-    return `<div>${esc2(t(lang2, "plannerChangeAt"))} <b>${esc2(leg.from || "")}</b>, ${leg.missed ? "" : `${esc2(t(lang2, "plannerRide", changeBefore(journey, leg).gap))}, `}${esc2(t(lang2, "plannerOnwards"))} <b${late ? ' class="late"' : ""}>${esc2(view.clock(leg.startMs))}</b>${mark ? `, <span class="late">${esc2(mark.text)}</span>` : ""}</div>`;
+  const news = (leg) => {
+    const mark = leg.missed ? changeText(journey, leg, lang2) : view.mark(leg);
+    return mark ? { cls: "late", text: lower(mark.text) } : lateness(leg.delay, lang2, "tipEarly");
+  };
+  const changes = rides.map((leg, i) => {
+    const now = news(leg);
+    if (!i) return now.text ? `<div><b>${esc2(shortLabel(leg))}</b>${noted(now)}</div>` : "";
+    return `<div>${esc2(t(lang2, "plannerChangeAt"))} <b>${esc2(leg.from || "")}</b>, ${leg.missed ? "" : `${esc2(t(lang2, "plannerRide", changeBefore(journey, leg).gap))}, `}${esc2(t(lang2, "plannerOnwards"))} <b class="${now.cls}">${esc2(view.clock(leg.startMs))}</b>${noted(now)}</div>`;
   }).join("");
   const details = view.details && rides.length ? `<div class="tq-legs">${rides.map((leg) => aside(changeText(journey, leg, lang2)) + rideHtml(leg, view)).join("")}${aside({ text: walkEnd(journey, lang2) })}</div>` : "";
-  return `<div class="tq-pc"><div class="tq-big" tabindex="-1"><span>${time.start}</span><span>${time.end}</span><b>${esc2(view.from)}</b><b>${esc2(view.to)}</b></div>${lineHtml(journey, view)}${changes ? `<div class="tq-changes">${changes}</div>` : ""}<div class="tq-meta">${leaveHtml(journey, view, t(lang2, "plannerDurationLong", journey.durationMin))}<span class="tq-links"><button type="button" id="pmap">${esc2(t(lang2, "plannerShowMap"))}</button>${rides.length ? `<button type="button" id="plegs" aria-expanded="${!!view.details}">${esc2(t(lang2, view.details ? "plannerDetailsClose" : "ticketDetails"))}</button>` : ""}</span></div>${details}</div>${others ? `${tear("")}<div class="tq-pc tq-others">${others}</div>` : ""}`;
+  return `<div class="tq-pc"><div class="tq-big" tabindex="-1"><span>${time.start}</span><span>${time.end}</span><b>${esc2(view.from)}</b><b>${esc2(view.to)}</b></div>${lineHtml(journey, view)}${changes ? `<div class="tq-changes">${changes}</div>` : ""}<div class="tq-meta">${leaveHtml(journey, view, t(lang2, "plannerDurationLong", journey.durationMin))}<span class="tq-links"><button type="button" id="pmap">${esc2(t(lang2, "plannerShowMap"))}</button>${rides.length ? `<button type="button" id="plegs" aria-expanded="${!!view.details}">${esc2(t(lang2, "ticketDetails"))}</button>` : ""}</span></div>${details}</div>${others ? `${tear("")}<div class="tq-pc tq-others">${others}</div>` : ""}`;
 }
 function quietHtml(design, list, open, view) {
   return `<div class="tq">${(design === DESIGN_COUPONS ? couponsHtml : timesHtml)(list, open, view)}</div>`;
@@ -18661,7 +18678,11 @@ var QUIET_CSS = `
   .plan.folded.when-folded { display: none; }
 
   .tq { border-radius: var(--tk-r); overflow: hidden; color: ${INK}; font-size: 14px; line-height: 1.35;
-    font-variant-numeric: tabular-nums; }
+    font-variant-numeric: tabular-nums; --tq-late: var(--error-color, #db4437); --tq-early: var(--success-color, #2e9e4f); }
+  /* Home Assistant's red and green are too pale for small text. */
+  ${MIX_SUPPORTS} {
+    .tq { --tq-late: color-mix(in srgb, var(--error-color, #db4437) 80%, ${INK}); --tq-early: color-mix(in srgb, var(--success-color, #2e9e4f) 80%, ${INK}); }
+  }
   .tq button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: left; }
   .tq button:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; border-radius: 4px; }
   .tq [tabindex="-1"]:focus { outline: none; }
@@ -18670,8 +18691,8 @@ var QUIET_CSS = `
   .tq > .tq-pc:first-child, .tq-map:has(.j-map[hidden]) + .tq-pc { border-top-width: ${BORDER}; border-radius: var(--tk-r) var(--tk-r) 0 0; }
   .tq > .tq-pc:last-child { border-bottom-width: ${BORDER}; border-radius: 0 0 var(--tk-r) var(--tk-r); padding-bottom: 12px; }
   .tq > .tq-pc:only-child { border-radius: var(--tk-r); }
-  .tq .late { color: var(--error-color, #db4437); }
-  .tq .early { color: var(--success-color, #2e9e4f); }
+  .tq .late { color: var(--tq-late); }
+  .tq .early { color: var(--tq-early); }
   .tq small { font-size: 12px; font-weight: 500; letter-spacing: 0; color: ${SUB}; margin-right: 4px; }
   .tq sup { font-size: 10px; font-weight: 600; margin-left: 1px; line-height: 0; color: ${SUB}; }
 
@@ -18682,7 +18703,7 @@ var QUIET_CSS = `
   .tq-tear::before, .tq-tear::after { content: ''; flex: 1 1 12px; border-top: 2px dashed var(--divider-color); }
   .tq-tear:empty::after { display: none; }
   .tq-tear span { flex: 0 1 auto; text-align: center; }
-  .tq-tear.bad, .tq-aside.bad { color: var(--error-color, #db4437); font-weight: 600; }
+  .tq-tear.bad, .tq-aside.bad { color: var(--tq-late); font-weight: 600; }
 
   .tq-meta { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; color: ${SUB}; }
   .tq-go.soon { color: ${INK}; font-weight: 700; }
@@ -18704,6 +18725,7 @@ var QUIET_CSS = `
   .tq .j-badge { box-sizing: border-box; min-width: 28px; height: 21px; padding: 0 6px; border-radius: 4px; font-size: 12px; line-height: 21px;
     text-align: center; }
   .tq .num { margin: 0; font-size: 12px; font-weight: 400; color: ${SUB}; }
+  .tq-note { font-size: 13px; font-weight: 400; color: ${SUB}; }
   .tq-to-head { grid-column: 3 / -1; grid-row: 2; padding: 1px 0 7px; font-size: 13px; color: ${SUB}; overflow-wrap: anywhere; }
   .tq-ride.gone :is(.tq-t, .tq-stop, .tq-dir) { text-decoration: line-through; }
   .tq-ride.gone :is(.tq-rail, .j-badge) { opacity: 0.5; }
@@ -18715,14 +18737,17 @@ var QUIET_CSS = `
 
   .tq-others { padding-bottom: 6px; }
   .tq > .tq-others:last-child { padding-bottom: 7px; }
-  .tq-same { padding: 2px 0 4px; color: ${SUB}; line-height: 1.9; }
-  .tq-same button { padding: 4px 1px; margin: -4px 0; font-weight: 500; color: ${INK}; }
+  .tq-same { padding: 2px 0 4px; color: ${SUB}; line-height: 2; }
+  .tq-same button { padding: 0 1px; }
+  .tq-at { font-weight: 500; color: ${INK}; }
+  /* Buttons that look like text say so without a pointer over them. */
+  .tq-at, .tk .tq .tq-links button, .tq-map.failed #pmap { text-decoration: underline; text-underline-offset: 3px; }
   .tq .tq-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 14px; align-items: baseline; width: 100%; padding: 8px 0; }
   .tq-span { font-size: 15px; font-weight: 500; white-space: nowrap; }
   .tq-span i { font-style: normal; font-weight: 400; color: ${SUB}; padding: 0 4px; }
   .tq-lines { font-weight: 500; overflow-wrap: anywhere; }
   .tq-dur { white-space: nowrap; color: ${SUB}; }
-  @media (hover: hover) { .tq :is(.tq-same button, .tq-row .tq-span, .tq-links button):hover, .tq-row:hover .tq-span { text-decoration: underline; text-underline-offset: 3px; } }
+  @media (hover: hover) { .tq-row:hover .tq-span { text-decoration: underline; text-underline-offset: 3px; } }
 
   /* Coupons. */
   .tq-map { position: relative; isolation: isolate; }
@@ -18732,7 +18757,7 @@ var QUIET_CSS = `
   .tq-map:has(.j-map[hidden]) { height: 0; overflow: hidden; }
   /* No map could be drawn: its button stays as a line of text, to try again. */
   .tq-map.failed:has(.j-map[hidden]) { height: auto; text-align: right; }
-  .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: var(--ht-ac);
+  .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: ${INK};
     font-size: 14px; font-weight: 500; }
   .tq-map.failed:has(.j-map[hidden]) #pmap span { display: inline; }
   .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 13px 0 7px;
@@ -18754,6 +18779,7 @@ var QUIET_CSS = `
   .tq-part { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; position: relative; }
   .tq-part::before, .tq-part::after { content: ''; flex: 1 1 8px; height: 3px; background: var(--c); }
   .tq-part.off { opacity: 0.5; }
+  .tq-part.off :is(b, .j-badge) { text-decoration: line-through; }
   .tq-part .num { display: none; }
   .tq-line.above { height: 11px; margin-top: 32px; margin-bottom: 11px; }
   .tq-line.above .tq-part { gap: 0; }
@@ -18762,14 +18788,14 @@ var QUIET_CSS = `
   .tq-part.walk::before { background: none; height: 0; border-top: 3px dotted ${SUB}; }
   .tq-part.walk::after { display: none; }
   .tq-changes { color: ${SUB}; line-height: 1.5; }
-  .tq-changes b { font-weight: 500; color: ${INK}; }
-  .tq-changes b.late { color: var(--error-color, #db4437); }
+  .tq-changes b { font-weight: 500; }
+  .tq-changes b:not(.late, .early) { color: ${INK}; }
   .tq-big ~ .tq-meta { padding-top: 7px; }
   .tq > .tq-pc:not(:last-child) .tq-big ~ .tq-meta { padding-bottom: 5px; }
   .tq-links { display: flex; gap: 16px; margin-left: auto; }
-  .tk .tq .tq-links :is(#pmap, #plegs) { height: auto; margin: -6px 0; padding: 6px 0; border-radius: 4px; background: none; color: var(--ht-ac);
-    font-size: 14px; font-weight: 500; }
-  .tk .tq #plegs::after { display: none; }
+  .tk .tq .tq-links :is(#pmap, #plegs) { height: auto; min-height: 0; margin: -6px 0; padding: 6px 0; border: 0; border-radius: 4px;
+    background: none; color: ${INK}; font-size: 14px; font-weight: 500; }
+  .tk .tq #plegs::after { margin-right: 2px; }
   .tq-legs { padding: 4px 0 2px; }
 
   /* A dark line's colour (a city bus in navy) does not show on a dark card. */

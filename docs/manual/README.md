@@ -726,9 +726,9 @@ yellow box under the ride, linked where the operator gives a link.
 
 Sections 7.4 and 7.5 show the **Table** layout
 ([8.2](#82-ticket-or-table)). On a ticket, tap the map on top instead of
-**Map**, and **Details** unfolds the timeline. In the **Coupons** and **Two
-times** layouts the time is one line on top of the card ("Leaving now"): a tap
-on it opens the pills.
+**Map**, and **Details** unfolds the timeline. In the **Coupons** and
+**Departure and arrival** layouts the time is one line on top of the card
+("Leaving now"): a tap on it opens the pills.
 
 The row of pills under the title picks what the planner shows: **Now**,
 **Depart** or **Arrive**, then the look-ahead or the time.
@@ -839,16 +839,18 @@ on its badge and on a thin line:
 - **Coupons, with a pale map** (`design: coupons`): a grey map on top, and
   under it a coupon for every ride. What lies between two rides is on the
   perforation: the walk, the wait, or in red that you miss the connection.
-- **Two times** (`design: times`): the departure and the arrival are large,
-  with the rides on a line between them and the changes under it. There is no
+- **Departure and arrival** (`design: times`): both are large, with the rides
+  on a line between them, and under it the changes and any delay. There is no
   map on the card, **Map** opens it. **Details** shows every stop and time,
   and opens by itself when a ride is cancelled or has a service change.
 
-![The same trip as coupons and as two times](images/en/planner-quiet.webp)
+![The same trip as coupons and as departure and arrival](images/en/planner-quiet.webp)
 
 Both have one itinerary open. Under it are the times when the same lines take
 you there as well, and other routes in a row of their own; tap the one you
-want to see. On **Now** the card also says in how many minutes to leave.
+want to see. A line that is cancelled or that you would miss is struck through
+there, with the reason beside it. On **Now** the card also says in how many
+minutes to leave.
 
 Trains have the MÁV timetable's names and colours on every card: their line
 (G43, Z30) or their own name (TÓPART), with the train number beside it. The

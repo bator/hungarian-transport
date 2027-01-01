@@ -718,7 +718,8 @@ test('two times: no map on the card, the rides under Details', () => {
   q(card, '#plegs').focus();
   q(card, '#plegs').click();
   assert.equal(count(card, '.tq-ride'), 2);
-  assert.equal(q(card, '#plegs').textContent, 'Bezárás');
+  assert.equal(q(card, '#plegs').textContent, 'Részletek');
+  assert.equal(q(card, '#plegs').getAttribute('aria-expanded'), 'true');
   assert.equal(card.shadowRoot.activeElement.id, 'plegs');
   q(card, '#plegs').click();
   assert.equal(count(card, '.tq-ride'), 0);
@@ -752,6 +753,31 @@ test('a late ride has its delay in words and its times in red', () => {
   const { card } = planner([two(10, { delay: 240, arrDelay: 240 })], null, {}, 'coupons');
   assert.equal(count(card, '.tq-t.late'), 2);
   assert.match(texts(card, '.tq-to-head')[1], /4 perc késés$/);
+});
+
+test('a delay is in words at every time it reddens, and on two times with Details closed', () => {
+  const journey = two(10, { delay: 240, arrDelay: 240 });
+  Object.assign(journey.legs[1], { delay: 180, arrDelay: 420 });
+  const coupons = planner([journey], null, {}, 'coupons').card;
+  assert.deepEqual(texts(coupons, '.tq-stop2'), ['Első vége, 7 perc késés', 'Második vége']);
+  const { card } = planner([journey], null, {}, 'times');
+  assert.equal(count(card, '.tq-ride'), 0);
+  assert.equal(texts(card, '.tq-changes div')[0], '1, 3 perc késés');
+  assert.match(texts(card, '.tq-changes div')[1], /, 4 perc késés$/);
+  /* Ahead of time, the arrival has words of its own. */
+  const early = two(10, { arrDelay: -120 });
+  assert.equal(texts(planner([early], null, {}, 'coupons').card, '.tq-stop2')[1], 'Második vége, 2 perccel korábban érkezik');
+});
+
+test('a ride that cannot be taken is struck through and named among the other itineraries too', () => {
+  const other = two(70, { missed: true });
+  other.legs[1].label = '9';
+  const { card } = planner([two(10), two(40, { canceled: true }), other], null, {}, 'coupons');
+  assert.match(texts(card, '.tq-same button')[0], / \(2 törölve\)$/);
+  assert.deepEqual(texts(card, '.tq-lines'), ['9, 2 nem éred el']);
+  assert.deepEqual(texts(card, '.tq-others s'), ['2', '2']);
+  const gone = planner([two(10, { canceled: true })], null, {}, 'times').card;
+  assert.equal(q(gone, '.tq-line').getAttribute('aria-label'), '1, 2 törölve');
 });
 
 test('the same way at other times is a line of times, another way a row; each opens its itinerary', () => {
