@@ -11803,12 +11803,11 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     const search = Lib.searchPlannerStops;
     let land;
     Lib.searchPlannerStops = () => new Promise((res) => { land = res; });
-    pc.shadowRoot.getElementById('pq').classList.remove('compact-hide');
-    pc._planEl('pq').focus();
+    pc._planEl('pstop').click();
     const slow = pc._searchOrigin('Deák');
     await settleTicks();
     Lib.searchPlannerStops = search;
-    pc._planEl('pdq').focus();
+    pc._planEl('pdest').click();
     await pc._searchDest('blaha');
     land([{ id: 'BKK_F1', name: 'Deák 1' }, { id: 'BKK_F2', name: 'Deák 2' }]);
     await slow;
