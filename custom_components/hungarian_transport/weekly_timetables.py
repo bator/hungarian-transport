@@ -220,6 +220,8 @@ TEMP_MIN_AGE = 3600
 # same name out to, in www/: www/STAGING<dir>-<hex>.
 STAGING = ".ht-staging-"
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
+# A day in an entry's ends.
+END_RE = re.compile(r"\d{8}")
 # An entry's release_version: a release tag (scripts/pages_timetables.py
 # takes it from the stable release its baseline came from).
 RELEASE_VERSION_RE = re.compile(r"v?\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.]{1,32})?")
@@ -265,6 +267,13 @@ class IndexResult:
     # Why it was not installed (SUPERSEDED, FAILED, UNSUPPORTED, SETTLING):
     # mav_daily.reason_of, RELEASE_NEWER or SERVED_NEWER.
     reason: str | None = None
+    # INSTALLED, for the notification (timetable_notify.py): the feed www/
+    # served until then (None when it had no readable index); for the city
+    # index also the names of the operators of both, by id, and the last
+    # day (YYYYMMDD) the manifest names for each operator's timetable.
+    before: str | None = None
+    operators: Mapping[str, str] = field(default_factory=dict)
+    ends: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -365,8 +374,10 @@ def check_manifest(raw: bytes) -> dict[str, Any]:
 def check_entry(name: str, entry: Any, today: date | None = None) -> dict[str, Any]:
     """One index's manifest entry, checked and reduced to what is used:
     feed, size, sha256, shapes (None, or dir, n and files name ->
-    (size, sha256)), release_feed and release_version (None when absent)
-    and built_at (a POSIX time, None when absent or not a time)."""
+    (size, sha256)), release_feed and release_version (None when absent),
+    built_at (a POSIX time, None when absent or not a time) and ends (the
+    last day of each city operator's timetable, only for the notification:
+    what is no such date is left out)."""
     today = today or _today()
     if not isinstance(entry, dict):
         raise mav_daily.DailyIndexError(f"{name}: manifest entry is not an object")
@@ -430,7 +441,21 @@ def check_entry(name: str, entry: Any, today: date | None = None) -> dict[str, A
     return {
         "feed": feed, "size": size, "sha256": sha, "shapes": checked, "release_feed": release_feed,
         "release_version": release_version, "built_at": built.timestamp() if built is not None else None,
+        "ends": _ends(entry.get("ends")),
     }
+
+
+def _ends(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {op: end for op, end in value.items() if isinstance(end, str) and END_RE.fullmatch(end)}
+
+
+def _served_before(www: Path, name: str) -> tuple[str | None, dict[str, str]]:
+    """The feed of the index www/ serves and, for the city index, its
+    operators' names: what the notification compares an install with."""
+    path = www / INDEXES[name]
+    return served_index.read_feed(path), timetables.city_operators(path) if name == "city" else {}
 
 
 def check_index(raw: bytes, entry: Mapping[str, Any]) -> None:
@@ -1241,6 +1266,7 @@ async def _update_index(
         # www/ may have changed during the download (the local updater).
         try:
             decision, why = await hass.async_add_executor_job(decide_now)
+            before, operators = await hass.async_add_executor_job(_served_before, www, name)
         except asyncio.CancelledError:
             # Stopped after the download: the shards checked out, the next
             # try of the same entry needs none of them again.
@@ -1294,7 +1320,9 @@ async def _update_index(
         "Installed the weekly %s timetable of feed %s from GitHub Pages%s",
         name, feed[:200], " again" if again else "",
     )
-    return IndexResult(INSTALLED, feed, again=again)
+    if name == "city" and not again:
+        operators |= await hass.async_add_executor_job(timetables.city_operators, www / INDEXES[name])
+    return IndexResult(INSTALLED, feed, again=again, before=before, operators=operators, ends=entry["ends"])
 
 
 class PagesTimetables:

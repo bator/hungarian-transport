@@ -860,14 +860,17 @@ new one replaces the old) when:
   *Also notify about daily MÁV index installs* on. Not when the round only
   installs again the index it installed last (a HACS update put the
   release's older one back in the meantime);
-- the Volán or city index from GitHub Pages was installed, naming which
-  and the day of their feeds (the Volán feed's date; for the city index,
-  the newest of its operators' feed dates), in the style of the one about
-  shipped timetables below;
+- the Volán, city or BKK index from GitHub Pages was installed: a table of
+  the timetables that changed, with the day of the feed each had before and
+  has now. The city index has a row per operator whose feed changed; the
+  towns Volán runs are one row that opens to their names. Under the table,
+  the operators that are no longer in the index: run out (their timetable
+  ended and the publisher has no new one yet; they come back with it) or
+  left out for another reason;
   not when the round only installs again the index it installed last (a
   HACS update put the release's older one back in the meantime);
 - after an update of the integration, the indexes it ships (Volán, city,
-  MÁV) are of other feeds than the ones it saw before, naming which. The
+  MÁV) are of other feeds than the ones it saw before, in the same table. The
   first run only records them; changes the integration makes itself (the
   daily MÁV index, the Volán and city indexes from Pages, a local build)
   are not news, nor a shipped index whose feeds the integration already
@@ -888,7 +891,8 @@ once; the rest is only logged, with no service call.
 
 *Also call this service* (`domain.service`, for example `script.ertesit` or
 `notify.mobile_app_iphone`) is called with `title` and `message` along with
-each notification (a daily install only with the option above). The call
+each notification, the message as plain text: the names of what changed,
+without the table (a daily install only with the option above). The call
 waits until Home Assistant has started: at the first start after an update
 scripts and `notify.mobile_app_*` are not registered yet when the
 integration sets up. The options form lists the scripts (by their name,
