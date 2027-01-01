@@ -7,9 +7,11 @@ integration and its two dashboard cards: the **departure card**, which lists
 the next departures between two stops, and the **planner**, which finds a
 route between any two places in Hungary.
 
-All screenshots were taken from the real cards with live data on a weekday
-morning in October 2026. Times, delays and vehicles in your dashboard will
-of course differ.
+The screenshots show the real cards with the departures of an evening in
+January 2027. Three things in them are not live: the sample in the editor's
+preview, the vehicle on the BKK maps (its place comes from the timetable) and
+the ♿, 🚲, **H** and **OB** marks of the MÁV rows, which are examples. Times,
+delays and vehicles in your dashboard will of course differ.
 
 ## Contents
 
@@ -492,7 +494,7 @@ the editor shows a note while the card's YAML holds one, in every mode, and
 
 Pick **MÁV**, then type part of the station name into **From**.
 
-![Searching for the origin station "Kelenföld" in MÁV mode](images/en/editor-mav-search.webp)
+![Typing "Kelenföld" into From in MÁV mode](images/en/editor-mav-search.webp)
 
 Click the station. Then click into **To**: it lists every
 station a train from the origin reaches directly. Type to filter the list.
@@ -543,12 +545,12 @@ With a 240-minute look-ahead, the card on the dashboard:
 
 Pick **Local**, choose the city, then the two stops.
 
-![Local mode with Szeged selected, searching for the origin stop](images/en/editor-city-search.webp)
+![Local mode with Miskolc selected, typing a stop into From](images/en/editor-city-search.webp)
 
 **Look-ahead** sets how far ahead the card lists departures. Here
-*1 hour* keeps the frequent tram to one screen:
+*1 hour* keeps the list of trams short:
 
-![Local card in the editor: tram 2 in Szeged, 60-minute look-ahead](images/en/editor-city-done.webp)
+![Local card in the editor: trams in Miskolc, 60-minute look-ahead](images/en/editor-city-done.webp)
 
 The available cities include Debrecen, Miskolc, Pécs, Szeged, Kecskemét,
 Szombathely, Veszprém, Paks, Dombóvár, Budaörs, Hódmezővásárhely (when its operator has a current
@@ -559,7 +561,7 @@ Kecskemét narrow-gauge railway, the Budavári Sikló and the Zugligeti Libegő
 Pásztor (Szentendre–Szigetmonostor) ferries, and Volánbusz local networks such
 as Sopron or Eger.
 
-![Szeged tram 2 from Széchenyi tér to Európa liget](images/en/card-city.webp)
+![Miskolc trams from Tiszai pályaudvar to Felső-Majláth](images/en/card-city.webp)
 
 ---
 
@@ -608,7 +610,7 @@ pictures show it from a **Table** card; from a ticket
 ([8.2](#82-ticket-or-table)) the map fills the window, with the ride's
 details on a panel over it.
 
-![Map of tram 47 with its live position, boarding and alighting stops](images/en/map-bkk.webp)
+![Map of tram 49 with its estimated position, boarding and alighting stops](images/en/map-bkk.webp)
 
 | On the map | Meaning |
 | --- | --- |
@@ -635,7 +637,7 @@ data, without any third-party service:
 
 ![Map of a Volán coach from Népliget to Kecskemét](images/en/map-volan.webp)
 
-![Map of Szeged tram 2](images/en/map-city.webp)
+![Map of a Miskolc tram](images/en/map-city.webp)
 
 The background of every map, the planner's too, comes from OpenStreetMap
 France: your browser loads its tiles from `tile.openstreetmap.fr`, whatever
@@ -800,12 +802,12 @@ the dashboard configuration; after a reload the planner starts on **Now**.
 ### 7.6 Across the country
 
 The planner combines every network in one itinerary. From Kossuth tér in
-Pécs to Budapest-Keleti, the first itinerary walks to the Pécs coach
-station, takes coach 1135 to Budapest, then bus 107 and the M4 metro.
-The next one takes city bus 73 to the railway station, InterCity 803 to
-Budapest and the M4 metro:
+Pécs to Budapest-Keleti, the first itinerary takes city bus 14 to the
+railway station, coach 1135 from there to Budapest-Kelenföld, then the M4
+metro. The next one takes the same bus, InterCity 803 to Budapest and the M4
+metro:
 
-![From Kossuth tér in Pécs to Budapest-Keleti: coach, bus and metro](images/en/planner-cityrail.webp)
+![From Kossuth tér in Pécs to Budapest-Keleti: bus, coach and metro](images/en/planner-cityrail.webp)
 
 A city ride to the station that the planner takes from the timetable shows
 its live delay as the departure card does. When it is cancelled, skips its
@@ -843,7 +845,7 @@ the planner (which has two more, see below):
 - **Table**: a row for every departure. Cards made before the ticket stay
   tables until you switch them.
 
-![Departure cards as tickets](images/en/card-ticket.webp)
+![The same departures as a ticket and as a table](images/en/card-ticket.webp)
 
 A tap on the map or on a departure opens the large map, as in the table. A
 departure that is cancelled or skips your stop is never the large one; when

@@ -66,9 +66,10 @@ export function makeHass(lang, opts = {}) {
     selectedLanguage: lang,
     states: {},
     services: {
-      hungarian_transport: opts.noFutar
-        ? { elvira_between: {}, rebuild_mav_index: {} }
-        : { elvira_between: {}, futar: {}, rebuild_mav_index: {} },
+      hungarian_transport: Object.assign(
+        { elvira_between: {}, planner_board: {}, planner_trip: {}, realtime: {}, rebuild_mav_index: {} },
+        opts.noFutar ? {} : { futar: {} },
+      ),
     },
     user: { id: 'manual-demo-user', name: 'Demo', is_admin: true },
     panelUrl: 'lovelace',
@@ -117,23 +118,26 @@ window.__mountEditor = (opts) => {
   editor.hass = hass;
   editor.setConfig(config);
   dlg.querySelector('.ed').appendChild(editor);
-  let card = null;
-  if (preview !== false) {
-    card = document.createElement(tag);
-    card.setConfig(config);
+  /* A new card for every change, as Home Assistant's editor makes. */
+  const show = (cfg) => {
+    if (preview === false) return;
+    const card = document.createElement(tag);
+    card.setConfig(cfg);
     card.hass = hass;
-    dlg.querySelector('.preview').appendChild(card);
-  }
+    dlg.querySelector('.preview').replaceChildren(card);
+    window.__card = card;
+  };
   editor.addEventListener('config-changed', (ev) => {
     const cfg = ev.detail && ev.detail.config;
     if (!cfg) return;
     window.__lastConfig = cfg;
     editor.setConfig(cfg);
-    if (card) card.setConfig(cfg);
+    show(cfg);
   });
   stage().appendChild(dlg);
   window.__editor = editor;
-  window.__card = card;
+  window.__card = null;
+  show(config);
   return true;
 };
 

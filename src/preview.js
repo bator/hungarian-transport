@@ -85,11 +85,20 @@ const sampleStart = () => Math.floor(Date.now() / 60000) * 60000;
 
 const line = (points) => BkkLib.decodePolyline(points);
 
+/* A mode's sample ride. From the stop where it ends, when that is the origin
+   picked, it goes the other way: to where it began, as do its lines. */
+function rideOf(mode, origin) {
+  const ride = RIDES[mode];
+  const { from, to, rides } = ride;
+  const way = line(ride.line);
+  if (!origin || BkkLib.norm(origin) !== BkkLib.norm(to[1])) return { ...ride, way };
+  return { ...ride, from: to, to: from, way: way.reverse(), rides: rides.map(([label, , travel]) => [label, from[1], travel]) };
+}
+
 /* The config's stop pair of a sample: `of` is a departure card's mode, or
-   'all' for the planner. */
-export function samplePair(of) {
-  const { from, to, line: points, legs } = of === 'all' ? TRIP : RIDES[of];
-  const way = points ? line(points) : line(legs[0][2]).concat(line(legs[legs.length - 1][2]));
+   'all' for the planner; `origin` is the stop picked so far, if any. */
+export function samplePair(of, origin) {
+  const { from, to, legs, way = line(legs[0][2]).concat(line(legs[legs.length - 1][2])) } = of === 'all' ? TRIP : rideOf(of, origin);
   const [a, b] = [way[0], way[way.length - 1]];
   return {
     stopId: from[0], stopName: from[1], stopLat: a[0], stopLon: a[1],
@@ -98,9 +107,8 @@ export function samplePair(of) {
 }
 
 /* A sample's departures as the sources list them. */
-export function sampleRows(mode, minutesAfter) {
-  const { rides, look, line: points } = RIDES[mode];
-  const shape = line(points);
+export function sampleRows(mode, minutesAfter, origin) {
+  const { rides, look, way: shape } = rideOf(mode, origin);
   const now = sampleStart() / 1000;
   return LEAVES.filter((min) => min <= minutesAfter).map((min, i) => {
     const [label, head, travel] = rides[i % rides.length];
@@ -111,8 +119,8 @@ export function sampleRows(mode, minutesAfter) {
 }
 
 /* The route of its next one, as rideMap answers. */
-export function sampleRide(mode) {
-  const shape = line(RIDES[mode].line);
+export function sampleRide(mode, origin) {
+  const { way: shape } = rideOf(mode, origin);
   return { shape, approx: false, board: shape[0], alight: shape[shape.length - 1] };
 }
 

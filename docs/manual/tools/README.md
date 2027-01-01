@@ -7,9 +7,10 @@ local Chrome by `shoot.mjs`. Run it again after a UI change.
   `ha-card` and `ha-icon` like Home Assistant's, the default theme colours,
   and a `hass` object whose service calls go to `server.py`.
 - `server.py` serves the bundle and the timetable indexes, and answers
-  `hungarian_transport.futar` (with `BKK_API_KEY`) and
-  `hungarian_transport.elvira_between` (through a running Home Assistant).
-  The key and the token stay on the server.
+  `hungarian_transport.futar` (with `BKK_API_KEY`) and, through a running
+  Home Assistant with the integration, `elvira_between`, `planner_board`,
+  `planner_trip` and `realtime`. Without `HA_URL` the cards fall back
+  on the timetables, and MÁV rows have no platform or seat-reservation marks. The key and the token stay on the server.
 - `shoot.mjs` sets every card up through its own editor, the way a user
   would, and saves each scenario to `../images/<lang>/<name>.webp`.
 
@@ -38,8 +39,12 @@ node shoot.mjs en card-mav,map-   # only scenarios whose name starts so
 ```
 
 `CHROME` points at the Chrome binary (default `/usr/bin/google-chrome`),
-`PORT` changes the server port (default 8765).
+`CHROME_ARGS` adds flags to it (such as `--no-sandbox` in a container), and
+`PORT` changes the server port (default 8765). `npm install` also brings the
+Roboto font, so the text looks like Home Assistant's on any machine.
 
 The data is live, so every run shows different departures. Run on a weekday
 morning for full boards. The planner scenarios ask Transitous, which can be
 slow; a failed scenario is reported at the end and the others still run.
+`mavplusz.hu` refuses callers that ask too often, so do not run everything
+again and again: name the scenarios you need.

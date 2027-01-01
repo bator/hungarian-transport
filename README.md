@@ -16,11 +16,11 @@ across every network. In Hungarian and English.
 
 | Departures | Route map |
 | --- | --- |
-| ![MÁV trains from Budapest-Kelenföld to Székesfehérvár, with platforms and seat-reservation marks][img-card-mav] | ![Tram 47 on its route, with its live position and the boarding and alighting stops][img-map-bkk] |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/departures-dark.webp"><img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/departures-light.webp" alt="MÁV trains from Budapest-Kelenföld to Székesfehérvár as a ticket: the next one large with its route on a map, the later ones under it, with platforms"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/map-dark.webp"><img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/map-light.webp" alt="Tram 2 on its route along the Danube, with its estimated position and the boarding and alighting stops"></picture> |
 
 | Planner | Card editor |
 | --- | --- |
-| ![The planner with a transfer itinerary from Budapest-Keleti to Szeged][img-planner] | ![The card editor with its live preview][img-editor] |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/planner-dark.webp"><img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/planner-light.webp" alt="The planner with a transfer itinerary from Budapest-Keleti to Szeged, a coupon for each ride"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/editor-dark.webp"><img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/editor-light.webp" alt="The card editor with its live preview"></picture> |
 
 📖 **[User manual][manual-en]** · **[Felhasználói kézikönyv][manual-hu]**:
 every screen, step by step, with screenshots.
@@ -109,7 +109,7 @@ repository first, then install the **Integration** as above.
 
 | Budapest (BKK) | Volán | City network |
 | --- | --- | --- |
-| ![Metro M4 and trams from Móricz Zsigmond körtér to Fővám tér][img-bkk] | ![Coaches from Népliget to Kecskemét][img-volan] | ![Szeged tram 2][img-city] |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/bkk-dark.webp"><img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/bkk-light.webp" alt="Metro M4 and trams from Móricz Zsigmond körtér to Fővám tér"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/volan-dark.webp"><img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/volan-light.webp" alt="Coaches from Népliget to Kecskemét"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/city-dark.webp"><img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/readme/city-light.webp" alt="Miskolc trams from Tiszai pályaudvar to Felső-Majláth"></picture> |
 
 ## Configuration
 
@@ -242,10 +242,3 @@ MIT, see [LICENSE](LICENSE).
 [timetables]: https://github.com/bator/hungarian-transport/blob/main/docs/timetables.md
 [timetables-mav]: https://github.com/bator/hungarian-transport/blob/main/docs/timetables.md#máv-train-routes
 [timetables-pages]: https://github.com/bator/hungarian-transport/blob/main/docs/timetables.md#options-privacy-and-notifications
-[img-card-mav]: https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/manual/images/en/card-mav.webp
-[img-map-bkk]: https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/manual/images/en/map-bkk.webp
-[img-planner]: https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/manual/images/en/planner-transfer.webp
-[img-editor]: https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/manual/images/en/editor-mav-done.webp
-[img-bkk]: https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/manual/images/en/card-bkk.webp
-[img-volan]: https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/manual/images/en/card-volan.webp
-[img-city]: https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/manual/images/en/card-city.webp
