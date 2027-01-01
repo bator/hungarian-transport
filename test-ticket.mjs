@@ -9,7 +9,7 @@ const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost:8123/local/hungarian-transport/', pretendToBeVisual: true,
 });
 for (const key of ['window', 'document', 'customElements', 'HTMLElement', 'Element',
-  'navigator', 'CSSStyleDeclaration', 'Node', 'Event', 'CustomEvent', 'localStorage']) {
+  'navigator', 'getComputedStyle', 'CSSStyleDeclaration', 'Node', 'Event', 'CustomEvent', 'localStorage']) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
 }
 const observers = new Set();
@@ -535,6 +535,17 @@ test('an alert opens the timeline by itself', () => {
   const alert = { id: 'a', header: { hu: 'Pótlóbusz' }, desc: {}, url: '' };
   assert.equal(brief(planner([trip(leg('G43'))]).card), true);
   assert.equal(brief(planner([trip(leg('G43', '', { alerts: [alert] }))]).card), false);
+});
+
+test('a cancelled ride\'s times and destination are struck through', () => {
+  const { card } = planner([trip(leg('G43', '', { canceled: true }))]);
+  /* jsdom styles the page, not a shadow tree. */
+  const page = document.createElement('div');
+  page.innerHTML = card.shadowRoot.innerHTML;
+  document.body.appendChild(page);
+  const struck = ['.tl-t', '.tl-head'].map((sel) => getComputedStyle(page.querySelector(`.tl-ride.gone ${sel}`)).textDecoration);
+  page.remove();
+  assert.deepEqual(struck, ['line-through', 'line-through']);
 });
 
 test('the choice under Details is the one itinerary\'s', () => {
