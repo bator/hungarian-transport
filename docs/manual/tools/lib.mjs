@@ -12,7 +12,8 @@ export async function launch(lang = 'en') {
     executablePath: process.env.CHROME || '/usr/bin/google-chrome',
     headless: true,
     env: Object.assign({}, process.env, { LANG: `${locale.replace('-', '_')}.UTF-8`, LANGUAGE: locale.replace('-', '_') }),
-    args: ['--no-first-run', '--no-default-browser-check', `--lang=${locale}`, `--accept-lang=${locale}`, '--font-render-hinting=none'],
+    args: ['--no-first-run', '--no-default-browser-check', `--lang=${locale}`, `--accept-lang=${locale}`, '--font-render-hinting=none',
+      ...(process.env.CHROME_ARGS || '').split(' ').filter(Boolean)],
   });
   return browser;
 }
@@ -57,11 +58,11 @@ export async function until(page, fn, arg, timeout = 60000, label = '') {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* Rows shown by the mounted hop card. */
+/* Departures shown by the mounted hop card, a table's rows or a ticket's. */
 export async function waitRows(page, min = 1, timeout = 90000) {
   await until(page, (n) => {
     const c = window.__card;
-    const rows = c && c.shadowRoot ? c.shadowRoot.querySelectorAll('tr[data-row-index]') : [];
+    const rows = c && c.shadowRoot && !c.hasAttribute('sample') ? c.shadowRoot.querySelectorAll('[data-row-index]') : [];
     return rows.length >= n;
   }, min, timeout, `${min} departure rows`);
 }
@@ -111,7 +112,7 @@ export async function openDestList(page, timeout = 90000) {
 /* Configure a hop card through its real editor; returns the emitted config. */
 export async function configure(page, { mode, city, origin, originRe, dest, destRe, shots = {}, shotFn }) {
   if (mode === 'mav' || mode === 'volan' || mode === 'helyi') {
-    await page.click(`#${mode}`);
+    await page.evaluate((m) => document.getElementById(m).click(), mode);
     await sleep(600);
   }
   if (mode === 'helyi' && city) {
@@ -137,17 +138,16 @@ export async function configure(page, { mode, city, origin, originRe, dest, dest
 }
 
 export async function rowSummary(page) {
-  return page.evaluate(() => [...window.__card.shadowRoot.querySelectorAll('tr[data-row-index]')].slice(0, 12)
+  return page.evaluate(() => [...window.__card.shadowRoot.querySelectorAll('[data-row-index]')].slice(0, 12)
     .map((tr) => tr.innerText.replace(/\s+/g, ' ').trim()));
 }
 
 /* ---- planner (pickers live in the card's shadow root) ---- */
-export const P = 'hungarian-transit-stop-card-plan';
 export async function pType(page, id, text) {
-  const sel = `${P} >>> #${id}`;
-  await page.click(sel, { clickCount: 3 });
+  const el = await page.evaluateHandle((i) => window.__card.shadowRoot.getElementById(i), id);
+  await el.click({ clickCount: 3 });
   await page.keyboard.press('Backspace');
-  await page.type(sel, text, { delay: 35 });
+  await el.type(text, { delay: 35 });
 }
 export async function pHits(page, boxId) {
   return page.evaluate((b) => [...window.__card.shadowRoot.querySelectorAll(`#${b} .hit`)].map((x) => x.textContent.trim()), boxId);
@@ -168,8 +168,10 @@ export async function pEval(page, fn, arg) {
    the route and the tiles, and return true when it opened. */
 export async function openRowMap(page, re = '.', timeout = 60000) {
   const ok = await page.evaluate((r) => {
-    const rows = [...window.__card.shadowRoot.querySelectorAll('tr[data-row-index]')];
-    const tr = rows.find((x) => new RegExp(r, 'i').test(x.innerText)) || rows[0];
+    const rows = [...window.__card.shadowRoot.querySelectorAll('[data-row-index]')];
+    /* One that is still some minutes away: a vehicle at the stop hides it. */
+    const hits = rows.filter((x) => new RegExp(r, 'i').test(x.innerText));
+    const tr = hits.find((x) => /(?:^|\s)([3-9]|[1-9]\d+) (?:min|perc)/.test(x.innerText)) || hits[0] || rows[0];
     if (!tr) return false;
     tr.querySelector('.map-open').click();
     return true;

@@ -66,9 +66,10 @@ export function makeHass(lang, opts = {}) {
     selectedLanguage: lang,
     states: {},
     services: {
-      hungarian_transport: opts.noFutar
-        ? { elvira_between: {}, rebuild_mav_index: {} }
-        : { elvira_between: {}, futar: {}, rebuild_mav_index: {} },
+      hungarian_transport: Object.assign(
+        { elvira_between: {}, planner_board: {}, planner_trip: {}, realtime: {}, rebuild_mav_index: {} },
+        opts.noFutar ? {} : { futar: {} },
+      ),
     },
     user: { id: 'manual-demo-user', name: 'Demo', is_admin: true },
     panelUrl: 'lovelace',

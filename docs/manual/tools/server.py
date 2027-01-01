@@ -1,12 +1,13 @@
 """Local server for the user-manual screenshots.
 
 Serves the harness page, the card bundle and its timetable indexes, and
-answers the two services the cards call, the way the integration would:
+answers the services the cards call, the way the integration would:
 
 - hungarian_transport.futar: calls BKK FUTÁR with BKK_API_KEY,
-- hungarian_transport.elvira_between: forwarded to a running Home Assistant
-  (HA_URL, HA_TOKEN) with return_response. Without them the MÁV rows simply
-  have no platform or seat-reservation marks.
+- hungarian_transport.elvira_between, planner_board, planner_trip and
+  realtime: forwarded to a running Home Assistant (HA_URL, HA_TOKEN) with
+  return_response. Without them the cards fall back on the timetables, and
+  the MÁV rows have no platform or seat-reservation marks.
 
 Neither secret ever reaches the browser. Run it with the integration test
 venv (it needs aiohttp):
@@ -87,12 +88,22 @@ async def futar(session: aiohttp.ClientSession, data: dict) -> web.Response:
     return web.json_response({"response": {"data": payload}})
 
 
-async def elvira(session: aiohttp.ClientSession, data: dict) -> web.Response:
+# The answer of each forwarded service without a Home Assistant to ask: the
+# integration's own outage answer, so the cards take their fallback.
+NO_HA = {
+    "elvira_between": {"departures": [], "error": "elvira_unavailable", "detail": "no HA_URL/HA_TOKEN"},
+    "planner_board": {"departures": [], "error": "planner_off"},
+    "planner_trip": {"error": "planner_off"},
+    "realtime": {"trips": {}, "error": "rt_no_feed"},
+}
+
+
+async def via_ha(session: aiohttp.ClientSession, service: str, data: dict) -> web.Response:
     if not (HA_URL and HA_TOKEN):
-        return web.json_response({"response": {"departures": [], "error": "elvira_unavailable", "detail": "no HA_URL/HA_TOKEN"}})
+        return web.json_response({"response": NO_HA[service]})
     try:
         async with session.post(
-            f"{HA_URL}/api/services/hungarian_transport/elvira_between?return_response",
+            f"{HA_URL}/api/services/hungarian_transport/{service}?return_response",
             headers={"Authorization": f"Bearer {HA_TOKEN}"},
             json=data,
             timeout=aiohttp.ClientTimeout(total=60),
@@ -112,8 +123,8 @@ async def svc(request: web.Request) -> web.Response:
     session = request.app["session"]
     if domain == "hungarian_transport" and service == "futar":
         return await futar(session, data)
-    if domain == "hungarian_transport" and service == "elvira_between":
-        return await elvira(session, data)
+    if domain == "hungarian_transport" and service in NO_HA:
+        return await via_ha(session, service, data)
     return web.json_response({"error": f"{domain}.{service} not available"}, status=404)
 
 
@@ -128,7 +139,7 @@ async def main() -> None:
     port = int(os.environ.get("PORT", "8765"))
     if not os.path.isfile(os.path.join(WWW, "hungarian-transport.js")):
         sys.exit(f"{WWW} has no hungarian-transport.js: see docs/manual/tools/README.md")
-    print("BKK key set:", bool(BKK_API_KEY), "| Home Assistant for ELVIRA:", bool(HA_URL and HA_TOKEN), flush=True)
+    print("BKK key set:", bool(BKK_API_KEY), "| Home Assistant:", bool(HA_URL and HA_TOKEN), flush=True)
     session = aiohttp.ClientSession()
     app = web.Application(middlewares=[local_only, no_cache])
     app["session"] = session
