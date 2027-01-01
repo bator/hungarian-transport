@@ -558,6 +558,19 @@ test('an alert opens the timeline by itself', () => {
   assert.equal(brief(planner([trip(leg('G43', '', { alerts: [alert] }))]).card), false);
 });
 
+test('a late and an early time of a ride is told in words, not by its colour alone', () => {
+  const { card } = planner([trip(leg('G43', '', { delay: 300, arrDelay: 420 }), leg('35', '', { delay: -120 }))]);
+  const said = [...card.shadowRoot.querySelectorAll('.tl .tl-dly')].map((el) => [el.className, el.textContent.trim()]);
+  assert.deepEqual(said.map(([cls]) => cls), ['tl-dly late', 'tl-dly late', 'tl-dly early']);
+  assert.deepEqual(said.map(([, text]) => /\d+/.exec(text)[0]), ['5', '7', '2']);
+});
+
+test('the banner lists every service change, however many', () => {
+  const alerts = Array.from({ length: 12 }, (_x, i) => ({ id: `a${i}`, header: { hu: `Változás ${i}` }, desc: {}, url: '' }));
+  const { card } = ticket([busRow('1', 5, { alerts })]);
+  assert.equal(count(card, '.alerts li'), 12);
+});
+
 test('a cancelled ride\'s times and destination are struck through', () => {
   const { card } = planner([trip(leg('G43', '', { canceled: true }))]);
   /* jsdom styles the page, not a shadow tree. */

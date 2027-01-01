@@ -104,7 +104,7 @@ card._paint();
 const out = html();
 check('renders one row per departure', (out.match(/<tr[\s>]/g) || []).length === 2);
 check('hides a bus that already left', !out.includes('Mar elment') && !out.includes('07:20'));
-check('a train line has the MÁV board’s colour, not the stand-in of its source', out.includes('background:#00AFF0;color:#FFFFFF'));
+check('a train line has the MÁV board’s colour, under text that reads on it', out.includes('background:#00AFF0;color:#1a1a1a'));
 check('vehicle icon rendered', out.includes('mdi:train') && out.includes('mdi:bus'));
 check('delay shown as late with struck scheduled time',
   out.includes('at late') && out.includes('class="sched">10:03'));
@@ -859,6 +859,19 @@ Lib.searchStops = async () => {
 const fallbackHits = await Lib.searchPlannerStops(IX, 'k', 'zzzz');
 check('empty Transitous search falls back to BKK',
   fallbackHits[0] && fallbackHits[0].id === 'BKK_X' && bkkSearch === 1);
+{
+  const offline = async () => { throw new Error('offline'); };
+  const search = () => Lib.searchPlannerStops(IX, 'k', 'zzzz').then((hits) => hits.length, (err) => err.i18nKey);
+  const got = {};
+  Lib.searchStops = async () => [];
+  got.none = await search();
+  Lib.transitousGeocode = offline;
+  got.oneDown = await search();
+  Lib.searchStops = offline;
+  got.bothDown = await search();
+  check('planner search: no source to ask is an error, not an empty list',
+    got.none === 0 && got.oneDown === 0 && got.bothDown === 'errStopSearch', JSON.stringify(got));
+}
 Lib.transitousGeocode = origGeo;
 Lib.searchStops = origSearchStops;
 const kelenfoldGtfs = {
@@ -5116,6 +5129,11 @@ const waitForPoll = async (hop, ms) => {
   const pins = [...counted.shadowRoot.querySelectorAll('.bubi-map .bubi-pin')].map((el) => `${el.className} ${el.textContent}`);
   check('Bubi pin: unknown bikes are a grey dash, none a red 0',
     pins.join('|') === 'bubi-pin bubi-ok 3|bubi-pin bubi-off –|bubi-pin bubi-empty 0', pins.join('|'));
+  const names = [...counted._markers.values()].map((m) => [m.getElement().title, m.getElement().getAttribute('aria-label')].join(' / '));
+  check('Bubi pin: its name tells the counts, which the pin shows by colour and number only',
+    names[0] === 'A / A: 3 bikes, – free docks', names.join('|'));
+  check('the map’s zoom buttons are named in the card’s language',
+    counted.shadowRoot.querySelector('.leaflet-control-zoom-in').getAttribute('aria-label') === 'Zoom in');
   counted._focus('1');
   const pop = counted.shadowRoot.querySelector('.bubi-pop');
   check('Bubi popup: unknown docks are a dash', !!pop && pop.textContent.includes('– free docks'), pop && pop.textContent);
@@ -5129,6 +5147,12 @@ const waitForPoll = async (hop, ms) => {
   check('a Bubi card polls once attached', calls === 1 && !!unseen._timer, JSON.stringify({ calls, timer: !!unseen._timer }));
   unseen.remove();
   check('a Bubi card taken off stops polling', !unseen._timer);
+
+  stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 3, docks: 4, renting: false }];
+  const shut = await bubiCard({ show_map: false, stations: ['1'] });
+  const shutRow = shut.shadowRoot.querySelector('.bubi-row-num').textContent;
+  check('Bubi list: a closed station says so, not its free docks', shutRow.startsWith('🚲 3') && !shutRow.includes('🅿️'), shutRow);
+  shut.remove();
 
   stations = Array.from({ length: 41 }, (_x, i) => ({
     id: `s${i}`, name: `S${i}`, lat: 47.45 + (i % 7) * 0.015, lon: 19 + Math.floor(i / 7) * 0.02, bikes: 5, docks: 5,
@@ -5358,7 +5382,7 @@ const waitForPoll = async (hop, ms) => {
   const panels = await bubiCard({ design: 'panels', stations: ['1', '2'] });
   const pq = (sel) => panels.shadowRoot.querySelector(sel);
   check('Bubi card, panels: the bikes of the stations and the one nearest home, the rest in the list',
-    pq('.bubi-total').textContent === '5' && pq('.bubi-sum').textContent === '2 stations, the nearest 56 m away'
+    pq('.bubi-total').textContent === '5' && pq('.bubi-sum').textContent === 'bikes at 2 stations, the nearest 56 m away'
       && pq('.bubi-near').textContent === '2B2 bikes, 5 free docks56 m'
       && [...panels.shadowRoot.querySelectorAll('.bubi-row')].map((el) => el.getAttribute('data-id')).join() === '1',
     `${pq('.bubi-sum').textContent} | ${pq('.bubi-near').textContent}`);
@@ -5761,7 +5785,7 @@ const deferred = () => {
   check('a planner set up before hass draws its pickers again in the hass language',
     got.before === 'Origin' && got.lab1 === 'Forrás' && got.lab2 === 'Cél'
     && got.seg[0] === 'Most' && got.seg[1] === 'Indulás' && got.head === 'Tervező'
-    && got.hint.startsWith('Válassz forrás') && got.reset === 'Új',
+    && got.hint.startsWith('Válassz forrás') && got.reset === 'Törlés',
     JSON.stringify(got));
   pc.remove();
 
@@ -11762,6 +11786,34 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     now += 31 * 1000;
     pc._tickPaint();
     const aged = banner();
+    /* The same failure under the destination field: the origin's own
+       destinations are still matched, and the count is read out. */
+    Lib.reachableDests = async () => ({ dests: [{ key: 'blaha', name: 'Blaha Lujza tér' }, { key: 'zuglo', name: 'Zugló' }], destRoutes: {} });
+    /* As a user gets there: the fields opened, the destination's name pressed. */
+    pc.shadowRoot.querySelector('.head [data-act="edit"]').click();
+    await settleTicks();
+    pc._planEl('pdest').click();
+    await pc._searchDest('blaha');
+    const offered = [...pc._planEl('pdhits').querySelectorAll('.hit')].map((b) => b.textContent);
+    const read = pc._planEl('psay').textContent;
+    check('a failed destination search still matches the known destinations, and reads out how many',
+      offered.length === 1 && offered[0].startsWith('Blaha') && read === '1 találat' && banner().length > boardBanner.length,
+      JSON.stringify({ offered, read }));
+    /* An origin search that ends with the focus already at the destination. */
+    const search = Lib.searchPlannerStops;
+    let land;
+    Lib.searchPlannerStops = () => new Promise((res) => { land = res; });
+    pc._planEl('pstop').click();
+    const slow = pc._searchOrigin('Deák');
+    await settleTicks();
+    Lib.searchPlannerStops = search;
+    pc._planEl('pdest').click();
+    await pc._searchDest('blaha');
+    land([{ id: 'BKK_F1', name: 'Deák 1' }, { id: 'BKK_F2', name: 'Deák 2' }]);
+    await slow;
+    const late = { hits: pc._planEl('phits').querySelectorAll('.hit').length, read: pc._planEl('psay').textContent };
+    check('an origin search that ends late leaves the destination\'s count to be read',
+      late.hits === 2 && late.read === '1 találat', JSON.stringify(late));
     check('a stop search keeps the board\'s error banner up',
       !!boardBanner && afterSearch === boardBanner, JSON.stringify({ boardBanner, afterSearch }));
     check('a failed search shows its error beside the board\'s, gone after a search that succeeds or half a minute',

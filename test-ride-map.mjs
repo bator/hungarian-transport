@@ -509,6 +509,14 @@ test('a white line is drawn in the colour of its text, any other in its own', ()
   assert.equal(BkkLib.lineTone('', 'c82227'), '');
 });
 
+test('the text on a line colour: the source\'s own where it reads, else one that does', () => {
+  assert.equal(BkkLib.lineInk('E41F18', 'FFFFFF').toLowerCase(), '#ffffff');
+  assert.equal(BkkLib.lineInk('009EE3', 'FFFFFF'), '#1a1a1a');
+  assert.equal(BkkLib.lineInk('2E5EA8', ''), '#ffffff');
+  /* A mid grey on which neither white nor dark grey reaches 4.5:1. */
+  assert.equal(BkkLib.lineInk('7a7a7a', 'FFFFFF'), '#000000');
+});
+
 test('the ticket: countdown in two parts, ride progress, and a vehicle too far to show', () => {
   assert.deepEqual(splitCount('12 perc'), { n: '12', unit: 'perc' });
   assert.deepEqual(splitCount('most'), { n: 'most', unit: '' });

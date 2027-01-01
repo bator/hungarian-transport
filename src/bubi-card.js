@@ -8,6 +8,8 @@
 import { ASSET_BASE } from './config.js';
 import { BkkLib } from './lib/core.js';
 import { addMapTiles } from './lib/map-tiles.js';
+import { createMap } from './lib/map-view.js';
+import { inkVars } from './themes.js';
 
 export const BUBI_CARD_TAG = 'hungarian-transport-bubi-card';
 /* How often the stations are asked again; the integration caches the
@@ -73,7 +75,8 @@ const TEXT = {
     adding: 'Adding…',
     added: 'Sensor added',
     failed: 'Could not add it',
-    unavailable: 'MOL Bubi’s feed cannot be read now.',
+    unavailable: 'MOL Bubi’s feed cannot be read now. The card tries again on the next refresh.',
+    mapFailed: 'The map could not be loaded. The card tries again on the next refresh.',
     noService: 'Update Hungarian transport: this version has no MOL Bubi stations action.',
     summary: (n, b) => `${n} stations, ${b} bikes`,
     noStations: 'Pick stations in the card editor, or leave the list empty to show every station.',
@@ -92,7 +95,8 @@ const TEXT = {
     edDesign: 'Layout',
     edPanels: 'Full map with panels',
     edClassic: 'Title, map and list',
-    nearSum: (n, d) => `${n} stations, the nearest ${d} away`,
+    /* After the large number of the bikes. */
+    nearSum: (n, d) => `bikes at ${n} stations, the nearest ${d} away`,
   },
   hu: {
     title: 'MOL Bubi állomások',
@@ -107,7 +111,8 @@ const TEXT = {
     adding: 'Hozzáadás…',
     added: 'Szenzor hozzáadva',
     failed: 'Nem sikerült hozzáadni',
-    unavailable: 'A MOL Bubi adatfolyama most nem olvasható.',
+    unavailable: 'A MOL Bubi adatfolyama most nem olvasható. A kártya a következő frissítésnél újra próbálja.',
+    mapFailed: 'A térkép nem töltődött be. A kártya a következő frissítésnél újra próbálja.',
     noService: 'Frissítsd a Hungarian transportot: ebben a verzióban nincs MOL Bubi állomás művelet.',
     summary: (n, b) => `${n} állomás, ${b} bringa`,
     noStations: 'Válassz állomásokat a kártya szerkesztőjében, vagy hagyd üresen a listát, és minden állomás látszik.',
@@ -126,7 +131,7 @@ const TEXT = {
     edDesign: 'Megjelenés',
     edPanels: 'Teljes térkép, panelekkel',
     edClassic: 'Cím, térkép és lista',
-    nearSum: (n, d) => `${n} állomáson, a legközelebbi ${d}`,
+    nearSum: (n, d) => `bringa ${n} állomáson, a legközelebbi ${d}`,
   },
 };
 
@@ -270,6 +275,7 @@ export class BubiMapCard extends HTMLElement {
     this._loading = false;
     this._loaded = false;
     this._status = '';
+    this._mapFailed = false;
     this._busy = new Set();
     this._note = new Map();
     this._open = null;
@@ -364,17 +370,17 @@ export class BubiMapCard extends HTMLElement {
     const css = new URL('leaflet/leaflet.css', ASSET_BASE).href;
     const map = this._config.show_map ? '<div class="bubi-map"></div>' : '';
     const top = `<div class="bubi-head"><span class="bubi-title"></span><span class="bubi-sum"></span></div>
-        <div class="bubi-msg"></div>`;
+        <div class="bubi-msg" role="status"></div>`;
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="${esc(css)}">
-      <style>
+      <style>${inkVars('ha-card')}
         :host{display:block}
         ha-card{overflow:hidden}
         .bubi-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:12px 16px 8px}
         .bubi-title{font-size:1.15em;font-weight:600}
         .bubi-sum{color:var(--secondary-text-color);font-size:.9em}
         .bubi-msg{padding:0 16px 8px;color:var(--secondary-text-color);font-size:.9em}
-        .bubi-msg:empty{display:none}
+        .bubi-msg:empty{padding:0}
         .bubi-map{width:100%;height:${this._config.height}px}
         /* On a narrow map the zoom buttons would cover the popup's text. */
         .bubi-map{container-type:inline-size}
@@ -390,22 +396,22 @@ export class BubiMapCard extends HTMLElement {
         :host([fit-rows]) .bubi-list{min-height:0;overflow-y:auto}
         .bubi-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;width:100%;box-sizing:border-box;border:0;background:none;color:inherit;font:inherit;text-align:start}
         button.bubi-row{cursor:pointer}
-        .bubi-row:hover{background:var(--secondary-background-color)}
+        @media (hover:hover){.bubi-row:hover{background:var(--secondary-background-color)}}
         .bubi-row .bubi-pin{flex:none}
         .bubi-row-text{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px}
-        .bubi-row-name{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .bubi-row-name{flex:1 1 8em;min-width:0;overflow-wrap:break-word}
         .bubi-row-num{color:var(--secondary-text-color);font-size:.92em}
         .bubi-row-num span{white-space:nowrap}
         .bubi-pin{width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font:700 12px/1 sans-serif;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45)}
-        .bubi-ok{background:#2e7d32}.bubi-low{background:#ef8f00}.bubi-empty{background:#c62828}.bubi-off{background:#757575}
+        .bubi-ok{background:#2e7d32}.bubi-low{background:#a85f00}.bubi-empty{background:#c62828}.bubi-off{background:#757575}
         .bubi-mine{border-color:#1565c0;border-width:3px}
         .bubi-picked{width:32px;height:32px;border-color:#ffd600;border-width:3px;font-size:13px}
         .bubi-group{border-radius:50%;background:rgba(21,101,192,.88);color:#fff;border:2px solid #fff;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px/1.05 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45)}
-        .bubi-group small{font-weight:400;font-size:10px;opacity:.9}
+        .bubi-group small{font-weight:400;font-size:10px}
         .bubi-pop{font:13px/1.45 var(--paper-font-body1_-_font-family,sans-serif);overflow-wrap:break-word}
         .bubi-pop b{font-size:14px}
         .bubi-pop .bubi-warn{color:#c62828}
-        .bubi-pop button{margin-top:6px;padding:4px 10px;border-radius:6px;border:0;background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff);cursor:pointer;font:inherit}
+        .bubi-pop button{margin-top:6px;padding:4px 10px;border-radius:6px;border:0;background:var(--ht-fill);color:var(--ht-fill-ink);cursor:pointer;font:inherit}
         .bubi-pop button[aria-disabled]{opacity:.6;cursor:default}
         .bubi-view{position:relative;isolation:isolate}
         .bubi-float{position:absolute;left:12px;z-index:1000;box-sizing:border-box;max-width:calc(100% - 24px);border:0;border-radius:14px;padding:9px 14px;background:linear-gradient(var(--card-background-color,#fff),var(--card-background-color,#fff)),var(--primary-background-color,#fff);color:var(--primary-text-color,#212121);box-shadow:0 2px 10px rgba(0,0,0,.25);font:inherit;text-align:start}
@@ -418,13 +424,12 @@ export class BubiMapCard extends HTMLElement {
         .bubi-top .bubi-title{font-size:15px}
         .bubi-top :is(.bubi-sum,.bubi-msg){font-size:12.5px;padding:0}
         .bubi-near{bottom:12px;right:12px;max-width:none;display:flex;align-items:center;gap:11px;cursor:pointer}
-        .bubi-near:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px}
+        .bubi-near:focus-visible{outline:2px solid var(--ht-ac);outline-offset:2px}
         .bubi-near .bubi-pin{flex:none;width:32px;height:32px;font-size:14px;box-shadow:none}
         .bubi-near-text{flex:1;min-width:0}
         .bubi-near-text b{display:block;font-size:15px;font-weight:650;overflow-wrap:break-word}
         .bubi-near small{font-size:12.5px;color:var(--secondary-text-color,#727272)}
         .bubi-near>small{flex:none}
-        .bubi-view .bubi-low{background:#a85f00}
         .bubi-view .bubi-empty{background:#6f757b}
         .bubi-view .bubi-map .bubi-empty:not(.bubi-picked){width:20px;height:20px;margin:4px;font-size:10px}
         .bubi-view .leaflet-top.leaflet-left{left:auto;right:0;top:0;bottom:auto}
@@ -455,11 +460,12 @@ export class BubiMapCard extends HTMLElement {
     const root = this.shadowRoot;
     if (!root || !root.querySelector('.bubi-title')) return;
     root.querySelector('.bubi-title').textContent = this._config.title || (this._hass ? this._t('title') : systemText(TEXT.en.title, this._config.system));
-    let msg = this._status;
+    let msg = this._status || (this._config.show_map && this._mapFailed ? this._t('mapFailed') : '');
     if (!msg && this._loaded && this._picked().length && !this._picked().some((id) => this._all.has(id))) {
       msg = this._t('noStations');
     }
-    root.querySelector('.bubi-msg').textContent = msg;
+    const said = root.querySelector('.bubi-msg');
+    if (said.textContent !== msg) said.textContent = msg;
     const shown = this._picked().length ? this._picked().map((id) => this._all.get(id)).filter(Boolean) : [...this._stations.values()];
     const bikes = shown.reduce((n, st) => n + bikesOf(st), 0);
     const sum = shown.length && this._hass ? this._t('summary')(shown.length, bikes) : '';
@@ -481,6 +487,18 @@ export class BubiMapCard extends HTMLElement {
     return `${lang(this._hass) === 'hu' ? km.replace('.', ',') : km} km`;
   }
 
+  /* A station that does not rent, or has not been heard of: why its numbers
+     are not to be trusted. */
+  _troubleText(st) {
+    return st.renting === false ? this._t('closed') : (st.stale ? this._t('stale') : '');
+  }
+
+  /* "5 bikes, 2 e-bikes, 7 free docks". */
+  _countsText(st) {
+    return [`${count(st.bikes)} ${this._t('bikes')}`, st.ebikes != null ? `${count(st.ebikes)} ${this._t('ebikes')}` : '',
+      this._troubleText(st) || `${count(st.docks)} ${this._t('docks')}`].filter(Boolean).join(', ');
+  }
+
   /* The panels over the map: the bikes of the stations shown, and the
      station nearest home (the first picked one without a home). */
   _paintPanels(shown, bikes, sum) {
@@ -495,10 +513,8 @@ export class BubiMapCard extends HTMLElement {
       ? this._t('nearSum')(shown.length, this._distance(far)) : sum;
     near.hidden = !st;
     if (st) {
-      const nums = [`${count(st.bikes)} ${this._t('bikes')}`, st.ebikes != null ? `${count(st.ebikes)} ${this._t('ebikes')}` : '',
-        st.renting === false ? this._t('closed') : (st.stale ? this._t('stale') : `${count(st.docks)} ${this._t('docks')}`)];
       const html = `${this._pinHtml(st, false)}<span class="bubi-near-text"><b>${esc(st.name || st.id)}</b>`
-        + `<small>${esc(nums.filter(Boolean).join(', '))}</small></span>`
+        + `<small>${esc(this._countsText(st))}</small></span>`
         + (Number.isFinite(far) ? `<small>${esc(this._distance(far))}</small>` : '');
       if (near.innerHTML !== html) near.innerHTML = html;
       near.setAttribute('data-id', String(st.id));
@@ -534,7 +550,7 @@ export class BubiMapCard extends HTMLElement {
     el.innerHTML = this._picked().filter((id) => id !== above).map((id) => {
       const st = this._all.get(id);
       if (!st) return '';
-      const nums = [`🚲 ${count(st.bikes)}`, st.ebikes != null ? `⚡ ${count(st.ebikes)}` : '', `🅿️ ${count(st.docks)}`];
+      const nums = [`🚲 ${count(st.bikes)}`, st.ebikes != null ? `⚡ ${count(st.ebikes)}` : '', this._troubleText(st) ? esc(this._troubleText(st)) : `🅿️ ${count(st.docks)}`];
       return `<${tag}${this._config.show_map ? ' type="button"' : ''} class="bubi-row" data-id="${esc(id)}">${this._pinHtml(st, false)}`
         /* The counts go under the name where the card is narrow. */
         + `<span class="bubi-row-text"><span class="bubi-row-name">${esc(st.name || id)}</span>`
@@ -558,6 +574,7 @@ export class BubiMapCard extends HTMLElement {
         this._ensureMap(await loadLeaflet());
       } catch (_e) {
         /* No Leaflet (offline for a moment): the next refresh tries again. */
+        this._mapFailed = true;
       }
     }
     this._refresh();
@@ -571,9 +588,14 @@ export class BubiMapCard extends HTMLElement {
     /* The ResizeObserver below follows the map's size. Leaflet's own listener
        on the window would keep a card taken off the page alive for good. */
     const observed = typeof ResizeObserver === 'function';
-    this._map = L.map(el, { scrollWheelZoom: this._config.scroll_zoom, trackResize: !observed }).setView(CENTER, 12);
+    this._map = createMap(L, el, { scrollWheelZoom: this._config.scroll_zoom, trackResize: !observed }, lang(this._hass))
+      .setView(CENTER, 12);
     addMapTiles(L, this._map, this._hass);
     this._layer = L.layerGroup().addTo(this._map);
+    if (this._mapFailed) {
+      this._mapFailed = false;
+      this._paintStatus();
+    }
     this._map.on('zoomend moveend', () => this._drawMarkers());
     /* Laid out after the card is: Leaflet measured it at 0 × 0. */
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
@@ -637,6 +659,8 @@ export class BubiMapCard extends HTMLElement {
       try {
         this._ensureMap(await loadLeaflet());
       } catch (_e) {
+        this._mapFailed = true;
+        this._paintStatus();
         return;
       }
     }
@@ -773,7 +797,7 @@ export class BubiMapCard extends HTMLElement {
   /* One marker of the map, by its key. One already there is changed in
      place: a marker drawn anew at every refresh and move lost the keyboard
      focus, and with it the way out of the map. */
-  _putMarker(key, latlng, { icon, title, zIndexOffset = 0 }, open) {
+  _putMarker(key, latlng, { icon, title, name = title, zIndexOffset = 0 }, open) {
     const L = this._L;
     let m = this._markers.get(key);
     if (!m) {
@@ -796,8 +820,10 @@ export class BubiMapCard extends HTMLElement {
       }
     }
     m.open = open;
+    const el = m.getElement();
+    if (el.getAttribute('aria-label') !== name) el.setAttribute('aria-label', name);
     /* The Tab key stops at the markers in view only. */
-    m.getElement().tabIndex = this._map.getBounds().contains(latlng) ? 0 : -1;
+    el.tabIndex = this._map.getBounds().contains(latlng) ? 0 : -1;
   }
 
   _drawMarkers() {
@@ -858,7 +884,9 @@ export class BubiMapCard extends HTMLElement {
       const px = big ? 32 : 28;
       const icon = L.divIcon({ className: '', html: this._pinHtml(st), iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
       keys.add(`s:${id}`);
-      this._putMarker(`s:${id}`, [Number(st.lat), Number(st.lon)], { icon, title: String(st.name || id), zIndexOffset: big ? 500 : 0 }, () => this._focus(id));
+      this._putMarker(`s:${id}`, [Number(st.lat), Number(st.lon)], {
+        icon, title: String(st.name || id), name: `${st.name || id}: ${this._countsText(st)}`, zIndexOffset: big ? 500 : 0,
+      }, () => this._focus(id));
     }
     for (const [key, m] of this._markers) {
       if (keys.has(key)) continue;

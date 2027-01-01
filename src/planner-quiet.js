@@ -5,7 +5,6 @@
    badges (`view`, built by _quietView). */
 import { t } from './i18n.js';
 import { BkkLib } from './lib/core.js';
-import { MIX_SUPPORTS } from './themes.js';
 import { DESIGN_COUPONS, notch } from './ticket.js';
 
 const esc = (s) => BkkLib.esc(s);
@@ -222,11 +221,7 @@ export const QUIET_CSS = `
   .plan.folded.when-folded { display: none; }
 
   .tq { border-radius: var(--tk-r); overflow: hidden; color: ${INK}; font-size: 14px; line-height: 1.35;
-    font-variant-numeric: tabular-nums; --tq-late: var(--error-color, #db4437); --tq-early: var(--success-color, #2e9e4f); }
-  /* Home Assistant's red and green are too pale for small text. */
-  ${MIX_SUPPORTS} {
-    .tq { --tq-late: color-mix(in srgb, var(--error-color, #db4437) 80%, ${INK}); --tq-early: color-mix(in srgb, var(--success-color, #2e9e4f) 80%, ${INK}); }
-  }
+    font-variant-numeric: tabular-nums; }
   .tq button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: left; }
   .tq button:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; border-radius: 4px; }
   .tq [tabindex="-1"]:focus { outline: none; }
@@ -235,8 +230,8 @@ export const QUIET_CSS = `
   .tq > .tq-pc:first-child, .tq-map:has(.j-map[hidden]) + .tq-pc { border-top-width: ${BORDER}; border-radius: var(--tk-r) var(--tk-r) 0 0; }
   .tq > .tq-pc:last-child { border-bottom-width: ${BORDER}; border-radius: 0 0 var(--tk-r) var(--tk-r); padding-bottom: 12px; }
   .tq > .tq-pc:only-child { border-radius: var(--tk-r); }
-  .tq .late { color: var(--tq-late); }
-  .tq .early { color: var(--tq-early); }
+  .tq .late { color: var(--ht-late); }
+  .tq .early { color: var(--ht-early); }
   .tq small { font-size: 12px; font-weight: 500; letter-spacing: 0; color: ${SUB}; margin-right: 4px; }
   .tq sup { font-size: 10px; font-weight: 600; margin-left: 1px; line-height: 0; color: ${SUB}; }
 
@@ -247,7 +242,7 @@ export const QUIET_CSS = `
   .tq-tear::before, .tq-tear::after { content: ''; flex: 1 1 12px; border-top: 2px dashed var(--divider-color); }
   .tq-tear:empty::after { display: none; }
   .tq-tear span { flex: 0 1 auto; text-align: center; }
-  .tq-tear.bad, .tq-aside.bad { color: var(--tq-late); font-weight: 600; }
+  .tq-tear.bad, .tq-aside.bad { color: var(--ht-late); font-weight: 600; }
 
   .tq-meta { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; color: ${SUB}; }
   .tq-go.soon { color: ${INK}; font-weight: 700; }
@@ -272,7 +267,8 @@ export const QUIET_CSS = `
   .tq-note { font-size: 13px; font-weight: 400; color: ${SUB}; }
   .tq-to-head { grid-column: 3 / -1; grid-row: 2; padding: 1px 0 7px; font-size: 13px; color: ${SUB}; overflow-wrap: anywhere; }
   .tq-ride.gone :is(.tq-t, .tq-stop, .tq-dir) { text-decoration: line-through; }
-  .tq-ride.gone :is(.tq-rail, .j-badge) { opacity: 0.5; }
+  .tq-ride.gone .tq-rail { opacity: 0.5; }
+  .tq-ride.gone .j-badge { text-decoration: line-through; }
   .tq .tl-alerts { grid-column: 3 / -1; grid-row: 4; margin: 4px 0 0; padding: 0; background: none; }
   .tq-aside { padding: 3px 0 3px 74px; font-size: 13px; color: ${SUB}; }
   .tq-last { padding-top: 2px; }
@@ -322,7 +318,7 @@ export const QUIET_CSS = `
   .tq-line > i { flex: none; z-index: 1; margin: 0 -1px; }
   .tq-part { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; position: relative; }
   .tq-part::before, .tq-part::after { content: ''; flex: 1 1 8px; height: 3px; background: var(--c); }
-  .tq-part.off { opacity: 0.5; }
+  .tq-part.off::before, .tq-part.off::after { opacity: 0.5; }
   .tq-part.off :is(b, .j-badge) { text-decoration: line-through; }
   .tq-part .num { display: none; }
   .tq-line.above { height: 11px; margin-top: 32px; margin-bottom: 11px; }

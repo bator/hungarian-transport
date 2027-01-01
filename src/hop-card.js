@@ -6,10 +6,11 @@ import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
+import { createMap } from './lib/map-view.js';
 import { BKK_HOP_EDITOR } from './tags.js';
 import { BIKE_ICON, DESIGN_TICKET, GRAY_MAP_CSS, TICKET_CSS, TICKET_MAP_CSS, WHEELCHAIR_ICON, leafletPaneCss, rideProgress, splitCount } from './ticket.js';
 import { TicketMap } from './ticket-map.js';
-import { THEME_CSS, THEME_VAR_KEYS, resolveTheme, themeVars } from './themes.js';
+import { THEME_CSS, THEME_VAR_KEYS, inkVars, resolveTheme, themeVars } from './themes.js';
 
 let leafletPromise = null;
 
@@ -31,9 +32,6 @@ const KEY_RETRY_MAX_MS = 15 * 60 * 1000;
 const MAP_AT_STOP_M = 50;
 /* FUTÁR's vehicle states, as the map footer words them; another is left out. */
 const VEHICLE_STATUS = { STOPPED_AT: 'mapAtStop', INCOMING_AT: 'mapArriving', IN_TRANSIT_TO: 'mapBetweenStops' };
-/* Disruptions spelled out above the rows; the rest are counted. */
-/* Service changes listed when the banner is open. */
-const MAX_LISTED_ALERTS = 8;
 /* mdi:alert-outline and mdi:chevron-down. */
 /* mdi:sign-caution, a road-closure barrier. */
 const ALERT_ICON = 'M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z';
@@ -41,6 +39,8 @@ const ALERT_ICON = 'M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L1
 const MAP_ICON = 'M12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5M12,2A7,7 0 0,1 19,9C19,14.25 12,22 12,22C12,22 5,14.25 5,9A7,7 0 0,1 12,2M12,4A5,5 0 0,0 7,9C7,10 7,12 12,18.71C17,12 17,10 17,9A5,5 0 0,0 12,4Z';
 /* mdi:open-in-new. */
 const OPEN_ICON = 'M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z';
+/* The vehicle's marker opens nothing: no stop for the Tab key. */
+const vehicleMarker = (icon) => ({ icon, zIndexOffset: 600, keyboard: false });
 /* A departure this late stands out as a whole row: the delay event's step
    (event.py DELAY_STEP). */
 const LATE_MARK_MIN = 5;
@@ -549,20 +549,22 @@ export class BKKHopCard extends HTMLElement {
       :host([fit-rows]) { position: relative; height: 100%; }
       :host([fit-rows]) ha-card { height: 100%; box-sizing: border-box; overflow: hidden auto; }
       .wrap { padding: 10px 12px 11px; }
-      .head { font-weight: 700; margin-bottom: 7px; overflow: hidden;
-        text-overflow: ellipsis; white-space: nowrap; }
+      .head { font-weight: 700; margin-bottom: 7px; overflow-wrap: break-word; }
       .head.with-badges { display: flex; align-items: center; gap: 8px; }
-      .head .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .head .ttl { flex: 1; min-width: 0; }
       .head .hb { display: flex; gap: 4px; flex: none; }
       .head .hb .badge { min-width: 2em; padding: 1px 5px; font-size: 10px; }
       .head .hb .badge.more { background: none; color: var(--secondary-text-color);
         box-shadow: inset 0 0 0 1px var(--divider-color, rgba(127, 127, 127, 0.5)); }
-      .err { font-size: 12px; color: var(--error-color, #e66); margin-bottom: 6px; }
+      .err { font-size: 12px; color: var(--ht-late); margin-bottom: 6px; }
+      .err:empty { margin: 0; }
       .msg { font-size: 12px; color: var(--secondary-text-color); }
       .body { pointer-events: auto; position: relative; container: ht-deps / inline-size; }
       table { width: 100%; border-collapse: collapse; font-size: 13px; pointer-events: auto; }
       tbody tr, tr.row-clickable { cursor: pointer; }
-      tr.row-clickable:hover td { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
+      @media (hover: hover) {
+        tr.row-clickable:hover td { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
+      }
       tr + tr td { border-top: 1px solid var(--divider-color); }
       td { padding: 6px 3px; vertical-align: middle; }
       td.icon { width: 20px; color: var(--secondary-text-color); }
@@ -585,47 +587,48 @@ export class BKKHopCard extends HTMLElement {
       td.when { width: 1%; white-space: nowrap; text-align: right;
         font-variant-numeric: tabular-nums; }
       .at { font-weight: 700; }
-      .at.late { color: var(--error-color, #e66); }
-      .at.early { color: var(--success-color, #2e9e4f); }
+      .at.late { color: var(--ht-late); }
+      .at.early { color: var(--ht-early); }
       .sched { margin-left: 5px; font-size: 11px; text-decoration: line-through;
         color: var(--secondary-text-color); }
-      /* A trip the live feed cancelled: struck through and dimmed, with a
-         tag in place of the countdown. One that passes the card's stop by
+      /* A trip the live feed cancelled: struck through in the quiet text
+         colour, with a tag in place of the countdown. One that passes the card's stop by
          keeps its line and headsign; its time is struck through. */
       tr.canceled td.dest, tr.canceled .at, tr.skipped .at { text-decoration: line-through; }
-      tr.canceled td.route, tr.canceled td.icon, tr.canceled td.dest,
-      tr.canceled td.flags, tr.canceled td.when { opacity: 0.55; }
+      tr.canceled td.dest, tr.canceled td.when { color: var(--secondary-text-color); }
       tr.canceled .at.late, tr.canceled .at.early, tr.skipped .at.late, tr.skipped .at.early {
         color: inherit; }
       .rt-tag { display: inline-block; padding: 0 5px; border-radius: 2px; font-size: 11px;
         font-weight: 700; line-height: 1.45; white-space: nowrap;
-        color: var(--error-color, #e66);
-        box-shadow: inset 0 0 0 1px var(--error-color, #e66); }
+        color: var(--ht-late);
+        box-shadow: inset 0 0 0 1px var(--ht-late); }
       td.in { width: 1%; white-space: nowrap; text-align: right; font-weight: 700;
         font-variant-numeric: tabular-nums; }
       .travel { display: block; font-size: 11px; font-weight: 400;
         color: var(--secondary-text-color); }
       .pictos { display: inline-flex; gap: 4px; align-items: center; }
       .picto { position: relative; font-size: 11px; line-height: 1.2; cursor: help; }
-      .picto.booking { color: #c0392b; font-weight: 800; font-size: 13px; }
-      .picto.alert { color: var(--warning-color, #ffa600); display: inline-flex;
+      .picto.booking { color: var(--ht-late); font-weight: 800; font-size: 13px; }
+      .picto.alert { color: var(--ht-warn); display: inline-flex;
         align-items: center; justify-content: center; box-sizing: border-box; width: 24px; height: 24px;
         border-radius: 50%; background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.18); }
       .picto.alert svg { width: 15px; height: 15px; fill: currentColor; }
       button.picto.alert { appearance: none; border: 0; padding: 0; margin: 0; font-family: inherit;
         cursor: pointer; }
-      button.picto.alert:hover { background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.32); }
+      @media (hover: hover) {
+        button.picto.alert:hover { background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.32); }
+      }
       /* How late, in words under the time; from LATE_MARK_MIN on the whole
          row is marked at its edge too. The mark hangs on the first cell: on
          the row itself a table would take it for one more cell. */
       .delay { display: block; width: fit-content; margin: 2px 0 0 auto; padding: 0 7px;
         border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.5;
-        color: var(--error-color, #e66);
-        background: color-mix(in srgb, var(--error-color, #e66) 14%, transparent); }
-      tr.very-late .delay { color: #fff; background: var(--error-color, #d33); }
+        color: var(--ht-late);
+        background: color-mix(in srgb, var(--error-color, #e66) 10%, transparent); }
+      tr.very-late .delay { color: #fff; background: var(--ht-alarm); }
       tr.very-late td.icon { position: relative; }
       tr.very-late td.icon::before { content: ''; position: absolute; left: -7px; top: 5px; bottom: 5px;
-        width: 3px; border-radius: 2px; background: var(--error-color, #e66); }
+        width: 3px; border-radius: 2px; background: var(--ht-alarm); }
       /* Service changes: one quiet line, Home Assistant's warning colour on
          the icon only; a tap opens the list with the descriptions. */
       .alerts { margin: 0 0 6px; border-radius: 8px; font-size: 13px; line-height: 1.35;
@@ -639,7 +642,7 @@ export class BKKHopCard extends HTMLElement {
       /* The icon in a round tinted chip, as HA's tile cards show theirs. */
       .alerts .alert-icon { flex: none; width: 28px; height: 28px; border-radius: 50%;
         display: flex; align-items: center; justify-content: center;
-        color: var(--warning-color, #ffa600);
+        color: var(--ht-warn);
         background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.2); }
       .alerts .alert-head { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
         white-space: nowrap; }
@@ -648,7 +651,10 @@ export class BKKHopCard extends HTMLElement {
       .alerts .alert-count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 11px;
         font-weight: 600; line-height: 18px; color: var(--secondary-text-color);
         background: var(--secondary-background-color, rgba(127, 127, 127, 0.15)); }
-      .alerts .alert-chevron { color: var(--secondary-text-color); transition: transform 0.15s; }
+      .alerts .alert-chevron { color: var(--secondary-text-color); }
+      @media (prefers-reduced-motion: no-preference) {
+        .alerts .alert-chevron { transition: transform 0.15s; }
+      }
       .alerts[open] .alert-chevron { transform: rotate(180deg); }
       .alerts .alert-all { display: none; flex: 1; font-weight: 500; }
       .alerts[open] .alert-head, .alerts[open] .alert-count { display: none; }
@@ -662,11 +668,13 @@ export class BKKHopCard extends HTMLElement {
         color: var(--secondary-text-color); font-size: 12px; }
       .alerts .alert-map { appearance: none; display: inline-flex; align-items: center; gap: 4px;
         margin-top: 6px; padding: 4px 12px 4px 8px; border: 0; border-radius: 999px; cursor: pointer;
-        font: inherit; font-size: 12px; font-weight: 600; color: var(--ht-ac);
+        font: inherit; font-size: 12px; font-weight: 600; color: var(--primary-text-color);
         background: color-mix(in srgb, var(--ht-ac) 14%, transparent); }
-      .alerts .alert-map:hover { background: color-mix(in srgb, var(--ht-ac) 24%, transparent); }
+      @media (hover: hover) {
+        .alerts .alert-map:hover { background: color-mix(in srgb, var(--ht-ac) 24%, transparent); }
+      }
       .alerts .alert-map:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 1px; }
-      .alerts .alert-map svg { width: 16px; height: 16px; }
+      .alerts .alert-map svg { width: 16px; height: 16px; color: var(--ht-ac); }
       .picto.pass {
         padding: 0 3px; border-radius: 2px; background: #2e7d32; color: #fff;
         font-size: 10px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.45;
@@ -698,6 +706,7 @@ export class BKKHopCard extends HTMLElement {
         border-bottom-color: var(--primary-text-color, #222); pointer-events: none;
         display: none; z-index: 30;
       }
+      /* On every pointer: a tap's hover is how a finger opens one. */
       .picto:hover::after, .picto:hover::before,
       .picto:focus-visible::after, .picto:focus-visible::before { display: block; }
       /* A card of a fixed height is a scroll box: a bubble in it would be cut
@@ -737,8 +746,10 @@ export class BKKHopCard extends HTMLElement {
         }
         tr + tr { border-top: 1px solid var(--divider-color); }
         tr + tr td { border-top: 0; }
-        tr.row-clickable:hover td { background: none; }
-        tr.row-clickable:hover { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
+        @media (hover: hover) {
+          tr.row-clickable:hover td { background: none; }
+          tr.row-clickable:hover { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
+        }
         td { padding: 0; }
         td.icon, td.route, td.flags, td.mapbtn, td.when, td.in { width: auto; }
         td.route { grid-area: 1 / 1; justify-self: center; }
@@ -790,6 +801,9 @@ export class BKKHopCard extends HTMLElement {
     this._elHead.className = 'head';
     this._elErr = document.createElement('div');
     this._elErr.className = 'err';
+    /* Always there, empty without an error: a screen reader reads out what
+       is written into it. */
+    this._elErr.setAttribute('role', 'status');
     this._elBody = document.createElement('div');
     this._elBody.className = 'body';
     this._bodyHtml = null;
@@ -932,8 +946,7 @@ export class BKKHopCard extends HTMLElement {
     const cfg = this._config || {};
     this._paintHead();
     const errMsg = this._errMessage(lang);
-    this._elErr.textContent = errMsg;
-    this._elErr.style.display = errMsg ? '' : 'none';
+    if (this._elErr.textContent !== errMsg) this._elErr.textContent = errMsg;
     const nowSec = Math.floor(Date.now() / 1000);
     const rows = this._reachableRows(nowSec);
     /* data-row-index points into this list, not into _rows: departed rows
@@ -1076,9 +1089,9 @@ export class BKKHopCard extends HTMLElement {
     /* No line colour: the card's accent fill and its label colour. */
     const bg = hex(row.color, '');
     if (!bg) return 'background:var(--ht-fill, var(--primary-color));color:var(--ht-fill-ink, #fff)';
-    const fg = hex(row.textcolor, '#fff');
+    const fg = BkkLib.lineInk(bg, row.textcolor);
     /* A badge the source leaves white has an edge. */
-    const edge = BkkLib.lineTone(bg, fg) === bg ? '' : ';box-shadow:inset 0 0 0 1px var(--divider-color, #c3c8ce)';
+    const edge = BkkLib.lineTone(bg, row.textcolor) === bg ? '' : ';box-shadow:inset 0 0 0 1px var(--divider-color, #c3c8ce)';
     return `background:${bg};color:${fg}${edge}`;
   }
 
@@ -1102,7 +1115,7 @@ export class BKKHopCard extends HTMLElement {
       return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}`
         + `<span class="alert-head">${esc(first)}</span></div></div>`;
     }
-    const items = all.slice(0, MAX_LISTED_ALERTS).map((a) => {
+    const items = all.map((a) => {
       const head = BkkLib.alertText(a, lang);
       const desc = BkkLib.alertText(a, lang, 'desc');
       const more = desc && desc !== head ? `<div class="alert-desc">${esc(desc)}</div>` : '';
@@ -1115,7 +1128,7 @@ export class BKKHopCard extends HTMLElement {
       ? `<span class="alert-count" title="${esc(t(lang, 'alertsMore', all.length - 1))}">+${all.length - 1}</span>`
       : '';
     const chevron = `<svg class="alert-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${CHEVRON_ICON}"/></svg>`;
-    return `<details class="alerts" role="note" aria-label="${label}"${this._alertsOpen ? ' open' : ''}>`
+    return `<details class="alerts" aria-label="${label}"${this._alertsOpen ? ' open' : ''}>`
       + `<summary>${icon}<span class="alert-head">${esc(first)}</span>`
       + `<span class="alert-all">${label} (${all.length})</span>${count}${chevron}</summary>`
       + `<ul>${items.join('')}</ul></details>`;
@@ -1233,6 +1246,9 @@ export class BKKHopCard extends HTMLElement {
       : '';
     const num = this._trainNum(r, lang);
     const tip = esc(t(lang, 'mapOpenTip'));
+    const time = canceled || skipped ? (r.attime || r.predicted_attime || '') : (r.predicted_attime || r.attime || '');
+    /* Which departure's map, for those who meet the button without its row. */
+    const mapName = esc(t(lang, 'mapOpenRow', [r.label, r.headsign, time].filter(Boolean).join(', ')));
     const rowClass = 'row-clickable' + (canceled ? ' canceled'
       : (skipped ? ' skipped' : (delayMin >= LATE_MARK_MIN ? ' very-late' : '')));
     const rtTag = canceled || skipped
@@ -1241,12 +1257,11 @@ export class BKKHopCard extends HTMLElement {
     const late = delayMin >= 1 && !canceled && !skipped
       ? `<span class="delay" title="${esc(atTip)}">+${esc(t(lang, 'minutes', delayMin))}</span>` : '';
     return {
-      atClass, atTip, sched, plat, travel, num, tip, rowClass, rtTag, late,
+      atClass, atTip, sched, plat, travel, num, tip, rowClass, rtTag, late, time,
       pictos: pictos.length ? `<span class="pictos">${pictos.join('')}</span>` : '',
-      time: rtTag ? (r.attime || r.predicted_attime || '') : (r.predicted_attime || r.attime || ''),
       badge: `<span class="badge${String(r.label || '').length > 4 ? ' long' : ''}" style="${esc(this._badgeStyle(r))}">${
         esc(r.label || '?')}</span>`,
-      mapBtn: `<button type="button" class="map-open" aria-label="${tip}" title="${tip}"><ha-icon icon="mdi:map-marker-outline"></ha-icon></button>`,
+      mapBtn: `<button type="button" class="map-open" aria-label="${mapName}" title="${tip}"><ha-icon icon="mdi:map-marker-outline"></ha-icon></button>`,
     };
   }
 
@@ -1582,8 +1597,7 @@ export class BKKHopCard extends HTMLElement {
     }[pin.kind] || 'mapBoardStop';
     const tip = t(lang, word) + (pin.name ? ': ' + pin.name : '');
     const line = BkkLib.normMapHex(pin.color) || '#1a1a1a';
-    const own = BkkLib.normMapHex(pin.text);
-    const ink = own && own !== line ? own : BkkLib.mapTextOn(line);
+    const ink = BkkLib.lineInk(line, pin.text);
     const badge = pin.label && pin.kind !== 'alight'
       ? `<b class="ht-stop-line">${esc(pin.label)}</b>` : '';
     const label = withLabel && pin.name
@@ -1607,10 +1621,10 @@ export class BKKHopCard extends HTMLElement {
         .ht-stop-transfer .ht-stop-mark{width:18px;height:18px;background:#fff;border:4px solid #1a1a1a}
         .ht-stop-start .ht-stop-mark{width:14px;height:14px;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 4px rgba(26,115,232,.25),0 1px 4px rgba(0,0,0,.4)}
         .ht-stop-end .ht-stop-mark{width:18px;height:18px;background:#1a1a1a;border:3px solid #fff;box-shadow:0 0 0 2px #1a1a1a,0 1px 5px rgba(0,0,0,.45)}
-        .ht-stop-lbl{position:absolute;left:19px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:5px;white-space:nowrap;max-width:220px;padding:3px 9px 3px 4px;border-radius:999px;background:#fff;color:#1f1f1f;font:600 12px/1.2 system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:none}
+        .ht-stop-lbl{position:absolute;left:19px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:5px;box-sizing:border-box;width:max-content;max-width:220px;white-space:normal;padding:3px 9px 3px 4px;border-radius:11px;background:#fff;color:#1f1f1f;font:600 12px/1.2 system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:none}
         .ht-stop-lbl:not(:has(.ht-stop-line)){padding-left:9px}
         .ht-stop-lbl.ht-lbl-left{left:auto;right:19px}
-        .ht-stop-name{overflow:hidden;text-overflow:ellipsis}
+        .ht-stop-name{min-width:0;overflow-wrap:break-word}
         .ht-stop-line{flex:none;min-width:14px;padding:1px 6px;border-radius:999px;background:var(--line,#1a1a1a);color:var(--ink,#fff);font:800 11px/1.25 system-ui,sans-serif;text-align:center}
     `;
   }
@@ -1620,7 +1634,7 @@ export class BKKHopCard extends HTMLElement {
   _dotIcon(row, live, lang, colorHex) {
     const esc = BkkLib.esc;
     const color = BkkLib.normMapHex(colorHex || (row && row.color)) || '#2E5EA8';
-    const ink = BkkLib.normMapHex(row && row.textcolor) || BkkLib.mapTextOn(color);
+    const ink = BkkLib.lineInk(color, row && row.textcolor);
     const pulse = live ? 'ht-veh-dot-live' : 'ht-veh-dot-est';
     const tip = live ? t(lang, 'mapLiveDot') : t(lang, 'mapEstDot');
     const icon = String((row && row.icon) || 'mdi:bus');
@@ -1651,7 +1665,7 @@ export class BKKHopCard extends HTMLElement {
        positioning the SVG route is laid out below the tiles and clipped. */
     /* The panel leaves the map 420 px where the screen has them; on a lower one
        the map gives way, never the header or the footer. */
-    return `
+    return `${inkVars('.ht-map-overlay')}
         .ht-map-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
         .ht-map-panel{width:min(720px,100%);height:clamp(516px,70vh,560px);max-height:100%;background:${this._windowBg()};border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.35);color:var(--primary-text-color,#222)}
         .ht-map-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--divider-color,rgba(0,0,0,.08));font:600 14px/1.3 system-ui,sans-serif}
@@ -1660,9 +1674,9 @@ export class BKKHopCard extends HTMLElement {
         .ht-map-close{border:0;background:transparent;font-size:22px;line-height:1;cursor:pointer;padding:4px 8px;opacity:.7;color:inherit}
         .ht-map-canvas{flex:1;min-height:0;position:relative}
         .ht-map-foot{padding:8px 12px;font:12px/1.35 system-ui,sans-serif;opacity:.85;border-top:1px solid var(--divider-color,rgba(0,0,0,.08))}
-        .ht-alert-sign{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--warning-color,#ffa600);background:rgba(var(--rgb-warning-color,255,166,0),.18)}
+        .ht-alert-sign{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--ht-warn);background:rgba(var(--rgb-warning-color,255,166,0),.18)}
         .ht-alert-sign svg{width:20px;height:20px;fill:currentColor}
-        .ht-alert-lines{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;max-height:88px;overflow:auto;box-sizing:border-box;padding:8px 14px;font:13px/1.4 system-ui,sans-serif}
+        .ht-alert-lines{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;max-height:88px;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:8px 14px;font:13px/1.4 system-ui,sans-serif}
         .ht-alert-lines:empty{display:none}
         .ht-alert-lines .badge{min-width:2.4em;padding:2px 6px;border-radius:6px;font-weight:800;font-size:12px;text-align:center;box-sizing:border-box}
         .ht-alert-view{flex:1;min-height:0;position:relative;display:flex}
@@ -1671,15 +1685,16 @@ export class BKKHopCard extends HTMLElement {
         .ht-alert-key>span{display:flex;align-items:center;gap:7px}
         .ht-alert-key>span:not(:has(.ht-alert-stop)){padding-left:5px}
         .ht-map-foot.ht-alert-foot{display:flex;align-items:center;gap:10px 18px;padding:14px 18px;opacity:1;font:14px/1.5 system-ui,sans-serif}
-        .ht-alert-desc{flex:1;min-width:0;max-height:6em;overflow:auto}
-        .ht-alert-more{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;padding:8px 16px;border-radius:999px;font-weight:600;font-size:13px;text-decoration:none;color:var(--ht-ac,var(--primary-color,#03a9f4));background:color-mix(in srgb,var(--ht-ac,var(--primary-color,#03a9f4)) 14%,transparent)}
-        .ht-alert-more:hover{background:color-mix(in srgb,var(--ht-ac,var(--primary-color,#03a9f4)) 24%,transparent)}
-        .ht-alert-more svg{width:15px;height:15px;fill:currentColor}
+        .ht-alert-desc{flex:1;min-width:0;max-height:6em;overflow:auto;overscroll-behavior:contain}
+        .ht-alert-desc:focus-visible,.ht-alert-lines:focus-visible{outline:2px solid var(--ht-ac);outline-offset:-2px}
+        .ht-alert-more{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;padding:8px 16px;border-radius:999px;font-weight:600;font-size:13px;text-decoration:none;color:var(--primary-text-color,#222);background:color-mix(in srgb,var(--ht-ac) 14%,transparent)}
+        @media (hover:hover){.ht-alert-more:hover{background:color-mix(in srgb,var(--ht-ac) 24%,transparent)}}
+        .ht-alert-more svg{width:15px;height:15px;fill:var(--ht-ac)}
         @media (max-width:520px){.ht-map-foot.ht-alert-foot{flex-wrap:wrap}.ht-alert-foot .ht-alert-desc{flex:0 0 100%}.ht-alert-foot .ht-alert-more{flex:1}}
         .ht-alert-bare{height:auto}
         .ht-alert-sign+.meta .sub{white-space:normal}
         .ht-alert-stop{flex:none;width:20px;height:20px;box-sizing:border-box;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#ffd100;color:#1a1a1a;border:2px solid #1a1a1a;font:800 13px/1 system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.4)}
-        .ht-alert-closed{color:#d5202a;border-color:#d5202a;font-size:18px}
+        .ht-alert-closed{color:#b3121b;border-color:#b3121b;font-size:18px}
         .ht-alert-many .ht-stop-pin .ht-alert-stop{width:15px;height:15px;border-width:1.5px;font-size:11px}
         .ht-alert-many .ht-stop-pin .ht-alert-closed{font-size:14px}
 ${this._vehicleCss()}
@@ -1777,10 +1792,10 @@ ${this._stopPinCss()}
     const overlay = document.createElement('div');
     overlay.className = 'ht-map-overlay';
     overlay.innerHTML = `
-      <style>
+      <style>${inkVars('.ht-map-overlay')}
         .ht-map-overlay{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
         .ht-map-notice{background:${this._windowBg()};padding:16px 18px;border-radius:10px;max-width:360px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.3);color:var(--primary-text-color,#222)}
-        .ht-map-notice button{margin-top:12px;border:0;background:var(--primary-color,#03a9f4);color:#fff;padding:8px 12px;border-radius:6px;cursor:pointer}
+        .ht-map-notice button{margin-top:12px;border:0;background:var(--ht-fill);color:var(--ht-fill-ink);font:inherit;padding:8px 12px;border-radius:6px;cursor:pointer}
       </style>
       <div class="ht-map-notice" role="dialog" aria-modal="true" aria-label="${BkkLib.esc(message)}">${BkkLib.esc(message)}<br><button type="button">${BkkLib.esc(t(this._lang(), 'mapOk'))}</button></div>
     `;
@@ -1890,7 +1905,8 @@ ${this._stopPinCss()}
       const startLon = hasGps ? lon : 19.05;
       let map;
       try {
-        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }).setView([startLat, startLon], hasGps ? 12 : 8);
+        map = createMap(L, canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }, lang)
+          .setView([startLat, startLon], hasGps ? 12 : 8);
         addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._showMapNotice(t(lang, 'mapLeafletFail'));
@@ -1917,7 +1933,7 @@ ${this._stopPinCss()}
           iconSize: [32, 32],
           iconAnchor: [16, 16],
         });
-        this._mapMarker = L.marker(here, { icon: icon, zIndexOffset: 600 }).addTo(map);
+        this._mapMarker = L.marker(here, vehicleMarker(icon)).addTo(map);
       };
       if (hasGps) {
         drawMarker();
@@ -2066,7 +2082,7 @@ ${this._stopPinCss()}
     try {
       const title = BkkLib.alertText(alert, lang);
       const desc = BkkLib.alertText(alert, lang, 'desc');
-      const text = desc && desc !== title ? `<div class="ht-alert-desc">${esc(desc)}</div>` : '';
+      const text = desc && desc !== title ? `<div class="ht-alert-desc" role="region" aria-label="${esc(t(lang, 'alertMapDesc'))}">${esc(desc)}</div>` : '';
       const more = alert.url
         ? `<a class="ht-alert-more" href="${esc(alert.url)}" target="_blank" rel="noopener noreferrer">${esc(t(lang, 'alertsLink'))}`
           + `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${OPEN_ICON}"/></svg></a>` : '';
@@ -2083,7 +2099,7 @@ ${this._stopPinCss()}
             </div>
             <button type="button" class="ht-map-close" aria-label="${esc(t(lang, 'mapClose'))}">\u00d7</button>
           </div>
-          <div class="ht-alert-lines">${this._alertLines(alert.map.routes, lang)}</div>
+          <div class="ht-alert-lines" role="region" aria-label="${esc(t(lang, 'alertMapLines'))}">${this._alertLines(alert.map.routes, lang)}</div>
           <div class="ht-alert-view"><div class="ht-map-canvas"></div>
             <div class="ht-alert-key" aria-live="polite"><span>${esc(t(lang, 'alertMapLoading'))}</span></div></div>
           ${text || more ? `<div class="ht-map-foot ht-alert-foot">${text}${more}</div>` : ''}
@@ -2099,12 +2115,14 @@ ${this._stopPinCss()}
       closeBtn.addEventListener('click', () => this._closeVehicleMap());
       overlay.addEventListener('click', (ev) => { if (ev.target === overlay) this._closeVehicleMap(); });
       try { closeBtn.focus(); } catch (_e) { /* ignore */ }
+      /* Safari's Tab key does not stop at a scrolling box by itself. */
+      const scrolls = (box) => { if (box && box.scrollHeight > box.clientHeight) box.tabIndex = 0; };
+      scrolls(overlay.querySelector('.ht-alert-desc'));
       [L, geo] = await Promise.all([this._ensureLeaflet(), BkkLib.alertMap(alert, this._ctx)]);
       if (this._mapStale(seq) || this._mapOverlay !== overlay) return;
       const list = overlay.querySelector('.ht-alert-lines');
       list.innerHTML = this._alertLines(geo.routes, lang);
-      /* Safari's Tab key does not stop at a scrolling box by itself. */
-      if (list.scrollHeight > list.clientHeight) list.tabIndex = 0;
+      scrolls(list);
       this._drawAlertMap(L, overlay, geo, lang);
       this._openingMap = '';
     } catch (err) {
@@ -2129,7 +2147,7 @@ ${this._stopPinCss()}
       overlay.querySelector('.ht-map-panel').classList.add('ht-alert-bare');
       return;
     }
-    const map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) })
+    const map = createMap(L, canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }, lang)
       .setView(points[0], 13);
     addMapTiles(L, map, this._hass);
     this._map = map;
@@ -2287,7 +2305,7 @@ ${this._stopPinCss()}
       if (!L || typeof L.divIcon !== 'function' || typeof L.marker !== 'function') return;
       try {
         const icon = L.divIcon({ className: '', html: this._dotIcon(row, false, lang), iconSize: [32, 32], iconAnchor: [16, 16] });
-        this._mapMarker = L.marker(got.pt, { icon, zIndexOffset: 600 }).addTo(this._map);
+        this._mapMarker = L.marker(got.pt, vehicleMarker(icon)).addTo(this._map);
       } catch (_e) {
         return;
       }
@@ -2423,7 +2441,7 @@ ${this._stopPinCss()}
       if (icon) this._mapMarker.setIcon(icon);
     } else if (icon && typeof L.marker === 'function') {
       try {
-        this._mapMarker = L.marker(gps, { icon, zIndexOffset: 600 }).addTo(this._map);
+        this._mapMarker = L.marker(gps, vehicleMarker(icon)).addTo(this._map);
       } catch (_e) {
         return;
       }

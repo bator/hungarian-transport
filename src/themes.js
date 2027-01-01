@@ -1,3 +1,5 @@
+import { contrastRatio, rgbOf } from './lib/contrast.js';
+
 /* Operator looks for the cards, measured on each operator's own passenger
    site (CSS custom properties, header, buttons, footer, logo) on
    2026-12-03. A theme tints the card's
@@ -77,17 +79,6 @@ function knownTheme(key) {
   return Object.prototype.hasOwnProperty.call(THEMES, key);
 }
 
-/* WCAG 2 relative luminance and contrast of #RRGGBB / [r, g, b] colours. */
-const rgbOf = (c) => (Array.isArray(c) ? c : [1, 3, 5].map((i) => parseInt(String(c).slice(i, i + 2), 16)));
-function luminance(c) {
-  const [r, g, b] = rgbOf(c).map((v) => v / 255)
-    .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function contrastRatio(a, b) {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 /* color-mix(in srgb, a pct%, b), rounded to 8 bits. */
 function mixRgb(a, b, pct) {
   const x = rgbOf(a);
@@ -152,23 +143,56 @@ export function themeVars(theme) {
     + `--ht-brand:${theme.brand};--ht-brand-stripe:${theme.stripe || theme.brand};`;
 }
 
+/* Status and accent colours as the cards paint them. Home Assistant's own
+   are too pale for small text and for white on them, so each is mixed with
+   the text colour (or black, under white) as far as it takes to read on the
+   default light and dark cards: text at 4.5:1, also on a tint of itself and
+   on a striped row, icons at 3:1. An old WebView without color-mix() gets
+   the plain ones. `sel` is the root of the tree that uses them: the card,
+   and a window over the page, which does not inherit from the card.
+
+   --ht-late, --ht-early: text; --ht-alarm: a fill under white text;
+   --ht-warn: an icon; --ht-ac: accent text, focus rings, outlines;
+   --ht-fill, --ht-fill-ink: a filled button and its label. */
+export const inkVars = (sel) => `
+  ${sel} {
+    --ht-late: var(--error-color, #db4437);
+    --ht-early: var(--success-color, #43a047);
+    --ht-alarm: var(--error-color, #db4437);
+    --ht-warn: var(--warning-color, #ffa600);
+    --ht-fill: var(--primary-color, #009ac7);
+    --ht-fill-ink: var(--text-primary-color, #fff);
+    --ht-ac: var(--primary-color, #009ac7);
+  }
+  ${MIX_SUPPORTS} {
+    ${sel} {
+      --ht-late: color-mix(in srgb, var(--error-color, #db4437) 65%, var(--primary-text-color, #141414));
+      --ht-early: color-mix(in srgb, var(--success-color, #43a047) 70%, var(--primary-text-color, #141414));
+      --ht-alarm: color-mix(in srgb, var(--error-color, #db4437) 85%, #000);
+      --ht-warn: color-mix(in srgb, var(--warning-color, #ffa600) 65%, var(--primary-text-color, #141414));
+      --ht-fill: color-mix(in srgb, var(--primary-color, #009ac7) 80%, #000);
+      --ht-ac: color-mix(in srgb, var(--primary-color, #009ac7) 65%, var(--primary-text-color, #141414));
+    }
+  }
+  /* Away from the label's colour, which a theme may make dark. */
+  @supports (color: rgb(from red calc(255 - r) g b)) {
+    ${sel} {
+      --ht-fill: color-mix(in srgb, var(--primary-color, #009ac7) 80%,
+        rgb(from var(--text-primary-color, #fff) calc(255 - r) calc(255 - g) calc(255 - b)));
+    }
+  }
+`;
+
 /* The title sits on a tint of the brand colour over the card's own
    background, so the band moves with the HA theme (a light tint on light
    cards, a dark one on dark cards) and the title keeps the theme's text
    colour. The brand colour itself is the rule under it. --ht-band-* is the
    card's .wrap padding, so the band reaches the corners.
 
-   The card's accents go through --ht-fill / --ht-fill-ink (a filled button
-   and its label) and --ht-ac (accent text, focus rings, outlines): Home
-   Assistant's --primary-color without a theme. A WebView without
-   color-mix() gets plain colours first: a neutral band and accent text in
-   the HA text colour. */
-export const THEME_CSS = `
-  ha-card {
-    --ht-fill: var(--primary-color);
-    --ht-fill-ink: var(--text-primary-color, #fff);
-    --ht-ac: var(--primary-color);
-  }
+   A theme replaces the accents of inkVars() with its own. A WebView
+   without color-mix() gets plain colours first: a neutral band and accent
+   text in the HA text colour. */
+export const THEME_CSS = `${inkVars('ha-card')}
   ha-card.themed {
     --ht-fill: var(--ht-accent);
     --ht-fill-ink: var(--ht-accent-ink);

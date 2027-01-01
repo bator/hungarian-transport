@@ -1,4 +1,5 @@
 import { PLATFORM_STRIP, pad2, tzFields } from '../config.js';
+import { TEXT_CONTRAST, contrastRatio } from '../lib/contrast.js';
 import { BkkLib, register } from '../lib/core.js';
 
 /* A shape whose ends lie this close is a closed loop, when it is also at
@@ -444,16 +445,19 @@ register({
     '#e53935', '#8e24aa', '#3949ab', '#00897b', '#f9a825', '#6d4c41',
     '#d81b60', '#00acc1', '#43a047', '#fb8c00', '#5c6bc0', '#00838f',
   ],
-  /* Dark or white text, whichever reads on this line colour. */
+  /* White or dark text, the first that reads (4.5:1) on this line colour;
+     black always does where white does not. */
   mapTextOn(color) {
     const hex = BkkLib.normMapHex(color);
     if (!hex) return '#ffffff';
-    const lin = (i) => {
-      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    };
-    const lum = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
-    return lum > 0.4 ? '#1a1a1a' : '#ffffff';
+    return ['#ffffff', '#1a1a1a'].find((ink) => contrastRatio(ink, hex) >= TEXT_CONTRAST) || '#000000';
+  },
+  /* The text on a badge or pin of this line colour: the source's own where
+     it reads. BKK's buses come as white on light blue, at 3:1. */
+  lineInk(color, text) {
+    const hex = BkkLib.normMapHex(color);
+    const own = BkkLib.normMapHex(text);
+    return hex && own && contrastRatio(own, hex) >= TEXT_CONTRAST ? own : BkkLib.mapTextOn(color);
   },
   normMapHex(color) {
     const hex = String(color || '').replace('#', '').trim();
