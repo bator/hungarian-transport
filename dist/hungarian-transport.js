@@ -14506,13 +14506,13 @@ var TICKET_CSS = `
   ${MIX_SUPPORTS} {
     .tk-row:hover { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
   }
-  /* The whole ride is a button of the mouse; the keyboard has this one,
-     which shows when it is reached. */
-  .tk .map-open { appearance: none; border: 0; margin: 0; padding: 4px; border-radius: 50%; cursor: pointer;
-    position: absolute; right: 0; top: 50%; transform: translateY(-50%); opacity: 0; pointer-events: none;
-    display: flex; color: var(--ht-fill-ink); background: var(--ht-fill); }
-  .tk .map-open ha-icon { --mdc-icon-size: 18px; display: flex; }
+  /* The whole ride is a button of the mouse; the keyboard has this one, as
+     large as the ride: only its focus ring shows, and covers nothing. */
+  .tk .map-open { appearance: none; border: 0; margin: 0; padding: 0; border-radius: 6px; background: none;
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .tk .map-open ha-icon { display: none; }
   .tk .map-open:focus-visible { opacity: 1; outline: 2px solid var(--ht-ac); outline-offset: 1px; }
+  .tk .tk-hero .map-open:focus-visible { outline-offset: 4px; }
 
   .tk .sched { display: inline; }
   /* A set row count: the map takes the room the board leaves. */
@@ -14533,12 +14533,12 @@ var TICKET_CSS = `
     .tk-row > :is(.badge, .tk-dest) { grid-row: 1 / 3; }
     .tk-in { grid-area: 1 / 3; line-height: 1.15; }
     .tk-when { grid-area: 2 / 3; font-size: 12px; line-height: 1.3; }
-    .tk-when .sched { display: none; }
   }
   @container ht-deps (max-width: 235px) {
     .tk-hero { flex-wrap: wrap; row-gap: 0; }
     .tk-ride { flex-basis: 100%; }
     .tk-count { border-left: 0; padding-left: 0; }
+    .tk .tk-when .sched { display: block; margin: 0; }
   }
 
   /* The planner: the open itinerary is the ticket's torn-open part, its map
@@ -14550,17 +14550,21 @@ var TICKET_CSS = `
   .tk .journey-plan.j-map-only { display: none; }
   .tk .itin-cols { display: none; }
   .tk .journey-plan .j-title { margin: 12px 4px 8px; }
-  .tk .itins .itin, .tk .itins .itin:nth-child(even) { background: var(--tk-bg); border-radius: 0;
+  /* The pieces of the ticket: the open itinerary and the runs of closed ones.
+     A piece paints the surface, its rows do not: at a screen's fractional
+     scale the edges of two painted rows leave a line. */
+  .tk .itins > * { background: var(--tk-bg); border-radius: 0;
     border: 0 solid var(--tk-line); border-width: 0 var(--ha-card-border-width, 1px); }
+  .tk .itin-run .itin, .tk .itin-run .itin:nth-child(even) { background: none; border-radius: 0; }
   .tk .itins .itin.open { background: var(--tk-bg); box-shadow: none; display: flex; flex-direction: column; overflow: hidden; }
-  .tk .itins .itin:first-child { border-top-width: var(--ha-card-border-width, 1px); border-radius: var(--tk-r) var(--tk-r) 0 0; }
-  .tk .itins .itin:last-child { border-bottom-width: var(--ha-card-border-width, 1px); padding-bottom: 5px;
+  .tk .itins > :first-child { border-top-width: var(--ha-card-border-width, 1px); border-radius: var(--tk-r) var(--tk-r) 0 0; }
+  .tk .itins > :last-child { border-bottom-width: var(--ha-card-border-width, 1px); padding-bottom: 5px;
     border-radius: 0 0 var(--tk-r) var(--tk-r); }
-  .tk .itins .itin:only-child { border-radius: var(--tk-r); }
-  .tk .itin.open + .itin, .tk .itin + .itin.open { position: relative; padding-top: 5px; }
-  .tk .itin.open + .itin::before, .tk .itin + .itin.open::before { content: ''; position: absolute; left: 14px; right: 14px;
+  .tk .itins > :only-child { border-radius: var(--tk-r); }
+  .tk .itins > * + * { position: relative; padding-top: 5px; }
+  .tk .itins > * + *::before { content: ''; position: absolute; left: 14px; right: 14px;
     top: -1px; border-top: 2px dashed var(--divider-color); }
-  .tk .itin.open + .itin { -webkit-mask: ${notch("0")}; mask: ${notch("0")}; }
+  .tk .itin.open + .itin-run { -webkit-mask: ${notch("0")}; mask: ${notch("0")}; }
   .tk .itin.open:first-child:not(:last-child) { -webkit-mask: ${notch("100%")}; mask: ${notch("100%")}; }
   .tk .itin-head { display: flex; align-items: center; gap: 9px; padding: 5px 16px; border-radius: 0; }
   .tk .itin-head:focus-visible { outline-offset: -2px; }
@@ -14584,11 +14588,10 @@ var TICKET_CSS = `
   .tk .itin.open .itin-meta { margin-top: 2px; margin-bottom: 12px; }
   .tk .itin-body.brief .tl { display: none; }
   .tk .itin-body.brief .itin-meta { margin-bottom: 4px; }
-  /* Both in one line under the open itinerary. */
-  .tk .itin.open #pmap, .tk #plegs { align-self: flex-start; margin: 4px 0 12px 8px; height: 32px; padding: 0 12px; border: 0;
+  .tk .itin-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; margin-bottom: 12px; }
+  .tk .itin.open #pmap, .tk #plegs { margin: 0; min-height: 32px; padding: 0 12px; border: 1px solid var(--divider-color);
     border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
-    background: none; color: var(--ht-ac); }
-  .tk #plegs { margin-top: -44px; margin-left: 96px; }
+    background: none; color: var(--primary-text-color); }
   .tk #plegs::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 8px;
     border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
   .tk #plegs[aria-expanded="true"]::after { margin-bottom: -1px; transform: rotate(225deg); }
@@ -17198,8 +17201,8 @@ var BKKHopCard = class extends HTMLElement {
   _ticketHtml(rows, lang2) {
     const first = this._ticketIndex(rows);
     const rest = rows.map((r, i) => i === first ? "" : this._ticketRowHtml(r, lang2, i)).join("");
-    if (first < 0) return `<div class="tk-top">${this._alertsHtml(rows, lang2)}<div class="tk-list">${rest}</div></div>`;
-    return `<div class="tk-top">${this._ticketHeroHtml(rows[first], lang2, first)}${this._alertsHtml(rows, lang2)}</div>` + (rest ? `<div class="tk-rest"><div class="tk-list">${rest}</div></div>` : "");
+    if (first < 0) return `<div class="tk-top">${this._alertsHtml(rows, lang2)}<div class="tk-list" role="list">${rest}</div></div>`;
+    return `<div class="tk-top">${this._ticketHeroHtml(rows[first], lang2, first)}${this._alertsHtml(rows, lang2)}</div>` + (rest ? `<div class="tk-rest"><div class="tk-list" role="list">${rest}</div></div>` : "");
   }
   _ticketCount(r, p, lang2) {
     if (p.rtTag) return p.rtTag;
@@ -17218,7 +17221,7 @@ var BKKHopCard = class extends HTMLElement {
   _ticketRowHtml(r, lang2, idx) {
     const esc2 = BkkLib.esc;
     const p = this._rowParts(r, lang2);
-    return `<div class="tk-row ${p.rowClass}" data-row-index="${idx}" title="${p.tip}">${p.badge}<span class="tk-dest"><span class="tk-name">${esc2(r.headsign || "")}${p.num}</span>${p.plat}${p.pictos}</span><span class="tk-when">${p.sched ? `<span class="sched">${esc2(p.sched)}</span> ` : ""}<span class="${p.atClass}" title="${esc2(p.atTip)}">${esc2(p.time)}</span></span><span class="tk-in">${this._ticketCount(r, p, lang2)}</span>${p.mapBtn}</div>`;
+    return `<div role="listitem" class="tk-row ${p.rowClass}" data-row-index="${idx}" title="${p.tip}">${p.badge}<span class="tk-dest"><span class="tk-name">${esc2(r.headsign || "")}${p.num}</span>${p.plat}${p.pictos}</span><span class="tk-when">${p.sched ? `<span class="sched">${esc2(p.sched)}</span> ` : ""}<span class="${p.atClass}" title="${esc2(p.atTip)}">${esc2(p.time)}</span></span><span class="tk-in">${this._ticketCount(r, p, lang2)}</span>${p.mapBtn}</div>`;
   }
   _bindMapClicks() {
     if (this._mapClicksBound) return;
@@ -18979,6 +18982,14 @@ var BKKPlannerCard = class extends BKKHopCard {
   /* One itinerary as a table row (departure, rides, transfers, arrival,
      duration); open, it unfolds in place into its summary, inline map,
      timeline and full-map button. */
+  /* On a ticket the closed rows before and after the open one are a piece each,
+     which paints their surface once. */
+  _itineraryRuns(rows, open) {
+    if (!this._isTicket()) return rows.join("");
+    const at = open >= 0 && open < rows.length ? open : rows.length;
+    const run = (part) => part.length ? `<div class="itin-run">${part.join("")}</div>` : "";
+    return run(rows.slice(0, at)) + (rows[at] || "") + run(rows.slice(at + 1));
+  }
   _itineraryHtml(journey, idx, open) {
     const lang2 = this._lang();
     const esc2 = BkkLib.esc;
@@ -19003,7 +19014,8 @@ var BKKPlannerCard = class extends BKKHopCard {
     const meta = [t(lang2, "plannerTransfers", journey.transfers)];
     if (journey.walkMin) meta.push(t(lang2, "plannerWalkTotal", journey.walkMin));
     if (journey.waitMin) meta.push(t(lang2, "plannerWait", journey.waitMin));
-    const body = open ? `<div class="itin-body${this._isTicket() && !this._legsShown(journey) ? " brief" : ""}">${this._isTicket() ? this._legBar(journey) : ""}<div class="itin-meta">${esc2(meta.join(" · "))}</div><div id="pjmap" class="j-map" hidden></div>${this._legTimeline(journey)}<button type="button" id="pmap">${esc2(t(lang2, "plannerShowMap"))}</button>${this._isTicket() ? `<button type="button" id="plegs" aria-expanded="${this._legsShown(journey)}">${esc2(t(lang2, "ticketDetails"))}</button>` : ""}</div>` : "";
+    const mapBtn = `<button type="button" id="pmap">${esc2(t(lang2, "plannerShowMap"))}</button>`;
+    const body = open ? `<div class="itin-body${this._isTicket() && !this._legsShown(journey) ? " brief" : ""}">${this._isTicket() ? this._legBar(journey) : ""}<div class="itin-meta">${esc2(meta.join(" · "))}</div><div id="pjmap" class="j-map" hidden></div>${this._legTimeline(journey)}${this._isTicket() ? `<div class="itin-acts">${mapBtn}<button type="button" id="plegs" aria-expanded="${this._legsShown(journey)}">${esc2(t(lang2, "ticketDetails"))}</button></div>` : mapBtn}</div>` : "";
     return `<div class="itin${open ? " open" : ""}"><button type="button" class="itin-head" data-i="${idx}" aria-expanded="${open ? "true" : "false"}"><span class="itin-time">${start}</span><span class="itin-legs">${this._rideChips(journey)}</span><span class="itin-x">${esc2(Number(journey.transfers) || 0)}</span><span class="itin-end">${end}</span><span class="itin-dur">${this._durationHtml(journey)}</span></button>${body}</div>`;
   }
   /* Column heads over the itinerary rows. */
@@ -19068,7 +19080,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       } else if (!list.length) {
         inner += `<div class="j-msg">${esc2(t(lang2, plan.failed ? "plannerSearchFailed" : "plannerNoJourneys"))}</div>`;
       } else {
-        inner += this._itineraryCols() + '<div class="itins">' + list.map((j, i) => this._itineraryHtml(j, i, i === plan.openIndex)).join("") + "</div>";
+        inner += this._itineraryCols() + '<div class="itins">' + this._itineraryRuns(list.map((j, i) => this._itineraryHtml(j, i, i === plan.openIndex)), plan.openIndex) + "</div>";
       }
       return { className: "journey-plan", html: inner, useBoard: false };
     }

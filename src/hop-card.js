@@ -1261,9 +1261,9 @@ export class BKKHopCard extends HTMLElement {
     const first = this._ticketIndex(rows);
     const rest = rows.map((r, i) => (i === first ? '' : this._ticketRowHtml(r, lang, i))).join('');
     /* None runs: the list alone, without a large one or its map. */
-    if (first < 0) return `<div class="tk-top">${this._alertsHtml(rows, lang)}<div class="tk-list">${rest}</div></div>`;
+    if (first < 0) return `<div class="tk-top">${this._alertsHtml(rows, lang)}<div class="tk-list" role="list">${rest}</div></div>`;
     return `<div class="tk-top">${this._ticketHeroHtml(rows[first], lang, first)}${this._alertsHtml(rows, lang)}</div>`
-      + (rest ? `<div class="tk-rest"><div class="tk-list">${rest}</div></div>` : '');
+      + (rest ? `<div class="tk-rest"><div class="tk-list" role="list">${rest}</div></div>` : '');
   }
 
   _ticketCount(r, p, lang) {
@@ -1291,7 +1291,7 @@ export class BKKHopCard extends HTMLElement {
   _ticketRowHtml(r, lang, idx) {
     const esc = BkkLib.esc;
     const p = this._rowParts(r, lang);
-    return `<div class="tk-row ${p.rowClass}" data-row-index="${idx}" title="${p.tip}">${p.badge}`
+    return `<div role="listitem" class="tk-row ${p.rowClass}" data-row-index="${idx}" title="${p.tip}">${p.badge}`
       + `<span class="tk-dest"><span class="tk-name">${esc(r.headsign || '')}${p.num}</span>${p.plat}${p.pictos}</span>`
       + `<span class="tk-when">${p.sched ? `<span class="sched">${esc(p.sched)}</span> ` : ''}`
       + `<span class="${p.atClass}" title="${esc(p.atTip)}">${esc(p.time)}</span></span>`
