@@ -369,6 +369,8 @@ class HungarianTransportOptionsFlow(config_entries.OptionsFlow):
     MÁV index and the weekly timetables on or off, and their time; update
     notifications."""
 
+    _typed = ""
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -419,7 +421,10 @@ class HungarianTransportOptionsFlow(config_entries.OptionsFlow):
             }
             if error:
                 errors[SECTION_NOTIFICATIONS] = error
-            typed = (user_input.get(CONF_API_KEY) or "").strip()
+            # The form never shows a key again: one typed beside a refused
+            # service is kept here for the next submission.
+            typed = (user_input.get(CONF_API_KEY) or "").strip() or self._typed
+            self._typed = typed if error else ""
             # An empty field keeps the stored key, saved again (a reload).
             api_key = typed or current
             if typed and not errors:

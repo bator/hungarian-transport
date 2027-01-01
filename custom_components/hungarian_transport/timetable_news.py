@@ -119,12 +119,12 @@ def render(changes: Iterable[Change], lang: str, today: date) -> tuple[str, str]
     for change in changes:
         found = _city_rows(change, text) if change.index == "city" and change.old is not None else []
         rows.extend(found)
-        for oid, (name, end) in change.gone.items():
-            if oid not in served_index.RETIRED_CITY_OPERATORS:
-                name = f"{name} (Volán)" if oid.startswith(VOLAN_TOWN) else _operator(name)
-                gone["ended" if end is not None and end <= today else "gone"].append(name)
-        if not found and not change.gone:
-            # Not the city index, or one with nothing to compare it with.
+        left = {oid: was for oid, was in change.gone.items() if oid not in served_index.RETIRED_CITY_OPERATORS}
+        for oid, (name, end) in left.items():
+            name = f"{name} (Volán)" if oid.startswith(VOLAN_TOWN) else _operator(name)
+            gone["ended" if end is not None and end <= today else "gone"].append(name)
+        if not found and not left:
+            # Not the city index, or one with no operator to name.
             rows.append(_Row(text[change.index], tuple(change.ends.values())))
     rows.sort(key=lambda row: (min((day for day in row.ends if day), default=date.max), _sort_key(row.name)))
 

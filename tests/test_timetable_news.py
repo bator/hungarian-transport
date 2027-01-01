@@ -84,6 +84,17 @@ def test_operators_that_left_are_named_with_the_reason() -> None:
     ]
 
 
+def test_an_operator_dropped_for_good_leaves_no_empty_message() -> None:
+    """Its leaving is not told (RETIRED_CITY_OPERATORS); when nothing else
+    changed, the index is named as a whole."""
+    message, plain = timetable_news.render(
+        [_city("mor:1;szekesfehervar:1", "mor:1", {"mor": JAN}, gone={"szekesfehervar": ("Székesfehérvár", JAN)})],
+        "en", TODAY,
+    )
+    assert _rows(message) == ["| Town services | 31\u00a0Jan |"]
+    assert plain == "New: Town services until 31\u00a0Jan."
+
+
 def test_an_index_of_one_timetable_and_a_city_index_with_nothing_to_compare() -> None:
     message, plain = timetable_news.render([
         timetable_news.Change("volan", "volan:1.20261230", "volan:2.20270101", {"": APR}),

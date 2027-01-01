@@ -922,6 +922,23 @@ async def test_options_service_is_stored_as_home_assistant_names_it(hass) -> Non
     assert entry.options[CONF_NOTIFY_SERVICE] == "script.ertesit"
 
 
+@pytest.mark.parametrize("stored", ["old", ""])
+async def test_options_keep_a_key_typed_beside_a_refused_service(hass, aioclient_mock, stored) -> None:
+    """The form comes back with the key field empty: the next submission
+    still saves the key typed into it, once it is checked."""
+    aioclient_mock.get(SEARCH, json={"status": "OK", "data": {}})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: stored})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await _submit(hass, result, {CONF_API_KEY: " new ", CONF_NOTIFY_SERVICE: "notify.nope"})
+    assert result["errors"] == {SECTION_NOTIFICATIONS: "service_not_found"}
+    assert aioclient_mock.call_count == 0
+    result = await _submit(hass, result, {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_API_KEY] == "new"
+    assert aioclient_mock.call_count == 1
+
+
 async def test_options_refuse_a_bad_time(hass) -> None:
     """The time selector refuses it before the step sees it."""
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
