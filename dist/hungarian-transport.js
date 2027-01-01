@@ -8494,7 +8494,7 @@ register({
 // src/lib/planner-board.js
 var TRAIN_LINES_KEY = "hungarian_transport_train_lines";
 var TRAIN_LINES_MS = 60 * 864e5;
-var TRAIN_LINES_KEEP = 600;
+var TRAIN_LINES_KEEP = 3e3;
 var trainLinesMemo = null;
 var trainLinesStored = () => {
   if (trainLinesMemo) return trainLinesMemo;
@@ -9308,9 +9308,10 @@ register({
       if (!num) return;
       const lab = String(e.label || "").trim();
       const label = lab && !/^\d+$/.test(lab) ? lab : "";
+      const end = String(e.end || "").trim();
       const old = memo[num];
-      if (old && old.label === label && now - old.ts < 864e5) return;
-      memo[num] = { label, ts: now };
+      if (old && old.label === label && (old.end || "") === end && now - old.ts < 864e5) return;
+      memo[num] = { label, ts: now, end };
       changed = true;
     });
     if (!changed) return;
@@ -9327,9 +9328,14 @@ register({
   /* The line kept for a train number: a string ('' for a train ELVIRA
      names no line for), or null for one ELVIRA has not listed yet. */
   knownTrainLine(trainNumber) {
-    const num = trainKey(trainNumber);
-    const hit = num ? trainLinesStored()[num] : null;
+    const hit = BkkLib.knownTrain(trainNumber);
     return hit ? hit.label : null;
+  },
+  /* The same with when it was said and where the train ends: {label, ts,
+     end}. One kept by an older version has no end. */
+  knownTrain(trainNumber) {
+    const num = trainKey(trainNumber);
+    return num && trainLinesStored()[num] || null;
   },
   /* A MÁV card's trains from the planner: the stations' codes as ELVIRA's
      (names.js elviraResolveCode, memoised), its window, its row cap. null
@@ -10564,7 +10570,8 @@ register({
      digit, where the rule above kept every digit (BKK_8624_67 is IC 862,
      BKK_2461_311 is EC 246). '' when both readings agree. Ambiguous on its
      own: mergeRows tries it only for long-distance rows, within its
-     train-number window, against a number from another source. */
+     train-number window, against a number from another source, and
+     train-names.js against where ELVIRA's train of that number ends. */
   trainNumberLooseFromTripId(tripId) {
     const m = String(tripId || "").match(/^BKK_(\d{4,5})(?:_|$)/);
     if (!m) return "";
@@ -10953,20 +10960,19 @@ register({
     }
     return row;
   },
-  /* A train's badge in the MÁV board's colours, for the planner. FUTÁR
+  /* A train's badge in the MÁV board's colours, on every card. FUTÁR
      writes the line's colour on white or black ("InterCity 852", "SZ 3542")
      where the MÁV board fills the badge with it: the kind's colours, or the
-     line's whose shade it is (G43, Z30), or that shade itself. null for a
-     train that already has a fill of its own (a HÉV). */
+     line's whose shade it is (G43, Z30), or that shade itself. null where
+     the source's colours stay: a fill of its own (a HÉV), or no hue at all. */
   mavBadge(label, color, text2) {
-    const key = String(label || "").trim().toUpperCase().normalize("NFC");
-    const word = key.split(/\s+/)[0];
+    const word = BkkLib.fold(label).toUpperCase().split(" ")[0];
     const pair = (b) => ({ color: b[0], text: b[1] });
     if (BKK_RAIL_BADGE[word] && word !== "SZ") return pair(BKK_RAIL_BADGE[word]);
     const kind = KIND_BADGE[word] || (/^IR\d+$/.test(word) ? "IC" : "");
     if (kind) return pair(BKK_RAIL_BADGE[kind] || RAIL_KIND_BADGE[kind]);
     const bg = BkkLib.normMapHex(color);
-    const stopping = /^(SZ|S|SZEMÉLY|SZEMÉLYVONAT)$/.test(word);
+    const stopping = /^(SZ|S|SZEMELY|SZEMELYVONAT)$/.test(word);
     if (!stopping && hasHue(bg)) return null;
     const hue = [bg, BkkLib.normMapHex(text2)].find(hasHue);
     if (!hue) return stopping ? pair(BKK_RAIL_BADGE.SZ) : null;
@@ -11292,15 +11298,15 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
     return BkkLib.trainNumberLooseFromTripId(row.tripId);
   };
   const ownNumber = (row) => BkkLib.isTrainRow(row) && !!String(row.trainNumber || "").trim() && BkkLib.rowSource(row) !== "futar" && !BkkLib.suburbanLineLabel(row.label);
-  const numbersOf2 = (row) => [BkkLib.rowTrainNumber(row), looseNumber(row)].map(numberKey).filter(Boolean);
+  const numbersOf = (row) => [BkkLib.rowTrainNumber(row), looseNumber(row)].map(numberKey).filter(Boolean);
   const feedOf = (row) => String(row && row.rt && row.rt.feed || "");
   const otherTrain = (a, b) => {
     const ta = String(a && a.tripId || "");
     const tb = String(b && b.tripId || "");
     const source = BkkLib.rowSource(a);
     if (ta && tb && ta !== tb && source === BkkLib.rowSource(b) && (source === "futar" || source === "mavplusz" || source === "gtfs" && feedOf(a) && feedOf(a) === feedOf(b))) return true;
-    const x = numbersOf2(a);
-    const y = numbersOf2(b);
+    const x = numbersOf(a);
+    const y = numbersOf(b);
     return !!x.length && !!y.length && !x.some((n) => y.indexOf(n) >= 0);
   };
   const brandedHost = (row) => BkkLib.isTrainRow(row) && !BkkLib.numberedRailBadge(row) && (BkkLib.suburbanLineLabel(row && row.label) || !BkkLib.genericRailLabel(row && row.label) && String(row && row.label || "").trim());
@@ -11312,7 +11318,7 @@ function combine(hosts, extra, limit, overlayOnly, addUnmatched) {
   };
   const terminusOf = (row) => String((BkkLib.rowRole(row) === "elvira" ? row.end || row.head : row.head) || "").trim();
   const sameTrain = (p, row) => BkkLib.isTrainRow(p) && minuteOf(p) === minuteOf(row) && !!railKindOf(p) && railKindOf(p) === railKindOf(row) && !!terminusOf(p) && BkkLib.nameEq(terminusOf(p), terminusOf(row)) && !otherTrain(p, row);
-  const cancelledOther = (p, row) => !!row.canceled && !(numbersOf2(p).length && numbersOf2(row).length && !p.numberByMinute) && !(terminusOf(p) && BkkLib.nameEq(terminusOf(p), terminusOf(row)));
+  const cancelledOther = (p, row) => !!row.canceled && !(numbersOf(p).length && numbersOf(row).length && !p.numberByMinute) && !(terminusOf(p) && BkkLib.nameEq(terminusOf(p), terminusOf(row)));
   const byTimePaired = /* @__PURE__ */ new Set();
   const timeMatch = (tk, row, isHost) => {
     const rows = (byTime.get(tk) || []).filter((i) => !otherTrain(out[i], row) && !(isHost && BkkLib.rowSource(out[i]) !== BkkLib.rowSource(row)));
@@ -11570,45 +11576,96 @@ var kindOf = (label) => {
   }
   return /^\d+$/.test(s) ? { kind: "", number: s.replace(/^0+/, "") } : null;
 };
-var numbersOf = (row) => {
-  const own = row.named || row;
+var readingOf = (item) => {
+  const own = item.named || item;
   const said = kindOf(own.label);
-  if (!said) return [];
-  const number = said.number || String((row.named ? own.number : row.trainNumber) || "");
-  const loose = !row.named && !said.number && !/^(Sz|)$/.test(said.kind) && BkkLib.rowSource(row) === "futar" && number === BkkLib.trainNumberFromTripId(row.tripId) ? BkkLib.trainNumberLooseFromTripId(row.tripId) : "";
-  return [number, loose].filter(Boolean);
+  if (!said) return null;
+  const number = said.number || String((item.named ? own.number : item.trainNumber) || "");
+  if (said.number || !number || BkkLib.rowSource(item) !== "futar" || number !== BkkLib.trainNumberFromTripId(item.tripId)) {
+    return { numbers: number ? [number] : [], guessed: false };
+  }
+  const slow = /^(Sz|)$/.test(said.kind);
+  return {
+    numbers: [number, slow ? "" : BkkLib.trainNumberLooseFromTripId(item.tripId)].filter(Boolean),
+    guessed: true,
+    slow,
+    head: String(item.headsign || "")
+  };
 };
-var heard = (n, numbers) => {
-  const line = BkkLib.knownTrainLine(n);
-  return numbers.length > 1 ? !!line && !BkkLib.suburbanLineLabel(line) : line != null;
+var heardOf = (n, reading) => {
+  const entry = BkkLib.knownTrain(n);
+  if (!entry || !reading.guessed) return entry;
+  if (!entry.end || !BkkLib.nameEq(entry.end, reading.head)) return null;
+  return !reading.slow && BkkLib.suburbanLineLabel(entry.label) ? null : entry;
+};
+var namedBy = (reading) => {
+  const hits = (reading && reading.numbers || []).map((n) => ({ number: n, label: (heardOf(n, reading) || {}).label })).filter((hit) => hit.label);
+  return hits.length === 1 ? hits[0] : null;
 };
 var ASK_STATIONS = 4;
-var ASK_AGAIN_MS = 6e5;
-var ASK_MINUTES = [30, 480];
-var askedAt = /* @__PURE__ */ new Map();
-var ownOf = (item, text2) => {
+var ASK_ANSWERED_MS = 36e5;
+var ASK_FAILED_MS = 6e4;
+var RENEW_MS = 7 * 864e5;
+var ASK_MINUTES = [180, 480];
+var ASK_DESTS = 3;
+var nextAsk = /* @__PURE__ */ new Map();
+var asking = /* @__PURE__ */ new Map();
+var askStation = async (ix, hass, boarded, opts) => {
+  const first = Math.min(...boarded.map((train) => train.at));
+  const trains = boarded.filter((train) => train.at - first <= (ASK_MINUTES[1] - 10) * 60);
+  const at = first - 300;
+  const span = Math.ceil((Math.max(...trains.map((train) => train.at)) - at) / 60) + 5;
+  const minutes = Math.min(ASK_MINUTES[1], Math.max(ASK_MINUTES[0], span));
+  const { from } = trains[0];
+  const dests = [...new Map(trains.map(({ to }) => [to.id || to.name, to])).values()].slice(0, ASK_DESTS);
+  let answer = { rows: [], error: "no_code" };
+  try {
+    for (const to of dests) {
+      answer = await BkkLib.elviraBoard(
+        ix,
+        hass,
+        from.id,
+        to.id,
+        minutes,
+        to.name,
+        { apiKey: opts && opts.apiKey, originName: from.name, at }
+      );
+      if (answer.error !== "no_code") break;
+    }
+  } catch (_e) {
+    answer = { rows: [], error: "elvira_call_failed" };
+  }
+  if (answer.rows.length) BkkLib.rememberTrainLines(answer.rows);
+  const answered = answer.rows.length || !answer.error || answer.error === "no_code";
+  const next = Date.now() + (answered ? ASK_ANSWERED_MS : ASK_FAILED_MS);
+  trains.forEach((train) => train.numbers.forEach((n) => nextAsk.set(n, next)));
+};
+var abroad = (leg) => [leg.fromId, leg.toId].every((id) => /^(?!hu[-_])[a-z]{2}[-_]/i.test(String(id || "")));
+var isTrainLeg = (leg) => !!leg && !!leg.rail && !leg.walk && !abroad(leg);
+var wear = (item, text2) => {
+  const was = item.label;
   if (!item.named) {
     item.named = { label: item.label, number: item.trainNumber || "", color: item.color, text: item[text2] };
   }
-  return item.named;
-};
-var wear = (item, text2) => {
-  const own = ownOf(item, text2);
-  const look = BkkLib.mavTrain(own.label, own.number, own.color, own.text);
+  const own = item.named;
+  const hit = namedBy(readingOf(item));
+  const look = BkkLib.mavTrain(own.label, hit ? hit.number : own.number, own.color, own.text, hit ? hit.label : "");
   item.label = look.label;
   item.trainNumber = look.number;
   item.color = look.color;
   item[text2] = look.text;
+  return item.label !== was;
 };
 register({
-  /* What a card shows for a train: {label, number, color, text}. */
-  mavTrain(label, number, color, text2) {
+  /* What a card shows for a train: {label, number, color, text}. `line`: the
+     name ELVIRA gave it, looked up by its number when left out. */
+  mavTrain(label, number, color, text2, line) {
     const own = { label, number: String(number || ""), color, text: text2 };
     const said = kindOf(label);
     const shade = BkkLib.mavBadge(label, color, text2);
     if (!said) return Object.assign(own, shade);
     const num = said.number || own.number;
-    const line = num ? BkkLib.knownTrainLine(num) : "";
+    if (line === void 0) line = num ? BkkLib.knownTrainLine(num) : "";
     if (line || said.kind) own.number = num;
     if (!line) return Object.assign(own, said.kind ? { label: said.kind } : null, shade);
     const badge = BkkLib.applyRailBadge({ label: line, color: "", vehicle: "rail", rawType: "RAIL" });
@@ -11618,71 +11675,65 @@ register({
   /* A board's trains, in place. */
   nameRows(rows) {
     rows.forEach((row) => {
-      if (!BkkLib.isTrainRow(row)) return;
-      const numbers = numbersOf(row);
-      if (numbers.length > 1) {
-        const known = numbers.filter((n) => heard(n, numbers));
-        if (known.length !== 1) return;
-        row.trainNumber = known[0];
-      }
-      wear(row, "textcolor");
+      if (BkkLib.isTrainRow(row)) wear(row, "textcolor");
     });
     return rows;
   },
-  /* The trains of itineraries, in place. */
+  /* The trains of itineraries, in place. True when one is called otherwise
+     than before. */
   nameJourneys(journeys) {
-    (journeys || []).forEach((journey) => (journey && journey.legs || []).forEach((leg) => {
-      if (leg && leg.rail && !leg.walk) wear(leg, "text");
-    }));
+    return (journeys || []).flatMap((journey) => journey && journey.legs || []).filter(isTrainLeg).map((leg) => wear(leg, "text")).some(Boolean);
   },
   /* The itineraries' trains, as askTrainNames takes them. */
   journeyTrains(journeys) {
-    return (journeys || []).flatMap((journey) => (journey && journey.legs || []).filter((leg) => leg && leg.rail && !leg.walk && leg.startMs).map((leg) => ({
-      numbers: numbersOf(leg),
+    return (journeys || []).flatMap((journey) => journey && journey.legs || []).filter((leg) => isTrainLeg(leg) && leg.startMs).map((leg) => Object.assign({ numbers: [] }, readingOf(leg), {
       at: leg.startMs / 1e3,
       from: { id: leg.fromId || "", name: leg.from || "" },
       to: { id: leg.toId || "", name: leg.to || "" }
-    })));
+    }));
   },
   /* A board's trains from one stop to another, the same. */
   rowTrains(rows, from, to) {
-    return (rows || []).filter((row) => BkkLib.isTrainRow(row) && row.depTs).map((row) => ({ numbers: numbersOf(row), at: Number(row.schedTs || row.depTs), from, to }));
+    return (rows || []).filter((row) => BkkLib.isTrainRow(row) && row.depTs).map((row) => Object.assign({ numbers: [] }, readingOf(row), { at: Number(row.schedTs || row.depTs), from, to }));
   },
-  /* Asks ELVIRA for the names of the trains it has not listed yet, each at
-     the station it is boarded at. True when it named any. */
+  /* Asks ELVIRA for the names of the trains it has not listed yet, or long
+     ago, each at the station it is boarded at. Trains another card is asking
+     for are waited for. True when one is called otherwise than before. */
   async askTrainNames(ix, hass, trains, opts) {
     if (!BkkLib.hasElvira(hass)) return false;
     const now = Date.now();
-    const unknown = (train) => train.numbers.length > 0 && !train.numbers.some((n) => heard(n, train.numbers));
+    const settled = (train) => train.numbers.some((n) => {
+      const entry = heardOf(n, train);
+      return !!entry && now - entry.ts < RENEW_MS;
+    });
+    const nameOf = (train) => (namedBy(train) || {}).label || "";
+    const open = trains.filter((train) => train.numbers.length > 0 && !settled(train));
+    const before = open.map(nameOf);
+    const rounds = /* @__PURE__ */ new Set();
     const stations = /* @__PURE__ */ new Map();
-    trains.forEach((train) => {
-      if (!unknown(train) || train.numbers.every((n) => now - (askedAt.get(n) || 0) < ASK_AGAIN_MS)) return;
+    open.forEach((train) => {
+      const round = train.numbers.map((n) => asking.get(n)).find(Boolean);
+      if (round) {
+        rounds.add(round);
+        return;
+      }
+      if (train.numbers.every((n) => (nextAsk.get(n) || 0) > now)) return;
       const key = train.from.id || train.from.name;
       if (!stations.has(key)) stations.set(key, []);
       stations.get(key).push(train);
     });
-    let named = false;
-    for (const boarded of [...stations.values()].slice(0, ASK_STATIONS)) {
-      const wanted = boarded.filter(unknown);
-      if (!wanted.length) continue;
-      wanted.forEach((train) => train.numbers.forEach((n) => askedAt.set(n, now)));
-      const { from, to } = wanted[0];
-      const at = Math.min(...wanted.map((train) => train.at)) - 300;
-      const span = Math.ceil((Math.max(...wanted.map((train) => train.at)) - at) / 60) + 5;
-      const answer = await BkkLib.elviraBoard(
-        ix,
-        hass,
-        from.id,
-        to.id,
-        Math.min(ASK_MINUTES[1], Math.max(ASK_MINUTES[0], span)),
-        to.name,
-        { apiKey: opts && opts.apiKey, originName: from.name, at }
-      );
-      if (answer.error || !answer.rows.length) continue;
-      BkkLib.rememberTrainLines(answer.rows);
-      named = named || wanted.some((train) => !unknown(train));
+    const turn = [...stations.values()].slice(0, ASK_STATIONS);
+    if (turn.length) {
+      const numbers = turn.flat().flatMap((train) => train.numbers);
+      const round = (async () => {
+        for (const boarded of turn) await askStation(ix, hass, boarded, opts);
+      })().finally(() => numbers.forEach((n) => asking.delete(n)));
+      numbers.forEach((n) => asking.set(n, round));
+      rounds.add(round);
     }
-    return named;
+    if (!rounds.size) return false;
+    await Promise.all(rounds);
+    return open.some((train, i) => nameOf(train) !== before[i]);
   }
 });
 
@@ -11843,8 +11894,8 @@ async function runBoard(poll, src, knownElvira) {
     list.forEach((row) => {
       const old = row && row.tripId ? prev.get(String(row.tripId)) : null;
       if (!old || old === row) return;
-      const heard2 = (rtHeard.get(String(row.tripId)) || []).filter((a) => BkkLib.alertActive(a, nowSec()));
-      if (heard2.length) row.alerts = BkkLib.mergeAlerts(row.alerts, heard2);
+      const heard = (rtHeard.get(String(row.tripId)) || []).filter((a) => BkkLib.alertActive(a, nowSec()));
+      if (heard.length) row.alerts = BkkLib.mergeAlerts(row.alerts, heard);
       if (row.travel == null && old.travel != null) {
         row.travel = old.travelSched != null ? old.travelSched : old.travel;
       }
@@ -13141,13 +13192,13 @@ function mapTilesToken(hass, renew, now = Date.now) {
   const conn = hass && hass.connection;
   if (!conn || typeof conn.sendMessagePromise !== "function") return Promise.resolve(null);
   if (!state.ask) {
-    let asking;
+    let asking2;
     try {
-      asking = Promise.resolve(conn.sendMessagePromise({ type: "map_tiles/access_token" }));
+      asking2 = Promise.resolve(conn.sendMessagePromise({ type: "map_tiles/access_token" }));
     } catch (err) {
-      asking = Promise.reject(err);
+      asking2 = Promise.reject(err);
     }
-    state.ask = asking.then((res) => {
+    state.ask = asking2.then((res) => {
       const tok = res && typeof res.token === "string" && res.token ? res.token : null;
       if (!tok) throw new Error("no token");
       state.token = tok;
@@ -15779,8 +15830,9 @@ register({
 });
 
 // src/ticket-map.js
-var RETRY_MS = 60 * 1e3;
+var RETRY_MS = [60 * 1e3, 5 * 60 * 1e3, 15 * 60 * 1e3];
 var BETTER_MS = 5 * 60 * 1e3;
+var SLOW_MS = 10 * 1e3;
 var STILL = {
   scrollWheelZoom: false,
   dragging: false,
@@ -15799,11 +15851,14 @@ var TicketMap = class {
     this.el = el;
     this.loads = generation();
     this.map = null;
+    this.slow = null;
+    this.shut = false;
     this.drop();
   }
   /* No map, and no box for one. */
   drop() {
     this.loads.bump();
+    clearTimeout(this.slow);
     if (this.resize) this.resize.disconnect();
     this.resize = null;
     const map = this.map;
@@ -15820,26 +15875,55 @@ var TicketMap = class {
     this.marker = null;
     this.layer = null;
     this.failedAt = 0;
+    this.tries = 0;
     this.loadedAt = 0;
     this.tone = "";
     this.el.hidden = true;
   }
-  /* The ride to show; the one on the map already only moves its vehicle. */
+  /* The ride to show. The one on the map already moves its vehicle and takes
+     a new colour; it is loaded again only after a failure (RETRY_MS) or for
+     what was missing (BETTER_MS). The board goes on without a map that
+     throws. */
   show(row) {
+    try {
+      this.sync(row);
+    } catch (err) {
+      this.fail(row, err);
+    }
+  }
+  sync(row) {
     if (!row || !(row.tripId || BkkLib.mapGpsLatLon(row.lat, row.lon) || BkkLib.validMapShape(row.shape).length > 1)) {
       this.drop();
       return;
     }
     const same = this.ref && this.card._findMapRow(this.ref, [row]) === row;
-    if (same && !(this.failedAt && Date.now() - this.failedAt >= RETRY_MS)) {
-      this.row = row;
-      this.ref = this.card._mapRefOf(row);
-      if (this.ride && this.ride.approx && Date.now() - this.loadedAt >= BETTER_MS) this.load(row, true);
-      else if (this.ride && this.card._rowTone(row) !== this.tone) this.draw(this.L, this.ride);
-      else this.place();
+    if (!same) {
+      this.tries = 0;
+      this.load(row);
       return;
     }
-    this.load(row);
+    this.row = row;
+    this.ref = this.card._mapRefOf(row);
+    if (this.failedAt) {
+      const wait = RETRY_MS[Math.min(this.tries, RETRY_MS.length) - 1];
+      if (Date.now() - this.failedAt >= wait) this.load(row);
+      return;
+    }
+    if (!this.ride) return;
+    if ((this.ride.approx || this.ride.untimed) && Date.now() - this.loadedAt >= BETTER_MS) this.load(row, true);
+    else if (this.card._rowTone(row) !== this.tone) this.draw(this.L, this.ride);
+    else this.place();
+  }
+  /* No map for this ride, for now. */
+  fail(row, err) {
+    const tries = this.tries + 1;
+    this.drop();
+    this.shut = true;
+    this.row = row;
+    this.ref = this.card._mapRefOf(row);
+    this.tries = tries;
+    this.failedAt = Date.now();
+    if (err && tries === 1) console.warn("Hungarian transport: the ticket map failed", err);
   }
   /* again: the same ride, whose map stands until a better one is in. */
   async load(row, again) {
@@ -15849,30 +15933,43 @@ var TicketMap = class {
     this.ref = card._mapRefOf(row);
     this.failedAt = 0;
     this.loadedAt = Date.now();
-    if (!again) this.ride = null;
-    this.el.hidden = false;
+    if (!again) {
+      this.ride = null;
+      if (this.marker) this.marker.remove();
+      this.marker = null;
+      clearTimeout(this.slow);
+      this.slow = setTimeout(() => {
+        if (!this.loads.stale(seq) && this.layer) this.layer.clearLayers();
+      }, SLOW_MS);
+    }
+    if (!this.shut) this.el.hidden = false;
     try {
       const [L, geo] = await Promise.all([card._ensureLeaflet(), card._loadRowMapShape(row)]);
-      const timed = await card._rowTimedStops(row).catch(() => []);
+      const timed = await card._rowTimedStops(row).catch(() => null);
       if (this.loads.stale(seq)) return;
-      const ride = this.rideOf(row, geo || {}, timed);
-      if (again && (!ride || ride.approx)) {
-        this.place();
-        return;
-      }
-      if (!ride) throw new Error("no geometry");
-      this.draw(L, ride);
-    } catch (_e) {
+      clearTimeout(this.slow);
+      const ride = this.rideOf(row, geo || {}, timed || []);
+      if (ride) ride.untimed = !timed;
+      if (again) this.improve(L, ride);
+      else if (ride) this.draw(L, ride);
+      else this.fail(row);
+    } catch (err) {
       if (this.loads.stale(seq)) return;
-      if (again) {
-        this.place();
-        return;
-      }
-      this.drop();
-      this.row = row;
-      this.ref = card._mapRefOf(row);
-      this.failedAt = Date.now();
+      clearTimeout(this.slow);
+      if (!again) this.fail(row, err);
     }
+  }
+  /* What a second load brought for the ride on the map: a real line for an
+     approximate one, the stops' times for none. */
+  improve(L, ride) {
+    const old = this.ride;
+    if (!ride || !old) return;
+    if (!ride.approx) {
+      this.draw(L, ride);
+      return;
+    }
+    if (old.untimed && !ride.untimed) Object.assign(old, { timed: ride.timed, dep: ride.dep, untimed: false });
+    this.place();
   }
   rideOf(row, geo, timed) {
     const cfg = this.card._config || {};
@@ -15900,6 +15997,8 @@ var TicketMap = class {
   draw(L, ride) {
     const card = this.card;
     const row = this.row;
+    this.shut = false;
+    this.el.hidden = false;
     if (!this.map) {
       this.map = L.map(this.el, STILL).setView(ride.view[0], 13);
       addMapTiles(L, this.map, card._hass);
@@ -15943,11 +16042,12 @@ var TicketMap = class {
     this.place();
     this.fit();
   }
-  /* Where the vehicle is: its own report, else the timetable's estimate. */
+  /* Where the vehicle is: its own report while that is of now, else the
+     timetable's estimate. */
   position() {
     const { row, ride } = this;
     const gps = BkkLib.mapGpsLatLon(row.lat, row.lon);
-    if (gps) return { pt: gps, live: true };
+    if (gps && this.card._gpsIsLive()) return { pt: gps, live: true };
     const shift = ride.dep && Number(row.depTs) ? Number(row.depTs) - ride.dep : 0;
     const est = ride.timed.length > 1 ? BkkLib.estimateShapePosition(ride.shape, ride.timed, Date.now() / 1e3 - shift) : null;
     return est ? { pt: est.pt, live: false } : null;
@@ -16066,6 +16166,7 @@ var BKKHopCard = class extends HTMLElement {
     this._pollRun = null;
     this._boardState = { viaFutarUntil: 0 };
     this._ticketMap = null;
+    this._gpsSilent = false;
   }
   static async getConfigElement() {
     if (!customElements.get(BKK_HOP_EDITOR)) await customElements.whenDefined(BKK_HOP_EDITOR);
@@ -16719,24 +16820,43 @@ var BKKHopCard = class extends HTMLElement {
     const rows = (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
     return BkkLib.nameRows(walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows);
   }
-  /* The trains ELVIRA has not named yet, asked for once; done() when it has
-     named any (train-names.js). */
+  /* Asks ELVIRA for the trains it has not named yet, one round at a time
+     (train-names.js says which are due); done() when one got a name. What
+     was asked meanwhile, for a stop pair changed since, has its turn after. */
   _askNames(trains, done) {
-    if (this._naming || !this.isConnected || !trains.length) return;
+    if (!this.isConnected || !trains.length) return;
+    if (this._naming) {
+      this._namingNext = { trains, done };
+      return;
+    }
     this._naming = true;
-    BkkLib.askTrainNames(this._ctx.indexes(), this._ctx.hass(), trains, { apiKey: this._apiKey() }).then((named) => {
+    BkkLib.askTrainNames(this._ctx.indexes(), this._ctx.hass(), trains, { apiKey: this._apiKey() }).catch(
+      () => false
+      /* the trains keep their kind and number */
+    ).then((named) => {
+      const next = this._namingNext;
       this._naming = false;
+      this._namingNext = null;
       if (named && this.isConnected) done();
-    }).catch(() => {
-      this._naming = false;
+      if (next) this._askNames(next.trains, next.done);
     });
+  }
+  /* A MÁV board and the planner's ask ELVIRA themselves (board.js). */
+  _askBoardNames() {
+    if (this._departMode() !== "bkk") return;
+    const cfg = this._config || {};
+    this._askNames(BkkLib.rowTrains(
+      this._shownRows,
+      { id: cfg.stopId || "", name: cfg.stopName || "" },
+      { id: cfg.destStopId || "", name: cfg.destName || "" }
+    ), () => this._paint());
   }
   /* Between refreshes only the countdowns change. Rewriting the whole table
      every 15 s dropped hover, keyboard focus and open tooltips, so update the
      text in place and repaint only when a departure falls off the list. */
   _tickPaint() {
-    if (this._ticketMap) this._ticketMap.place();
     this._paintMapFloat();
+    this._askBoardNames();
     const shown = this._shownRows || [];
     if (!shown.length || !this._elBody) return;
     const nowSec = Math.floor(Date.now() / 1e3);
@@ -16745,6 +16865,7 @@ var BKKHopCard = class extends HTMLElement {
       this._paint();
       return;
     }
+    this._syncTicketMap();
     this._paintCountdowns();
   }
   _paintCountdowns() {
@@ -16801,13 +16922,7 @@ var BKKHopCard = class extends HTMLElement {
     const rows = this._reachableRows(nowSec);
     const before = this._shownRows;
     this._shownRows = rows;
-    if (BkkLib.mode(cfg) === "bkk") {
-      this._askNames(BkkLib.rowTrains(
-        rows,
-        { id: cfg.stopId || "", name: cfg.stopName || "" },
-        { id: cfg.destStopId || "", name: cfg.destName || "" }
-      ), () => this._paint());
-    }
+    this._askBoardNames();
     let html;
     if (rows.length && this._isTicket()) {
       html = this._ticketHtml(rows, lang2);
@@ -16838,6 +16953,11 @@ var BKKHopCard = class extends HTMLElement {
   _ticketMapRow() {
     const rows = this._shownRows || [];
     return rows[this._ticketIndex(rows)] || null;
+  }
+  /* Whether the rows' GPS fixes are of now: not after a failed poll, nor once
+     a poll or two are missing (the planner's board does not poll). */
+  _gpsIsLive() {
+    return !this._gpsSilent && Date.now() - (this._boardAt || 0) < 2 * refreshSeconds((this._config || {}).refresh) * 1e3;
   }
   _syncTicketMap() {
     const map = this._ticketMap;
@@ -16909,6 +17029,13 @@ var BKKHopCard = class extends HTMLElement {
       return t(lang2, "cardNoneReachable", cfg.walkMinutes);
     }
     return t(lang2, "cardNoDepartures");
+  }
+  /* A train's number beside its badge, unless the badge says it. */
+  _trainNum(train, lang2) {
+    const num = String(train.trainNumber || "");
+    if (!num || String(train.label || "").split(/\s+/).includes(num)) return "";
+    const esc2 = BkkLib.esc;
+    return `<span class="num" title="${esc2(t(lang2, "tipTrain", num))}">${esc2(num)}</span>`;
   }
   _badgeStyle(row) {
     const hex = (v, fallback) => {
@@ -17029,7 +17156,7 @@ var BKKHopCard = class extends HTMLElement {
     const rail = BkkLib.isTrainRow(r);
     const plat = r.platform ? `<span class="plat${rail ? ticket ? " track" : "" : " stand"}" title="${esc2(t(lang2, rail ? "tipPlatform" : "tipStand", r.platform))}">${esc2(ticket && rail ? t(lang2, "ticketTrack", r.platform) : r.platform)}</span>` : "";
     const travel = r.travelMin ? `<span class="travel" title="${esc2(t(lang2, "tipTravel", r.travelMin))}">${esc2(t(lang2, "minutes", r.travelMin))}</span>` : "";
-    const num = r.trainNumber ? `<span class="num" title="${esc2(t(lang2, "tipTrain", r.trainNumber))}">${esc2(r.trainNumber)}</span>` : "";
+    const num = this._trainNum(r, lang2);
     const tip = esc2(t(lang2, "mapOpenTip"));
     const rowClass = "row-clickable" + (canceled ? " canceled" : skipped ? " skipped" : delayMin >= LATE_MARK_MIN ? " very-late" : "");
     const rtTag = canceled || skipped ? `<span class="rt-tag" title="${esc2(atTip)}">${esc2(t(lang2, canceled ? "rowCanceled" : "rowSkipped"))}</span>` : "";
@@ -18295,6 +18422,8 @@ ${this._stopPinCss()}
       this._rowsFilled = board.filled;
       this._err = board.banner;
       this._loading = board.loading;
+      if (board.phase === "board" || board.phase === "done") this._gpsSilent = false;
+      if (board.phase === "failed") this._gpsSilent = true;
       if (!board.quiet) {
         this._rows = (this._rawRows || []).map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), { stopId: cfg.stopId, destStopId: cfg.destStopId || "" }));
         this._paint();
@@ -18423,6 +18552,7 @@ var BKKPlannerCard = class extends BKKHopCard {
      is as stale as one seen again after a while away. */
   _tickPaint() {
     super._tickPaint();
+    if (this._nameTrains()) this._paintJourney();
     this._rollWhenPickers();
     if (this._searchErr && Date.now() - this._searchErrAt >= SEARCH_ERR_MS) this._showSearchErr("");
     if (this._alertEdge && Date.now() / 1e3 > this._alertEdge) this._paintJourney();
@@ -19303,18 +19433,17 @@ var BKKPlannerCard = class extends BKKHopCard {
   _nameTrains() {
     const plan = this._plan;
     const journeys = (plan.list || []).concat(plan.shown || []);
-    BkkLib.nameJourneys(journeys);
+    const renamed = BkkLib.nameJourneys(journeys);
     const pair = plan.pairToken();
     this._askNames(BkkLib.journeyTrains(journeys), () => {
-      if (!plan.samePair(pair)) return;
-      this._paint();
-      this._paintJourney();
+      if (plan.samePair(pair)) this._paint();
     });
+    return renamed;
   }
   /* A ride's badge, a train's with its number beside it as on a departure. */
   _legBadge(leg, mark) {
     const esc2 = BkkLib.esc;
-    const num = leg.rail && leg.trainNumber ? `<span class="num" title="${esc2(t(this._lang(), "tipTrain", leg.trainNumber))}">${esc2(leg.trainNumber)}</span>` : "";
+    const num = leg.rail ? this._trainNum(leg, this._lang()) : "";
     return `<span class="j-badge${mark ? " off" : ""}"${mark ? ` title="${esc2(mark.text)}"` : ""} style="${esc2(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc2(leg.label || "?")}</span>${num}`;
   }
   _render() {
@@ -20582,7 +20711,7 @@ if (!window.customCards.some((c) => c.type === BKK_HOP_TAG)) {
     /* Home Assistant 2026.6: offered when a next departure sensor is picked. */
     getEntitySuggestion: (hass, entityId) => {
       const config = BkkLib.sensorCardConfig(hass, entityId, BKK_HOP_TAG);
-      return config ? { config } : null;
+      return config ? { config: Object.assign(config, { design: DESIGN_TICKET }) } : null;
     }
   });
 }

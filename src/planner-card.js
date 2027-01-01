@@ -138,6 +138,9 @@ export class BKKPlannerCard extends BKKHopCard {
      is as stale as one seen again after a while away. */
   _tickPaint() {
     super._tickPaint();
+    /* No poll repaints the itineraries: a name asked for in vain before, or
+       one another card got meanwhile. */
+    if (this._nameTrains()) this._paintJourney();
     this._rollWhenPickers();
     if (this._searchErr && Date.now() - this._searchErrAt >= SEARCH_ERR_MS) this._showSearchErr('');
     /* A ride's alert ran out: the journey without it. */
@@ -416,8 +419,8 @@ export class BKKPlannerCard extends BKKHopCard {
         }, lineBase)).addTo(map);
       }
     });
-    /* Boarding and alighting stop of every ride; names only on the big map,
-       where there is room for them. */
+    /* Boarding and alighting stop of every ride. The big map names them all,
+       the ticket's small one the first and the last, the table's none. */
     const lang = this._lang();
     const pins = BkkLib.journeyStopPins(segs);
     const ends = opts.labels === 'ends' ? pins.filter((_pin, i) => i === 0 || i === pins.length - 1) : pins;
@@ -1116,20 +1119,16 @@ export class BKKPlannerCard extends BKKHopCard {
   _nameTrains() {
     const plan = this._plan;
     const journeys = (plan.list || []).concat(plan.shown || []);
-    BkkLib.nameJourneys(journeys);
+    const renamed = BkkLib.nameJourneys(journeys);
     const pair = plan.pairToken();
-    this._askNames(BkkLib.journeyTrains(journeys), () => {
-      if (!plan.samePair(pair)) return;
-      this._paint();
-      this._paintJourney();
-    });
+    this._askNames(BkkLib.journeyTrains(journeys), () => { if (plan.samePair(pair)) this._paint(); });
+    return renamed;
   }
 
   /* A ride's badge, a train's with its number beside it as on a departure. */
   _legBadge(leg, mark) {
     const esc = BkkLib.esc;
-    const num = leg.rail && leg.trainNumber
-      ? `<span class="num" title="${esc(t(this._lang(), 'tipTrain', leg.trainNumber))}">${esc(leg.trainNumber)}</span>` : '';
+    const num = leg.rail ? this._trainNum(leg, this._lang()) : '';
     return `<span class="j-badge${mark ? ' off' : ''}"${mark ? ` title="${esc(mark.text)}"` : ''} style="${
       esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>${num}`;
   }

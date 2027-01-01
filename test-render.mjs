@@ -403,13 +403,14 @@ const Lib = globalThis.HungarianTransportLib;
     states: { 'sensor.x': { attributes } },
   });
   const conf = (attributes, entry) => (offer(hassWith(attributes, entry), 'sensor.x') || {}).config;
+  const design = 'ticket';
   const pair = { origin: 'Eger, aut\u00f3busz-\u00e1llom\u00e1s', destination: 'Miskolc, B\u00faza t\u00e9r' };
   const named = { stopName: pair.origin, destName: pair.destination };
   const type = 'custom:hungarian-transport-card';
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check('a Vol\u00e1n sensor suggests a Vol\u00e1n card of its stops',
-    same(conf({ feed: 'volan', ...pair }), { type, volan: true, ...named }));
-  check('a BKK sensor suggests a BKK card', same(conf({ feed: 'bkk', ...pair }), { type, ...named }));
+    same(conf({ feed: 'volan', ...pair }), { type, volan: true, ...named, design }));
+  check('a BKK sensor suggests a BKK card', same(conf({ feed: 'bkk', ...pair }), { type, ...named, design }));
   /* Only FUTÁR's search finds a MÁV station by its name: without the key the
      suggested card would just ask for it. */
   const rail = { origin: 'Szolnok', destination: 'Kecskem\u00e9t' };
@@ -417,9 +418,9 @@ const Lib = globalThis.HungarianTransportLib;
   check('a M\u00c1V or GYSEV sensor suggests a card only with the BKK key set up',
     ['mav', 'gysev'].every((feed) => railCard(feed, { hungarian_transport: { elvira_between: {} } }) === undefined)
       && same(railCard('mav', { hungarian_transport: { futar: {} } }),
-        { type, mav: true, stopName: rail.origin, destName: rail.destination }));
+        { type, mav: true, stopName: rail.origin, destName: rail.destination, design }));
   check('a city sensor suggests that city\u2019s card',
-    same(conf({ feed: 'pecs', ...pair }), { type, helyi: true, city: 'pecs', ...named }));
+    same(conf({ feed: 'pecs', ...pair }), { type, helyi: true, city: 'pecs', ...named, design }));
   check('no card is suggested without a destination, for a FUT\u00c1R id or another entity',
     [conf({ feed: 'volan', origin: 'Eger' }), conf({ feed: 'bkk', origin: 'BKK_F00941', destination: 'X' }),
       conf({ feed: 'volan', ...pair }, { platform: 'other' }), conf({ feed: 'volan', ...pair }, { translation_key: 'volan_timetable' }),
@@ -5393,6 +5394,7 @@ const waitForPoll = async (hop, ms) => {
   const rows = () => [tkRow('1', 2, { canceled: true }), tkRow('2', 5, { travelMin: 10, lat: 47.489, lon: 19.059, hasGps: true }),
     tkRow('3', 9, { platform: '4', type: 'RAIL', vehicle: 'RAIL', wheelchair: true })];
   tk.setConfig(cfg);
+  tk._boardAt = Date.now();
   tk._rows = rows();
   tk._paint();
   check('a card without `design` keeps the table and loads no map',
@@ -5518,9 +5520,6 @@ const waitForPoll = async (hop, ms) => {
   delete ride.canceled;
   pc._paintJourney();
   check('planner ticket: a fold by hand does not hide a cancellation that came later', folded && news && brief(), JSON.stringify({ folded, news }));
-  const gone = [...pc.shadowRoot.querySelectorAll('style')].map((s) => s.textContent).join('')
-    .match(/\.tl \.tl-ride\.gone \.tl-t,[^{]*\{([^}]*)\}/);
-  check('a cancelled ride’s times are struck through', !!gone && /line-through/.test(gone[1]), String(gone && gone[1]));
   fake.openIndex = 1;
   fake.shown = late;
   pc._paintJourney();

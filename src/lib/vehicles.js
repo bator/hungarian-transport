@@ -29,7 +29,8 @@ register({
      digit, where the rule above kept every digit (BKK_8624_67 is IC 862,
      BKK_2461_311 is EC 246). '' when both readings agree. Ambiguous on its
      own: mergeRows tries it only for long-distance rows, within its
-     train-number window, against a number from another source. */
+     train-number window, against a number from another source, and
+     train-names.js against where ELVIRA's train of that number ends. */
   trainNumberLooseFromTripId(tripId) {
     const m = String(tripId || '').match(/^BKK_(\d{4,5})(?:_|$)/);
     if (!m) return '';
@@ -450,20 +451,19 @@ register({
     }
     return row;
   },
-  /* A train's badge in the MÁV board's colours, for the planner. FUTÁR
+  /* A train's badge in the MÁV board's colours, on every card. FUTÁR
      writes the line's colour on white or black ("InterCity 852", "SZ 3542")
      where the MÁV board fills the badge with it: the kind's colours, or the
-     line's whose shade it is (G43, Z30), or that shade itself. null for a
-     train that already has a fill of its own (a HÉV). */
+     line's whose shade it is (G43, Z30), or that shade itself. null where
+     the source's colours stay: a fill of its own (a HÉV), or no hue at all. */
   mavBadge(label, color, text) {
-    const key = String(label || '').trim().toUpperCase().normalize('NFC');
-    const word = key.split(/\s+/)[0];
+    const word = BkkLib.fold(label).toUpperCase().split(' ')[0];
     const pair = (b) => ({ color: b[0], text: b[1] });
     if (BKK_RAIL_BADGE[word] && word !== 'SZ') return pair(BKK_RAIL_BADGE[word]);
     const kind = KIND_BADGE[word] || (/^IR\d+$/.test(word) ? 'IC' : '');
     if (kind) return pair(BKK_RAIL_BADGE[kind] || RAIL_KIND_BADGE[kind]);
     const bg = BkkLib.normMapHex(color);
-    const stopping = /^(SZ|S|SZEMÉLY|SZEMÉLYVONAT)$/.test(word);
+    const stopping = /^(SZ|S|SZEMELY|SZEMELYVONAT)$/.test(word);
     if (!stopping && hasHue(bg)) return null;
     const hue = [bg, BkkLib.normMapHex(text)].find(hasHue);
     if (!hue) return stopping ? pair(BKK_RAIL_BADGE.SZ) : null;

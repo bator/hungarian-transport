@@ -132,6 +132,8 @@ export class BKKHopCard extends HTMLElement {
     this._boardState = { viaFutarUntil: 0 };
     /* The map on top of a `design: ticket` board. */
     this._ticketMap = null;
+    /* The last poll failed: the rows, and the GPS on them, are older. */
+    this._gpsSilent = false;
   }
 
   static async getConfigElement() {
@@ -826,23 +828,38 @@ export class BKKHopCard extends HTMLElement {
     return BkkLib.nameRows(walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows);
   }
 
-  /* The trains ELVIRA has not named yet, asked for once; done() when it has
-     named any (train-names.js). */
+  /* Asks ELVIRA for the trains it has not named yet, one round at a time
+     (train-names.js says which are due); done() when one got a name. What
+     was asked meanwhile, for a stop pair changed since, has its turn after. */
   _askNames(trains, done) {
-    if (this._naming || !this.isConnected || !trains.length) return;
+    if (!this.isConnected || !trains.length) return;
+    if (this._naming) { this._namingNext = { trains, done }; return; }
     this._naming = true;
-    BkkLib.askTrainNames(this._ctx.indexes(), this._ctx.hass(), trains, { apiKey: this._apiKey() }).then((named) => {
-      this._naming = false;
-      if (named && this.isConnected) done();
-    }).catch(() => { this._naming = false; /* the trains keep their kind and number */ });
+    BkkLib.askTrainNames(this._ctx.indexes(), this._ctx.hass(), trains, { apiKey: this._apiKey() })
+      .catch(() => false /* the trains keep their kind and number */)
+      .then((named) => {
+        const next = this._namingNext;
+        this._naming = false;
+        this._namingNext = null;
+        if (named && this.isConnected) done();
+        if (next) this._askNames(next.trains, next.done);
+      });
+  }
+
+  /* A MÁV board and the planner's ask ELVIRA themselves (board.js). */
+  _askBoardNames() {
+    if (this._departMode() !== 'bkk') return;
+    const cfg = this._config || {};
+    this._askNames(BkkLib.rowTrains(this._shownRows, { id: cfg.stopId || '', name: cfg.stopName || '' },
+      { id: cfg.destStopId || '', name: cfg.destName || '' }), () => this._paint());
   }
 
   /* Between refreshes only the countdowns change. Rewriting the whole table
      every 15 s dropped hover, keyboard focus and open tooltips, so update the
      text in place and repaint only when a departure falls off the list. */
   _tickPaint() {
-    if (this._ticketMap) this._ticketMap.place();
     this._paintMapFloat();
+    this._askBoardNames();
     const shown = this._shownRows || [];
     if (!shown.length || !this._elBody) return;
     const nowSec = Math.floor(Date.now() / 1000);
@@ -851,6 +868,7 @@ export class BKKHopCard extends HTMLElement {
       this._paint();
       return;
     }
+    this._syncTicketMap();
     this._paintCountdowns();
   }
 
@@ -912,11 +930,7 @@ export class BKKHopCard extends HTMLElement {
        are filtered out, so the two indexes differ once a bus has left. */
     const before = this._shownRows;
     this._shownRows = rows;
-    /* A MÁV board and the planner's ask ELVIRA themselves (board.js). */
-    if (BkkLib.mode(cfg) === 'bkk') {
-      this._askNames(BkkLib.rowTrains(rows, { id: cfg.stopId || '', name: cfg.stopName || '' },
-        { id: cfg.destStopId || '', name: cfg.destName || '' }), () => this._paint());
-    }
+    this._askBoardNames();
     let html;
     if (rows.length && this._isTicket()) {
       html = this._ticketHtml(rows, lang);
@@ -953,6 +967,13 @@ export class BKKHopCard extends HTMLElement {
   _ticketMapRow() {
     const rows = this._shownRows || [];
     return rows[this._ticketIndex(rows)] || null;
+  }
+
+  /* Whether the rows' GPS fixes are of now: not after a failed poll, nor once
+     a poll or two are missing (the planner's board does not poll). */
+  _gpsIsLive() {
+    return !this._gpsSilent
+      && Date.now() - (this._boardAt || 0) < 2 * refreshSeconds((this._config || {}).refresh) * 1000;
   }
 
   _syncTicketMap() {
@@ -1029,6 +1050,14 @@ export class BKKHopCard extends HTMLElement {
     return t(lang, 'cardNoDepartures');
   }
 
+  /* A train's number beside its badge, unless the badge says it. */
+  _trainNum(train, lang) {
+    const num = String(train.trainNumber || '');
+    if (!num || String(train.label || '').split(/\s+/).includes(num)) return '';
+    const esc = BkkLib.esc;
+    return `<span class="num" title="${esc(t(lang, 'tipTrain', num))}">${esc(num)}</span>`;
+  }
+
   _badgeStyle(row) {
     const hex = (v, fallback) => {
       const s = String(v || '').replace('#', '');
@@ -1038,7 +1067,7 @@ export class BKKHopCard extends HTMLElement {
     const bg = hex(row.color, '');
     if (!bg) return 'background:var(--ht-fill, var(--primary-color));color:var(--ht-fill-ink, #fff)';
     const fg = hex(row.textcolor, '#fff');
-    /* A white badge (red on white: MÁV's fast trains) has an edge. */
+    /* A badge the source leaves white has an edge. */
     const edge = BkkLib.lineTone(bg, fg) === bg ? '' : ';box-shadow:inset 0 0 0 1px var(--divider-color, #c3c8ce)';
     return `background:${bg};color:${fg}${edge}`;
   }
@@ -1192,10 +1221,7 @@ export class BKKHopCard extends HTMLElement {
       ? `<span class="travel" title="${esc(t(lang, 'tipTravel', r.travelMin))}">${
         esc(t(lang, 'minutes', r.travelMin))}</span>`
       : '';
-    const num = r.trainNumber
-      ? `<span class="num" title="${esc(t(lang, 'tipTrain', r.trainNumber))}">${
-        esc(r.trainNumber)}</span>`
-      : '';
+    const num = this._trainNum(r, lang);
     const tip = esc(t(lang, 'mapOpenTip'));
     const rowClass = 'row-clickable' + (canceled ? ' canceled'
       : (skipped ? ' skipped' : (delayMin >= LATE_MARK_MIN ? ' very-late' : '')));
@@ -2474,6 +2500,8 @@ ${this._stopPinCss()}
       this._rowsFilled = board.filled;
       this._err = board.banner;
       this._loading = board.loading;
+      if (board.phase === 'board' || board.phase === 'done') this._gpsSilent = false;
+      if (board.phase === 'failed') this._gpsSilent = true;
       if (!board.quiet) {
         this._rows = (this._rawRows || []).map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), { stopId: cfg.stopId, destStopId: cfg.destStopId || '' }));
         this._paint();

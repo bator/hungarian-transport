@@ -17,14 +17,17 @@ import { BkkLib, register } from '../lib/core.js';
    train number; neither adds or removes a row. Every row is source
    'mavplusz'. */
 
-/* The line ELVIRA named for a train number (G43, Z30, S30; '' for none,
-   a személyvonat with its number only), kept in the browser between page
-   loads, for the trains whose line the planner does not give: a board
-   opened again paints them with their line's colour before ELVIRA answers.
-   A number keeps its line for a timetable year: kept two months. */
+/* The line or the name ELVIRA gave a train number (G43, Z30, TÓPART; '' for
+   none, a személyvonat with its number only) and where that train ends, kept
+   in the browser between page loads: for the trains whose line the planner
+   does not give (a board opened again paints them with their line's colour
+   before ELVIRA answers), and for the trains of every other card
+   (train-names.js). A number keeps its line for a timetable year: kept two
+   months. */
 const TRAIN_LINES_KEY = 'hungarian_transport_train_lines';
 const TRAIN_LINES_MS = 60 * 86400000;
-const TRAIN_LINES_KEEP = 600;
+/* A day has some three thousand trains, a station's board a few hundred. */
+const TRAIN_LINES_KEEP = 3000;
 let trainLinesMemo = null;
 
 const trainLinesStored = () => {
@@ -952,9 +955,10 @@ register({
       if (!num) return;
       const lab = String(e.label || '').trim();
       const label = lab && !/^\d+$/.test(lab) ? lab : '';
+      const end = String(e.end || '').trim();
       const old = memo[num];
-      if (old && old.label === label && now - old.ts < 86400000) return;
-      memo[num] = { label, ts: now };
+      if (old && old.label === label && (old.end || '') === end && now - old.ts < 86400000) return;
+      memo[num] = { label, ts: now, end };
       changed = true;
     });
     if (!changed) return;
@@ -969,9 +973,14 @@ register({
   /* The line kept for a train number: a string ('' for a train ELVIRA
      names no line for), or null for one ELVIRA has not listed yet. */
   knownTrainLine(trainNumber) {
-    const num = trainKey(trainNumber);
-    const hit = num ? trainLinesStored()[num] : null;
+    const hit = BkkLib.knownTrain(trainNumber);
     return hit ? hit.label : null;
+  },
+  /* The same with when it was said and where the train ends: {label, ts,
+     end}. One kept by an older version has no end. */
+  knownTrain(trainNumber) {
+    const num = trainKey(trainNumber);
+    return (num && trainLinesStored()[num]) || null;
   },
   /* A MÁV card's trains from the planner: the stations' codes as ELVIRA's
      (names.js elviraResolveCode, memoised), its window, its row cap. null

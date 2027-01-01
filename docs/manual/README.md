@@ -439,6 +439,7 @@ The editor fields, from top to bottom:
 | --- | --- |
 | **Language** | *Automatic* follows your Home Assistant language. You can pin Hungarian or English. |
 | **Theme** | *Home Assistant theme* keeps the card as it is. *By operator* colours the title like the source's passenger site (BKK, MÁV, Volán, city operator); or pick one operator. |
+| **Layout** | *Ticket, with a map* or *Table* ([8.2](#82-ticket-or-table)). |
 | BKK API key line | Shows where the key comes from. *Change* opens the key field. |
 | **Name (optional)** | The card title. Empty means "origin → destination". The editor fills it in when you pick stops, and keeps a title you typed yourself. |
 | **Line badges beside the title** | A switch under the name: shows the board's lines as badges next to the card title. Off by default. |
@@ -554,6 +555,9 @@ as Sopron or Eger.
 
 ## 5. Reading a departure row
 
+This section shows the **Table** layout; the ticket has the same data
+arranged differently ([8.2](#82-ticket-or-table)).
+
 ![Close-up of a MÁV row with the seat-reservation tooltip](images/en/card-mav-tooltip.webp)
 
 From left to right:
@@ -562,7 +566,7 @@ From left to right:
 | --- | --- |
 | Vehicle icon | Bus, tram, trolleybus, metro, train, ferry or aerial lift (the Libegő; the Sikló shows the tram). |
 | Line badge | The line in its own colours (Budapest suburban train colours for S, G and Z lines). |
-| Headsign | Where the vehicle goes. MÁV rows add the train number in grey. |
+| Headsign | Where the vehicle goes. Trains add their number in grey, unless the badge shows it already. |
 | Blue box | The platform (MÁV: from mavplusz.hu, else from ELVIRA). |
 | Outlined code | On a tram, bus or metro row, the stop's stand code from FUTÁR (B1, say). |
 | ♿ | Wheelchair accessible, low-floor vehicle. |
@@ -589,7 +593,10 @@ How the card refreshes:
 
 ## 6. The route map
 
-Click a row or its map pin. A map opens with the vehicle's route.
+Click a row or its map pin. A map opens with the vehicle's route. The
+pictures show it from a **Table** card; from a ticket
+([8.2](#82-ticket-or-table)) the map fills the window, with the ride's
+details on a panel over it.
 
 ![Map of tram 47 with its live position, boarding and alighting stops](images/en/map-bkk.webp)
 
@@ -658,7 +665,7 @@ stops by name.
 ### 7.1 Adding the planner
 
 Add the card **Hungarian transit stop planner**. Its editor sets only the
-language, the theme and the name (the Theme list has no *By operator*).
+language, the theme, the layout and the name (the Theme list has no *By operator*).
 Origin, destination and look-ahead are picked on the card itself. In YAML,
 `stopId`, `destKey`, `destName` and `minutesAfter` still set what the card
 opens with. `destKey` is needed: without it the card waits for a
@@ -716,6 +723,10 @@ A ride of an itinerary with a service change (from Transitous) shows it in a
 yellow box under the ride, linked where the operator gives a link.
 
 ### 7.4 Now: the live board
+
+Sections 7.4 and 7.5 show the **Table** layout
+([8.2](#82-ticket-or-table)). On a ticket, tap the map on top instead of
+**Map**, and **Details** unfolds the timeline.
 
 The row of pills under the title picks what the planner shows: **Now**,
 **Depart** or **Arrive**, then the look-ahead or the time.
@@ -806,20 +817,24 @@ the planner:
 - **Ticket, with a map**: the next departure is large, with its ride on a
   small map (and the vehicle, once it is near), the rest of the board is
   under it. In the planner the open itinerary is the ticket; **Details**
-  unfolds its timeline. New cards start with this one.
+  unfolds its timeline, which opens by itself when a ride is cancelled or
+  has a service change. New cards start with this one, also the card Home
+  Assistant suggests for a departure sensor.
 - **Table**: a row for every departure. Cards made before the ticket stay
   tables until you switch them.
 
 ![Departure cards as tickets](images/en/card-ticket.webp)
 
 A tap on the map or on a departure opens the large map, as in the table. A
-cancelled departure is never the large one. The MOL Bubi map card has a
+departure that is cancelled or skips your stop is never the large one; when
+none runs, the list stands alone. The MOL Bubi map card has a
 **Layout** of its own: the map fills the card with panels over it, or a
 title, the map and the list one under the other.
 
 Trains have the MÁV timetable's names and colours on every card: their line
-(G43, Z30) or their own name (TÓPART), with the train number beside it. A
-train the timetable has not named yet shows its kind (Sz, Gy, IC) until then.
+(G43, Z30) or their own name (TÓPART), with the train number beside it. The
+names come from MÁV through the integration. A train it has no name for
+keeps its kind (Sz, Gy, IC).
 
 ### 8.3 Language
 
@@ -987,8 +1002,8 @@ language: auto
 minutesAfter: 180
 ```
 
-The planner takes the same `language`, `theme`, `name`, `apiKey` and `minutesAfter`
-options. `nearEntity` (a `person.`, `device_tracker.` or `zone.` entity) is
+The planner takes the same `language`, `design`, `theme`, `name`, `apiKey` and
+`minutesAfter` options. `nearEntity` (a `person.`, `device_tracker.` or `zone.` entity) is
 where **Near me** looks from; without it, the person of the user looking at
 the dashboard. Origin and destination are picked on the card itself, not in
 the editor; in YAML, `stopId`, `destKey` and `destName` preset them (see

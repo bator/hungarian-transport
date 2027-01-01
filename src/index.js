@@ -29,6 +29,7 @@ import { BkkLib } from './lib/core.js';
 import { BKKPlannerCard } from './planner-card.js';
 import { BKKPlannerCardEditor } from './planner-editor.js';
 import { BKK_HOP_EDITOR, BKK_HOP_EDITOR_ALIAS, BKK_HOP_TAG, BKK_HOP_TAG_ALIAS, BKK_PLANNER_EDITOR, BKK_PLANNER_EDITOR_ALIAS } from './tags.js';
+import { DESIGN_TICKET } from './ticket.js';
 
 
 
@@ -93,7 +94,7 @@ if (!window.customCards.some((c) => c.type === BKK_HOP_TAG)) {
     /* Home Assistant 2026.6: offered when a next departure sensor is picked. */
     getEntitySuggestion: (hass, entityId) => {
       const config = BkkLib.sensorCardConfig(hass, entityId, BKK_HOP_TAG);
-      return config ? { config } : null;
+      return config ? { config: Object.assign(config, { design: DESIGN_TICKET }) } : null;
     },
   });
 }

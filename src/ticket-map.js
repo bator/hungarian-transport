@@ -6,11 +6,14 @@ import { generation } from './lib/generation.js';
 import { addMapTiles } from './lib/map-tiles.js';
 import { vehicleInView } from './ticket.js';
 
-/* A ride whose map failed to load is tried again this much later. */
-const RETRY_MS = 60 * 1000;
-/* One drawn on an approximate line (the route sources did not answer) asks
-   for the real one this often: some rides have none. */
+/* A ride whose map failed to load is tried again after the first of these,
+   then the next: some rides have no route at all. */
+const RETRY_MS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
+/* One drawn on an approximate line, or without its stops' times (the sources
+   did not answer), asks for the real ones this often. */
 const BETTER_MS = 5 * 60 * 1000;
+/* The last ride's route goes when the new one's takes longer than this. */
+const SLOW_MS = 10 * 1000;
 const STILL = {
   scrollWheelZoom: false, dragging: false, touchZoom: false, doubleClickZoom: false, boxZoom: false,
   keyboard: false, zoomSnap: 0.5, zoomControl: false, zoomAnimation: false, attributionControl: true,
@@ -23,12 +26,17 @@ export class TicketMap {
     this.el = el;
     this.loads = generation();
     this.map = null;
+    this.slow = null;
+    /* The box stays shut while nothing but failures came: opened for each
+       try it would move the whole dashboard. */
+    this.shut = false;
     this.drop();
   }
 
   /* No map, and no box for one. */
   drop() {
     this.loads.bump();
+    clearTimeout(this.slow);
     if (this.resize) this.resize.disconnect();
     this.resize = null;
     const map = this.map;
@@ -42,57 +50,103 @@ export class TicketMap {
     this.marker = null;
     this.layer = null;
     this.failedAt = 0;
+    this.tries = 0;
     this.loadedAt = 0;
     this.tone = '';
     this.el.hidden = true;
   }
 
-  /* The ride to show; the one on the map already only moves its vehicle. */
+  /* The ride to show. The one on the map already moves its vehicle and takes
+     a new colour; it is loaded again only after a failure (RETRY_MS) or for
+     what was missing (BETTER_MS). The board goes on without a map that
+     throws. */
   show(row) {
+    try {
+      this.sync(row);
+    } catch (err) {
+      this.fail(row, err);
+    }
+  }
+
+  sync(row) {
     if (!row || !(row.tripId || BkkLib.mapGpsLatLon(row.lat, row.lon) || BkkLib.validMapShape(row.shape).length > 1)) {
       this.drop();
       return;
     }
     const same = this.ref && this.card._findMapRow(this.ref, [row]) === row;
-    if (same && !(this.failedAt && Date.now() - this.failedAt >= RETRY_MS)) {
-      this.row = row;
-      this.ref = this.card._mapRefOf(row);
-      if (this.ride && this.ride.approx && Date.now() - this.loadedAt >= BETTER_MS) this.load(row, true);
-      /* A name learned later brings its line's colour. */
-      else if (this.ride && this.card._rowTone(row) !== this.tone) this.draw(this.L, this.ride);
-      else this.place();
+    if (!same) { this.tries = 0; this.load(row); return; }
+    this.row = row;
+    this.ref = this.card._mapRefOf(row);
+    if (this.failedAt) {
+      const wait = RETRY_MS[Math.min(this.tries, RETRY_MS.length) - 1];
+      if (Date.now() - this.failedAt >= wait) this.load(row);
       return;
     }
-    this.load(row);
+    if (!this.ride) return;
+    if ((this.ride.approx || this.ride.untimed) && Date.now() - this.loadedAt >= BETTER_MS) this.load(row, true);
+    /* A name learned later brings its line's colour. */
+    else if (this.card._rowTone(row) !== this.tone) this.draw(this.L, this.ride);
+    else this.place();
+  }
+
+  /* No map for this ride, for now. */
+  fail(row, err) {
+    const tries = this.tries + 1;
+    this.drop();
+    this.shut = true;
+    this.row = row;
+    this.ref = this.card._mapRefOf(row);
+    this.tries = tries;
+    this.failedAt = Date.now();
+    if (err && tries === 1) console.warn('Hungarian transport: the ticket map failed', err);
   }
 
   /* again: the same ride, whose map stands until a better one is in. */
   async load(row, again) {
     const card = this.card;
-    /* The old ride's map stays until this one is in. */
     const seq = this.loads.bump();
     this.row = row;
     this.ref = card._mapRefOf(row);
     this.failedAt = 0;
     this.loadedAt = Date.now();
-    if (!again) this.ride = null;
-    this.el.hidden = false;
+    if (!again) {
+      /* The last ride's route stays for the moment this one takes to load,
+         but not its vehicle. */
+      this.ride = null;
+      if (this.marker) this.marker.remove();
+      this.marker = null;
+      clearTimeout(this.slow);
+      this.slow = setTimeout(() => {
+        if (!this.loads.stale(seq) && this.layer) this.layer.clearLayers();
+      }, SLOW_MS);
+    }
+    if (!this.shut) this.el.hidden = false;
     try {
       const [L, geo] = await Promise.all([card._ensureLeaflet(), card._loadRowMapShape(row)]);
-      const timed = await card._rowTimedStops(row).catch(() => []);
+      const timed = await card._rowTimedStops(row).catch(() => null);
       if (this.loads.stale(seq)) return;
-      const ride = this.rideOf(row, geo || {}, timed);
-      if (again && (!ride || ride.approx)) { this.place(); return; }
-      if (!ride) throw new Error('no geometry');
-      this.draw(L, ride);
-    } catch (_e) {
+      clearTimeout(this.slow);
+      const ride = this.rideOf(row, geo || {}, timed || []);
+      if (ride) ride.untimed = !timed;
+      if (again) this.improve(L, ride);
+      else if (ride) this.draw(L, ride);
+      else this.fail(row);
+    } catch (err) {
       if (this.loads.stale(seq)) return;
-      if (again) { this.place(); return; }
-      this.drop();
-      this.row = row;
-      this.ref = card._mapRefOf(row);
-      this.failedAt = Date.now();
+      clearTimeout(this.slow);
+      /* The map on screen stays; the next turn is BETTER_MS away. */
+      if (!again) this.fail(row, err);
     }
+  }
+
+  /* What a second load brought for the ride on the map: a real line for an
+     approximate one, the stops' times for none. */
+  improve(L, ride) {
+    const old = this.ride;
+    if (!ride || !old) return;
+    if (!ride.approx) { this.draw(L, ride); return; }
+    if (old.untimed && !ride.untimed) Object.assign(old, { timed: ride.timed, dep: ride.dep, untimed: false });
+    this.place();
   }
 
   rideOf(row, geo, timed) {
@@ -119,6 +173,8 @@ export class TicketMap {
   draw(L, ride) {
     const card = this.card;
     const row = this.row;
+    this.shut = false;
+    this.el.hidden = false;
     if (!this.map) {
       this.map = L.map(this.el, STILL).setView(ride.view[0], 13);
       addMapTiles(L, this.map, card._hass);
@@ -156,11 +212,12 @@ export class TicketMap {
     this.fit();
   }
 
-  /* Where the vehicle is: its own report, else the timetable's estimate. */
+  /* Where the vehicle is: its own report while that is of now, else the
+     timetable's estimate. */
   position() {
     const { row, ride } = this;
     const gps = BkkLib.mapGpsLatLon(row.lat, row.lon);
-    if (gps) return { pt: gps, live: true };
+    if (gps && this.card._gpsIsLive()) return { pt: gps, live: true };
     /* A delay that changed since the ride was loaded moves every stop. */
     const shift = ride.dep && Number(row.depTs) ? Number(row.depTs) - ride.dep : 0;
     const est = ride.timed.length > 1
