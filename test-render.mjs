@@ -2584,7 +2584,7 @@ check('planner picked stops are buttons',
   plan.shadowRoot.querySelector('#pstop')
   && plan.shadowRoot.querySelector('#pstop').tagName === 'BUTTON'
   && plan.shadowRoot.querySelector('#pdest').tagName === 'BUTTON');
-check('city search keeps one stop from each city', (() => {
+check('city search gives each city’s best stop first, then the others', (() => {
   const idx = {
     ops: [
       { id: 'miskolc', name: 'Miskolc — MVK' },
@@ -2597,8 +2597,7 @@ check('city search keeps one stop from each city', (() => {
     ],
   };
   const hits = Lib.citySearchAll(idx, 'Tiszai');
-  const ops = hits.map((s) => s.op).sort();
-  return hits.length === 2 && ops[0] === 0 && ops[1] === 1;
+  return hits.map((s) => s.name).join('; ') === 'Tiszai pályaudvar; Tiszai tér; Tiszai pu. másik';
 })());
 check('city stop id resolves to the szombathely operator',
   Lib.cityOpId({
@@ -5325,6 +5324,25 @@ const waitForPoll = async (hop, ms) => {
     const form = ed.querySelector('ha-form');
     check(`Bubi editor: stations: ${JSON.stringify(given)} in the YAML still opens the form`,
       !!form && Array.isArray(form.schema) && form.data.stations.join() === want, JSON.stringify(form && form.data));
+  }
+  {
+    /* MOL Bubi's list fails (a timeout) after the next system's has come. */
+    const other = 'gbfs_0123456789';
+    const fail = [];
+    const ed = document.createElement('hungarian-transport-bubi-card-editor');
+    ed.setConfig({});
+    ed.hass = { ...hass, connection: { sendMessagePromise: (m) => (m.service_data.system
+      ? Promise.resolve({ response: { stations: [{ id: '7', name: 'B', lat: 47.5, lon: 19.05 }], systems: [{ id: other, name: 'X' }] } })
+      : new Promise((_ok, no) => { fail.push(() => no(new Error('timeout'))); })) } };
+    await settle();
+    ed.setConfig({ system: other });
+    await settle();
+    const offered = () => ed.querySelector('ha-form').schema.find((f) => f.name === 'stations').selector.select.options.map((o) => o.label).join();
+    const before = offered();
+    fail.forEach((no) => no());
+    await settle();
+    check('Bubi editor: the late failure of the system picked before leaves the new one’s stations',
+      fail.length === 1 && before === 'B' && offered() === 'B', JSON.stringify([fail.length, before, offered()]));
   }
   const single = await bubiCard({ stations: 1 });
   check('Bubi card: one station id not in a list is that station', single.shadowRoot.querySelectorAll('.bubi-row').length === 1);
@@ -12276,7 +12294,7 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   /* 3. Transitous renamed the Volán intercity feed: hu-volan-helykozi_hkir:hkir_N. */
   const newVolan = 'hu-volan-helykozi_hkir:hkir_665908';
   check('the renamed Transitous Volán feed is Volán; a Volán-run city feed is not',
-    Lib.isVolanStop({ id: newVolan }) && Lib.stopIdFamily({ id: newVolan }) === 'volan' && Lib.stopIdRank(newVolan) === 6
+    Lib.isVolanStop({ id: newVolan }) && Lib.stopIdFamily({ id: newVolan }) === 'volan' && Lib.stopIdRank(newVolan) === 7
     && Lib.isVolanStop({ id: 'hu-volanbusz_hkir_665908' })
     && !Lib.isVolanStop({ id: 'hu-volan-gyor_hkir:hkir_549378_1' })
     && Lib.transitousVolanIndexId(newVolan) === 'hkir_665908'

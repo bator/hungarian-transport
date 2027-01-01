@@ -26,14 +26,17 @@ Assistant imports: tests/test_mavplusz_board.py runs it bare.
 
 Stations: a GTFS parent station (BKK_CS056233, Keleti's metro) is a stop
 to the planner too, whose board holds its child stops' departures (checked
-2026-11-18). So are FUTÁR's combined stations (BKK_CSF…) that BKK's GTFS
-has (38 of them, BKK_CSF00062 Batthyány tér among them): one board request
-asks the planner, and its answer says whether it knows the station, kept
-for PROBE_TTL. Those it does not know (BKK_CSF01131, the Keleti preset in
-src/config.js; BKK_CS007896, the Kelenföld one) have the boards of their
-child poles merged instead: the poles FUTÁR's answers name (learn), kept
-across restarts (stations_data, restore_stations; storage.py writes them),
-else SEED_STATIONS. A learnt station or pole not seen for STATION_MAX_AGE
+2026-11-18). A pole of such a station (BKK_F00955) is answered with all of
+the station's departures too (checked 2027-01-01): only its own are kept
+(_board_rows). FUTÁR's combined stations (BKK_CSF…) that BKK's GTFS has
+(38 of them, BKK_CSF00062 Batthyány tér among them) are stops to it like
+the parent stations: one board request asks the planner, and its answer
+says whether it knows the station, kept for PROBE_TTL. Those it does not
+know (BKK_CSF01131, the Keleti preset in src/config.js; BKK_CS007896,
+the Kelenföld one) have the boards of their child poles merged instead:
+the poles FUTÁR's answers name (learn), kept across restarts
+(stations_data, restore_stations; storage.py writes them), else
+SEED_STATIONS. A learnt station or pole not seen for STATION_MAX_AGE
 goes, and the least recently seen goes first at the limits.
 """
 from __future__ import annotations
@@ -662,9 +665,12 @@ def parse_board(
             stops.setdefault(stop, {"id": stop, "name": ref[1]["name"]})
             # The card tells a station's poles by FUTÁR's station id.
             stops.setdefault(ref[0], dict(ref[1], parentStationId=stop))
-        _board_rows(node, stop, children is not None, rows, routes, trips, stops)
+        siblings = _board_rows(node, stop, children is not None, rows, routes, trips, stops)
         served = node.get("routes")
-        if isinstance(served, list):
+        if siblings:
+            # The list is the whole station's as well.
+            route_ids += list(routes)
+        elif isinstance(served, list):
             route_ids += [futar_id(r.get("gtfsId")) for r in served if isinstance(r, dict)]
     rows.sort(key=lambda r: r.get("predictedDepartureTime") or r["departureTime"])
     route_ids = [r for r in route_ids if r] or list(routes)
@@ -680,8 +686,15 @@ def _board_rows(
     routes: dict[str, dict[str, Any]],
     trips: dict[str, dict[str, Any]],
     stops: dict[str, dict[str, Any]],
-) -> None:
-    """One planner stop's departures into rows and the references."""
+) -> bool:
+    """One planner stop's departures into rows and the references. Whether
+    the answer had another pole's calls, left out: a pole with a parent
+    station is answered with the whole station's."""
+    asked = _stop_ref(node)
+    only = (asked[0] if asked is not None else "") if pole_of_station else stop
+    if is_station(only):
+        only = ""
+    siblings = False
     calls = node.get("stoptimesWithoutPatterns")
     for st in calls if isinstance(calls, list) else ():
         if not isinstance(st, dict) or st.get("realtimeState") == "CANCELED":
@@ -695,11 +708,14 @@ def _board_rows(
         times = _times(st)
         if not tid or route is None or "departureTime" not in times:
             continue
+        pole = _stop_ref(st.get("stop"))
+        sid = stop
+        if only and pole is not None and pole[0] != only:
+            siblings = True
+            continue
         rid, rref = route
         routes.setdefault(rid, rref)
         trips.setdefault(tid, _trip_ref(trip, tid, rid))
-        pole = _stop_ref(st.get("stop"))
-        sid = stop
         if pole is not None:
             sid = pole[0]
             stops.setdefault(sid, dict(pole[1], parentStationId=stop) if pole_of_station else pole[1])
@@ -713,6 +729,7 @@ def _board_rows(
         }
         row.update(times)
         rows.append(row)
+    return siblings
 
 
 def _minutes(value: Any) -> int:

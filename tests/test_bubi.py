@@ -354,6 +354,37 @@ async def test_a_too_deep_answer_is_a_failed_read_and_held(hass, aioclient_mock,
     assert aioclient_mock.call_count == 2  # The discovery and the feed, once.
 
 
+async def test_a_broken_station_file_leaves_the_vehicles(monkeypatch) -> None:
+    """A system that names both files, the stations' failing: the form that
+    adds it goes on with its vehicles, and so does their sensor."""
+    base = "https://gbfs.example.test/"
+    answers = {
+        base + "gbfs.json": {"data": {"en": {"feeds": [
+            {"name": "station_information", "url": base + "info.json"},
+            {"name": "free_bike_status", "url": base + "free.json"},
+        ]}}},
+        base + "free.json": {"data": {"bikes": [{"bike_id": "a", "lat": 47.5, "lon": 19.05}]}},
+    }
+    asked: list[str] = []
+    now = [1000.0]
+    client = bubi.GbfsClient(None, base + "gbfs.json", clock=lambda: now[0])  # type: ignore[arg-type]
+
+    async def get(url, _cap=0, read=None):
+        asked.append(url.removeprefix(base))
+        if url not in answers:
+            raise bubi.GbfsError("HTTP 500")
+        return read(answers[url]) if read else answers[url]
+
+    monkeypatch.setattr(client, "_get", get)
+    with pytest.raises(bubi.GbfsError):
+        await client.known()
+    client.forget_failure()
+    for _ in range(3):
+        assert len(await client.free_vehicles()) == 1
+        now[0] += bubi.STATUS_TTL
+    assert asked == ["gbfs.json", "info.json", "gbfs.json", *["free.json"] * 3]
+
+
 KEYED = "https://gbfs.example.test/gbfs.json?api_key=s3cret"
 
 

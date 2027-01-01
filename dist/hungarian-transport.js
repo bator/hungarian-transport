@@ -1131,6 +1131,19 @@ register({
       return written || !!f && nf.indexOf(f) >= 0 ? 2 : -1;
     };
   },
+  /* The stop's name in a text that names the town too, before or after it
+     ("Kecskemét Széchenyi tér"): a city feed leaves the town out of its
+     names. '' when the text does not name `town`, or nothing else. */
+  withoutTown(q, town) {
+    const want = BkkLib.wholeFold(town);
+    const words = String(q || "").split(/[\s,]+/).filter(Boolean);
+    if (!want) return "";
+    for (let n = 1; n < words.length; n++) {
+      if (BkkLib.wholeFold(words.slice(0, n).join(" ")) === want) return words.slice(n).join(" ");
+      if (BkkLib.wholeFold(words.slice(-n).join(" ")) === want) return words.slice(0, -n).join(" ");
+    }
+    return "";
+  },
   foldTokens(s) {
     const stop = /^(a|az|es|palyaudvar|vasutallomas|allomas|pu|megallo|ter|utca|ut|varos|budapest)$/;
     return BkkLib.fold(s).split(" ").filter((tok) => tok.length >= 4 && !stop.test(tok));
@@ -1264,8 +1277,8 @@ register({
     if (/^BKK_/i.test(s) && s.split("_").length <= 2) return 2;
     if (/^BKK_/i.test(s)) return 4;
     if (/^hu-bkk_/i.test(s)) return 5;
-    if (/^(?:volan_|hkir_|AREA_CS)/i.test(s) || BkkLib.isTransitousVolanId(s)) return 6;
-    if (/^[a-z][a-z0-9-]*:/i.test(s) && s.indexOf("/") < 0) return 7;
+    if (/^[a-z][a-z0-9-]*:/i.test(s) && s.indexOf("/") < 0) return 6;
+    if (/^(?:volan_|hkir_|AREA_CS)/i.test(s) || BkkLib.isTransitousVolanId(s)) return 7;
     if (/^hu-/i.test(s)) return 8;
     if (/^(?:geo:|node\/|way\/)/i.test(s)) return 10;
     if (/^(?:cz-|sk-|ua-|de-|al-|at-|eu-|pl-)/i.test(s)) return 12;
@@ -1306,8 +1319,30 @@ register({
     const qb = BkkLib.stopQualifier(b);
     return !!(qa && qb && qa !== qb);
   },
-  /* Same-named stops of one feed are one stop within 400 m. A stop and a
-     place, or two feeds' stops, are one place in the same town (a foreign
+  /* A stop's name without its town, folded whole: "Esztergom, Kertváros
+     vasútállomás" is "kertvaros vasutallomas". */
+  townlessFold(name) {
+    const split = BkkLib.splitCityPrefix(name);
+    const whole = BkkLib.wholeFold(name);
+    const town = split ? BkkLib.fold(split.city) + " " : "";
+    return town && whole.startsWith(town) ? whole.slice(town.length) : whole;
+  },
+  /* Whether two stops of the timetable indexes that share a place key are
+     two stops: over 400 m apart ("Sámsoni út" and the coaches' "Debrecen,
+     Sámsoni út" are 1.6 km), or named apart ("X" and "X vasútállomás"),
+     unless one feed has them at one spot. The board of either has its own
+     lines only, and finds the other feed's stop by its name. */
+  indexStopsApart(a, b) {
+    const feed = BkkLib.indexFeed(a && a.id);
+    const other = BkkLib.indexFeed(b && b.id);
+    if (!feed || !other) return false;
+    if (BkkLib.stopsTooFar(a, b)) return true;
+    if (feed === other && !BkkLib.stopsTooFar(a, b, SAME_SPOT_M)) return false;
+    return BkkLib.townlessFold(a.name) !== BkkLib.townlessFold(b.name) && !(/(?:^| )aut all$/.test(BkkLib.placeNameKey(a)) && BkkLib.stopQualifier(a) === BkkLib.stopQualifier(b));
+  },
+  /* Same-named stops of one feed are one stop within 400 m, and so are two
+     timetable indexes' (indexStopsApart). A stop and a place, or two other
+     feeds' stops, are one place in the same town (a foreign
      coach feed puts Kelenföld at Népliget), else within a kilometre: the
      town of Budapest's "Fő tér" is not Tatabánya's. */
   splitStopClusters(group) {
@@ -1325,7 +1360,7 @@ register({
       let joined = null;
       for (let i = 0; i < clusters.length; i++) {
         const cl = clusters[i];
-        if (cl.some((x) => BkkLib.citiesConflict(x, s) || townsConflict(x, s))) continue;
+        if (cl.some((x) => BkkLib.citiesConflict(x, s) || townsConflict(x, s) || BkkLib.indexStopsApart(x, s))) continue;
         const mixPlace = cl.some((x) => BkkLib.isPlaceStop(x) !== BkkLib.isPlaceStop(s));
         const mixOp = cl.some((x) => BkkLib.stopIdFamily(x) !== BkkLib.stopIdFamily(s));
         const far = mixPlace || mixOp ? cl.some((x) => !sameTown(x, s) && BkkLib.stopsTooFar(x, s, 1e3)) : cl.some((x) => BkkLib.stopsTooFar(x, s));
@@ -1360,7 +1395,7 @@ register({
       }
       if (!win.kind && s.kind && s.kind !== "place" && s.kind !== "address") win.kind = s.kind;
     });
-    const named = list.find((s) => s.name && !BkkLib.isPlaceStop(s) && !BkkLib.isMetroSuffixName(s.name)) || list.find((s) => s.name && !BkkLib.isPlaceStop(s)) || win;
+    const named = BkkLib.indexFeed(win.id) && win.name && win || list.find((s) => s.name && !BkkLib.isPlaceStop(s) && !BkkLib.isMetroSuffixName(s.name)) || list.find((s) => s.name && !BkkLib.isPlaceStop(s)) || win;
     if (named && named.name) win.name = named.name;
     if (win.label) {
       win.label = String(win.label).replace(/\s*\((?:M[\u00c1A]V|Vol[\u00e1a]n)\)\s*$/i, "");
@@ -6840,6 +6875,7 @@ register({
 // src/lib/gtfs.js
 var DEST_NEAR_M = 1500;
 var TOWN_FAR_M = 5e3;
+var CITY_HITS = 40;
 var OVERDUE_MIN = 30;
 function indexWorkerMain(scope) {
   scope.onmessage = async (ev) => {
@@ -7702,24 +7738,47 @@ register({
     const idx = await ix.volan();
     return BkkLib.gtfsSearchStops(idx, q, null);
   },
+  /* The stops of every city that a text finds, each city's best first, then
+     each one's second and so on, CITY_HITS in all (every city's best always):
+     "Nagymacs" is three stops of Debrecen's. */
   citySearchAll(idx, q) {
     const f = BkkLib.fold(q);
     if (!f || !idx) return [];
-    const rank = BkkLib.nameSearch(q);
-    const best = /* @__PURE__ */ new Map();
-    (idx.stops || []).forEach((s) => {
-      const fold = s.fold || BkkLib.fold(s.name);
-      const at = fold ? rank(s.name, fold, s.whole) : -1;
-      if (at < 0) return;
-      const op = (idx.ops || [])[s.op];
-      if (!op) return;
-      const prev = best.get(op.id);
-      const start = 2 * at + (fold.startsWith(f) ? 0 : 1);
-      if (!prev || start < prev.start || start === prev.start && s.name.localeCompare(prev.stop.name, "hu") < 0) {
-        best.set(op.id, { stop: s, start });
-      }
+    const typed = { f, rank: BkkLib.nameSearch(q) };
+    const ops = /* @__PURE__ */ new Map();
+    (idx.ops || []).forEach((op, i) => {
+      const rest = BkkLib.withoutTown(q, BkkLib.gtfsOpTown(idx, i));
+      const local = rest && BkkLib.fold(rest) ? { f: BkkLib.fold(rest), rank: BkkLib.nameSearch(rest) } : null;
+      ops.set(i, { asked: local ? [typed, local] : [typed], hits: /* @__PURE__ */ new Map() });
     });
-    return Array.from(best.values()).map((row) => row.stop);
+    (idx.stops || []).forEach((s) => {
+      const op = ops.get(s.op);
+      if (!op) return;
+      const fold = s.fold || BkkLib.fold(s.name);
+      let start = -1;
+      op.asked.forEach((ask) => {
+        const at = fold ? ask.rank(s.name, fold, s.whole) : -1;
+        if (at < 0) return;
+        const score = 3 * at + (fold === ask.f ? 0 : fold.startsWith(ask.f) ? 1 : 2);
+        if (start < 0 || score < start) start = score;
+      });
+      if (start < 0) return;
+      const whole = s.whole || BkkLib.wholeFold(s.name);
+      const prev = op.hits.get(whole);
+      if (!prev || start < prev.start) op.hits.set(whole, { stop: s, start });
+    });
+    const lists = Array.from(ops.values()).map((op) => {
+      const list = Array.from(op.hits.values()).sort((a, b) => a.start - b.start || a.stop.name.localeCompare(b.stop.name, "hu"));
+      return list.length && list[0].start < 6 ? list.filter((row) => row.start < 6) : list;
+    });
+    const out = [];
+    const rounds = Math.max(0, ...lists.map((list) => list.length));
+    for (let n = 0; n < rounds; n++) {
+      lists.forEach((list) => {
+        if (n < list.length && (!n || out.length < CITY_HITS)) out.push(list[n].stop);
+      });
+    }
+    return out;
   },
   async citySearchStops(ix, q, city, limit) {
     needIndexes(ix);
@@ -9494,20 +9553,20 @@ register({
     if (mode === "all") {
       try {
         const idx = await ix.city();
-        const seenFold = /* @__PURE__ */ new Set();
+        const listed = /* @__PURE__ */ new Map();
         BkkLib.citySearchAll(idx, q).forEach((s) => {
           const opId = BkkLib.cityOpId(idx, s);
           const op = (idx.ops || []).find((o) => o.id === opId);
           const city2 = op ? String(op.name).split(" — ")[0] : "";
-          const fold = BkkLib.fold(s.name) + "|" + opId;
-          if (!opId || seenFold.has(fold)) return;
-          seenFold.add(fold);
-          byId.set(s.id, {
-            id: s.id,
-            name: s.name,
-            label: city2 ? s.name + " (" + city2 + ")" : s.name,
-            city: true
-          });
+          if (!opId) return;
+          const nth = listed.get(opId) || 0;
+          listed.set(opId, nth + 1);
+          const named = !city2 || (BkkLib.fold(s.name) + " ").startsWith(BkkLib.fold(city2) + " ");
+          byId.set(s.id, BkkLib.gtfsHit(idx, s, {
+            label: named ? s.name : s.name + " (" + city2 + ")",
+            city: true,
+            nth
+          }));
         });
       } catch (_e) {
       }
@@ -9584,7 +9643,9 @@ register({
     const foldedQ = BkkLib.fold(q);
     const rank = BkkLib.nameSearch(q);
     const asTyped = (h) => {
-      const r = rank(h.name);
+      let r = rank(h.name);
+      const rest = r < 0 && h.city ? BkkLib.withoutTown(q, h.area) : "";
+      if (rest) r = BkkLib.nameSearch(rest)(h.name);
       return r < 0 ? 3 : r;
     };
     hits.sort((a, b) => {
@@ -9593,6 +9654,7 @@ register({
       if (as !== bs) return as - bs;
       const typed = asTyped(a) - asTyped(b);
       if (typed) return typed;
+      if ((a.nth || 0) !== (b.nth || 0)) return (a.nth || 0) - (b.nth || 0);
       return (a.label || a.name).localeCompare(b.label || b.name, "hu");
     });
     if (mode === "all") hits = BkkLib.collapseSameNameStops(hits);
@@ -13684,6 +13746,7 @@ var BubiMapCardEditor = class extends HTMLElement {
       const rows = mappableStations(payload);
       this._options = rows.map((st) => ({ value: String(st.id), label: String(st.name || st.id) })).sort((a, b) => a.label.localeCompare(b.label, "hu"));
     } catch (_e) {
+      if (normalizeBubiConfig(this._config).system !== system) return;
       this._options = [];
     }
     this._paint();

@@ -97,6 +97,54 @@ def test_an_alert_is_told_once_though_an_answer_lacks_it() -> None:
     ]
 
 
+def test_an_alert_of_a_weekday_line_is_known_over_a_long_weekend() -> None:
+    alerts = event.Alerts()
+    row = _row(5, alerts=["A 9-es terelt útvonalon"])
+    assert len(alerts.check([row], 0)) == 1
+    day = 24 * 3600
+    # Friday to Tuesday, and a Sunday line's week.
+    for now in (4 * day, 11 * day):
+        alerts.check([], now - 60)
+        assert alerts.check([row], now) == []
+
+
+def test_restored_alerts_are_checked() -> None:
+    alerts = event.Alerts()
+    now = 100 * event.FORGET_ALERT
+    alerts.restore({"Régi": now - 60, "Lejárt": now - event.FORGET_ALERT, "Jövő": now + 1e9, "Rossz": "x", "Igaz": True}, now)
+    assert alerts.stored() == {"Régi": now - 60, "Jövő": now}
+    for bad in (None, [], "x"):
+        alerts.restore(bad, now)
+    assert len(alerts.stored()) == 2
+
+
+@needs_subentries
+async def test_a_night_restart_tells_no_old_alert_in_the_morning(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
+    """Restarted when a line does not run: its alert, known before, is no
+    news when its first departure comes up."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    board["answers"] = [_rows(_row(20, alerts=["Régi"]))]
+    entry = await _setup(hass, [_subentry(feed="bkk")])
+    board["answers"] = [
+        _rows(_row(30)),
+        _rows(_row(30), _row(40, alerts=["Régi"])),
+        _rows(_row(30), _row(40, alerts=["Régi", "Új"])),
+    ]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DISRUPTION).state == STATE_UNKNOWN
+    await _next_poll(hass, freezer)
+    state = hass.states.get(DISRUPTION)
+    assert state.attributes["alerts"] == ["Új"]
+    # Nor does the entity's own state get lost by it.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(DISRUPTION).state == state.state
+    assert hass.states.get(DISRUPTION).attributes["alerts"] == ["Új"]
+
+
 @needs_subentries
 async def test_delay_event(hass, freezer, board) -> None:  # noqa: F811
     freezer.move_to(NOW)

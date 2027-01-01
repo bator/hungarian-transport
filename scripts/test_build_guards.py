@@ -1000,6 +1000,12 @@ with tempfile.TemporaryDirectory() as tmp:
     err = raises(lambda: bci.guard_feeds(versioned_old, smaller, set(), today="20261120"))
     check("an index in place whose Szeged part has a feed_version is not the replaced zip either",
           isinstance(err, IndexGuardError) and "szeged 225 trips vs 1000" in str(err), repr(err))
+    marked_old = Path(tmp) / "marked-old.json.gz"
+    write_index([typed_part("szeged", OLD_SZEGED, feed="+qfkzbd"), part("pecs", 1000)], marked_old,
+                with_operators=True, guard_total=False)
+    err = raises(lambda: bci.guard_feeds(marked_old, smaller, set(), today="20261120"))
+    check("the builder's mark of a zip without a feed_version does not make it another zip",
+          err is None, repr(err))
     err = raises(lambda: bci.guard_feeds(old_out, [part("pecs", 1000)], set(), today="20261120"))
     check("against the replaced zip a missing Szeged feed is still refused",
           isinstance(err, IndexGuardError) and "szeged missing (had 1000 trips)" in str(err), repr(err))

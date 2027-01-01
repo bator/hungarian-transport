@@ -552,7 +552,8 @@ if ConfigSubentryFlow is not None:
     class DepartureSubentryFlow(ConfigSubentryFlow):
         """Add a next departure sensor: the operator first, then its stops
         (picked from the operator's stop list where the indexes have one),
-        checked with mavplusz.hu (with FUTÁR for BKK) before it is saved."""
+        checked with mavplusz.hu (with FUTÁR for BKK) before it is saved.
+        Reconfiguring one asks for its stops again, the operator stays."""
 
         _feed: str = ""
 
@@ -592,6 +593,19 @@ if ConfigSubentryFlow is not None:
                         return await self.async_step_stops()
             return self.async_show_form(step_id="user", data_schema=_feed_schema(values), errors=errors)
 
+        async def async_step_reconfigure(
+            self, user_input: dict[str, Any] | None = None
+        ) -> SubentryFlowResult:
+            """Change a sensor in place: its entities (and their history,
+            and the automations on them) stay, which adding a new one loses."""
+            if (stop := self._not_ready()) is not None:
+                return stop
+            self._feed = str(self._get_reconfigure_subentry().data.get(departure.CONF_FEED) or "")
+            _board, why = departure.source(self.hass, self._get_entry(), self._feed)
+            if why:
+                return self.async_abort(reason=why)
+            return await self.async_step_stops()
+
         async def async_step_stops(
             self, user_input: dict[str, Any] | None = None
         ) -> SubentryFlowResult:
@@ -599,8 +613,13 @@ if ConfigSubentryFlow is not None:
                 return stop
             entry = self._get_entry()
             feed = self._feed
+            changed = (
+                self._get_reconfigure_subentry() if self.source == config_entries.SOURCE_RECONFIGURE else None
+            )
             errors: dict[str, str] = {}
             values: dict[str, Any] = {}
+            if user_input is None and changed is not None:
+                values = {**changed.data, departure.CONF_ROUTES: ", ".join(changed.data.get(departure.CONF_ROUTES, ()))}
             if user_input is not None:
                 data = _clean_departure({**user_input, departure.CONF_FEED: feed})
                 values = {**data, departure.CONF_ROUTES: ", ".join(data.get(departure.CONF_ROUTES, ()))}
@@ -614,7 +633,9 @@ if ConfigSubentryFlow is not None:
                 ):
                     errors[departure.CONF_DESTINATION] = "same_stop"
                 elif any(
-                    sub.subentry_type == departure.SUBENTRY_DEPARTURE and _departure_key(sub.data) == key
+                    sub.subentry_type == departure.SUBENTRY_DEPARTURE
+                    and sub is not changed
+                    and _departure_key(sub.data) == key
                     for sub in entry.subentries.values()
                 ):
                     return self.async_abort(reason="already_configured")
@@ -650,6 +671,17 @@ if ConfigSubentryFlow is not None:
                             else "timetable_unavailable"
                             if timetable
                             else "cannot_connect"
+                        )
+                    elif changed is not None:
+                        # A name the user gave stays; the entry's update
+                        # listener reloads it.
+                        named = changed.title != departure.title(changed.data)
+                        return self.async_update_and_abort(
+                            entry,
+                            changed,
+                            title=changed.title if named else departure.title(data),
+                            data=data,
+                            unique_id=key,
                         )
                     else:
                         return self.async_create_entry(title=departure.title(data), data=data, unique_id=key)

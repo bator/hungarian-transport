@@ -750,7 +750,11 @@ one in use:
 - City: compared operator by operator. No operator in both indexes may have
   an older dated feed on the site, and at least one has a later one, or the
   set of operators differs. A feed that cannot be dated counts as newer when
-  it differs.
+  it differs. The builder adds a mark of the zip's content to the version of
+  such a feed (`miskolc:1.3+qfkzbd`, `pecs:+qfkzbd`; `marked_version` in
+  `scripts/gtfs_compact.py`): Miskolc writes `1.3` into every new timetable and
+  Pécs no version at all, so without it a new one looked like the one in use
+  and was not installed.
 - A date more than 400 days after today is no date (a typo, or an end date
   taken for the version): such an entry on the site is refused, and an index
   in use that names one counts as older, so it never holds back the real

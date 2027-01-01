@@ -14,6 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from homeassistant import config_entries
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -271,6 +272,67 @@ async def test_flow_adds_a_sensor(hass, freezer, board) -> None:
 
 
 @needs_subentries
+async def test_flow_changes_a_sensor_in_place(hass, freezer, board) -> None:
+    freezer.move_to(NOW)
+    board["answers"] = [{"feed": "volan", "departures": [_row(4)]}]
+    other = {**DATA, departure.CONF_DESTINATION: "Pápa, autóbusz-állomás"}
+    entry = await _setup(hass, [_subentry({**DATA, departure.CONF_ROUTES: ["7311"]}), _subentry(other)])
+    sub_id = next(iter(entry.subentries))
+    registry = er.async_get(hass)
+    before = {e.entity_id for e in registry.entities.values() if e.config_subentry_id == sub_id}
+    assert ENTITY_ID in before
+
+    async def change(user_input: dict):
+        result = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, departure.SUBENTRY_DEPARTURE),
+            context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": sub_id},
+        )
+        assert result["type"] is FlowResultType.FORM and result["step_id"] == "stops"
+        shown = {
+            str(key): (key.description or {}).get("suggested_value") or (key.default() if callable(key.default) else None)
+            for key in result["data_schema"].schema
+        }
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return shown, result
+
+    # Another sensor's stops and lines are refused, the sensor's own are not.
+    shown, result = await change(_stops(other))
+    assert shown == {**_stops(DATA), departure.CONF_ROUTES: "7311"}
+    assert result["reason"] == "already_configured"
+    longer = {**_stops(DATA), departure.CONF_ROUTES: "7311", departure.CONF_MINUTES_AFTER: 120}
+    _shown, result = await change(longer)
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.subentries[sub_id].data == {**DATA, departure.CONF_ROUTES: ["7311"], departure.CONF_MINUTES_AFTER: 120}
+
+    # Other stops: the same entities go on, under the new name.
+    _shown, result = await change({departure.CONF_ORIGIN: "Aba, Hősök tere", departure.CONF_MINUTES_AFTER: 60})
+    assert result["reason"] == "reconfigure_successful"
+    sub = entry.subentries[sub_id]
+    assert sub.title == "Aba, Hősök tere"
+    assert sub.data == {
+        departure.CONF_FEED: "volan", departure.CONF_ORIGIN: "Aba, Hősök tere", departure.CONF_MINUTES_AFTER: 60,
+    }
+    assert {e.entity_id for e in registry.entities.values() if e.config_subentry_id == sub_id} == before
+    assert hass.states.get(ENTITY_ID).attributes["origin"] == "Aba, Hősök tere"
+
+    # A name the user gave stays.
+    hass.config_entries.async_update_subentry(entry, sub, title="Munkába")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await change(longer)
+    assert entry.subentries[sub_id].title == "Munkába"
+
+    # Its source is off: the form could not check anything.
+    hass.config_entries.async_update_entry(entry, options={CONF_MAVPLUSZ: False})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, departure.SUBENTRY_DEPARTURE),
+        context={"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": sub_id},
+    )
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "mavplusz_off"
+
+
+@needs_subentries
 async def test_flow_refuses_the_same_stop_and_the_option_off(hass, board) -> None:
     board["answers"] = [{"feed": "volan", "departures": []}]
     entry = await _setup(hass)
@@ -489,6 +551,37 @@ async def test_get_departures_of_a_board_cut_short(hass, freezer, board, monkeyp
     assert "error" not in answers[1] and len(answers[1]["departures"]) == 1
 
 
+async def test_get_departures_of_a_stop_answered_in_part(hass, freezer, board, monkeypatch) -> None:
+    """One of a BKK stop's areas failed: nothing at the others is not "no
+    departures", and rows at them may not hold the next one."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    await _setup(hass)
+    asked = []
+
+    async def timetable(_hass, _data, error, *, limited=False):
+        asked.append((error, limited))
+        return scheduled
+
+    monkeypatch.setattr(departure, "async_timetable", timetable)
+
+    async def ask(rows: list) -> dict:
+        board["answers"] = [{"feed": "bkk", "departures": rows, "partial": ["BKK_F2"]}]
+        data = {"feed": "bkk", "origin": "Kossuth Lajos utca"}
+        return await hass.services.async_call(DOMAIN, "get_departures", data, blocking=True, return_response=True)
+
+    scheduled = None
+    answer = await ask([])
+    assert answer["error"] == FUTAR_UNAVAILABLE and answer["departures"] == []
+    scheduled = [{**_row(9), "timetable": True}]
+    answer = await ask([])
+    assert "error" not in answer and "partial" not in answer
+    assert [d["timetable_only"] for d in answer["departures"]] == [True]
+    assert asked == [(FUTAR_UNAVAILABLE, True)] * 2
+    answer = await ask([_row(4)])
+    assert answer["partial"] is True and len(answer["departures"]) == 1 and len(asked) == 2
+
+
 async def test_planner_board_with_timetable_asks_nobody(hass, freezer, card_assets) -> None:
     """The scheduled board, also with the mavplusz.hu option off."""
     _volan_index(card_assets)
@@ -560,6 +653,28 @@ async def test_sensor_keeps_the_rows_of_a_failed_stop_area(hass, freezer, board)
     board["answers"] = [{"feed": "volan", "departures": [_row(34, area="B", **both)], "partial": ["A"]}]
     await refresh(61)
     assert state_minutes() == [34]
+
+
+@needs_subentries
+async def test_sensor_does_not_take_a_failed_stop_area_for_no_departures(hass, freezer, board) -> None:
+    freezer.move_to(NOW)
+
+    async def refresh(seconds: float) -> str:
+        freezer.tick(seconds)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return hass.states.get(ENTITY_ID).state
+
+    nothing = {"feed": "volan", "departures": [], "partial": ["A"]}
+    board["answers"] = [nothing]
+    await _setup(hass, [_subentry()])
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+    board["answers"] = [{"feed": "volan", "departures": []}]
+    assert await refresh(61) == STATE_UNKNOWN
+    # A had nothing a moment ago: still none, for as long as rows would stand in.
+    board["answers"] = [nothing]
+    assert await refresh(61) == STATE_UNKNOWN
+    assert await refresh(departure.STALE_FOR) == STATE_UNAVAILABLE
 
 
 @needs_subentries
@@ -640,7 +755,7 @@ def test_departure_strings_are_translated(lang) -> None:
         (Path(integration.__file__).parent / "translations" / f"{lang}.json").read_text(encoding="utf-8")
     )
     sub = data["config_subentries"][departure.SUBENTRY_DEPARTURE]
-    assert sub["initiate_flow"]["user"]
+    assert sub["initiate_flow"]["user"] and sub["initiate_flow"]["reconfigure"]
     assert sub["step"]["user"]["data"][departure.CONF_FEED]
     for key in (departure.CONF_ORIGIN, departure.CONF_DESTINATION,
                 departure.CONF_MINUTES_AFTER, departure.CONF_ROUTES):
@@ -649,7 +764,9 @@ def test_departure_strings_are_translated(lang) -> None:
         "stop_not_found", "same_stop", "cannot_connect", "unknown_feed",
         "timetable_stop_not_found", "timetable_unavailable",
     } <= set(sub["error"])
-    assert {"not_loaded", "mavplusz_off", "already_configured"} <= set(sub["abort"])
+    assert {"not_loaded", "mavplusz_off", "no_futar_key", "already_configured", "reconfigure_successful"} <= set(
+        sub["abort"]
+    )
     assert set(data["selector"]["departure_feed"]["options"]) == set(departure.FEED_OPTIONS)
     assert data["entity"]["sensor"]["next_departure"]["name"]
 

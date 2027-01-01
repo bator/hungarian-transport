@@ -281,7 +281,9 @@ nevezi őket: `Székesfehérvár, autóbusz-állomás`, `Budapest-Kelenföld`;
 városi hálózatnál a település elhagyható (`Árkád`). A célmegálló, az
 előretekintés (15–480 perc, alapból 180) és a járatok (vesszővel
 elválasztva) nem kötelezők. Mentés előtt az integráció a mavplusz.hu-n
-ellenőrzi a megállókat.
+ellenőrzi a megállókat. A megállókat, az előretekintést és a járatokat később
+a szenzor melletti fogaskerékkel módosíthatod: az entitásai, az előzményeik és
+az automatizálásaid megmaradnak. Másik szolgáltatóhoz új szenzort adj hozzá.
 
 Minden szenzor külön eszköz egy időbélyeg-szenzorral: az állapota a
 következő indulás (élő, ha a tervező tudja a késést), az attribútumai
@@ -353,7 +355,8 @@ minden egyszerre késővé vált indulást felsorol, az `alerts` az új szövege
 A megállóról szóló változásról akkor is jön esemény, ha épp nincs indulás a
 táblán: ilyenkor csak a szövegek vannak benne.
 Ami a Home Assistant indulásakor vagy az integráció újratöltésekor már késik,
-arról nem jön újra esemény. Csak a legalább 10 perces késésekről:
+arról nem jön újra esemény, és az elmúlt nyolc napban már ismert forgalmi
+változásról sem, például egy csak hétköznap közlekedő járatnál. Csak a legalább 10 perces késésekről:
 
 ```yaml
 triggers:
@@ -704,7 +707,8 @@ utcát házszámmal, települést vagy helyet.
 ![Új, üres tervező](images/hu/planner-new.webp)
 
 A találatok a települést is mutatják, a címeket és a helyeket pedig külön
-jelölik. Így a különböző városok azonos nevű megállói nem keverednek. A
+jelölik. Így a különböző városok azonos nevű megállói nem keverednek. Ha a
+települést is beírod („Pécs Kossuth tér”), az ottani megállók jönnek elöl. A
 városi megállóknál és a térképes találatoknál a település zárójelben áll
 („Kossuth tér (Pécs)”), a Volán-megállók a saját nevüket viszik, amely a
 településsel kezdődik („Abony, Kossuth tér”):

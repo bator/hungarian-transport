@@ -701,6 +701,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if answer.get("incomplete") and not found:
             # Not "no departures": the ones looked at go elsewhere.
             return error_answer(empty, FUTAR_RATE_LIMITED, "too many departures to look at in one call; ask again")
+        if answer.get("partial") and not found:
+            # Nor here: the next one may be at the stop area that failed.
+            answer = {**answer, "error": FUTAR_UNAVAILABLE, "detail": "no answer for a part of the stop"}
         if answer.get("error"):
             scheduled = await departure.async_timetable(hass, settings, answer["error"], limited=True)
             if scheduled is None:
@@ -710,6 +713,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         out = {**empty, "departures": [departure.describe(row) for row in rows[: call.data["limit"]]]}
         if settings[departure.CONF_DESTINATION]:
             out["destination"] = settings[departure.CONF_DESTINATION]
+        if answer.get("partial") and not answer.get("error"):
+            # An earlier departure may be missing: a stop area did not answer.
+            out["partial"] = True
         return out
 
     hass.services.async_register(

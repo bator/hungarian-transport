@@ -32,6 +32,7 @@ from gtfs_compact import (  # noqa: E402
     SHAPES_GRACE_S,
     SHAPES_RETIRED,
     assert_public_http_url,
+    bare_version,
     index_shapes,
     simplify_shape,
     catalog_url,
@@ -44,6 +45,7 @@ from gtfs_compact import (  # noqa: E402
 )
 from build_mav_index import _mav_module  # noqa: E402
 from gtfs_feed import decode_polyline, encode_polyline  # noqa: E402  (gtfs_compact put it on sys.path)
+from served_index import feed_date  # noqa: E402
 
 
 def gtfs_zip(files: dict[str, str]) -> Path:
@@ -1169,6 +1171,7 @@ def main() -> int:
     failed |= determinism_checks()
     failed |= digest_checks()
     failed |= padded_feed_checks()
+    failed |= version_mark_checks()
     failed |= untimed_stop_checks()
     failed |= call_checks()
     failed |= far_place_checks()
@@ -1276,10 +1279,33 @@ def padded_feed_checks() -> bool:
     p = padded[0] if padded else {}
     return not check(
         "a feed padded with spaces around its commas gives the same part, shape and calendar included",
-        bool(plain) and plain == padded and len(p.get("t") or []) == 1 and p["t"][0][5] == 0
+        bool(plain) and [{**q, "feed": ""} for q in plain] == [{**q, "feed": ""} for q in padded] and len(p.get("t") or []) == 1 and p["t"][0][5] == 0
         and p["c"] == [["1111100", "20200101", "20991231"]] and p["r"] == [["20261224"]],
         repr(padded),
     )
+
+
+def version_mark_checks() -> bool:
+    """A publisher that writes one version into every zip (Miskolc "1.3"),
+    or none (Pécs): the index's feed must differ with the timetable, and only
+    then, or Home Assistant takes the new one for the one it has."""
+    def feed_of(version: str | None, **changed: str) -> str:
+        info = {} if version is None else {"feed_info.txt": f"feed_publisher_name,feed_version\nX,{version}\n"}
+        return _parts_of({**_SMALL_FEED, **info, **changed})[0]["feed"]
+
+    later = {"calendar.txt": _SMALL_FEED["calendar.txt"].replace("20991231", "20981231")}
+    failed = False
+    for version in ("1.3", "2026", "20269999", None):
+        first, again, new = feed_of(version), feed_of(version), feed_of(version, **later)
+        failed |= not check(
+            f"feed_version {version!r}: a new timetable changes the index's feed, the same one does not",
+            first == again != new and bare_version(first) == bare_version(new) == (version or "")
+            and feed_date(first) is None and ";" not in first and ":" not in first,
+            repr((first, again, new)),
+        )
+    dated = feed_of("01799.20261230", **later)
+    failed |= not check("a dated feed_version stays as it is", dated == "01799.20261230", repr(dated))
+    return failed
 
 
 def untimed_stop_checks() -> bool:

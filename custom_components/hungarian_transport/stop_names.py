@@ -19,6 +19,7 @@ import logging
 from pathlib import Path
 import threading
 from typing import Any
+import zlib
 
 from .jsonsafe import loads_by_row
 from .planner_board import fold
@@ -130,6 +131,6 @@ class StopNames:
         cannot be read (the flow then keeps a free text field)."""
         try:
             return await self._run(self._load, feed)
-        except (OSError, ValueError, EOFError) as err:
+        except (OSError, ValueError, EOFError, zlib.error) as err:
             _LOGGER.debug("Stop names of %s not read: %s", feed, err)
             return []

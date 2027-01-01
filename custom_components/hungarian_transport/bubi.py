@@ -546,6 +546,9 @@ class GbfsClient:
         self._types_due: float | None = None
         # How long it is left alone after its next failure.
         self._types_hold = FAIL_HOLD
+        # When the discovery file is asked next; None until it is read once.
+        self._urls_due: float | None = None
+        self._urls_hold = FAIL_HOLD
         # When the information is asked next; None until it is read once.
         self._info_due: float | None = None
         # How long it is left alone after its next failure.
@@ -592,27 +595,46 @@ class GbfsClient:
             raise GbfsError("not JSON") from err
         return data if read is None else read(data)
 
-    async def _refresh_info(self) -> None:
-        """The feed's URLs and the stations' names and places, every
-        INFO_TTL. Once read, a failed read keeps those known (the status is
-        asked all the same) and is tried again as the vehicle types' is
-        (_refresh_types)."""
+    async def _refresh_urls(self) -> None:
+        """The feed's URLs, every INFO_TTL, and the vehicle types. Once
+        read, a failed read keeps those known and is tried again as the
+        vehicle types' is (_refresh_types)."""
         now = self._clock()
-        if self._info_due is None or now >= self._info_due:
+        if self._urls_due is None or now >= self._urls_due:
             try:
                 urls = feed_urls(await self._get(self._discovery), _host(self._discovery))
-                info = stations(await self._get(urls["station_information"])) if "station_information" in urls else {}
             except GbfsError as err:
-                if self._info_due is None:
+                if self._urls_due is None:
                     raise
-                _LOGGER.debug("GBFS station information of %s not read: %s", _host(self._discovery), err)
-                self._info_due = self._clock() + self._info_hold
-                self._info_hold = min(self._info_hold * 2, INFO_TTL)
+                _LOGGER.debug("GBFS discovery file of %s not read: %s", _host(self._discovery), err)
+                self._urls_due = self._clock() + self._urls_hold
+                self._urls_hold = min(self._urls_hold * 2, INFO_TTL)
             else:
-                self._urls, self._info = urls, info
-                self._info_due, self._types_due = now + INFO_TTL, now
-                self._info_hold = FAIL_HOLD
+                self._urls, self._urls_hold = urls, FAIL_HOLD
+                self._urls_due, self._types_due = now + INFO_TTL, now
         await self._refresh_types(now)
+
+    async def _refresh_info(self) -> None:
+        """The URLs (_refresh_urls) and the stations' names and places, every
+        INFO_TTL. Once read, a failed read keeps those known (the status is
+        asked all the same) and is tried again like the URLs', with them: the
+        file may have moved."""
+        await self._refresh_urls()
+        now = self._clock()
+        if self._info_due is not None and now < self._info_due:
+            return
+        try:
+            info = stations(await self._get(self._urls["station_information"])) if "station_information" in self._urls else {}
+        except GbfsError as err:
+            if self._info_due is None:
+                self._urls_due = None
+                raise
+            _LOGGER.debug("GBFS station information of %s not read: %s", _host(self._discovery), err)
+            self._info_due = self._urls_due = self._clock() + self._info_hold
+            self._info_hold = min(self._info_hold * 2, INFO_TTL)
+        else:
+            self._info, self._info_due = info, now + INFO_TTL
+            self._info_hold = FAIL_HOLD
 
     async def _refresh_types(self, now: float) -> None:
         """The vehicle types, read with the information. A failed read keeps
@@ -706,7 +728,9 @@ class GbfsClient:
         async with self._lock:
             self._held()
             try:
-                await self._refresh_info()
+                # Not the stations: a system may have both, and a broken
+                # station file says nothing of its vehicles.
+                await self._refresh_urls()
                 if "free_bike_status" not in self._urls:
                     raise GbfsError("the system has no free-floating vehicles")
                 now = self._clock()

@@ -703,7 +703,9 @@ before, and the card fills the board from Transitous.
   board in FUTÁR's shape would carry MÁV trip and route ids the card's
   BKK follow-ups cannot use, so they are not mapped).
 - **Stations.** A GTFS parent station (`BKK_CS056233`, Keleti's metro) is
-  one planner stop whose board holds its child stops' departures. So are
+  one planner stop whose board holds its child stops' departures. One of
+  its poles (`BKK_F00955`, a metro platform at Deák tér) is answered with
+  the whole station's departures as well; its board keeps its own only. So are
   the 38 of FUTÁR's combined stations (`BKK_CSF…`) that BKK's GTFS has
   (`BKK_CSF00062`, Batthyány tér): the first board of such a station
   FUTÁR cannot give asks the planner for the station itself, and whether
@@ -980,7 +982,8 @@ Should either side object, removing the operator from `realtime_feeds.json`
   exists, with or without a card open (and a `get_departures` call once;
   for a BKK stop with a destination it looks at 48 trips at most, and answers
   `futar_rate_limited`, not an empty board, when none of those goes there and
-  there are more).
+  there are more; when one of the stop's areas did not answer it says
+  `partial: true`, or `futar_unavailable` with no departure at the others).
   Each asks for its own stops and destination, never a feed, a route list or
   a stop list; a stop lookup only for those stops (`stopsByRadius` around
   each, or one name), kept 12 hours; a board for the card's look-ahead
