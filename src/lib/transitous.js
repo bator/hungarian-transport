@@ -1258,8 +1258,12 @@ register({
       const journey = BkkLib.journeyFromMotis(data);
       if (journey && journey.legs.some((leg) => !leg.walk)) return journey;
       return null;
-    } catch (_e) {
-      if (asked) asked.failed = true;
+    } catch (err) {
+      if (asked) {
+        asked.failed = true;
+        /* Turned down (too many requests, a bad one): not to be asked again. */
+        asked.refused = !!(err && err.status >= 400 && err.status < 500);
+      }
       return null;
     }
   },

@@ -3972,8 +3972,11 @@ register({
       const journey = BkkLib.journeyFromMotis(data);
       if (journey && journey.legs.some((leg) => !leg.walk)) return journey;
       return null;
-    } catch (_e) {
-      if (asked) asked.failed = true;
+    } catch (err) {
+      if (asked) {
+        asked.failed = true;
+        asked.refused = !!(err && err.status >= 400 && err.status < 500);
+      }
       return null;
     }
   },
@@ -4638,10 +4641,10 @@ register({
     }, params), true);
   },
   /* Several itineraries for the planner's chosen time: Transitous first,
-     FUTÁR plan-trip when it has none. Nothing found because every source
-     that was asked failed (Transitous down, FUTÁR down or not set up), or
-     because ELVIRA did not say which trains go on from the city's station,
-     rejects: that is "try again", not "no route for this time". */
+     FUTÁR plan-trip when it has none. Nothing found with Transitous down,
+     or because ELVIRA did not say which trains go on from the city's
+     station, rejects: that is "try again", not "no route for this time".
+     FUTÁR finding nothing is no answer then: it knows Budapest only. */
   async planJourneys(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
@@ -4652,7 +4655,6 @@ register({
     const motis = await BkkLib.transitousJourneysResult(origin, dest, opts);
     let list = ahead(motis.list);
     let failed = motis.failed;
-    let answered = motis.answered;
     if (!list.length) {
       try {
         const data = await BkkLib.futarPlanTrip(
@@ -4663,11 +4665,10 @@ register({
         );
         if (data) {
           list = ahead(BkkLib.journeysFromPlan(data).filter((j) => j.legs.some((leg) => !leg.walk)));
-          answered = true;
         }
       } catch (_e) {
         list = [];
-        failed = true;
+        if (!motis.answered) failed = true;
       }
     }
     const asked = { railFailed: false };
@@ -4675,7 +4676,7 @@ register({
       const viaCity = await BkkLib.timedCityRailJourney(ix, apiKey, hass, origin, dest, Object.assign({}, opts, { asked }));
       if (viaCity) list = [viaCity];
     }
-    if (!list.length && (asked.railFailed || failed && !answered)) throw new Error("route search unavailable");
+    if (!list.length && (asked.railFailed || failed)) throw new Error("route search unavailable");
     list.forEach((j) => BkkLib.nameJourneyEnds(j, origin, dest));
     list = BkkLib.dropDominatedJourneys(list);
     const key = opts.arriveBy ? "endMs" : "startMs";
@@ -4706,8 +4707,9 @@ register({
     return null;
   },
   /* The best journey leaving now, or null. As with planJourneys, nothing
-     found because every source that was asked failed, or ELVIRA did,
-     rejects. */
+     found with Transitous down, or with ELVIRA down, rejects. Transitous is
+     asked once more before that: its public server has short bad spells, and
+     the planner does not poll. */
   async planJourney(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
@@ -4720,6 +4722,7 @@ register({
       asked
     );
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
+    let down = asked.failed;
     let futar = null;
     try {
       const horizon = clampMinutesAfter(opts.minutesAfter);
@@ -4727,18 +4730,27 @@ register({
         numItineraries: String(Math.min(12, Math.max(5, Math.round(horizon / 40)))),
         searchWindow: String(horizon * 60)
       });
-      if (data) {
-        futar = BkkLib.journeyFromPlan(data);
-        asked.answered = true;
-      }
+      if (data) futar = BkkLib.journeyFromPlan(data);
     } catch (_e) {
       futar = null;
-      asked.failed = true;
+      if (!asked.answered) down = true;
     }
     if (futar && futar.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(futar, origin, dest);
     const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { asked });
-    if (!viaCity && !futar && (asked.railFailed || asked.failed && !asked.answered)) throw new Error("route search unavailable");
-    return viaCity || futar;
+    if (viaCity || futar) return viaCity || futar;
+    if (asked.failed && !asked.refused) {
+      const again = {};
+      const late = await BkkLib.transitousJourney(
+        origin,
+        dest,
+        Object.assign({ numItineraries: NOW_ITINERARIES }, opts),
+        again
+      );
+      if (late) return BkkLib.nameJourneyEnds(late, origin, dest);
+      down = !again.answered;
+    }
+    if (down || asked.railFailed) throw new Error("route search unavailable");
+    return null;
   },
   /* One operator's ride and walk edges for a service day and the next: the
      fastest ride between any two stops of a trip (up to 150 minutes), with

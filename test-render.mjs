@@ -12624,7 +12624,10 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   Lib.transitousFetch = keepFetch;
   check('a planner search with Transitous down rejects; an empty answer is no route',
     !!planErr && Array.isArray(emptyList) && emptyList.length === 0, JSON.stringify({ planErr: planErr && planErr.message, emptyList }));
-  /* "Now" tells the two apart too, and FUTÁR answering is an answer. */
+  /* "Now" tells the two apart too. FUTÁR finding nothing while Transitous
+     is down is no answer: it knows Budapest only, and a trip to a village
+     read "no departures". Transitous is asked once more first, unless it
+     turned the request down. */
   const nowPlan = async (motis, futar) => {
     const keepNow = { transitousFetch: Lib.transitousFetch, futarPlanTrip: Lib.futarPlanTrip };
     Lib.transitousFetch = motis;
@@ -12639,8 +12642,24 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
   const noPlan = async () => ({ itineraries: [] });
   const noFutarPlan = async () => ({ data: { entry: { plan: { itineraries: [] } } } });
   const nowPlans = [await nowPlan(isDown, isDown), await nowPlan(noPlan, isDown), await nowPlan(isDown, noFutarPlan)];
-  check('a plan for now with every source down rejects; one empty answer is no route',
-    nowPlans.join() === 'failed,none,none', JSON.stringify(nowPlans));
+  const spells = [];
+  const badSpell = (status) => {
+    let n = 0;
+    return async () => {
+      n += 1;
+      spells.push(status);
+      if (n === 1) throw Object.assign(new Error('down'), { status });
+      const startMs = Date.now() + 600e3;
+      const iso = (min) => new Date(startMs + min * 60e3).toISOString();
+      return { itineraries: [{ startTime: iso(0), endTime: iso(20), duration: 1200, transfers: 0,
+        legs: [{ mode: 'BUS', startTime: iso(0), endTime: iso(20), duration: 1200, routeShortName: '7', from: { name: 'A' }, to: { name: 'B' } }] }] };
+    };
+  };
+  const spellPlans = [await nowPlan(badSpell(503), noFutarPlan), await nowPlan(badSpell(429), noFutarPlan)];
+  check('a plan for now asks Transitous once more after a failure, not after being turned down',
+    spellPlans.join() === 'journey,failed' && spells.join() === '503,503,429', JSON.stringify({ spellPlans, spells }));
+  check('a plan for now with Transitous down rejects, whatever FUTÁR says; its empty answer is no route',
+    nowPlans.join() === 'failed,none,failed', JSON.stringify(nowPlans));
   {
     const keepNow = Lib.planJourney;
     Lib.planJourney = async () => { throw new Error('route search unavailable'); };
