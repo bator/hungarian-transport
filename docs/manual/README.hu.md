@@ -97,7 +97,7 @@ szolgáltatások → Integráció hozzáadása**.
 Az integráció maga tölti be a kártyát, Lovelace-erőforrást **nem** kell
 kézzel felvenni.
 
-### 2.2 A BKK API kulcs
+### 2.2 A BKK kulcs
 
 A BKK (budapesti) kártyákhoz ingyenes BKK Open Data kulcs kell. A MÁV
 kártyákhoz csak a szerkesztő állomáskeresője kéri. A Volán és a helyi
@@ -133,13 +133,13 @@ MÁV vágány és helyjegy, élő késések) nem.
 ### 3.1 Beállítások
 
 A **Beállítások → Eszközök és szolgáltatások → Hungarian transport →
-Konfigurálás** gomb nyitja meg a beállításokat: a BKK-kulcsot, az élő adatok
+Konfigurálás** gomb nyitja meg a beállításokat: a BKK kulcsot, az élő adatok
 kapcsolóját, meg a csukott **Menetrendek frissítése** és **Értesítések**
 csoportot.
 
-- **BKK-kulcs**: írd be, és ments; az integráció újratölt, és minden kártya
+- **BKK kulcs**: írd be, és ments; az integráció újratölt, és minden kártya
   ezt használja. A mező gépelés közben is elrejti a kulcsot. Ha már van
-  tárolt kulcs, a mező a csukott **BKK-kulcs, mentve** csoportba kerül, és
+  tárolt kulcs, a mező a csukott **BKK kulcs, mentve** csoportba kerül, és
   csak cserére való: üresen hagyva a tárolt kulcs megmarad (nem jelenik meg).
 - **Élő adatok a MÁV tervezőjéből (mavplusz.hu)** (alapból
   bekapcsolva): amíg egy kártya látszik, az integráció a Volán-, helyi
@@ -201,7 +201,7 @@ csoportot.
 - **Küldje el ide is** (nem kötelező): például `script.ertesit`
   vagy `notify.mobile_app_iphone`, amelyet a kiadással érkező, a GitHubról
   telepített menetrendekről és a hibákról szóló értesítés mellett `title` és
-  `message` mezőkkel hív meg. A scriptek és notify szolgáltatások listájából választható, vagy
+  `message` mezőkkel hív meg; a cím elején a Hungarian transport név áll. A scriptek és notify szolgáltatások listájából választható, vagy
   beírható más is; csak a **— nincs —** jelent kizárólag állandó
   értesítést. Az űrlap nem fogad el `domain.service` alaktól eltérő nevet
   (a beírt `None`-t sem) vagy nem létező szolgáltatást. A már nem létező
@@ -449,7 +449,7 @@ ugyanebben az ablakban kártya helyett a szenzort válaszd ki, és a közösség
 kártyák közt felkínálja hozzá ezt a kártyát, a szenzor szolgáltatójával és
 megállóival. Cél nélküli vagy
 FUTÁR-azonosítóval megadott szenzorhoz nincs ilyen ajánlat, és MÁV- vagy
-GYSEV-szenzorhoz sincs, amíg az integrációban nincs BKK-kulcs: a kártya
+GYSEV-szenzorhoz sincs, amíg az integrációban nincs BKK kulcs: a kártya
 azzal keresi meg az állomásokat a nevük alapján.
 
 A szerkesztő mellett ott a kártya élő előnézete, és minden választást azonnal
@@ -464,7 +464,7 @@ A szerkesztő mezői fentről lefelé:
 | --- | --- |
 | **BKK / MÁV / Volán / Helyi** | Kinek az indulásait mutassa a kártya. |
 | **Város** | Csak Helyi módban: melyik város hálózata. |
-| **BKK API kulcs** | Csak amíg nincs működő kulcs ([4.2](#42-a-bkk-kulcs-a-szerkesztőben)). |
+| **BKK kulcs** | Csak amíg nincs működő kulcs ([4.2](#42-a-bkk-kulcs-a-szerkesztőben)). |
 | **Honnan** | A megálló, ahonnan indulsz; amíg nem választottál, a fő csomópontok gombjaival. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
 | **Hová** | Csak azok a megállók, ahová az elsőből tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. Bármelyik mezőt a benne lévő kereszt törli. |
 | **Előretekintés** | Milyen messzire nézzen előre a kártya: 30 perctől 8 óráig, alapból 3 óra. YAML-ben bármely érték 15 és 480 perc között megadható. |
@@ -483,10 +483,10 @@ A többi a kártya kinézete, a **Megjelenés** alatt összecsukva:
 
 ### 4.2 A BKK kulcs a szerkesztőben
 
-Ha az integrációban van kulcs, a szerkesztő alján egy sor jelzi. Ha nincs, megjelenik a **BKK API kulcs** mező, mellette az ingyenes
+Ha az integrációban van kulcs, a szerkesztő alján egy sor jelzi. Ha nincs, megjelenik a **BKK kulcs** mező, mellette az ingyenes
 regisztráció linkje. A **Mutat** gombbal láthatod, amit beírtál.
 
-![A szerkesztő BKK API kulcsot kér, a regisztrációs linkkel](images/hu/editor-key.webp)
+![A szerkesztő BKK kulcsot kér, a regisztrációs linkkel](images/hu/editor-key.webp)
 
 Ha a kulcs működik, a mező összecsukódik, és egy **Módosítás** link marad.
 Ha a BKK elutasítja, a mező hibaüzenettel visszajön.
@@ -715,7 +715,7 @@ megjelenítése**).
 
 ### 7.2 Helyek kiválasztása
 
-Az új tervezőn egy **Forrás** és egy **Cél** mező van. Írhatsz megállót,
+Az új tervezőn egy **Honnan** és egy **Hová** mező van. Írhatsz megállót,
 utcát házszámmal, települést vagy helyet.
 
 ![Új, üres tervező](images/hu/planner-new.webp)
@@ -738,7 +738,7 @@ ismét összecsukja őket. A **Törlés** mindkettőt törli.
 
 ### 7.3 A saját javaslataid
 
-A **Forrás** alatt a tervező azokat a megállókat ajánlja, amelyeket *te*
+A **Honnan** alatt a tervező azokat a megállókat ajánlja, amelyeket *te*
 választasz a leggyakrabban. Az előttük álló betű a hálózatot jelzi:
 **B** BKK, **M** MÁV, **V** Volán, **H** helyi hálózat.
 
@@ -1028,8 +1028,8 @@ Az összes attribútum leírása:
 
 | Ezt látod | Ok | Megoldás |
 | --- | --- | --- |
-| *Nincs BKK API kulcs: add meg a Hungarian transport integrációban vagy a kártyában.* | Egy BKK kártyának vagy a szerkesztő MÁV-állomáskeresőjének nincs kulcsa. | Add meg a kulcsot az integráció **Konfigurálás** pontjában vagy a kártyaszerkesztőben. |
-| *A BKK API kulcs érvénytelen (401/403).* | A BKK elutasítja a kulcsot. | Kérj új kulcsot, és add meg **A BKK kulcsot elutasították** ablakban vagy a **Konfigurálás** alatt. |
+| *Nincs BKK kulcs: add meg a Hungarian transport integrációban vagy a kártyában.* | Egy BKK kártyának vagy a szerkesztő MÁV-állomáskeresőjének nincs kulcsa. | Add meg a kulcsot az integráció **Konfigurálás** pontjában vagy a kártyaszerkesztőben. |
+| *A BKK kulcs érvénytelen (401/403).* | A BKK elutasítja a kulcsot. | Kérj új kulcsot, és add meg **A BKK kulcsot elutasították** ablakban vagy a **Konfigurálás** alatt. |
 | *Nincs közelgő indulás.* | Az előretekintési időben nem indul semmi (gyakran éjjel). | Növeld az **Előretekintés** értékét, vagy ellenőrizd a megállókat. |
 | *Nincs közvetlen járat erre a célra. Elérhető célok: …* | A célba nem megy közvetlen járat a forrásból. | Válassz a felsorolt célok közül, vagy használd a tervezőt. |
 | *A menetrend-index nem töltődött le (időtúllépés vagy hálózati hiba). A kártya a következő frissítésnél újra próbálja.* | A böngésző nem tudta letölteni a Volán vagy a helyi menetrendet. | Töltsd újra az oldalt. Ha marad, telepítsd újra a kiadást (HACS → Újraletöltés), és indítsd újra a Home Assistantot. |

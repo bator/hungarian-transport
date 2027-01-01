@@ -362,7 +362,7 @@ const en = document.createElement('hungarian-transport-card');
 document.body.appendChild(en);
 en.hass = { states: {}, language: 'en' };
 en.setConfig({ language: 'en' });
-check('english locale used', en.shadowRoot.innerHTML.includes('Pick an origin'),
+check('english locale used', en.shadowRoot.innerHTML.includes('Pick where you go from and to'),
   en.shadowRoot.innerHTML.slice(0, 120));
 
 const editor = document.createElement('hungarian-transport-card-editor');
@@ -3014,7 +3014,7 @@ check('mavRouteForRow G43 uses the line code',
   const rejected = await failure(viaWs({ data: null, error: 'futar_auth', detail: 'UNAUTHORIZED' }));
   check('futar_auth is the bad-key banner, in the card\u2019s language',
     !!rejected && rejected.code === 'futar_auth' && rejected.i18nKey === 'errApiKeyBad'
-    && errText('hu', rejected).startsWith('A BKK API kulcs érvénytelen'),
+    && errText('hu', rejected).startsWith('A BKK kulcs érvénytelen'),
     rejected && rejected.message);
   Lib._hass = viaWs({ data: null, error: 'futar_auth', detail: 'UNAUTHORIZED' });
   const probe = await Lib.probeApiKey('');
@@ -5022,7 +5022,7 @@ const waitForPoll = async (hop, ms) => {
   await new Promise((r) => setTimeout(r, 10));
   const err = c.shadowRoot.querySelector('.err');
   check('without FUTÁR access the card shows the no-API-key error instead of no departures',
-    !!err && err.textContent.includes('Nincs BKK API kulcs')
+    !!err && err.textContent.includes('Nincs BKK kulcs')
     && !c.shadowRoot.innerHTML.includes('Nincs közelgő indulás'),
     JSON.stringify({ err: err && err.textContent, body: c.shadowRoot.querySelector('.body').innerHTML.slice(0, 80) }));
   c.remove();
@@ -5823,9 +5823,9 @@ const deferred = () => {
     reset: pc._planEl('preset').textContent,
   };
   check('a planner set up before hass draws its pickers again in the hass language',
-    got.before === 'Origin' && got.lab1 === 'Forrás' && got.lab2 === 'Cél'
+    got.before === 'From' && got.lab1 === 'Honnan' && got.lab2 === 'Hová'
     && got.seg[0] === 'Most' && got.seg[1] === 'Indulás' && got.head === 'Tervező'
-    && got.hint.startsWith('Válassz forrás') && got.reset === 'Törlés',
+    && got.hint === 'Válaszd ki, honnan hová mész.' && got.reset === 'Törlés',
     JSON.stringify(got));
   pc.remove();
 
@@ -6895,7 +6895,7 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
   const huPick = hint('pdhits');
   pc.setConfig({ language: 'en' });
   check('a language change in the editor rewrites the destination hint',
-    huPick === 'Válassz forrás és cél megállót.' && hint('pdhits') === 'Pick an origin and a destination stop.',
+    huPick === 'Válaszd ki, honnan hová mész.' && hint('pdhits') === 'Pick where you go from and to.',
     JSON.stringify([huPick, hint('pdhits')]));
   pc._loadDests = async () => {};
   pc.setConfig({ language: 'auto', stopId: 'BKK_A', stopName: 'A' });
@@ -7284,7 +7284,7 @@ const settle = async (el) => {
   const en = c.shadowRoot.querySelector('.err').textContent;
   c.remove();
   check('the error banner follows a language change',
-    hu.startsWith('Nincs BKK API kulcs') && en.startsWith('No BKK API key'), JSON.stringify({ hu, en }));
+    hu.startsWith('Nincs BKK kulcs') && en.startsWith('No BKK key'), JSON.stringify({ hu, en }));
 
   IX.city = async () => ({ ops: [{ id: 'gyor', name: 'Győr' }] });
   const ed = document.createElement('hungarian-transport-card-editor');
@@ -7304,7 +7304,7 @@ const settle = async (el) => {
   ed.remove();
   check('the editor rewords the city placeholder and its error after a language switch',
     huCity === 'Válassz várost' && enCity === 'Pick a city'
-    && huErr.startsWith('Nincs BKK API kulcs') && enErr.startsWith('No BKK API key'),
+    && huErr.startsWith('Nincs BKK kulcs') && enErr.startsWith('No BKK key'),
     JSON.stringify({ huCity, enCity, huErr, enErr }));
 }
 {
@@ -8981,7 +8981,7 @@ const settle = async (el) => {
   };
   const bkk = await said({});
   const mav = await said({ mav: true });
-  const missing = (r) => /Nincs BKK API kulcs/.test(r.err) && !/Nincs BKK megálló|Nincs/.test(r.hits);
+  const missing = (r) => /Nincs BKK kulcs/.test(r.err) && !/Nincs BKK megálló|Nincs/.test(r.hits);
   check('a keyless BKK or MÁV search names the missing key and sends nothing',
     missing(bkk) && missing(mav) && calls === 0, JSON.stringify({ bkk, mav, calls }));
   ed.remove();
@@ -14703,11 +14703,22 @@ const review5Planner = async (now) => {
       cleared === 'q' && ed._config.stopId === '' && ed._el('q').value === '' && ed._el('qClear').hidden
       && ed._el('fav').childElementCount === 2, JSON.stringify([cleared, ed._config]));
     await ed._search('alsó', 'origin');
+    const key = (k, init) => {
+      ed.querySelector(':focus').dispatchEvent(new window.KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, init)));
+      return !!ed.querySelector('#hits .hit:focus') || at();
+    };
+    check('arrows and Tab walk between a stop field and its hits, Escape leaves them',
+      [key('ArrowDown'), key('ArrowUp'), key('Tab'), key('Tab', { shiftKey: true }), key('ArrowDown'), key('Escape')].join() === 'true,q,true,q,true,q'
+      && !ed._el('hits').childElementCount, at());
+    await ed._search('alsó', 'origin');
     const hits = [press('#hits .hit')];
     await settleTicks();
     hits.push(press('#destHits .hit'));
     check('a hit picked by keyboard hands the focus on',
       hits.join() === 'dq,dqClear' && ed._config.destName === 'Felső tér' && ed._el('dq').value === 'Felső tér', JSON.stringify(hits));
+    check('the crosses name the stop they drop',
+      ed._el('dqClear').getAttribute('aria-label').includes('Felső tér') && !ed._el('qClear').getAttribute('aria-label').includes('Felső tér'),
+      ed._el('dqClear').getAttribute('aria-label'));
     const field = ed._el('dq');
     field.focus();
     field.click();

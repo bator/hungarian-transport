@@ -476,7 +476,7 @@ export class BubiMapCard extends HTMLElement {
         .bubi-near-text b{display:block;font-size:15px;font-weight:650;overflow-wrap:break-word}
         .bubi-near small{font-size:12.5px;color:var(--secondary-text-color,#727272)}
         .bubi-near>small{flex:none}
-        .bubi-st{bottom:12px;right:12px;max-width:460px;max-height:calc(100% - 24px);overflow-y:auto;padding:11px 14px 13px;font-size:13px;line-height:1.3;container-type:inline-size}
+        .bubi-st{bottom:12px;right:12px;max-width:460px;max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;padding:11px 14px 13px;font-size:13px;line-height:1.3;container-type:inline-size}
         .bubi-st-head{display:flex;align-items:flex-start;gap:6px}
         .bubi-st-text{flex:1;min-width:0}
         .bubi-st-name{display:block;font-size:17px;font-weight:700;line-height:1.25;overflow-wrap:break-word}
@@ -504,6 +504,10 @@ export class BubiMapCard extends HTMLElement {
         .bubi-rack.bar i{flex-grow:var(--w);max-width:none;border-radius:0}
         .bubi-st-note{margin-top:8px}
         @container (max-width:330px){
+          .bubi-st-head{flex-wrap:wrap}
+          .bubi-st-text{display:contents}
+          .bubi-st-name{flex:1 0 100%}
+          .bubi-st-sub{flex:1 1 0;min-width:0;margin-top:0;align-self:center}
           .bubi-st-nums.long{flex-wrap:wrap;justify-content:space-between;row-gap:8px}
           .bubi-st-nums.long .bubi-rack{order:3;flex:1 0 100%}
           .bubi-st-nums.long i{max-width:none;height:14px}

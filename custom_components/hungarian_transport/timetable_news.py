@@ -111,9 +111,10 @@ def until(day: date, lang: str, today: date) -> str:
     return TEXT[lang]["until"].format(day=write_day(day, lang, today).removesuffix("."))
 
 
-def render(changes: Iterable[Change], lang: str, today: date) -> tuple[str, str]:
-    """The news as Markdown and as plain text."""
-    text = TEXT[lang]
+def _collect(
+    changes: Iterable[Change], text: Mapping[str, str], today: date
+) -> tuple[list[_Row], dict[str, list[str]]]:
+    """The new timetables, and the names of those that left, by reason."""
     rows: list[_Row] = []
     gone: dict[str, list[str]] = {"ended": [], "gone": []}
     for change in changes:
@@ -126,6 +127,20 @@ def render(changes: Iterable[Change], lang: str, today: date) -> tuple[str, str]
         if not found and not left:
             # Not the city index, or one with no operator to name.
             rows.append(_Row(text[change.index], tuple(change.ends.values())))
+    return rows, gone
+
+
+def subject(changes: Iterable[Change], lang: str, today: date) -> str:
+    """What the message is about: "news", or with no new timetable in it
+    "ended" or "gone"."""
+    rows, gone = _collect(changes, TEXT[lang], today)
+    return "news" if rows else "ended" if gone["ended"] else "gone"
+
+
+def render(changes: Iterable[Change], lang: str, today: date) -> tuple[str, str]:
+    """The news as Markdown and as plain text."""
+    text = TEXT[lang]
+    rows, gone = _collect(changes, text, today)
     rows.sort(key=lambda row: (min((day for day in row.ends if day), default=date.max), _sort_key(row.name)))
 
     blocks, plain = [], []

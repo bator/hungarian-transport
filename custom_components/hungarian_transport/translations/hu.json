@@ -5,14 +5,14 @@
         "title": "Hungarian transport",
         "description": "A magyar közlekedési kártya és a MÁV ELVIRA szolgáltatás bekapcsolása. Megadhatod a BKK Open Data kulcsodat is ({url}): a kártyák így a Home Assistanton át érik el a BKK FUTÁR-t, és a kulcs nem kerül az irányítópultok konfigurációjába.",
         "data": {
-          "api_key": "BKK API kulcs"
+          "api_key": "BKK kulcs"
         }
       },
       "reauth_confirm": {
         "title": "A BKK kulcsot elutasították",
         "description": "A BKK FUTÁR elutasította a tárolt kulcsot. Adj meg újat, vagy hagyd üresen a FUTÁR-elérés eltávolításához. Ingyenes kulcs: {url}",
         "data": {
-          "api_key": "BKK API kulcs"
+          "api_key": "BKK kulcs"
         }
       }
     },
@@ -231,7 +231,7 @@
       "init": {
         "title": "Hungarian transport beállításai",
         "data": {
-          "api_key": "BKK-kulcs",
+          "api_key": "BKK kulcs",
           "mavplusz": "Élő adatok a MÁV tervezőjéből (mavplusz.hu)"
         },
         "data_description": {
@@ -240,9 +240,9 @@
         },
         "sections": {
           "saved_key": {
-            "name": "BKK-kulcs, mentve",
+            "name": "BKK kulcs, mentve",
             "data": {
-              "api_key": "Új BKK-kulcs"
+              "api_key": "Új BKK kulcs"
             },
             "data_description": {
               "api_key": "Csak akkor kell, ha lecseréled a mentettet. Ingyenes: [opendata.bkk.hu]({url})."

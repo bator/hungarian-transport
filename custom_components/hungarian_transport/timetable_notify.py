@@ -93,6 +93,7 @@ NOTIFICATION_SHIPPED = f"{DOMAIN}_shipped_indexes"
 NEWS_DAY = "timetable_news_day"
 NOTIFICATION_DAILY_FAILED = f"{DOMAIN}_mav_daily_failed"
 NOTIFICATION_PAGES = f"{DOMAIN}_pages_timetables"
+NAME = "Hungarian transport"
 FAILED_DAYS = 3
 # A manifest built longer ago than this: the daily workflow has stopped.
 STALE_PAGES = timedelta(days=3)
@@ -111,6 +112,8 @@ TEXT = {
         "mav_daily_until": "The newest timetable is in use, valid until {until}:"
                            " **{trains} trains** on {lines} lines.",
         "news_title": "New timetables",
+        "ended_title": "Expired timetables",
+        "gone_title": "Timetables no longer included",
         "shipped_message": "The new version of Hungarian transport brought these:",
         "pages_message": "The weekly update brought these:",
         "failed_title": "The MÁV timetable is not updating",
@@ -125,6 +128,8 @@ TEXT = {
         "mav_daily_until": "Használatban a legújabb menetrend, érvényes {until}:"
                            " **{trains} vonat** {lines} vonalon.",
         "news_title": "Friss menetrendek",
+        "ended_title": "Lejárt menetrendek",
+        "gone_title": "Kikerült menetrendek",
         "shipped_message": "A Hungarian transport új verziója ezeket hozta:",
         "pages_message": "A heti frissítés ezeket hozta:",
         "failed_title": "Nem frissül a MÁV menetrend",
@@ -259,7 +264,8 @@ class UpdateNotifier:
     ) -> None:
         """The persistent notification, and the extra service when set (and
         service is True), once Home Assistant has started. message is
-        Markdown; the service gets plain, or message without bold marks."""
+        Markdown; the service gets plain, or message without bold marks, and
+        a title that says who sends it: a phone shows nothing else of that."""
         hass = self._hass
         persistent_notification.async_create(hass, message, title=title, notification_id=notification_id)
         if not self.service or not service:
@@ -273,7 +279,7 @@ class UpdateNotifier:
             called = True
             if unsub in self._waiting:
                 self._waiting.remove(unsub)
-            self._call_service(title, _plain(message) if plain is None else plain)
+            self._call_service(f"{NAME}: {title}", _plain(message) if plain is None else plain)
 
         # Right away when Home Assistant runs; else at EVENT_HOMEASSISTANT_STARTED,
         # once every integration (script, mobile_app) has registered its services.
@@ -333,8 +339,12 @@ class UpdateNotifier:
         for n, change in enumerate(changes):
             has = await self._installed(change.index)
             changes[n] = replace(change, ends=has.ends, names=has.names)
-        message, plain = timetable_news.render(changes, _lang(self._hass), dt_util.now().date())
-        await self.async_notify(notification_id, text["news_title"], f"{text[intro]}\n\n{message}", plain=plain)
+        lang, today = _lang(self._hass), dt_util.now().date()
+        message, plain = timetable_news.render(changes, lang, today)
+        about = timetable_news.subject(changes, lang, today)
+        if about == "news":
+            message = f"{text[intro]}\n\n{message}"
+        await self.async_notify(notification_id, text[f"{about}_title"], message, plain=plain)
 
     async def _installed(self, index: str) -> timetable_ends.Timetables:
         """The timetables of the index www/ serves now."""

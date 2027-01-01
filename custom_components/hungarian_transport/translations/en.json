@@ -5,14 +5,14 @@
         "title": "Hungarian transport",
         "description": "Enable the Hungarian transport card and MÁV ELVIRA service. Optionally add your BKK Open Data key ({url}): cards then reach BKK FUTÁR through Home Assistant, and the key stays out of dashboard configs.",
         "data": {
-          "api_key": "BKK API key"
+          "api_key": "BKK key"
         }
       },
       "reauth_confirm": {
         "title": "BKK key rejected",
         "description": "BKK FUTÁR rejected the stored key. Enter a new one, or leave it empty to remove FUTÁR access. Free key: {url}",
         "data": {
-          "api_key": "BKK API key"
+          "api_key": "BKK key"
         }
       }
     },

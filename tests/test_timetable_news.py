@@ -84,6 +84,18 @@ def test_operators_that_left_are_named_with_the_reason() -> None:
     ]
 
 
+def test_what_a_message_is_about() -> None:
+    """One with no new timetable in it is not called new."""
+
+    def about(new: str, gone: dict) -> str:
+        return timetable_news.subject([_city("debrecen:1;mor:1", new, gone=gone)], "hu", TODAY)
+
+    ended, left = {"mor": (NAMES["mor"], date(2026, 12, 31))}, {"mor": (NAMES["mor"], JAN)}
+    assert about("debrecen:2", ended) == "news"
+    assert about("debrecen:1", ended) == "ended"
+    assert about("debrecen:1", left) == "gone"
+
+
 def test_an_operator_dropped_for_good_leaves_no_empty_message() -> None:
     """Its leaving is not told (RETIRED_CITY_OPERATORS); when nothing else
     changed, the index is named as a whole."""

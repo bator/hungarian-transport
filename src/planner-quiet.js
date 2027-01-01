@@ -159,7 +159,8 @@ function endsHtml(view, start, end) {
 
 /* The time that was set, with the way back to now. */
 const setHtml = (view) => (view.set
-  ? `<button type="button" class="tq-clear" data-act="now" title="${esc(t(view.lang, 'plannerBackToNow'))}">${esc(view.set)}${view.icons.clear}</button>` : '');
+  ? `<button type="button" class="tq-clear" data-act="now" title="${esc(t(view.lang, 'plannerBackToNow'))}" aria-label="${
+    esc(`${view.set}, ${t(view.lang, 'plannerBackToNow')}`)}">${esc(view.set)}${view.icons.clear}</button>` : '');
 
 /* The same piece while there is no itinerary to show: a search under way or
    in vain, or direct departures, which the board below lists. */
@@ -337,13 +338,14 @@ export const QUIET_CSS = `
   .tq-ic svg { width: 18px; height: 18px; fill: currentColor; }
   .tq .tq-ic:disabled { opacity: 0.4; cursor: default; }
   .tq .tq-set { margin-right: -4px; padding: 0 9px; border-radius: 7px; background: rgba(127, 127, 127, 0.16); text-align: right; white-space: nowrap; }
-  .tq .tq-set[aria-expanded="true"] { background: color-mix(in srgb, var(--ht-ac) 20%, transparent); color: var(--ht-ac); }
+  .tq .tq-set[aria-expanded="true"] { background: color-mix(in srgb, var(--ht-ac) 16%, transparent); color: var(--ht-ac); }
   .tq-v.none { font-size: 15px; font-weight: 500; letter-spacing: 0; }
   @media (hover: hover) {
     .tq .tq-set:not([aria-expanded="true"]):hover { background: rgba(127, 127, 127, 0.28); }
     .tq .tq-ic:not(:disabled):hover { color: ${INK}; }
   }
-  .tq .tq-clear { display: inline-flex; align-items: center; gap: 4px; color: ${INK}; font-weight: 500; }
+  .tq .tq-clear { position: relative; display: inline-flex; align-items: center; gap: 4px; color: ${INK}; font-weight: 500; }
+  .tq-clear::after { content: ''; position: absolute; inset: -4px 0; }
   .tq-clear svg { width: 15px; height: 15px; fill: currentColor; opacity: 0.65; }
   .journey-plan .tq-meta .j-msg { padding: 0; }
 
@@ -418,6 +420,7 @@ export const QUIET_CSS = `
   }
   @container ht-plan (max-width: 250px) {
     .tq-ends { font-size: 16px; column-gap: 4px; }
+    .tq-ends button::after { inset: -2px; }
     .tq .tq-set { padding: 0 6px; }
     .tq .tq-ic { width: 24px; }
     .tq-big span { font-size: 22px; }

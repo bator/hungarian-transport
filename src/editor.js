@@ -33,31 +33,35 @@ const EDITOR_CSS = `
     --ed-fill: var(--ha-color-form-background, var(--mdc-text-field-fill-color, var(--secondary-background-color, rgba(128, 128, 128, 0.12))));
     --ed-rule: var(--mdc-text-field-idle-line-color, var(--ha-color-border-neutral-loud, var(--secondary-text-color)));
     --ed-line: var(--outline-color, var(--divider-color));
+    /* Small text on a filled field: Home Assistant's own colour for it. */
+    --ed-sub: var(--ha-color-text-secondary, var(--secondary-text-color));
     --ed-on: var(--ha-color-fill-primary-normal-resting, rgba(0, 154, 199, 0.16));
     display: grid; gap: 16px; padding: 8px 0 4px; color: var(--primary-text-color);
   }
   .card-config > .off, .card-config .in > .off { display: none !important; }
   .card-config > *, .card-config .fld, .card-config .fld > * { min-width: 0; }
   .card-config input, .card-config select, .card-config button { font: inherit; color: inherit; box-sizing: border-box; }
-  .card-config :is(input, select, button, summary):focus { outline: none; }
+  .card-config :is(input, select, button, summary):focus, .card-config .ops label:has(:focus-visible) { outline: 2px solid transparent; outline-offset: -2px; }
 
   .card-config .fld { position: relative; background: var(--ed-fill); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--ed-rule); }
   .card-config .fld:focus-within { box-shadow: inset 0 -2px 0 var(--ht-ac); }
-  .card-config .fld > label { position: absolute; left: 16px; right: 40px; top: 9px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color);
+  .card-config .fld > label { position: absolute; left: 16px; right: 40px; top: 9px; font-size: 12px; line-height: 16px; color: var(--ed-sub);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
   .card-config .fld > input, .card-config .fld > select { display: block; width: 100%; height: 56px; margin: 0; padding: 23px 16px 7px; border: 0; border-radius: inherit;
     background: none; font-size: 16px; text-overflow: ellipsis; appearance: none; }
   .card-config .fld > input:placeholder-shown:not(:focus) { padding-block: 0; }
   .card-config .fld:has(> input:placeholder-shown:not(:focus)) > label { top: 18px; font-size: 16px; line-height: 20px; }
   .card-config .sel > select { padding-right: 40px; cursor: pointer; }
-  .card-config .sel::after { content: ""; position: absolute; right: 18px; top: 26px; border: 5px solid transparent; border-top-color: var(--secondary-text-color); pointer-events: none; }
+  .card-config .sel::after { content: ""; position: absolute; right: 18px; top: 26px; border: 5px solid transparent; border-top-color: var(--ed-sub);
+    clip-path: polygon(0 0, 100% 0, 50% 50%); pointer-events: none; }
   .card-config option { background: var(--card-background-color); color: var(--primary-text-color); }
 
   .card-config .ops { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--ed-line); border-radius: 8px; overflow: hidden; }
-  .card-config .ops label { position: relative; display: grid; place-items: center; height: 40px; cursor: pointer; font-size: 14px; font-weight: 500; }
+  .card-config .ops label { position: relative; display: grid; place-items: center; box-sizing: border-box; height: 40px; padding-top: 3px; border-bottom: 3px solid transparent;
+    cursor: pointer; font-size: 14px; font-weight: 500; }
   .card-config .ops label + label { border-left: 1px solid var(--ed-line); }
   .card-config .ops input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-  .card-config .ops label:has(:checked) { background: var(--ed-on); color: var(--ht-ac); }
+  .card-config .ops label:has(:checked) { background: var(--ed-on); border-bottom-color: var(--ht-ac); color: var(--ht-ac); font-weight: 700; }
   .card-config .ops label:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--ht-ac); }
 
   .card-config .pair { position: relative; background: var(--ed-fill); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--ed-rule); }
@@ -71,16 +75,17 @@ const EDITOR_CSS = `
   .card-config .pair:has(#qClear:not([hidden])) .rail i:first-child, .card-config .pair:has(#dqClear:not([hidden])) .rail i:last-child { border-color: var(--primary-text-color); }
   .card-config .rail b { flex: 1; width: 2px; background: var(--ed-rule); }
   .card-config .clr, .card-config .reveal { position: absolute; right: 4px; top: 8px; height: 40px; min-width: 40px; display: grid; place-items: center; padding: 0 8px;
-    border: 0; border-radius: 20px; background: none; color: var(--secondary-text-color); cursor: pointer; }
+    border: 0; border-radius: 20px; background: none; color: var(--ed-sub); cursor: pointer; }
   .card-config .clr[hidden] { display: none; }
   .card-config .reveal { color: var(--ht-ac); font-size: 14px; }
   .card-config #apiKey { padding-right: 84px; }
   .card-config svg { width: 20px; height: 20px; fill: currentColor; }
   .card-config :is(.clr, .reveal, .chip, .hit):focus-visible { box-shadow: inset 0 0 0 2px var(--ht-ac); }
 
-  .card-config .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+  .card-config .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; align-items: start; }
   .card-config .hint { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
   .card-config > .hint { margin-top: -8px; }
+  .card-config .fld + .hint { margin-top: 4px; }
   .card-config .list, .card-config .chips { margin-top: -8px; }
   .card-config :is(.list, .chips, .err):empty { display: none; }
   .card-config .list { max-height: 280px; overflow: auto; }
@@ -100,20 +105,27 @@ const EDITOR_CSS = `
   .card-config .boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .card-config .boxes label { display: flex; gap: 8px; padding: 12px; border: 1px solid var(--ed-line); border-radius: 8px; cursor: pointer; }
   .card-config .boxes label:has(:checked) { background: var(--ed-on); border-color: var(--ed-on); }
-  .card-config .boxes label:has(:focus-visible) { border-color: var(--ht-ac); }
+  .card-config .boxes label:has(:focus-visible) { border-color: var(--ht-ac); box-shadow: inset 0 0 0 1px var(--ht-ac); }
   .card-config .boxes input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
   .card-config :is(.boxes, .switch) b { display: block; font-size: 14px; line-height: 20px; font-weight: 400; }
   .card-config :is(.boxes, .switch) small { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
   .card-config :is(.boxes, .switch) small:empty { display: none; }
   .card-config .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 28px; cursor: pointer; }
   .card-config .switch input { flex: none; appearance: none; position: relative; width: 48px; height: 24px; margin: 0; border: 1px solid var(--ed-rule); border-radius: 12px; cursor: pointer; transition: background .15s; }
-  .card-config .switch input::before { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--secondary-text-color); transition: translate .15s; }
+  .card-config .switch input::before { content: ""; position: absolute; left: 2px; top: 2px; border: 9px solid var(--secondary-text-color); border-radius: 50%; transition: translate .15s; }
   .card-config .switch input:checked { background: var(--ht-fill); border-color: var(--ht-fill); }
-  .card-config .switch input:checked::before { translate: 24px; background: var(--ht-fill-ink); }
+  .card-config .switch input:checked::before { translate: 24px; border-color: var(--ht-fill-ink); }
   .card-config .switch input:focus-visible { box-shadow: 0 0 0 2px var(--ht-ac); }
   @media (hover: hover) {
     .card-config .hit:hover { background: var(--ed-fill); }
     .card-config .clr:hover { color: var(--primary-text-color); }
+  }
+  /* Forced colours drop every fill and shadow: what they drew gets a line,
+     and the operator picked has one alone. */
+  @media (forced-colors: active) {
+    .card-config :is(.pair, .fld:not(.pair .fld), .chip) { border: 1px solid; }
+    .card-config .ops label { border-bottom-color: Canvas; }
+    .card-config .ops label:has(:checked) { border-bottom-color: Highlight; }
   }
   @media (prefers-reduced-motion: reduce) { .card-config * { transition: none !important; } }
   .card-config a { color: var(--ht-ac); }
@@ -414,7 +426,10 @@ export class BKKHopCardEditor extends HTMLElement {
         <div class="err" id="err" role="status"></div>
         <div class="two" id="whenRow">
           <div class="fld sel"><label id="lblMinutesAfter" for="minutesAfter"></label><select id="minutesAfter"></select></div>
-          <div class="fld sel"><label id="lblWalkMinutes" for="walkMinutes"></label><select id="walkMinutes"></select></div>
+          <div>
+            <div class="fld sel"><label id="lblWalkMinutes" for="walkMinutes"></label><select id="walkMinutes" aria-describedby="hintWalkMinutes"></select></div>
+            <div class="hint" id="hintWalkMinutes"></div>
+          </div>
         </div>
         <details class="panel" id="looks">
           <summary><span id="lblLooks"></span>${ICON_CHEVRON}</summary>
@@ -511,15 +526,16 @@ export class BKKHopCardEditor extends HTMLElement {
         this._closeList(which === 'dest' ? 'origin' : 'dest');
         this._search('', which);
       };
-      field.addEventListener('focus', open);
+      field.addEventListener('focus', () => { if (!this._backInField) open(); });
       /* After a pick the field still has the focus: a tap opens it again. */
       field.addEventListener('click', () => { if (!this._listBox(which).childElementCount) open(); });
       field.addEventListener('keydown', (ev) => {
-        if (ev.key !== 'Escape' || !this._listBox(which).childElementCount) return;
+        if (ev.key === 'Escape' ? !this._listBox(which).childElementCount : !this._intoList(ev, which)) return;
         ev.stopPropagation();
         ev.preventDefault();
-        this._closeList(which);
+        if (ev.key === 'Escape') this._closeList(which);
       });
+      this._listBox(which).addEventListener('keydown', (ev) => this._onListKey(ev, which));
       this._el(`${id}Clear`).addEventListener('click', () => {
         this._clearStop(which);
         if (this._isEditing(field)) open();
@@ -569,6 +585,48 @@ export class BKKHopCardEditor extends HTMLElement {
 
   _listBox(which) { return this._el(which === 'dest' ? 'destHits' : 'hits'); }
 
+  _stopField(which) { return this._el(which === 'dest' ? 'dq' : 'q'); }
+
+  /* The lists stand under both fields, and going on to the other field closes
+     this one's: the down arrow steps into it, and so does Tab, but for a
+     field that still holds the picked stop. True when it did. */
+  _intoList(ev, which) {
+    const field = this._stopField(which);
+    const picked = which === 'dest' ? this._config.destName : this._config.stopName;
+    const tab = ev.key === 'Tab' && !ev.shiftKey && !(picked && field.value === picked);
+    if (ev.key !== 'ArrowDown' && !tab) return false;
+    /* What was typed a moment ago is not waited for. */
+    if (which === 'dest') this._paintDestHits(this._destQuery());
+    const first = this._listBox(which).querySelector('.hit');
+    if (first) first.focus();
+    return !!first;
+  }
+
+  /* Back in the field with its list and its text as they are. */
+  _toField(which) {
+    this._backInField = true;
+    this._stopField(which).focus();
+    this._backInField = false;
+  }
+
+  _onListKey(ev, which) {
+    const hits = [...this._listBox(which).querySelectorAll('.hit')];
+    const at = hits.indexOf(ev.target);
+    const tab = ev.key === 'Tab';
+    const back = ev.key === 'ArrowUp' || (tab && ev.shiftKey);
+    if (ev.key === 'Escape') {
+      this._toField(which);
+      this._closeList(which);
+    } else if (back && at === 0) this._toField(which);
+    else if (tab && !back && which !== 'dest' && at === hits.length - 1) this._el('dq').focus();
+    else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+      const next = hits[at + (back ? -1 : 1)];
+      if (next) next.focus();
+    } else return;
+    ev.stopPropagation();
+    ev.preventDefault();
+  }
+
   _closeList(which) {
     clearTimeout(which === 'dest' ? this._destTimer : this._searchTimer);
     if (which !== 'dest') this._stopSearch.bump();
@@ -584,7 +642,10 @@ export class BKKHopCardEditor extends HTMLElement {
     if (!el) return;
     const name = (which === 'dest' ? this._config.destName : this._config.stopName) || '';
     if (force || !this._isEditing(el)) el.value = name;
-    this._el(`${id}Clear`).hidden = !name;
+    const clear = this._el(`${id}Clear`);
+    clear.hidden = !name;
+    clear.title = name && t(this._lang(), 'plannerClearStop', name);
+    clear.setAttribute('aria-label', clear.title);
   }
 
   _syncStopLabel() { this._syncStopField('origin'); }
@@ -759,7 +820,8 @@ export class BKKHopCardEditor extends HTMLElement {
     set('lblHeaderBadges', t(lang, 'headerBadgesLabel'));
     set('lblLooks', t(lang, 'designLabel'));
     this._el('design').setAttribute('aria-label', t(lang, 'designLabel'));
-    ['qClear', 'dqClear'].forEach((id) => { const b = this._el(id); b.title = t(lang, 'stopClear'); b.setAttribute('aria-label', b.title); });
+    this._syncStopLabel();
+    this._syncDestLabel();
     set('lblMapColor', t(lang, 'mapColorLabel'));
     set('hintMapColor', t(lang, 'mapColorHint'));
     set('lblApiKey', t(lang, 'apiKeyLabel'));
@@ -773,6 +835,7 @@ export class BKKHopCardEditor extends HTMLElement {
     set('lblCity', t(lang, 'cityLabel'));
     set('lblMinutesAfter', t(lang, 'minutesAfterLabel'));
     set('lblWalkMinutes', t(lang, 'walkMinutesLabel'));
+    set('hintWalkMinutes', t(lang, 'walkMinutesHint'));
     this._syncMinutesAfter();
     const key = this._el('apiKey');
     if (key) key.title = t(lang, 'apiKeyPlaceholder');
@@ -985,6 +1048,10 @@ export class BKKHopCardEditor extends HTMLElement {
       const mode = this._mode();
       const hits = await BkkLib.searchStops(this._ctx.indexes(), this._apiKey(), q, mode, this._config.city);
       if (this._stopSearch.stale(seq)) return;
+      /* Stepped into the list before these came: the focus is not lost with
+         the old ones. */
+      const stepped = this._isEditing(box);
+      if (stepped) this._toField(which);
       if (!hits.length) {
         box.innerHTML = '<span class="hint">' + BkkLib.esc(this._modeCopy(mode).empty) + '</span>';
         return;
@@ -999,6 +1066,7 @@ export class BKKHopCardEditor extends HTMLElement {
           if (st) this._pickStop(st, which);
         });
       });
+      if (stepped) box.querySelector('.hit').focus();
     } catch (err) {
       if (this._stopSearch.stale(seq)) return;
       this._error(err);

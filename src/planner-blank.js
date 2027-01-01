@@ -42,7 +42,12 @@ export const BLANK_CSS = `
   ha-card.tk-cp .route:has(#pstop.show) .dot.from, ha-card.tk-cp .route:has(#pdest.show) .dot.to { border-color: ${INK}; }
   ha-card.tk-cp .places { gap: 6px; }
   ${FIELD} { position: relative; }
-  ${FIELD} .label { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* An empty field asks in its own text; once in use, which one it is stands
+     above what is typed or picked. */
+  ${FIELD} .label { position: absolute; z-index: 1; left: 13px; top: 4px; margin: 0; color: ${SUB}; font-size: 11px; font-weight: 500; line-height: 14px;
+    letter-spacing: 0; text-transform: none; pointer-events: none; }
+  ${FIELD}:has(> input:placeholder-shown:not(:focus, .compact-hide)) .label { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  ${FIELD} :is(input:is(:focus, :not(:placeholder-shown)), .picked) { padding-top: 15px; }
   ${FIELD} :is(input, .picked) { height: 42px; border: 0; border-radius: 8px; background: rgba(127, 127, 127, 0.16); color: ${INK};
     font-size: 19px; letter-spacing: -0.01em; text-overflow: ellipsis; }
   ${FIELD} .picked { font-weight: 700; padding-right: 44px; }

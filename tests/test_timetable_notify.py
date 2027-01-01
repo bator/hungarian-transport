@@ -154,7 +154,7 @@ async def test_installed_daily_index_notifies_with_the_extra_service(
         "message": "The newest timetable is in use: **812 trains** on 97 lines.",
     }]
     assert script_calls == ([{
-        "title": "New MÁV timetable",
+        "title": "Hungarian transport: New MÁV timetable",
         "message": "The newest timetable is in use: 812 trains on 97 lines.",
     }] if daily else [])
 
@@ -268,7 +268,7 @@ async def test_notify_service_gets_title_and_message(hass: HomeAssistant, notes)
     notifier = timetable_notify.UpdateNotifier(hass, {**ON, CONF_NOTIFY_SERVICE: "notify.mobile_app_iphone"})
     await notifier.async_notify("x_id", "Title", "Message")
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert calls == [("notify", "mobile_app_iphone", {"title": "Title", "message": "Message"})]
+    assert calls == [("notify", "mobile_app_iphone", {"title": "Hungarian transport: Title", "message": "Message"})]
 
 
 # ---- the shipped indexes -----------------------------------------------------
@@ -296,7 +296,9 @@ async def test_changed_shipped_indexes_notify_once(
         "message": "The new version of Hungarian transport brought these:\n\n"
                    "| Timetable | Valid until |\n|:--|:--|\n| MÁV trains | – |\n| Volán buses | – |",
     }]
-    assert script_calls == [{"title": "New timetables", "message": "New: MÁV trains, Volán buses."}]
+    assert script_calls == [{
+        "title": "Hungarian transport: New timetables", "message": "New: MÁV trains, Volán buses.",
+    }]
 
     # The same version again (a reload, a restart): recorded, no news.
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -665,7 +667,7 @@ async def test_the_shipped_notification_calls_the_service_once_started(
     _set_state(hass, CoreState.running)
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert calls == [{"title": "New timetables", "message": "New: Volán buses."}]
+    assert calls == [{"title": "Hungarian transport: New timetables", "message": "New: Volán buses."}]
     assert "Notification service script.ertesit is not available" not in caplog.text
 
 

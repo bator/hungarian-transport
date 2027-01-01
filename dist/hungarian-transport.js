@@ -1974,15 +1974,15 @@ var I18N = {
     ticketMin: "perc",
     ticketDetails: "Részletek",
     ticketHour: "óra",
-    apiKeyLabel: "BKK API kulcs",
+    apiKeyLabel: "BKK kulcs",
     apiKeyPlaceholder: "UUID a BKK Open Datából",
     apiKeyHint: "Ingyenes kulcs, egyszerű regisztráció után:",
-    apiKeyOk: "A BKK API kulcs rendben van.",
+    apiKeyOk: "A BKK kulcs rendben van.",
     apiKeyChange: "Módosítás",
     apiKeyShow: "Mutat",
     apiKeyHide: "Elrejt",
-    apiKeyIntegration: "A BKK API kulcsot a Hungarian transport integráció adja.",
-    apiKeyBorrowed: "A BKK API kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: tedd át a Hungarian transport integrációba.",
+    apiKeyIntegration: "A BKK kulcsot a Hungarian transport integráció adja.",
+    apiKeyBorrowed: "A BKK kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: tedd át a Hungarian transport integrációba.",
     apiKeyDeprecated: "A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: minden bejelentkezett Home Assistant-felhasználó kiolvashatja az irányítópult beállításaiból, és a kérés címében megy a BKK-nak. Add meg inkább a Hungarian transport integrációban, és töröld innen.",
     nameLabel: "Név (opcionális)",
     cardTitle: "Hungarian transport",
@@ -2001,7 +2001,7 @@ var I18N = {
     /* Over the sample in the card editor's preview; the town picked, if any. */
     previewSample: (city) => `Minta${city ? ` (${city})` : ""}. Válaszd ki a két megállót, és a valódi indulások jönnek ide.`,
     previewSamplePlanner: "Mintaút. A megállókat az irányítópulton, magán a kártyán választod ki.",
-    cardPickStops: "Válassz forrás és cél megállót a kártya beállításaiban.",
+    cardPickStops: "Válaszd ki a kártya beállításaiban, honnan hová mész.",
     cardLoading: "Betöltés…",
     tipWheelchair: "Akadálymentes, alacsonypadlós jármű",
     tipBike: "Kerékpár szállítható",
@@ -2080,8 +2080,8 @@ var I18N = {
     mapTypeFunicular: "Sikló",
     mapTypeAerial: "Kötélpálya",
     mapTypeVehicle: "Jármű",
-    errNoApiKey: "Nincs BKK API kulcs: add meg a Hungarian transport integrációban vagy a kártyában.",
-    errApiKeyBad: "A BKK API kulcs érvénytelen (401/403). Kérj újat, és add meg az integráció beállításaiban.",
+    errNoApiKey: "Nincs BKK kulcs: add meg a Hungarian transport integrációban vagy a kártyában.",
+    errApiKeyBad: "A BKK kulcs érvénytelen (401/403). Kérj újat, és add meg az integráció beállításaiban.",
     errFutarRateLimited: "Átmenetileg túl sok BKK lekérdezés ment; a következő frissítés újra próbálja.",
     errFutarBadRequest: "A kérés túl hosszú, a BKK nem kapta meg.",
     errFutarDown: (why) => `A BKK FUTÁR nem érhető el (${why}). A kártya a következő frissítésnél újra próbálja.`,
@@ -2089,7 +2089,7 @@ var I18N = {
     errBkkTimetable: "A BKK FUTÁR most nem érhető el. A járatok menetrend szerint látszanak, késések nélkül.",
     errMavTimetable: "A MÁV élő indulásai most nem érhetők el. A vonatok menetrend szerint látszanak, késések nélkül.",
     errElviraNoCode: (name) => `${name}: nincs MÁV állomáskód. Válaszd ki az állomást a kártyaszerkesztőben.`,
-    errApiKeyProbe: "A BKK API kulcsot nem sikerült ellenőrizni. Fél perc múlva magától újra megpróbálja.",
+    errApiKeyProbe: "A BKK kulcsot nem sikerült ellenőrizni. Fél perc múlva magától újra megpróbálja.",
     errVolanHttp: (status) => `A Volán menetrend nem töltődött le (HTTP ${status}). A kártya a következő frissítésnél újra próbálja.`,
     errVolanGunzip: "A böngésző nem tudja kicsomagolni a Volán menetrendet. Frissítsd a böngészőt vagy a Home Assistant appot.",
     errCityHttp: (status) => `A helyi menetrend nem töltődött le (HTTP ${status}). A kártya a következő frissítésnél újra próbálja.`,
@@ -2103,13 +2103,13 @@ var I18N = {
     walkMinutesLabel: "Séta a megállóig",
     minutesAfterLabel: "Előretekintés",
     span: (n) => n < 60 || n % 30 ? `${n} perc` : `${String(n / 60).replace(".", ",")} óra`,
+    walkMinutesHint: "Az ennél hamarabb induló járatok nem látszanak.",
     walkNone: "Nem számít",
     stopFrom: "Honnan",
     stopTo: "Hová",
-    stopClear: "Megálló törlése",
     plannerTitle: "Tervező",
-    plannerStep1: "Forrás",
-    plannerStep2: "Cél",
+    plannerStep1: "Honnan",
+    plannerStep2: "Hová",
     plannerStep3: "Előretekintés",
     plannerSwap: "Csere",
     plannerDepartures: "Indulások",
@@ -2122,7 +2122,7 @@ var I18N = {
     plannerMissed: "Nem éred el",
     tipMissed: "Ez a járat elindul, mielőtt az előző odaér (élő adat)",
     plannerSearchFailed: "Az útvonalkeresés most nem érhető el. Próbáld újra.",
-    plannerPickAll: "Válassz forrás és cél megállót.",
+    plannerPickAll: "Válaszd ki, honnan hová mész.",
     plannerJourneyTitle: "Átszállással",
     plannerJourneyDirect: "Átszállás nélkül",
     plannerJourneyWalk: "Gyalog",
@@ -2142,7 +2142,7 @@ var I18N = {
       return m % 60 ? `${Math.floor(m / 60)} óra ${m % 60} perc` : `${m / 60} óra`;
     },
     plannerLiveMeta: (horizon) => `élő indulások, ${horizon}`,
-    plannerEdit: "Forrás és cél módosítása",
+    plannerEdit: "Útvonal módosítása",
     plannerEditDone: "Kész",
     plannerDay: "Nap",
     plannerHour: "Óra",
@@ -2209,8 +2209,8 @@ var I18N = {
         destPh: "Keresés a forrásból elérhető megállók között",
         empty: "Nincs BKK megálló erre a keresésre.",
         destEmpty: "Erről a megállóról nincs járat erre a célra.",
-        destNeedOrigin: "Előbb válassz forrás megállót.",
-        destNone: "Nincs elérhető BKK cél ebből a forrásból."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem érhető el BKK megálló."
       },
       all: {
         stop: "Forrás megálló",
@@ -2220,8 +2220,8 @@ var I18N = {
         destPh: "Cél megálló keresése…",
         empty: "Nincs megálló erre a keresésre.",
         destEmpty: "Nincs járat ebből a megállóból oda.",
-        destNeedOrigin: "Előbb válassz forrás megállót.",
-        destNone: "Ebből a forrásból nincs közvetlen cél."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem indul közvetlen járat."
       },
       mav: {
         stop: "Forrás állomás",
@@ -2231,8 +2231,8 @@ var I18N = {
         destPh: "Keresés a forrásból elérhető állomások között",
         empty: "Nincs MÁV állomás erre a keresésre.",
         destEmpty: "Erről az állomásról nincs vonat erre a célra.",
-        destNeedOrigin: "Előbb válassz forrás állomást.",
-        destNone: "Nincs elérhető MÁV célállomás ebből a forrásból."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem érhető el MÁV állomás."
       },
       volan: {
         stop: "Forrás megálló",
@@ -2242,8 +2242,8 @@ var I18N = {
         destPh: "Keresés a forrásból elérhető Volán megállók között",
         empty: "Nincs Volán megálló erre a keresésre.",
         destEmpty: "Erről a megállóról nincs közvetlen Volán-járat erre a célra.",
-        destNeedOrigin: "Előbb válassz forrás megállót.",
-        destNone: "Nincs elérhető Volán cél ebből a forrásból."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem érhető el Volán megálló."
       },
       helyi: {
         stop: "Forrás megálló",
@@ -2253,8 +2253,8 @@ var I18N = {
         destPh: "Keresés a forrásból elérhető megállók között",
         empty: "Nincs megálló erre a keresésre ebben a városban.",
         destEmpty: "Erről a megállóról nincs közvetlen járat erre a célra.",
-        destNeedOrigin: "Előbb válassz forrás megállót.",
-        destNone: "Nincs elérhető cél ebből a forrásból."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem érhető el megálló."
       }
     }
   },
@@ -2285,15 +2285,15 @@ var I18N = {
     ticketMin: "min",
     ticketDetails: "Details",
     ticketHour: "h",
-    apiKeyLabel: "BKK API key",
+    apiKeyLabel: "BKK key",
     apiKeyPlaceholder: "UUID from BKK Open Data",
     apiKeyHint: "Free key, after a quick sign-up:",
-    apiKeyOk: "The BKK API key is working.",
+    apiKeyOk: "The BKK key is working.",
     apiKeyChange: "Change",
     apiKeyShow: "Show",
     apiKeyHide: "Hide",
-    apiKeyIntegration: "The BKK API key comes from the Hungarian transport integration.",
-    apiKeyBorrowed: "The BKK API key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated and will be removed in 2.0: move it into the Hungarian transport integration.",
+    apiKeyIntegration: "The BKK key comes from the Hungarian transport integration.",
+    apiKeyBorrowed: "The BKK key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated and will be removed in 2.0: move it into the Hungarian transport integration.",
     apiKeyDeprecated: "A key on the card is deprecated and will be removed in 2.0: every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter it in the Hungarian transport integration instead and remove it here.",
     nameLabel: "Name (optional)",
     cardTitle: "Hungarian transport",
@@ -2311,7 +2311,7 @@ var I18N = {
     cardStopNotFound: (name) => `Stop not found: ${name}. Pick it in the card settings.`,
     previewSample: (city) => `Sample${city ? ` (${city})` : ""}. Pick the two stops and the real departures show here.`,
     previewSamplePlanner: "Sample trip. You pick the stops on the dashboard, on the card itself.",
-    cardPickStops: "Pick an origin and a destination stop in the card settings.",
+    cardPickStops: "Pick where you go from and to in the card settings.",
     cardLoading: "Loading…",
     tipWheelchair: "Wheelchair accessible, low-floor vehicle",
     tipBike: "Bikes allowed",
@@ -2390,8 +2390,8 @@ var I18N = {
     mapTypeFunicular: "Funicular",
     mapTypeAerial: "Aerial lift",
     mapTypeVehicle: "Vehicle",
-    errNoApiKey: "No BKK API key: set it in the Hungarian transport integration or in the card.",
-    errApiKeyBad: "The BKK API key is invalid (401/403). Get a new one and enter it in the integration options.",
+    errNoApiKey: "No BKK key: set it in the Hungarian transport integration or in the card.",
+    errApiKeyBad: "The BKK key is invalid (401/403). Get a new one and enter it in the integration options.",
     errFutarRateLimited: "Too many BKK requests for a moment; the next refresh tries again.",
     errFutarBadRequest: "The request was too long and was not sent to BKK.",
     errFutarDown: (why) => `BKK FUTÁR is unavailable (${why}). The card tries again on the next refresh.`,
@@ -2399,7 +2399,7 @@ var I18N = {
     errBkkTimetable: "BKK FUTÁR cannot be reached now. The departures are shown from the timetable, without delays.",
     errMavTimetable: "MÁV’s live departures cannot be reached now. The trains are shown from the timetable, without delays.",
     errElviraNoCode: (name) => `${name}: no MÁV station code. Pick the station in the card editor.`,
-    errApiKeyProbe: "Could not verify the BKK API key. It is checked again in half a minute.",
+    errApiKeyProbe: "Could not verify the BKK key. It is checked again in half a minute.",
     errVolanHttp: (status) => `The Volán timetable did not download (HTTP ${status}). The card tries again on the next refresh.`,
     errVolanGunzip: "This browser cannot decompress the Volán timetable. Update the browser or the Home Assistant app.",
     errCityHttp: (status) => `The local timetable did not download (HTTP ${status}). The card tries again on the next refresh.`,
@@ -2413,13 +2413,13 @@ var I18N = {
     walkMinutesLabel: "Walk to the stop",
     minutesAfterLabel: "Look-ahead",
     span: (n) => n < 60 || n % 30 ? `${n} min` : `${n / 60} ${n === 60 ? "hour" : "hours"}`,
-    walkNone: "Any",
+    walkMinutesHint: "Departures sooner than this are hidden.",
+    walkNone: "Show all",
     stopFrom: "From",
     stopTo: "To",
-    stopClear: "Clear the stop",
     plannerTitle: "Planner",
-    plannerStep1: "Origin",
-    plannerStep2: "Destination",
+    plannerStep1: "From",
+    plannerStep2: "To",
     plannerStep3: "Look-ahead",
     plannerSwap: "Swap",
     plannerDepartures: "Departures",
@@ -2432,7 +2432,7 @@ var I18N = {
     plannerMissed: "Missed",
     tipMissed: "This ride leaves before the one ahead of it arrives (live data)",
     plannerSearchFailed: "Route search is unavailable right now. Try again.",
-    plannerPickAll: "Pick an origin and a destination stop.",
+    plannerPickAll: "Pick where you go from and to.",
     plannerJourneyTitle: "With a transfer",
     plannerJourneyDirect: "Direct",
     plannerJourneyWalk: "On foot",
@@ -2452,7 +2452,7 @@ var I18N = {
       return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
     },
     plannerLiveMeta: (horizon) => `live departures, ${horizon}`,
-    plannerEdit: "Change origin and destination",
+    plannerEdit: "Change route",
     plannerEditDone: "Done",
     plannerDay: "Day",
     plannerHour: "Hour",
@@ -2517,8 +2517,8 @@ var I18N = {
         destPh: "Search among the stops reachable from the origin",
         empty: "No BKK stop matches this search.",
         destEmpty: "No service from this stop to that destination.",
-        destNeedOrigin: "Pick an origin stop first.",
-        destNone: "No BKK destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No BKK stop is reachable from here."
       },
       all: {
         stop: "Origin stop",
@@ -2528,8 +2528,8 @@ var I18N = {
         destPh: "Search destination stop…",
         empty: "No stop matches this search.",
         destEmpty: "No service from this stop to that destination.",
-        destNeedOrigin: "Pick an origin stop first.",
-        destNone: "No destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No stop is directly reachable from here."
       },
       mav: {
         stop: "Origin station",
@@ -2539,8 +2539,8 @@ var I18N = {
         destPh: "Search among the stations reachable from the origin",
         empty: "No MÁV station matches this search.",
         destEmpty: "No train from this station to that destination.",
-        destNeedOrigin: "Pick an origin station first.",
-        destNone: "No MÁV destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No MÁV station is reachable from here."
       },
       volan: {
         stop: "Origin stop",
@@ -2550,8 +2550,8 @@ var I18N = {
         destPh: "Search among the Volán stops reachable from the origin",
         empty: "No Volán stop matches this search.",
         destEmpty: "No direct coach from this stop to that destination.",
-        destNeedOrigin: "Pick an origin stop first.",
-        destNone: "No Volán destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No Volán stop is reachable from here."
       },
       helyi: {
         stop: "Origin stop",
@@ -2561,8 +2561,8 @@ var I18N = {
         destPh: "Search among the stops reachable from the origin",
         empty: "No stop in this city matches the search.",
         destEmpty: "No direct service from this stop to that destination.",
-        destNeedOrigin: "Pick an origin stop first.",
-        destNone: "No destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No stop is reachable from here."
       }
     }
   }
@@ -14244,7 +14244,7 @@ var BubiMapCard = class extends HTMLElement {
         .bubi-near-text b{display:block;font-size:15px;font-weight:650;overflow-wrap:break-word}
         .bubi-near small{font-size:12.5px;color:var(--secondary-text-color,#727272)}
         .bubi-near>small{flex:none}
-        .bubi-st{bottom:12px;right:12px;max-width:460px;max-height:calc(100% - 24px);overflow-y:auto;padding:11px 14px 13px;font-size:13px;line-height:1.3;container-type:inline-size}
+        .bubi-st{bottom:12px;right:12px;max-width:460px;max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;padding:11px 14px 13px;font-size:13px;line-height:1.3;container-type:inline-size}
         .bubi-st-head{display:flex;align-items:flex-start;gap:6px}
         .bubi-st-text{flex:1;min-width:0}
         .bubi-st-name{display:block;font-size:17px;font-weight:700;line-height:1.25;overflow-wrap:break-word}
@@ -14272,6 +14272,10 @@ var BubiMapCard = class extends HTMLElement {
         .bubi-rack.bar i{flex-grow:var(--w);max-width:none;border-radius:0}
         .bubi-st-note{margin-top:8px}
         @container (max-width:330px){
+          .bubi-st-head{flex-wrap:wrap}
+          .bubi-st-text{display:contents}
+          .bubi-st-name{flex:1 0 100%}
+          .bubi-st-sub{flex:1 1 0;min-width:0;margin-top:0;align-self:center}
           .bubi-st-nums.long{flex-wrap:wrap;justify-content:space-between;row-gap:8px}
           .bubi-st-nums.long .bubi-rack{order:3;flex:1 0 100%}
           .bubi-st-nums.long i{max-width:none;height:14px}
@@ -15168,31 +15172,35 @@ var EDITOR_CSS = `
     --ed-fill: var(--ha-color-form-background, var(--mdc-text-field-fill-color, var(--secondary-background-color, rgba(128, 128, 128, 0.12))));
     --ed-rule: var(--mdc-text-field-idle-line-color, var(--ha-color-border-neutral-loud, var(--secondary-text-color)));
     --ed-line: var(--outline-color, var(--divider-color));
+    /* Small text on a filled field: Home Assistant's own colour for it. */
+    --ed-sub: var(--ha-color-text-secondary, var(--secondary-text-color));
     --ed-on: var(--ha-color-fill-primary-normal-resting, rgba(0, 154, 199, 0.16));
     display: grid; gap: 16px; padding: 8px 0 4px; color: var(--primary-text-color);
   }
   .card-config > .off, .card-config .in > .off { display: none !important; }
   .card-config > *, .card-config .fld, .card-config .fld > * { min-width: 0; }
   .card-config input, .card-config select, .card-config button { font: inherit; color: inherit; box-sizing: border-box; }
-  .card-config :is(input, select, button, summary):focus { outline: none; }
+  .card-config :is(input, select, button, summary):focus, .card-config .ops label:has(:focus-visible) { outline: 2px solid transparent; outline-offset: -2px; }
 
   .card-config .fld { position: relative; background: var(--ed-fill); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--ed-rule); }
   .card-config .fld:focus-within { box-shadow: inset 0 -2px 0 var(--ht-ac); }
-  .card-config .fld > label { position: absolute; left: 16px; right: 40px; top: 9px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color);
+  .card-config .fld > label { position: absolute; left: 16px; right: 40px; top: 9px; font-size: 12px; line-height: 16px; color: var(--ed-sub);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
   .card-config .fld > input, .card-config .fld > select { display: block; width: 100%; height: 56px; margin: 0; padding: 23px 16px 7px; border: 0; border-radius: inherit;
     background: none; font-size: 16px; text-overflow: ellipsis; appearance: none; }
   .card-config .fld > input:placeholder-shown:not(:focus) { padding-block: 0; }
   .card-config .fld:has(> input:placeholder-shown:not(:focus)) > label { top: 18px; font-size: 16px; line-height: 20px; }
   .card-config .sel > select { padding-right: 40px; cursor: pointer; }
-  .card-config .sel::after { content: ""; position: absolute; right: 18px; top: 26px; border: 5px solid transparent; border-top-color: var(--secondary-text-color); pointer-events: none; }
+  .card-config .sel::after { content: ""; position: absolute; right: 18px; top: 26px; border: 5px solid transparent; border-top-color: var(--ed-sub);
+    clip-path: polygon(0 0, 100% 0, 50% 50%); pointer-events: none; }
   .card-config option { background: var(--card-background-color); color: var(--primary-text-color); }
 
   .card-config .ops { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--ed-line); border-radius: 8px; overflow: hidden; }
-  .card-config .ops label { position: relative; display: grid; place-items: center; height: 40px; cursor: pointer; font-size: 14px; font-weight: 500; }
+  .card-config .ops label { position: relative; display: grid; place-items: center; box-sizing: border-box; height: 40px; padding-top: 3px; border-bottom: 3px solid transparent;
+    cursor: pointer; font-size: 14px; font-weight: 500; }
   .card-config .ops label + label { border-left: 1px solid var(--ed-line); }
   .card-config .ops input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-  .card-config .ops label:has(:checked) { background: var(--ed-on); color: var(--ht-ac); }
+  .card-config .ops label:has(:checked) { background: var(--ed-on); border-bottom-color: var(--ht-ac); color: var(--ht-ac); font-weight: 700; }
   .card-config .ops label:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--ht-ac); }
 
   .card-config .pair { position: relative; background: var(--ed-fill); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--ed-rule); }
@@ -15206,16 +15214,17 @@ var EDITOR_CSS = `
   .card-config .pair:has(#qClear:not([hidden])) .rail i:first-child, .card-config .pair:has(#dqClear:not([hidden])) .rail i:last-child { border-color: var(--primary-text-color); }
   .card-config .rail b { flex: 1; width: 2px; background: var(--ed-rule); }
   .card-config .clr, .card-config .reveal { position: absolute; right: 4px; top: 8px; height: 40px; min-width: 40px; display: grid; place-items: center; padding: 0 8px;
-    border: 0; border-radius: 20px; background: none; color: var(--secondary-text-color); cursor: pointer; }
+    border: 0; border-radius: 20px; background: none; color: var(--ed-sub); cursor: pointer; }
   .card-config .clr[hidden] { display: none; }
   .card-config .reveal { color: var(--ht-ac); font-size: 14px; }
   .card-config #apiKey { padding-right: 84px; }
   .card-config svg { width: 20px; height: 20px; fill: currentColor; }
   .card-config :is(.clr, .reveal, .chip, .hit):focus-visible { box-shadow: inset 0 0 0 2px var(--ht-ac); }
 
-  .card-config .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+  .card-config .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; align-items: start; }
   .card-config .hint { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
   .card-config > .hint { margin-top: -8px; }
+  .card-config .fld + .hint { margin-top: 4px; }
   .card-config .list, .card-config .chips { margin-top: -8px; }
   .card-config :is(.list, .chips, .err):empty { display: none; }
   .card-config .list { max-height: 280px; overflow: auto; }
@@ -15235,20 +15244,27 @@ var EDITOR_CSS = `
   .card-config .boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .card-config .boxes label { display: flex; gap: 8px; padding: 12px; border: 1px solid var(--ed-line); border-radius: 8px; cursor: pointer; }
   .card-config .boxes label:has(:checked) { background: var(--ed-on); border-color: var(--ed-on); }
-  .card-config .boxes label:has(:focus-visible) { border-color: var(--ht-ac); }
+  .card-config .boxes label:has(:focus-visible) { border-color: var(--ht-ac); box-shadow: inset 0 0 0 1px var(--ht-ac); }
   .card-config .boxes input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
   .card-config :is(.boxes, .switch) b { display: block; font-size: 14px; line-height: 20px; font-weight: 400; }
   .card-config :is(.boxes, .switch) small { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
   .card-config :is(.boxes, .switch) small:empty { display: none; }
   .card-config .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 28px; cursor: pointer; }
   .card-config .switch input { flex: none; appearance: none; position: relative; width: 48px; height: 24px; margin: 0; border: 1px solid var(--ed-rule); border-radius: 12px; cursor: pointer; transition: background .15s; }
-  .card-config .switch input::before { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--secondary-text-color); transition: translate .15s; }
+  .card-config .switch input::before { content: ""; position: absolute; left: 2px; top: 2px; border: 9px solid var(--secondary-text-color); border-radius: 50%; transition: translate .15s; }
   .card-config .switch input:checked { background: var(--ht-fill); border-color: var(--ht-fill); }
-  .card-config .switch input:checked::before { translate: 24px; background: var(--ht-fill-ink); }
+  .card-config .switch input:checked::before { translate: 24px; border-color: var(--ht-fill-ink); }
   .card-config .switch input:focus-visible { box-shadow: 0 0 0 2px var(--ht-ac); }
   @media (hover: hover) {
     .card-config .hit:hover { background: var(--ed-fill); }
     .card-config .clr:hover { color: var(--primary-text-color); }
+  }
+  /* Forced colours drop every fill and shadow: what they drew gets a line,
+     and the operator picked has one alone. */
+  @media (forced-colors: active) {
+    .card-config :is(.pair, .fld:not(.pair .fld), .chip) { border: 1px solid; }
+    .card-config .ops label { border-bottom-color: Canvas; }
+    .card-config .ops label:has(:checked) { border-bottom-color: Highlight; }
   }
   @media (prefers-reduced-motion: reduce) { .card-config * { transition: none !important; } }
   .card-config a { color: var(--ht-ac); }
@@ -15494,7 +15510,10 @@ var BKKHopCardEditor = class extends HTMLElement {
         <div class="err" id="err" role="status"></div>
         <div class="two" id="whenRow">
           <div class="fld sel"><label id="lblMinutesAfter" for="minutesAfter"></label><select id="minutesAfter"></select></div>
-          <div class="fld sel"><label id="lblWalkMinutes" for="walkMinutes"></label><select id="walkMinutes"></select></div>
+          <div>
+            <div class="fld sel"><label id="lblWalkMinutes" for="walkMinutes"></label><select id="walkMinutes" aria-describedby="hintWalkMinutes"></select></div>
+            <div class="hint" id="hintWalkMinutes"></div>
+          </div>
         </div>
         <details class="panel" id="looks">
           <summary><span id="lblLooks"></span>${ICON_CHEVRON}</summary>
@@ -15587,16 +15606,19 @@ var BKKHopCardEditor = class extends HTMLElement {
         this._closeList(which === "dest" ? "origin" : "dest");
         this._search("", which);
       };
-      field.addEventListener("focus", open);
+      field.addEventListener("focus", () => {
+        if (!this._backInField) open();
+      });
       field.addEventListener("click", () => {
         if (!this._listBox(which).childElementCount) open();
       });
       field.addEventListener("keydown", (ev) => {
-        if (ev.key !== "Escape" || !this._listBox(which).childElementCount) return;
+        if (ev.key === "Escape" ? !this._listBox(which).childElementCount : !this._intoList(ev, which)) return;
         ev.stopPropagation();
         ev.preventDefault();
-        this._closeList(which);
+        if (ev.key === "Escape") this._closeList(which);
       });
+      this._listBox(which).addEventListener("keydown", (ev) => this._onListKey(ev, which));
       this._el(`${id}Clear`).addEventListener("click", () => {
         this._clearStop(which);
         if (this._isEditing(field)) open();
@@ -15645,6 +15667,45 @@ var BKKHopCardEditor = class extends HTMLElement {
   _listBox(which) {
     return this._el(which === "dest" ? "destHits" : "hits");
   }
+  _stopField(which) {
+    return this._el(which === "dest" ? "dq" : "q");
+  }
+  /* The lists stand under both fields, and going on to the other field closes
+     this one's: the down arrow steps into it, and so does Tab, but for a
+     field that still holds the picked stop. True when it did. */
+  _intoList(ev, which) {
+    const field = this._stopField(which);
+    const picked = which === "dest" ? this._config.destName : this._config.stopName;
+    const tab = ev.key === "Tab" && !ev.shiftKey && !(picked && field.value === picked);
+    if (ev.key !== "ArrowDown" && !tab) return false;
+    if (which === "dest") this._paintDestHits(this._destQuery());
+    const first = this._listBox(which).querySelector(".hit");
+    if (first) first.focus();
+    return !!first;
+  }
+  /* Back in the field with its list and its text as they are. */
+  _toField(which) {
+    this._backInField = true;
+    this._stopField(which).focus();
+    this._backInField = false;
+  }
+  _onListKey(ev, which) {
+    const hits = [...this._listBox(which).querySelectorAll(".hit")];
+    const at = hits.indexOf(ev.target);
+    const tab = ev.key === "Tab";
+    const back = ev.key === "ArrowUp" || tab && ev.shiftKey;
+    if (ev.key === "Escape") {
+      this._toField(which);
+      this._closeList(which);
+    } else if (back && at === 0) this._toField(which);
+    else if (tab && !back && which !== "dest" && at === hits.length - 1) this._el("dq").focus();
+    else if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+      const next = hits[at + (back ? -1 : 1)];
+      if (next) next.focus();
+    } else return;
+    ev.stopPropagation();
+    ev.preventDefault();
+  }
   _closeList(which) {
     clearTimeout(which === "dest" ? this._destTimer : this._searchTimer);
     if (which !== "dest") this._stopSearch.bump();
@@ -15659,7 +15720,10 @@ var BKKHopCardEditor = class extends HTMLElement {
     if (!el) return;
     const name = (which === "dest" ? this._config.destName : this._config.stopName) || "";
     if (force || !this._isEditing(el)) el.value = name;
-    this._el(`${id}Clear`).hidden = !name;
+    const clear = this._el(`${id}Clear`);
+    clear.hidden = !name;
+    clear.title = name && t(this._lang(), "plannerClearStop", name);
+    clear.setAttribute("aria-label", clear.title);
   }
   _syncStopLabel() {
     this._syncStopField("origin");
@@ -15828,11 +15892,8 @@ var BKKHopCardEditor = class extends HTMLElement {
     set("lblHeaderBadges", t(lang2, "headerBadgesLabel"));
     set("lblLooks", t(lang2, "designLabel"));
     this._el("design").setAttribute("aria-label", t(lang2, "designLabel"));
-    ["qClear", "dqClear"].forEach((id) => {
-      const b = this._el(id);
-      b.title = t(lang2, "stopClear");
-      b.setAttribute("aria-label", b.title);
-    });
+    this._syncStopLabel();
+    this._syncDestLabel();
     set("lblMapColor", t(lang2, "mapColorLabel"));
     set("hintMapColor", t(lang2, "mapColorHint"));
     set("lblApiKey", t(lang2, "apiKeyLabel"));
@@ -15846,6 +15907,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     set("lblCity", t(lang2, "cityLabel"));
     set("lblMinutesAfter", t(lang2, "minutesAfterLabel"));
     set("lblWalkMinutes", t(lang2, "walkMinutesLabel"));
+    set("hintWalkMinutes", t(lang2, "walkMinutesHint"));
     this._syncMinutesAfter();
     const key = this._el("apiKey");
     if (key) key.title = t(lang2, "apiKeyPlaceholder");
@@ -16038,6 +16100,8 @@ var BKKHopCardEditor = class extends HTMLElement {
       const mode = this._mode();
       const hits = await BkkLib.searchStops(this._ctx.indexes(), this._apiKey(), q, mode, this._config.city);
       if (this._stopSearch.stale(seq)) return;
+      const stepped = this._isEditing(box);
+      if (stepped) this._toField(which);
       if (!hits.length) {
         box.innerHTML = '<span class="hint">' + BkkLib.esc(this._modeCopy(mode).empty) + "</span>";
         return;
@@ -16050,6 +16114,7 @@ var BKKHopCardEditor = class extends HTMLElement {
           if (st) this._pickStop(st, which);
         });
       });
+      if (stepped) box.querySelector(".hit").focus();
     } catch (err) {
       if (this._stopSearch.stale(seq)) return;
       this._error(err);
@@ -16413,15 +16478,21 @@ var REST_CASE = { color: "#fff", weight: 7, opacity: 0.9, dashArray: null };
 var REST = { weight: 4, opacity: 0.65 };
 var RIDE_CASE = { color: "#fff", weight: 9, opacity: 1, dashArray: null };
 var RIDE = { weight: 5, opacity: 1 };
+var EDGE = { color: "#1a1a1a", dashArray: null };
+var REST_EDGE = { ...EDGE, weight: 5.5, opacity: 0.35 };
+var RIDE_EDGE = { ...EDGE, weight: 7, opacity: 0.55 };
+var LIGHT = 3;
 var REST_ROOM = 0.08;
 var ridePart = (shape, board, alight, via) => board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight, via) : shape;
 function routeLines(shape, part, color) {
   const at = (pts, i) => String(pts[i < 0 ? pts.length + i : i]);
   const goesOn = shape.length > 1 && (shape.length !== part.length || at(shape, 0) !== at(part, 0) || at(shape, -1) !== at(part, -1));
-  const inked = (style) => Object.assign({ color }, style);
+  const hex = BkkLib.normMapHex(color);
+  const light = !!hex && contrastRatio(hex, "#ffffff") < LIGHT;
+  const line2 = (pts, under, edge, style) => [[pts, under], ...light ? [[pts, edge]] : [], [pts, { color, ...style }]];
   return [
-    ...goesOn ? [[shape, REST_CASE], [shape, inked(REST)]] : [],
-    ...part.length > 1 ? [[part, RIDE_CASE], [part, inked(RIDE)]] : []
+    ...goesOn ? line2(shape, REST_CASE, REST_EDGE, REST) : [],
+    ...part.length > 1 ? line2(part, RIDE_CASE, RIDE_EDGE, RIDE) : []
   ];
 }
 var TicketMap = class {
@@ -19240,7 +19311,7 @@ function endsHtml(view, start, end) {
   const time = (mode, key, html) => `<button type="button" class="tq-set" data-set="${mode}" aria-haspopup="dialog" aria-expanded="false">${html ? `<span class="say">${esc2(t(lang2, key))} </span><span class="tq-v">${html}</span>` : `<span class="tq-v none">${esc2(t(lang2, key))}</span>`}</button>`;
   return `<div class="tq-ends" tabindex="-1"><b>${esc2(view.from)}</b><button type="button" class="tq-ic" data-act="edit" aria-label="${edit}" title="${edit}">${view.icons.edit}</button>${time("depart", "plannerDepartAt", start)}<b>${esc2(view.to)}</b><button type="button" class="tq-ic" data-act="swap" aria-label="${swap}" title="${swap}"${view.canSwap ? "" : " disabled"}>${view.icons.swap}</button>${time("arrive", "plannerArriveBy", end)}</div>`;
 }
-var setHtml = (view) => view.set ? `<button type="button" class="tq-clear" data-act="now" title="${esc2(t(view.lang, "plannerBackToNow"))}">${esc2(view.set)}${view.icons.clear}</button>` : "";
+var setHtml = (view) => view.set ? `<button type="button" class="tq-clear" data-act="now" title="${esc2(t(view.lang, "plannerBackToNow"))}" aria-label="${esc2(`${view.set}, ${t(view.lang, "plannerBackToNow")}`)}">${esc2(view.set)}${view.icons.clear}</button>` : "";
 function couponStubHtml(view, msg) {
   const { start, end } = view.asked;
   const below = (msg ? `<span class="j-msg">${esc2(msg)}</span>` : "") + setHtml(view);
@@ -19391,13 +19462,14 @@ var QUIET_CSS = `
   .tq-ic svg { width: 18px; height: 18px; fill: currentColor; }
   .tq .tq-ic:disabled { opacity: 0.4; cursor: default; }
   .tq .tq-set { margin-right: -4px; padding: 0 9px; border-radius: 7px; background: rgba(127, 127, 127, 0.16); text-align: right; white-space: nowrap; }
-  .tq .tq-set[aria-expanded="true"] { background: color-mix(in srgb, var(--ht-ac) 20%, transparent); color: var(--ht-ac); }
+  .tq .tq-set[aria-expanded="true"] { background: color-mix(in srgb, var(--ht-ac) 16%, transparent); color: var(--ht-ac); }
   .tq-v.none { font-size: 15px; font-weight: 500; letter-spacing: 0; }
   @media (hover: hover) {
     .tq .tq-set:not([aria-expanded="true"]):hover { background: rgba(127, 127, 127, 0.28); }
     .tq .tq-ic:not(:disabled):hover { color: ${INK}; }
   }
-  .tq .tq-clear { display: inline-flex; align-items: center; gap: 4px; color: ${INK}; font-weight: 500; }
+  .tq .tq-clear { position: relative; display: inline-flex; align-items: center; gap: 4px; color: ${INK}; font-weight: 500; }
+  .tq-clear::after { content: ''; position: absolute; inset: -4px 0; }
   .tq-clear svg { width: 15px; height: 15px; fill: currentColor; opacity: 0.65; }
   .journey-plan .tq-meta .j-msg { padding: 0; }
 
@@ -19472,6 +19544,7 @@ var QUIET_CSS = `
   }
   @container ht-plan (max-width: 250px) {
     .tq-ends { font-size: 16px; column-gap: 4px; }
+    .tq-ends button::after { inset: -2px; }
     .tq .tq-set { padding: 0 6px; }
     .tq .tq-ic { width: 24px; }
     .tq-big span { font-size: 22px; }
@@ -19516,7 +19589,12 @@ var BLANK_CSS = `
   ha-card.tk-cp .route:has(#pstop.show) .dot.from, ha-card.tk-cp .route:has(#pdest.show) .dot.to { border-color: ${INK}; }
   ha-card.tk-cp .places { gap: 6px; }
   ${FIELD} { position: relative; }
-  ${FIELD} .label { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* An empty field asks in its own text; once in use, which one it is stands
+     above what is typed or picked. */
+  ${FIELD} .label { position: absolute; z-index: 1; left: 13px; top: 4px; margin: 0; color: ${SUB}; font-size: 11px; font-weight: 500; line-height: 14px;
+    letter-spacing: 0; text-transform: none; pointer-events: none; }
+  ${FIELD}:has(> input:placeholder-shown:not(:focus, .compact-hide)) .label { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  ${FIELD} :is(input:is(:focus, :not(:placeholder-shown)), .picked) { padding-top: 15px; }
   ${FIELD} :is(input, .picked) { height: 42px; border: 0; border-radius: 8px; background: rgba(127, 127, 127, 0.16); color: ${INK};
     font-size: 19px; letter-spacing: -0.01em; text-overflow: ellipsis; }
   ${FIELD} .picked { font-weight: 700; padding-right: 44px; }

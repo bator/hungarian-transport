@@ -91,7 +91,7 @@ in HACS; the setup is at **Settings → Devices & services → Add integration**
 The integration loads the card for you. You do **not** need to add a
 Lovelace resource by hand.
 
-### 2.2 The BKK API key
+### 2.2 The BKK key
 
 BKK (Budapest) cards need a free BKK Open Data key. MÁV cards need it only
 for the station search in the editor. Volán and city cards and the planner
@@ -193,7 +193,7 @@ the options: the BKK key, the live data switch, and the closed groups
 - **Send it here too** (optional): a service such as `script.ertesit`
   or `notify.mobile_app_iphone`, called with `title` and `message` next to
   the notifications about shipped timetables, timetables installed from
-  GitHub and failures. Pick it from the
+  GitHub and failures; the title starts with Hungarian transport. Pick it from the
   list of scripts and notify services, or type another one; only
   **— none —** means persistent notifications only. The form refuses a name
   that is not `domain.service` (a typed `None` too) or a service Home
@@ -445,11 +445,11 @@ The editor fields, from top to bottom:
 | --- | --- |
 | **BKK / MÁV / Volán / Local** | Whose departures the card shows. |
 | **City** | Only with Local: which city's network. |
-| **BKK API key** | Only while there is no working key ([4.2](#42-the-bkk-key-in-the-editor)). |
+| **BKK key** | Only while there is no working key ([4.2](#42-the-bkk-key-in-the-editor)). |
 | **From** | The stop you leave from, with the main hubs as buttons until you pick one. With Local a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
 | **To** | Only stops that a vehicle from the first one actually reaches. A click lists them, the first 50 when there are more; type a name to find the rest. The cross in either field clears it. |
 | **Look-ahead** | How far ahead to list departures: 30 minutes to 8 hours, 3 hours by default. In YAML any value from 15 to 480 minutes works. |
-| **Walk to the stop** | Hides the departures you would no longer catch: with 8 minutes set, one leaving in 7 minutes is not shown. The live time counts, so a late bus stays on the list longer. The look-ahead counts from when you get to the stop. *Any* by default: every departure is shown. In YAML up to 60. |
+| **Walk to the stop** | Hides the departures you would no longer catch: with 8 minutes set, one leaving in 7 minutes is not shown. The live time counts, so a late bus stays on the list longer. The look-ahead counts from when you get to the stop. *Show all* by default: every departure is shown. In YAML up to 60. |
 
 The rest is how the card looks, folded away under **Appearance**:
 
@@ -465,10 +465,10 @@ The rest is how the card looks, folded away under **Appearance**:
 ### 4.2 The BKK key in the editor
 
 When the integration holds the key, a line at the bottom of the editor says
-so. Without one, a **BKK API key** field appears with a link to the free
+so. Without one, a **BKK key** field appears with a link to the free
 sign-up. **Show** reveals what you typed.
 
-![The editor asking for a BKK API key, with the sign-up link](images/en/editor-key.webp)
+![The editor asking for a BKK key, with the sign-up link](images/en/editor-key.webp)
 
 Once the key works, the field folds away and a **Change** link stays. If BKK
 rejects the key, the field comes back with an error.
@@ -687,7 +687,7 @@ a destination; pick one once, then copy `destKey` from the card's YAML
 
 ### 7.2 Picking places
 
-A new planner has an **Origin** and a **Destination** field. Type a stop,
+A new planner has a **From** and a **To** field. Type a stop,
 a street with house number, a town or a place.
 
 ![A new, empty planner](images/en/planner-new.webp)
@@ -709,7 +709,7 @@ back. **Clear** clears both.
 
 ### 7.3 Your own suggestions
 
-Under **Origin**, the planner suggests the stops *you* pick most often. The
+Under **From**, the planner suggests the stops *you* pick most often. The
 letter in front shows the network: **B** BKK, **M** MÁV, **V** Volán,
 **H** city network.
 
@@ -984,8 +984,8 @@ Every attribute is listed in
 
 | You see | Cause | Fix |
 | --- | --- | --- |
-| *No BKK API key: set it in the Hungarian transport integration or in the card.* | A BKK card, or the MÁV station search in the editor, has no key. | Add the key under the integration's **Configure**, or in the card editor. |
-| *The BKK API key is invalid (401/403).* | BKK rejects the key. | Get a new key and enter it in the **BKK key rejected** prompt or under **Configure**. |
+| *No BKK key: set it in the Hungarian transport integration or in the card.* | A BKK card, or the MÁV station search in the editor, has no key. | Add the key under the integration's **Configure**, or in the card editor. |
+| *The BKK key is invalid (401/403).* | BKK rejects the key. | Get a new key and enter it in the **BKK key rejected** prompt or under **Configure**. |
 | *No upcoming departures.* | Nothing runs in the look-ahead window (often at night). | Raise **Look-ahead**, or check the stops. |
 | *No direct service to that destination. Reachable destinations: …* | The destination has no direct service from the origin. | Pick one of the listed destinations, or use the planner. |
 | *Could not download the timetable index (timeout or network error). The card tries again on the next refresh.* | The browser could not load the Volán or city timetable. | Reload the page. If it persists, reinstall the release (HACS → Redownload) and restart Home Assistant. |

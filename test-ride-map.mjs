@@ -692,8 +692,13 @@ test('the small map draws the rest of the line pale on white, and leaves it some
   const tm = new TicketMap(card, el);
   tm.row = { tripId: 'x' };
   tm.draw(L, tm.rideOf(tm.row, { shape, board: BOARD, alight: DEST }, []));
-  const [restCase, rest, rideCase, ride] = lines;
-  assert.equal(lines.length, 4);
+  /* Volán's amber is light: each coloured line has a dark edge on its white. */
+  const [restCase, restEdge, rest, rideCase, rideEdge, ride] = lines;
+  assert.equal(lines.length, 6);
+  for (const [under, edge, over] of [[restCase, restEdge, rest], [rideCase, rideEdge, ride]]) {
+    assert.ok(edge.o.color === '#1a1a1a' && under.o.weight > edge.o.weight && edge.o.weight > over.o.weight);
+    assert.equal(edge.pts.length, over.pts.length);
+  }
   assert.deepEqual([restCase.pts.length, rest.pts.length], [401, 401]);
   assert.equal(restCase.o.color, '#fff');
   assert.equal(rideCase.o.color, '#fff');
