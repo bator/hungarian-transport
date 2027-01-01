@@ -102,6 +102,8 @@ export class BKKPlannerCard extends BKKHopCard {
     /* The timer of a first board still on its way: a direct plan waits for
        that board until it ends (_journeyWaits). */
     this._boardWait = null;
+    /* Taken off the page while that timer ran. */
+    this._waitCut = false;
     /* The itinerary a journey map open still waiting draws (_openJourneyMap). */
     this._openingJourney = null;
     /* With both ends picked the title names the route and the pickers fold
@@ -602,7 +604,7 @@ export class BKKPlannerCard extends BKKHopCard {
     if (this._destTimer) { clearTimeout(this._destTimer); this._destTimer = null; }
     if (this._pickTimer) { clearTimeout(this._pickTimer); this._pickTimer = null; }
     this._closeWheels();
-    this._endBoardWait();
+    this._waitCut = this._endBoardWait();
     this._teardownPlannerInlineMap();
     super.disconnectedCallback();
   }
@@ -615,6 +617,14 @@ export class BKKPlannerCard extends BKKHopCard {
        not on the first tick up to 15 s later. */
     this._rollWhenPickers();
     this._ensureDests();
+    /* Moved while a direct plan waited for the board: nothing else paints
+       it before that board is in. */
+    const cut = this._waitCut;
+    this._waitCut = false;
+    if (cut && this._plan.shown) {
+      this._paint();
+      return;
+    }
     if (this._plannerMap) return;
     const host = this._journeyHost && this._journeyHost.querySelector('.journey-plan');
     if (host && host.querySelector('#pjmap')) this._mountPlannerInlineMap(host);

@@ -19757,6 +19757,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       changed: (part) => part === "journey" ? this._paintJourney() : this._paint()
     });
     this._boardWait = null;
+    this._waitCut = false;
     this._openingJourney = null;
     this._editRoute = false;
     this._editWhen = false;
@@ -20211,7 +20212,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       this._pickTimer = null;
     }
     this._closeWheels();
-    this._endBoardWait();
+    this._waitCut = this._endBoardWait();
     this._teardownPlannerInlineMap();
     super.disconnectedCallback();
   }
@@ -20220,6 +20221,12 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (!this._painted) return;
     this._rollWhenPickers();
     this._ensureDests();
+    const cut = this._waitCut;
+    this._waitCut = false;
+    if (cut && this._plan.shown) {
+      this._paint();
+      return;
+    }
     if (this._plannerMap) return;
     const host = this._journeyHost && this._journeyHost.querySelector(".journey-plan");
     if (host && host.querySelector("#pjmap")) this._mountPlannerInlineMap(host);

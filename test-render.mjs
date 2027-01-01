@@ -11164,7 +11164,9 @@ check('a named train does not match a headsign it only begins (Tisza, TiszaÃºjvÃ
 
 /* The plan for now does not wait for the board, whose slowest source (ELVIRA)
    can take seconds: one with a change shows at once, a direct one (most likely
-   a row of the board to come) once the board is in. Neither is asked twice. */
+   a row of the board to come) once the board is in, or after a second of a
+   slow one. Home Assistant moving the card meanwhile (out and back in) does
+   not hide it until then. None is asked twice. */
 {
   const keep = {
     nextBoard: Lib.nextBoard, apiKeyFromDashboard: Lib.apiKeyFromDashboard, reachableDests: Lib.reachableDests,
@@ -11173,7 +11175,7 @@ check('a named train does not match a headsign it only begins (Tisza, TiszaÃºjvÃ
   Lib.reachableDests = async () => ({ dests: [], destRoutes: {} });
   const leg = (label) => ({ walk: false, minutes: 10, label, from: 'A', to: 'B', fromLat: 47.5, fromLon: 19, toLat: 47.6, toLon: 19.1 });
   const seen = {};
-  for (const [name, labels] of [['change', ['7', '9']], ['direct', ['7']]]) {
+  for (const [name, labels] of [['change', ['7', '9']], ['direct', ['7']], ['slow', ['7']], ['moved', ['7']]]) {
     let settle = null;
     let plans = 0;
     Lib.nextBoard = (poll) => new Promise((r) => {
@@ -11195,16 +11197,21 @@ check('a named train does not match a headsign it only begins (Tisza, TiszaÃºjvÃ
     await settleTicks();
     const box = () => !!pc.shadowRoot.querySelector('.journey-plan');
     const early = box();
-    if (settle) settle();
+    if (name === 'slow') await new Promise((res) => setTimeout(res, 1100));
+    else if (name === 'moved') { pc.remove(); document.body.appendChild(pc); }
+    else if (settle) settle();
     await settleTicks();
     seen[name] = { early, after: box(), plans };
+    if (settle) settle();
+    await settleTicks();
     pc.remove();
   }
   Object.assign(Lib, keep);
   Lib._hass = null;
-  check('the plan for now shows before the board is in, a direct one with it, each asked once',
+  check('the plan for now shows before the board is in, a direct one with it, a second later or when the card is moved, each asked once',
     JSON.stringify(seen) === JSON.stringify({
       change: { early: true, after: true, plans: 1 }, direct: { early: false, after: true, plans: 1 },
+      slow: { early: false, after: true, plans: 1 }, moved: { early: false, after: true, plans: 1 },
     }), JSON.stringify(seen));
 }
 
