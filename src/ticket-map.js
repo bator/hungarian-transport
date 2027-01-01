@@ -30,9 +30,10 @@ const RIDE = { weight: 5, opacity: 1 };
 /* The map has room for this much of it at each end, of the ride's length. */
 const REST_ROOM = 0.08;
 
-/* The part of a route the rider rides: the whole of it without both stops. */
-export const ridePart = (shape, board, alight) => (
-  board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight) : shape);
+/* The part of a route the rider rides: the whole of it without both stops.
+   via: the trip's stops between them, where known. */
+export const ridePart = (shape, board, alight, via) => (
+  board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight, via) : shape);
 
 /* A route as its lines in drawing order, [points, style] each: the rest of
    it, where it goes on past the ride, and the ride over that. */
@@ -186,7 +187,7 @@ export class TicketMap {
       || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
     let alight = geo.alight || null;
     if (alight && board && BkkLib.haversineMeters(board, alight) < 30) alight = null;
-    const part = ridePart(shape, board, alight);
+    const part = ridePart(shape, board, alight, geo.via);
     const view = part.length > 1 ? part : [board, alight].filter(Boolean);
     if (view.length < 2) return null;
     return {

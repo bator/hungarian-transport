@@ -452,8 +452,9 @@ register({
     const hit = BkkLib._cached(cache, 'trip:' + tripId);
     return hit ? BkkLib.tripReaches(hit, origin, destKey) : undefined;
   },
-  /* The trip's own stops for the map: where the rider boards, and the first
-     later stop named like the card's destination. Exact, and on the route. */
+  /* The trip's own stops for the map: where the rider boards, the first
+     later stop named like the card's destination, and those between (via).
+     Exact, and on the route. */
   async tripHopStops(apiKey, cache, tripId, origin, destKey) {
     const { sts, stops } = await BkkLib.tripDetails(apiKey, cache, tripId);
     const oidx = BkkLib.originIndex(sts, stops, origin);
@@ -463,10 +464,11 @@ register({
       return BkkLib.mapGpsLatLon(stop.lat, stop.lon);
     };
     const isDest = BkkLib.nameMatcher(destKey);
-    const hit = destKey
-      ? sts.slice(oidx + 1).find((s) => isDest((stops[s.stopId] || {}).name))
-      : null;
-    return { board: at(sts[oidx]), alight: hit ? at(hit) : null };
+    const didx = destKey
+      ? sts.findIndex((s, i) => i > oidx && isDest((stops[s.stopId] || {}).name))
+      : -1;
+    if (didx < 0) return { board: at(sts[oidx]), alight: null };
+    return { board: at(sts[oidx]), alight: at(sts[didx]), via: sts.slice(oidx + 1, didx).map(at).filter(Boolean) };
   },
   /* The trip's stops with their (predicted, else scheduled) times, in
      running order, for the timetable position of a vehicle without GPS. */

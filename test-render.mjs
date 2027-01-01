@@ -3406,6 +3406,9 @@ check('mavRouteForRow G43 uses the line code',
     !!hop && hop.board[0] === 47.5701 && hop.alight[0] === 47.5163,
     JSON.stringify(hop));
   const noDest = await Lib.tripHopStops('test-key', cache, 'BKK_PINTEST', { id: 'BKK_NOPE', name: 'Fő tér' }, 'Kelenföld vasútállomás');
+  const far = await Lib.tripHopStops('test-key', cache, 'BKK_PINTEST', { id: 'BKK_NOPE', name: 'Kelenföld vasútállomás' }, 'zugló vasútállomás');
+  check('FUTÁR trip gives the stops between the two',
+    JSON.stringify([hop.via, far.via]) === '[[[47.5143,19.1105]],[[47.5701,19.1202],[47.5143,19.1105]]]', JSON.stringify([hop.via, far.via]));
   check('FUTÁR alight is only a stop after boarding',
     !!noDest && !!noDest.board && noDest.alight === null, JSON.stringify(noDest));
 }
@@ -3414,9 +3417,10 @@ check('mavRouteForRow G43 uses the line code',
   const maps = [];
   const lines = [];
   const drawn = [];
+  let fitted = null;
   const layer = () => ({ addTo() { return this; }, setLatLng() {}, setIcon() {}, redraw() {} });
   const fakeMap = {
-    setView() { return this; }, invalidateSize() {}, fitBounds() { drawn.push('fit'); }, removeLayer() {}, remove() {}, on() {},
+    setView() { return this; }, invalidateSize() {}, fitBounds(_b, o) { drawn.push('fit'); fitted = o; }, removeLayer() {}, remove() {}, on() {},
   };
   const fakeL = {
     map: (_el, o) => { maps.push(o); return fakeMap; },
@@ -3429,7 +3433,7 @@ check('mavRouteForRow G43 uses the line code',
       return m;
     },
     polyline: (_pts, o) => { lines.push(o); drawn.push('line'); return layer(); },
-    latLngBounds: () => ({ extend() {} }),
+    latLngBounds: () => ({ extend() {}, pad() { return this; } }),
   };
   const prevL = window.L;
   window.L = fakeL;
@@ -3490,6 +3494,18 @@ check('mavRouteForRow G43 uses the line code',
     rideLines === 2 && lines.length === 4 && lines[1].opacity < 1 && lines[1].weight < lines[3].weight
     && lines[3].opacity === 1 && lines[1].color === lines[3].color && lines.every((o) => o.noClip === true),
     JSON.stringify(lines));
+  const wholeZoom = fitted.maxZoom;
+  pinCard._closeVehicleMap();
+
+  /* One stop of a long line (Békéscsaba's 74A, 174 m of 6 km). */
+  lines.length = 0;
+  pinCard._loadRowMapShape = async () => ({
+    shape: [[46.66682, 21.12664], [46.66656, 21.12439], [46.67, 21.05]], via: [],
+    board: [46.66682, 21.12664], alight: [46.66656, 21.12439],
+  });
+  await pinCard._openVehicleMap({ label: '74A', headsign: 'Lencsési', color: '0F6FC6', tripId: 'gtfs:1' });
+  check('the large map of a one-stop ride draws the rest pale too, and opens on the ride',
+    lines.length === 4 && wholeZoom === 12 && fitted.maxZoom === 16, JSON.stringify({ n: lines.length, wholeZoom, fitted }));
   pinCard._closeVehicleMap();
 
   pinCard.remove();

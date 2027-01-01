@@ -26,6 +26,9 @@ const SHAPE_STOP_OFF_M = 1500;
 /* A vehicle (or stop) this far from the shape is not on it: no distance
    along the route is given for it. */
 const SHAPE_VEHICLE_OFF_M = 300;
+/* Two stops this close, not known to be the trip's own, are one place
+   looked up twice: no ride runs between them. */
+const SHAPE_SAME_STOP_M = 100;
 /* A vehicle due at its first stop within this many seconds waits there on
    the map; earlier than that it is not shown at all. */
 const SHAPE_WAIT_AHEAD_S = 20 * 60;
@@ -812,7 +815,12 @@ register({
     };
     return result(along(pick.pa.at + pick.span * f));
   },
-  clipShapeToBoardDest(shape, board, dest) {
+  /* The ride's part of a route. via: the trip's stops between the two
+     ([lat, lon] in order, maybe none), given when board and dest are the
+     trip's own stops: they say which way round a route goes that passes a
+     stop twice. Without them a dest that fell onto the board (a name placed
+     at the wrong stop) leaves the route whole. */
+  clipShapeToBoardDest(shape, board, dest, via) {
     const pts = BkkLib.validMapShape(shape);
     const a = Array.isArray(board)
       ? BkkLib.mapGpsLatLon(board[0], board[1])
@@ -821,11 +829,14 @@ register({
       ? BkkLib.mapGpsLatLon(dest[0], dest[1])
       : BkkLib.mapGpsLatLon(dest && dest.lat, dest && dest.lon);
     if (pts.length < 2 || !a || !b) return pts;
-    const sliced = BkkLib.sliceShapeBetween(pts, a, b);
+    const sliced = BkkLib.sliceShapeBetween(pts, a, b, via);
     if (sliced.length < 2) return pts;
+    const gap = BkkLib.haversineMeters(a, b);
     const span = BkkLib.shapeSpanMeters(sliced);
-    const orig = BkkLib.shapeSpanMeters(pts);
-    if (span < 200 && orig > 2000) return pts;
+    /* Both stops on one spot of the route, while they are apart: it does
+       not serve them. */
+    const collapsed = span < gap / 2 || (!via && gap < SHAPE_SAME_STOP_M);
+    if (collapsed && span < 200 && BkkLib.shapeSpanMeters(pts) > 2000) return pts;
     return sliced;
   },
   /* The card, its inline map and the full map all ask for the same
