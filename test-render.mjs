@@ -11175,7 +11175,7 @@ check('a named train does not match a headsign it only begins (Tisza, Tisza√∫jv√
   Lib.reachableDests = async () => ({ dests: [], destRoutes: {} });
   const leg = (label) => ({ walk: false, minutes: 10, label, from: 'A', to: 'B', fromLat: 47.5, fromLon: 19, toLat: 47.6, toLon: 19.1 });
   const seen = {};
-  for (const [name, labels] of [['change', ['7', '9']], ['direct', ['7']], ['slow', ['7']], ['moved', ['7']]]) {
+  for (const [name, labels] of [['change', ['7', '9']], ['direct', ['7']], ['slow', ['7']], ['moved', ['7']], ['movedShown', ['7', '9']]]) {
     let settle = null;
     let plans = 0;
     Lib.nextBoard = (poll) => new Promise((r) => {
@@ -11190,7 +11190,8 @@ check('a named train does not match a headsign it only begins (Tisza, Tisza√∫jv√
       return { durationMin: 20, walkMin: 0, waitMin: 0, transfers: labels.length - 1, legs: labels.map(leg) };
     };
     pc._planner.shapes = async () => {};
-    pc._mountPlannerInlineMap = async () => {};
+    let maps = 0;
+    pc._mountPlannerInlineMap = async () => { maps += 1; };
     pc.setConfig({ language: 'hu', stopId: 'BKK_F00001', stopName: 'A', destKey: 'b', destName: 'B', destStopId: 'BKK_F00002' });
     pc.hass = { states: {}, language: 'hu', services: { hungarian_transport: { futar: {} } }, connection: {} };
     document.body.appendChild(pc);
@@ -11198,10 +11199,12 @@ check('a named train does not match a headsign it only begins (Tisza, Tisza√∫jv√
     const box = () => !!pc.shadowRoot.querySelector('.journey-plan');
     const early = box();
     if (name === 'slow') await new Promise((res) => setTimeout(res, 1100));
-    else if (name === 'moved') { pc.remove(); document.body.appendChild(pc); }
+    else if (name.startsWith('moved')) { maps = 0; pc.remove(); document.body.appendChild(pc); }
     else if (settle) settle();
     await settleTicks();
     seen[name] = { early, after: box(), plans };
+    /* Out of the page the card drops its small map: back in, one new one. */
+    if (name.startsWith('moved')) seen[name].maps = maps;
     if (settle) settle();
     await settleTicks();
     pc.remove();
@@ -11211,7 +11214,8 @@ check('a named train does not match a headsign it only begins (Tisza, Tisza√∫jv√
   check('the plan for now shows before the board is in, a direct one with it, a second later or when the card is moved, each asked once',
     JSON.stringify(seen) === JSON.stringify({
       change: { early: true, after: true, plans: 1 }, direct: { early: false, after: true, plans: 1 },
-      slow: { early: false, after: true, plans: 1 }, moved: { early: false, after: true, plans: 1 },
+      slow: { early: false, after: true, plans: 1 }, moved: { early: false, after: true, plans: 1, maps: 1 },
+      movedShown: { early: true, after: true, plans: 1, maps: 1 },
     }), JSON.stringify(seen));
 }
 

@@ -617,17 +617,13 @@ export class BKKPlannerCard extends BKKHopCard {
        not on the first tick up to 15 s later. */
     this._rollWhenPickers();
     this._ensureDests();
-    /* Moved while a direct plan waited for the board: nothing else paints
-       it before that board is in. */
+    const host = this._journeyHost && this._journeyHost.querySelector('.journey-plan');
     const cut = this._waitCut;
     this._waitCut = false;
-    if (cut && this._plan.shown) {
-      this._paint();
-      return;
-    }
-    if (this._plannerMap) return;
-    const host = this._journeyHost && this._journeyHost.querySelector('.journey-plan');
-    if (host && host.querySelector('#pjmap')) this._mountPlannerInlineMap(host);
+    /* Moved while a direct plan waited for the board: nothing else paints
+       it, with its map, before that board is in. */
+    if (cut && !host && this._plan.shown) this._paint();
+    else if (!this._plannerMap && host && host.querySelector('#pjmap')) this._mountPlannerInlineMap(host);
   }
 
   /* A destination list held back while the tab was in the background

@@ -20224,15 +20224,11 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (!this._painted) return;
     this._rollWhenPickers();
     this._ensureDests();
+    const host = this._journeyHost && this._journeyHost.querySelector(".journey-plan");
     const cut = this._waitCut;
     this._waitCut = false;
-    if (cut && this._plan.shown) {
-      this._paint();
-      return;
-    }
-    if (this._plannerMap) return;
-    const host = this._journeyHost && this._journeyHost.querySelector(".journey-plan");
-    if (host && host.querySelector("#pjmap")) this._mountPlannerInlineMap(host);
+    if (cut && !host && this._plan.shown) this._paint();
+    else if (!this._plannerMap && host && host.querySelector("#pjmap")) this._mountPlannerInlineMap(host);
   }
   /* A destination list held back while the tab was in the background
      (_ensureDests) loads once it is in front again. */
