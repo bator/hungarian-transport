@@ -88,10 +88,18 @@ test('departures: with no stops the preview shows a sample of the kind picked', 
 
 test('departures: every look-ahead and every walk lists other rides of the sample', () => {
   const show = editor(DEPARTURES);
-  const listed = (config) => show(config)._shownRows.length;
-  for (const [key, presets] of [['minutesAfter', MINUTES_AFTER_PRESETS], ['walkMinutes', WALK_MINUTES_PRESETS]]) {
-    const counts = presets.map((n) => listed({ [key]: n }));
-    assert.equal(new Set(counts).size, presets.length, `${key}: ${counts}`);
+  const now = Date.now;
+  const minute = Math.floor(now() / 60000) * 60000;
+  try {
+    for (const sec of [0, 59, 60 + 59, 5 * 60 + 30]) {
+      Date.now = () => minute + sec * 1000;
+      for (const [key, presets] of [['minutesAfter', MINUTES_AFTER_PRESETS], ['walkMinutes', WALK_MINUTES_PRESETS]]) {
+        const counts = presets.map((n) => show({ [key]: n })._shownRows.length);
+        assert.equal(new Set(counts).size, presets.length, `${key} at ${sec} s: ${counts}`);
+      }
+    }
+  } finally {
+    Date.now = now;
   }
 });
 
@@ -139,7 +147,7 @@ test('planner: stops picked on the preview stay there through the next choice', 
   await settle();
   card._reloadSafe = () => {};
   card._swapPlan();
-  assert.equal(note(card), '');
+  assert.deepEqual([note(card), count(card, '.head')], ['', 1]);
   const next = show({ design: 'coupons', theme: 'mav' }, (c) => { c._reloadSafe = () => {}; });
   assert.deepEqual([next._config.stopName, next._config.destName, note(next)], ['Budapest-Nyugati', 'Kelenföld vasútállomás', '']);
 });

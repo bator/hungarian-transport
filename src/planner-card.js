@@ -304,9 +304,9 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!this._elTitle) {
       this._elTitle = document.createElement('div');
       this._elTitle.className = 'head';
-      this._elHead.before(this._elTitle);
     }
-    this._elTitle.hidden = !this._sampling() || !this._pickersMounted;
+    if (this._sampling() && this._pickersMounted) this._elHead.before(this._elTitle);
+    else this._elTitle.remove();
     this._elTitle.textContent = this._header();
   }
 

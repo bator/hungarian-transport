@@ -974,20 +974,20 @@ function tzDow(ymd) {
   const js = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
   return js === 0 ? 6 : js - 1;
 }
-function dayBuster(base2) {
-  return `${base2}${base2.includes("?") ? "&" : "?"}v=${tzParts(/* @__PURE__ */ new Date()).ymd}`;
+function dayBuster(base) {
+  return `${base}${base.includes("?") ? "&" : "?"}v=${tzParts(/* @__PURE__ */ new Date()).ymd}`;
 }
 function volanIndexUrl(own) {
-  const base2 = own || VOLAN_INDEX_OVERRIDE || new URL("volan-index.json.gz", ASSET_BASE).href;
-  return dayBuster(base2);
+  const base = own || VOLAN_INDEX_OVERRIDE || new URL("volan-index.json.gz", ASSET_BASE).href;
+  return dayBuster(base);
 }
 function cityIndexUrl(own) {
-  const base2 = own || CITY_INDEX_OVERRIDE || new URL("city-index.json.gz", ASSET_BASE).href;
-  return dayBuster(base2);
+  const base = own || CITY_INDEX_OVERRIDE || new URL("city-index.json.gz", ASSET_BASE).href;
+  return dayBuster(base);
 }
 function mavIndexUrl(own) {
-  const base2 = own || MAV_INDEX_OVERRIDE || new URL("mav-index.json.gz", ASSET_BASE).href;
-  return dayBuster(base2);
+  const base = own || MAV_INDEX_OVERRIDE || new URL("mav-index.json.gz", ASSET_BASE).href;
+  return dayBuster(base);
 }
 
 // src/lib/core.js
@@ -1712,11 +1712,11 @@ register({
     if (va && vb && (/^(?:volan_|AREA_CS|hkir_)/i.test(a) || /^(?:volan_|AREA_CS|hkir_)/i.test(b))) {
       return va === vb;
     }
-    const base2 = (s) => s.replace(/^BKK_/, "").split("_")[0];
+    const base = (s) => s.replace(/^BKK_/, "").split("_")[0];
     if (/^volan_/i.test(a) || /^volan_/i.test(b) || /^AREA_/i.test(a) || /^AREA_/i.test(b) || /^hkir_/i.test(a) || /^hkir_/i.test(b)) {
       return false;
     }
-    return base2(a) === base2(b);
+    return base(a) === base(b);
   },
   aliasQueries(q) {
     const f = BkkLib.fold(q);
@@ -2873,10 +2873,10 @@ register({
     });
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 1e4) : null;
-    const base2 = String(TRANSITOUS).replace(/\/$/, "");
+    const base = String(TRANSITOUS).replace(/\/$/, "");
     const rel = String(path || "").indexOf("/") === 0 ? String(path) : "/" + String(path || "");
     try {
-      const res = await fetch(`${base2}${rel}?${q}`, {
+      const res = await fetch(`${base}${rel}?${q}`, {
         cache: "no-store",
         /* Home Assistant serves its pages with `Referrer-Policy:
            no-referrer`. Transitous tells browser apps apart by the Referer
@@ -3016,8 +3016,8 @@ register({
   },
   plannerHitLabel(s, lang2) {
     const tag = s && s.kind === "address" ? t(lang2, "plannerAddress") : s && s.kind === "place" ? t(lang2, "plannerPlace") : "";
-    const base2 = s && (s.label || s.name) || "";
-    return tag ? base2 + " · " + tag : base2;
+    const base = s && (s.label || s.name) || "";
+    return tag ? base + " · " + tag : base;
   },
   async searchStopsTransitous(q, opts) {
     const hits = await BkkLib.transitousGeocode(q, opts);
@@ -4940,7 +4940,7 @@ register({
     starts.forEach((startAt) => {
       board(startAt).filter((bay) => bay === startAt || starts.indexOf(bay) < 0).forEach((bay) => {
         const walked = bay === startAt ? 0 : 3;
-        const base2 = {
+        const base = {
           at: bay,
           rides: 0,
           cost: walked,
@@ -4961,8 +4961,8 @@ register({
           const first = {
             at: edge.to,
             rides: 1,
-            cost: base2.cost + edge.ride,
-            prev: base2.prev || base2,
+            cost: base.cost + edge.ride,
+            prev: base.prev || base,
             arr: firstArr.has(edge.to) ? firstArr.get(edge.to) : Infinity,
             walk: false,
             route: edge.route,
@@ -5817,13 +5817,13 @@ register({
       else hi = mid;
     }
     for (let n = lo; n < calls.length && calls[n].dep < last2; n++) {
-      const { t: t2, o, base: base2 } = calls[n];
+      const { t: t2, o, base } = calls[n];
       const route = String(t2[1]);
       let better = false;
       for (let d = o + 1; d < t2[2].length; d++) {
         const routes = routesTo.get(t2[2][d]);
         if (!routes || routes.indexOf(route) < 0 || !BkkLib.gtfsAlights(t2, d)) continue;
-        const arr = base2 + BkkLib.gtfsArrMin(t2, d) * 60;
+        const arr = base + BkkLib.gtfsArrMin(t2, d) * 60;
         if (out.has(t2[2][d]) && out.get(t2[2][d]) <= arr) continue;
         out.set(t2[2][d], arr);
         better = true;
@@ -7110,9 +7110,9 @@ register({
     return String(url).replace(/([?&])v=\d{8}(&|$)/, (_m, lead, tail) => tail ? lead : "").replace(/[?&]$/, "");
   },
   _cacheIndex(cache, url, p, max) {
-    const base2 = BkkLib._indexBase(url);
+    const base = BkkLib._indexBase(url);
     Array.from(cache.keys()).forEach((k) => {
-      if (k === url || BkkLib._indexBase(k) !== base2) return;
+      if (k === url || BkkLib._indexBase(k) !== base) return;
       cache.delete(k);
       [BkkLib._idxFailedAt, BkkLib._mavEmptyAt, BkkLib._mavLoadedAt].forEach((m) => m.delete(k));
     });
@@ -7122,8 +7122,8 @@ register({
   /* The same file's latest entry under an earlier day's URL, or null: asked
      before _cacheIndex, which drops it. */
   _olderIndex(cache, url) {
-    const base2 = BkkLib._indexBase(url);
-    const keys = Array.from(cache.keys()).filter((k) => k !== url && BkkLib._indexBase(k) === base2);
+    const base = BkkLib._indexBase(url);
+    const keys = Array.from(cache.keys()).filter((k) => k !== url && BkkLib._indexBase(k) === base);
     return keys.length ? cache.get(keys[keys.length - 1]) : null;
   },
   /* A file that is not a usable index (an HTML page, a newer schema, bad
@@ -7598,9 +7598,9 @@ register({
   _absoluteUrl(url) {
     const doc = typeof document !== "undefined" ? document : null;
     const loc = typeof location !== "undefined" ? location : null;
-    const base2 = doc && doc.baseURI || loc && loc.href || void 0;
+    const base = doc && doc.baseURI || loc && loc.href || void 0;
     try {
-      return new URL(String(url), base2).href;
+      return new URL(String(url), base).href;
     } catch (_e) {
       return String(url);
     }
@@ -7683,12 +7683,12 @@ register({
     const off = offset || 0;
     const at = nowMs == null ? Date.now() : nowMs;
     const ymd = tzShiftYmd(tzParts(new Date(at)).ymd, off);
-    const base2 = BkkLib.gtfsDayBase(ymd);
+    const base = BkkLib.gtfsDayBase(ymd);
     return {
       ymd,
       dow: tzDow(ymd),
-      mins: Math.floor((at / 1e3 - base2) / 60),
-      base: base2
+      mins: Math.floor((at / 1e3 - base) / 60),
+      base
     };
   },
   gtfsDayBase(ymd) {
@@ -8130,7 +8130,7 @@ register({
     const stops = ps.map((_p, i) => BkkLib.gtfsCallPoint(idx, t2, i));
     const ref = Number(t2 && t2[5]);
     const sh = idx.sh;
-    const base2 = Number(dayBase);
+    const base = Number(dayBase);
     const end = to >= 0 ? to : ps.length - 1;
     const nameAt = (k) => String((idx.stops[ps[k]] || {}).name || "");
     return {
@@ -8147,7 +8147,7 @@ register({
       mins: Array.isArray(t2 && t2[3]) ? t2[3] : null,
       /* When it reaches them, where it waits at one (gtfsArrMin). */
       arrs: Array.isArray(t2 && t2[3]) && t2[7] && t2[7][0] && t2[7][0].length ? t2[3].map((_m, i) => BkkLib.gtfsArrMin(t2, i)) : null,
-      base: Number.isFinite(base2) && base2 > 0 ? base2 : null
+      base: Number.isFinite(base) && base > 0 ? base : null
     };
   },
   /* The GTFS trip's stops with their times, for estimateShapePosition. */
@@ -13374,8 +13374,8 @@ function mapTilesToken(hass, renew, now = Date.now) {
 function mapTilesProxyUrl(hass, token) {
   const auth = hass && hass.auth && hass.auth.data;
   const origin = typeof window !== "undefined" && window.location ? window.location.origin : "";
-  const base2 = String(auth && auth.hassUrl || origin).replace(/\/+$/, "");
-  return `${base2}${MAP_TILES_PROXY_PATH}?token=${encodeURIComponent(token)}`;
+  const base = String(auth && auth.hassUrl || origin).replace(/\/+$/, "");
+  return `${base}${MAP_TILES_PROXY_PATH}?token=${encodeURIComponent(token)}`;
 }
 function addProxyTiles(L, map, hass, token, clock) {
   const layer = L.tileLayer(mapTilesProxyUrl(hass, token), MAP_TILE_PROXY_OPTIONS);
@@ -13509,7 +13509,6 @@ function nameZoomButtons(el, lang2) {
 // src/preview.js
 var DIALOG = "hui-dialog-edit-card";
 var NEXT_MS = 1e3;
-var SAMPLE_MS = 3 * 60 * 1e3;
 function inCardEditor(el) {
   for (let node = el; node; node = node.parentNode || node.host) {
     if (node.localName === DIALOG) return true;
@@ -13573,12 +13572,7 @@ var TRIP = {
   ],
   waits: [0, 0, 1, 0]
 };
-var base = 0;
-function sampleStart() {
-  const now = Date.now();
-  if (!base || now - base > SAMPLE_MS || now < base) base = now - now % 6e4;
-  return base;
-}
+var sampleStart = () => Math.floor(Date.now() / 6e4) * 6e4;
 var line = (points) => BkkLib.decodePolyline(points);
 function samplePair(of) {
   const { from, to, line: points, legs } = of === "all" ? TRIP : RIDES[of];
@@ -18631,17 +18625,17 @@ ${this._stopPinCss()}
     this._map = map;
     this._mapRouteLayers = [];
     const touched = this._mapUserTouched(canvas);
-    const base2 = { lineJoin: "round", lineCap: "round", noClip: true, pane: "overlayPane", interactive: false };
+    const base = { lineJoin: "round", lineCap: "round", noClip: true, pane: "overlayPane", interactive: false };
     geo.lines.forEach((line2) => {
       const color = BkkLib.normMapHex(line2.color) || "#2E5EA8";
       if (line2.hit) {
-        this._mapRouteLayers.push(L.polyline(line2.shape, Object.assign({ color: "#fff", weight: 9, opacity: 0.9 }, base2)).addTo(map));
+        this._mapRouteLayers.push(L.polyline(line2.shape, Object.assign({ color: "#fff", weight: 9, opacity: 0.9 }, base)).addTo(map));
       }
       this._mapRouteLayers.push(L.polyline(line2.shape, Object.assign({
         color,
         weight: line2.hit ? 6 : 4,
         opacity: line2.hit ? 1 : 0.4
-      }, base2)).addTo(map));
+      }, base)).addTo(map));
     });
     const sign = (closed) => `<span class="ht-alert-stop${closed ? " ht-alert-closed" : ""}">${closed ? "×" : "!"}</span>`;
     const item = (closed, words2) => `<span>${sign(closed)}${esc3(words2)}</span>`;
@@ -19763,9 +19757,9 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (!this._elTitle) {
       this._elTitle = document.createElement("div");
       this._elTitle.className = "head";
-      this._elHead.before(this._elTitle);
     }
-    this._elTitle.hidden = !this._sampling() || !this._pickersMounted;
+    if (this._sampling() && this._pickersMounted) this._elHead.before(this._elTitle);
+    else this._elTitle.remove();
     this._elTitle.textContent = this._header();
   }
   /* A new origin, destination or a swap: whatever the running reload or

@@ -10,8 +10,6 @@ const DIALOG = 'hui-dialog-edit-card';
 /* The next card is in the editor within a moment of the last one; one that
    comes later is another edit's. */
 const NEXT_MS = 1000;
-/* The sample's times stay while the form is being filled in. */
-const SAMPLE_MS = 3 * 60 * 1000;
 
 /* Not a dashboard in edit mode: that one's cards are the real ones. */
 export function inCardEditor(el) {
@@ -81,13 +79,9 @@ const TRIP = {
   waits: [0, 0, 1, 0],
 };
 
-let base = 0;
-/* The minute the sample counts from. */
-function sampleStart() {
-  const now = Date.now();
-  if (!base || now - base > SAMPLE_MS || now < base) base = now - (now % 60000);
-  return base;
-}
+/* The minute the sample counts from: always this one, or the rides would
+   slip past the walk times that LEAVES tells apart. */
+const sampleStart = () => Math.floor(Date.now() / 60000) * 60000;
 
 const line = (points) => BkkLib.decodePolyline(points);
 
