@@ -577,8 +577,9 @@ def test_manual_says_where_near_me_sends_the_coordinates(lang, start, end, coord
 )
 def test_manual_reference_sets_the_planners_stops_in_yaml(lang, start, link) -> None:
     """The planner's editor hides its stop fields (planner-editor.js
-    _hideModeControls); the reference said to set them there."""
-    assert "['modeSwitches', 'q', 'dq', 'minutesAfterChips', 'walkMinutesChips'].forEach" in _doc("src", "planner-editor.js")
+    _build); the reference said to set them there."""
+    hidden = re.search(r"\[([^\]]*)\]\.forEach", _doc("src", "planner-editor.js"))[1]
+    assert {"'modeSwitches'", "'pair'", "'whenRow'"} <= set(hidden.split(", "))
     manual = _doc("docs", "manual", lang)
     planner = manual[manual.index(start) :]
     for part in ("`stopId`", "`destKey`", "`destName`", link):
