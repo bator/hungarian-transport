@@ -770,7 +770,7 @@ test('a departure card with a planner design is a table', () => {
 
 test('coupons: a part for every ride, and on the tears what lies between them', () => {
   const { card } = planner([two()], null, {}, 'coupons');
-  assert.deepEqual(texts(card, '.tq-tear'), ['2 perc séta a megállóig', '2 perc séta, 3 perc várakozás']);
+  assert.deepEqual(texts(card, '.pjourney .tq-tear'), ['2 perc séta a megállóig', '2 perc séta, 3 perc várakozás']);
   assert.deepEqual(texts(card, '.tq-ride .j-badge'), ['1', '2']);
   assert.equal(q(card, '.tq-last').textContent, '2 perc séta a célig');
   assert.deepEqual(texts(card, '.tq-ends b'), ['A', 'B']);
@@ -1055,4 +1055,104 @@ test('a walk all the way has no rides to unfold', () => {
   assert.equal(q(card, '.tq-line').getAttribute('aria-label'), 'Gyalog');
   assert.equal(count(card, '#plegs'), 0);
   assert.equal(count(planner([only], null, {}, 'coupons').card, '.tq-ride'), 0);
+});
+
+/* The coupons with no stops yet, and this user's frequent ones. */
+const blankTicket = (more = {}) => {
+  const card = document.createElement('hungarian-transit-stop-card-plan');
+  cards.push(card);
+  document.body.appendChild(card);
+  const asked = [];
+  card._reloadSafe = () => { asked.push([card._config.stopName, card._config.destName]); };
+  card._loadDests = async () => {};
+  card._historyFor = null;
+  card.hass = { states: {}, language: 'hu' };
+  card.setConfig({ language: 'hu', design: 'coupons', ...more });
+  asked.length = 0;
+  card._historyList = [['BKK_0055', 'Agárd'], ['hkir_1', 'Égerszög, iskola'], ['BKK_F1', 'Fóti út']]
+    .map(([id, name]) => ({ id, name, lat: 47.5, lon: 19, n: 1, t: Date.now() }));
+  card._paintFav();
+  card._paint();
+  const chips = () => [...card.shadowRoot.querySelectorAll('#pfav .suggest-stop')];
+  return {
+    card, asked, chips,
+    chip: (name) => chips().find((b) => b.textContent.startsWith(name)),
+    framed: () => q(card, '.place.on input').id,
+    tear: () => q(card, '#pstub .tq-tear').textContent,
+    names: () => [card._config.stopName || '', card._config.destName || ''],
+  };
+};
+
+test('coupons: a ticket to fill in, two taps from the frequent stops to a route', () => {
+  const { card, asked, chips, chip, framed, tear, names } = blankTicket();
+  assert.deepEqual([...card.shadowRoot.querySelectorAll('.place input')].map((i) => i.placeholder), ['Honnan indulsz?', 'Hová mész?']);
+  assert.deepEqual(chips().map((b) => b.textContent), ['AgárdMÁV', 'Égerszög, iskolaVolán', 'Fóti útBKK']);
+  assert.deepEqual([framed(), tear(), q(card, '.head').classList.contains('own')], ['pq', 'Gyakori megállóid', true]);
+  chip('Agárd').click();
+  assert.deepEqual([names(), framed(), asked.length], [['Agárd', ''], 'pdq', 0]);
+  assert.deepEqual(chips().map((b) => b.firstChild.textContent), ['Égerszög, iskola', 'Fóti út']);
+  chip('Fóti').click();
+  assert.deepEqual([names(), asked], [['Agárd', 'Fóti út'], [['Agárd', 'Fóti út']]]);
+  assert.equal(q(card, '#pplan').classList.contains('blank'), false);
+});
+
+test('coupons: the destination may come first, and an end cleared leaves the other', () => {
+  const { card, asked, chip, framed, names } = blankTicket();
+  q(card, '#pdq').focus();
+  assert.deepEqual([framed(), q(card, '#pdq').placeholder], ['pdq', 'Utca, házszám, város, megálló…']);
+  chip('Fóti').click();
+  assert.deepEqual([names(), framed(), asked.length], [['', 'Fóti út'], 'pq', 0]);
+  chip('Agárd').click();
+  assert.deepEqual([names(), asked.length], [['Agárd', 'Fóti út'], 1]);
+  /* The pencil opens the same ticket, filled in. */
+  card._editRoute = true;
+  card._paintHead();
+  assert.equal(q(card, '#pplan').classList.contains('blank'), true);
+  q(card, '#pstopx').click();
+  assert.deepEqual([names(), framed(), card._plan.shown], [['', 'Fóti út'], 'pq', null]);
+});
+
+test('coupons: hits take the place of the frequent stops, the typed text marked', async () => {
+  const { card, tear } = blankTicket();
+  const real = BkkLib.searchPlannerStops;
+  const field = q(card, '#pq');
+  const shown = () => ['pfav', 'phits', 'pdhits'].filter((id) => !q(card, `#${id}`).hidden);
+  try {
+    BkkLib.searchPlannerStops = async () => [
+      { id: 'BKK_F1', name: 'Fóti út', label: 'Fóti út (Budapest)' }, { id: 'geo:1,2', name: 'Fóti út', kind: 'address' }];
+    field.focus();
+    field.value = 'foti';
+    await card._searchOrigin('foti');
+    await settle();
+    assert.deepEqual([tear(), shown()], ['Találatok', ['phits']]);
+    assert.deepEqual([...card.shadowRoot.querySelectorAll('#phits .hit')].map((b) => b.innerHTML), [
+      '<span><mark>Fóti</mark> út (Budapest)</span><small>BKK</small>', '<span><mark>Fóti</mark> út</span><small>cím</small>']);
+    /* Tab steps into the origin's hits, not past them. */
+    field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    assert.equal(card.shadowRoot.activeElement.className, 'hit');
+    field.focus();
+    field.value = '';
+    await card._searchOrigin('');
+    await settle();
+    assert.deepEqual([tear(), shown()], ['Gyakori megállóid', ['pfav']]);
+  } finally {
+    BkkLib.searchPlannerStops = real;
+  }
+});
+
+test('the other layouts keep their fields, a name its title over the blank ticket', () => {
+  const { card, chip, names } = blankTicket({ design: 'ticket' });
+  assert.equal(q(card, '#pplan').classList.contains('blank'), false);
+  assert.equal(q(card, '#pfav').parentNode, q(card, '#pq').parentNode);
+  assert.match(chip('M').textContent, /^MAgárd$/);
+  chip('M').click();
+  assert.deepEqual(names(), ['Agárd', '']);
+  /* A layout changed in place takes the lists with it, both ways. */
+  card.setConfig({ language: 'hu', design: 'coupons', name: 'Hazaút' });
+  card._paint();
+  assert.equal(q(card, '#pfav').closest('#pstub') !== null, true);
+  assert.deepEqual([q(card, '.head').textContent, q(card, '.head').classList.contains('own')], ['Hazaút', false]);
+  card.setConfig({ language: 'hu', design: 'table' });
+  card._paint();
+  assert.equal(q(card, '#pdhits').parentNode, q(card, '#pdq').parentNode);
 });

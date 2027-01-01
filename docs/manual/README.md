@@ -737,6 +737,9 @@ tap on it opens the pills. The **Coupons** have no pills: tap the departure
 or the arrival time on the ticket, scroll to the day, hour and minute, then
 **Done**. The × beside the time you set, or **Now** under the wheels, goes
 back to leaving now. The look-ahead and **Clear route** are under the pencil.
+Until two stops are picked, the ticket is blank: tap your frequent stops, the
+first is where you start, the second where you go. A stop goes into the
+framed field, and the × in a field empties it.
 
 The row of pills under the title picks what the planner shows: **Now**,
 **Depart** or **Arrive**, then the look-ahead or the time.

@@ -224,9 +224,9 @@ export function quietHtml(design, list, open, view) {
   return `<div class="tq">${(design === DESIGN_COUPONS ? couponsHtml : timesHtml)(list, open, view)}</div>`;
 }
 
-const INK = 'var(--primary-text-color)';
-const SUB = 'var(--secondary-text-color)';
-const BORDER = 'var(--ha-card-border-width, 1px)';
+export const INK = 'var(--primary-text-color)';
+export const SUB = 'var(--secondary-text-color)';
+export const BORDER = 'var(--ha-card-border-width, 1px)';
 
 export const QUIET_CSS = `
   /* One line over the ticket: when, swap, edit. The route is its title only

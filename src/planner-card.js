@@ -10,6 +10,7 @@ import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { BKK_PLANNER_EDITOR } from './tags.js';
 import { QUIET_CSS, couponStubHtml, leaveText, quietHtml } from './planner-quiet.js';
+import { BLANK_CSS, hitHtml, stopOwner } from './planner-blank.js';
 import { WHEN_CSS, WhenWheels, nextMark } from './planner-when.js';
 import { DESIGN_COUPONS, DESIGN_TICKET, DESIGN_TIMES, TICKET_MAP_CSS, leafletPaneCss } from './ticket.js';
 
@@ -55,6 +56,10 @@ export class BKKPlannerCard extends BKKHopCard {
     this._searchTimer = null;
     this._destTimer = null;
     this._pickTimer = null;
+    /* The blank coupon: the field used since the last pick ('from', 'to'),
+       and whether the stops nearby are listed. */
+    this._fill = '';
+    this._nearOpen = false;
     /* The Budapest day the time pickers' "ma" and "holnap" were painted on. */
     this._whenPaintedFor = '';
     /* The Budapest day the itinerary box was painted on. */
@@ -210,6 +215,91 @@ export class BKKPlannerCard extends BKKHopCard {
 
   _headOnCoupon() {
     return this._isCoupons() && this._pickersMounted && this._routePicked() && !!this._config.stopId;
+  }
+
+  /* The coupons with a stop still missing, or its stops being changed: a
+     ticket to fill in. */
+  _isBlank() {
+    return this._isCoupons() && this._pickersMounted && (this._editRoute || !this._routePicked());
+  }
+
+  /* The framed field, which a tap on a stop fills: the one used last, else
+     the first empty one. */
+  _fillTo() {
+    return this._fill || ((this._config || {}).stopName ? 'to' : 'from');
+  }
+
+  /* The blank ticket's parts: the suggestions and both fields' hits share
+     the place under the tear, where the field in use has its own. In the
+     other layouts each stands under its field. */
+  _syncBlank() {
+    const plan = this._planEl('pplan');
+    if (!plan) return;
+    const on = this._isBlank();
+    const fav = this._planEl('pfav');
+    const boxes = { from: this._planEl('phits'), to: this._planEl('pdhits') };
+    const stub = this._planEl('pstub');
+    const home = on ? stub.lastElementChild : null;
+    plan.classList.toggle('blank', on);
+    plan.classList.toggle('tq', on);
+    plan.classList.toggle('more', on && this._routePicked());
+    if ((fav.parentNode === stub.lastElementChild) !== on) {
+      if (on) home.append(fav, boxes.from, boxes.to);
+      else {
+        this._planEl('pstop').parentNode.append(fav, boxes.from);
+        this._planEl('pdest').parentNode.append(boxes.to);
+      }
+    }
+    const to = this._fillTo();
+    ['pq', 'pdq'].forEach((id) => {
+      const input = this._planEl(id);
+      input.closest('.place').classList.toggle('on', on && (id === 'pq') === (to === 'from'));
+    });
+    if (!on) {
+      fav.hidden = false;
+      Object.values(boxes).forEach((box) => { box.hidden = false; });
+      return;
+    }
+    this._paintFav();
+    const lang = this._lang();
+    const box = boxes[to];
+    const typed = (this._planEl(to === 'from' ? 'pq' : 'pdq').value || '').trim().length > 1;
+    const near = to === 'from' && this._nearOpen;
+    const list = !!box.childNodes.length && (typed || near || !fav.childNodes.length);
+    fav.classList.remove('hidden');
+    fav.hidden = list;
+    Object.values(boxes).forEach((b) => { b.hidden = !(list && b === box); });
+    stub.hidden = !list && !fav.childNodes.length;
+    const title = !list ? 'plannerOften' : typed ? 'plannerFound' : near ? 'plannerNearby' : box.querySelector('.hit') ? 'plannerReach' : '';
+    const text = title ? t(lang, title) : '';
+    const tear = stub.firstElementChild;
+    if (tear.textContent !== text) tear.innerHTML = text ? `<span>${BkkLib.esc(text)}</span>` : '';
+  }
+
+  /* One end of the route taken off the ticket; the other stays. */
+  _clearEnd(end, ev) {
+    const byKey = this._pickedByKey(ev);
+    const gone = end === 'from'
+      ? { stopId: '', stopName: '', stopLat: undefined, stopLon: undefined, stopKind: '' }
+      : { destKey: '', destName: '', destStopId: '', destLat: undefined, destLon: undefined, destKind: '' };
+    this._config = Object.assign({}, this._config, gone, { routeIds: [] });
+    this._fill = end;
+    this._invalidatePlan();
+    if (end === 'from') this._dropDests();
+    this._clearPickerInputs();
+    this._paint();
+    if (byKey) this._planEl(end === 'from' ? 'pq' : 'pdq').focus({ preventScroll: true });
+    if (end === 'to') this._ensureDests();
+  }
+
+  /* The destinations of an origin that is no longer there; a load still
+     running belongs to it too. */
+  _dropDests() {
+    this._dests = [];
+    this._destRoutes = {};
+    this._destsFor = '';
+    this._destLoad.bump();
+    this._destsLoading = false;
   }
 
   _applyTheme() {
@@ -437,6 +527,7 @@ export class BKKPlannerCard extends BKKHopCard {
     if (this._historyDue((hass && hass.connection) || null) || near !== !!this._nearShown) {
       this._nearShown = near;
       this._paintFav();
+      this._syncBlank();
     }
     this._ensureDests();
   }
@@ -470,7 +561,11 @@ export class BKKPlannerCard extends BKKHopCard {
      that field. With the focus elsewhere it takes back its own last message,
      never the other field's. */
   _sayAt(box, text) {
-    const here = box.closest('.place').contains(this.shadowRoot.activeElement);
+    /* What it lists is there by then. */
+    Promise.resolve().then(() => this._syncBlank());
+    const active = this.shadowRoot.activeElement;
+    const field = this._planEl(box.id === 'phits' ? 'pq' : 'pdq').closest('.place');
+    const here = field.contains(active) || box.contains(active);
     if (here) this._sayBox = box;
     if (this._sayBox === box) this._say('psay', here ? text : '');
   }
@@ -1456,8 +1551,11 @@ export class BKKPlannerCard extends BKKHopCard {
       plan.classList.toggle('folded', picked && !this._editRoute);
       plan.classList.toggle('when-folded', quiet && !this._editRoute && !this._editWhen);
     }
-    head.classList.toggle('own', picked && this._headOnCoupon());
+    /* A name given to the card stays over the blank ticket. */
+    const blank = !picked && this._isBlank();
+    head.classList.toggle('own', blank ? !(this._config || {}).name : picked && this._headOnCoupon());
     head.classList.toggle('editing', this._editRoute);
+    this._syncBlank();
     if (!picked) {
       head.classList.remove('route-head');
       super._paintHead();
@@ -1975,7 +2073,7 @@ ${this._stopPinCss()}
       @media (max-width: 600px), (pointer: coarse) {
         .plan input, .plan select, .plan .horizon select { font-size: 16px; }
       }
-    ` + QUIET_CSS + WHEN_CSS;
+    ` + QUIET_CSS + BLANK_CSS + WHEN_CSS;
     this.shadowRoot.appendChild(style);
     const lang = this._lang();
     const esc = BkkLib.esc;
@@ -1990,6 +2088,7 @@ ${this._stopPinCss()}
             <label class="label" id="plab1" for="pq">${esc(t(lang, 'plannerStep1'))}</label>
             <input id="pq" type="search" placeholder="${esc(t(lang, 'plannerSearchPlaceholder'))}">
             <button type="button" class="picked" id="pstop" aria-labelledby="plab1 pstop"></button>
+            <button type="button" class="pclr" id="pstopx">${CLEAR_SVG}</button>
             <div class="suggest" id="pfav"></div>
             <div class="list" id="phits"></div>
           </div>
@@ -1997,6 +2096,7 @@ ${this._stopPinCss()}
             <label class="label" id="plab2" for="pdq">${esc(t(lang, 'plannerStep2'))}</label>
             <input id="pdq" type="search" placeholder="${esc(t(lang, 'plannerDestPlaceholder'))}">
             <button type="button" class="picked" id="pdest" aria-labelledby="plab2 pdest"></button>
+            <button type="button" class="pclr" id="pdestx">${CLEAR_SVG}</button>
             <div class="list" id="pdhits"></div>
           </div>
         </div>
@@ -2004,6 +2104,7 @@ ${this._stopPinCss()}
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9,3L5,7H8V14H10V7H13M16,17V10H14V17H11L15,21L19,17H16Z"/></svg>
         </button>
       </div>
+      <div class="stub" id="pstub"><div class="tq-tear"></div><div class="tq-pc"></div></div>
       <div class="when">
         <div class="seg" role="radiogroup" id="pwhen" aria-label="${esc(t(lang, 'plannerWhen'))}">
           <button type="button" role="radio" data-when="now"></button>
@@ -2040,8 +2141,10 @@ ${this._stopPinCss()}
         clearTimeout(this._searchTimer);
         this._searchTimer = setTimeout(() => this._searchOrigin(q.value.trim()), 280);
       });
+      q.addEventListener('focus', () => this._fieldUsed('from'));
       q.addEventListener('blur', () => {
         if ((this._config || {}).stopName && !q.value.trim()) q.classList.add('compact-hide');
+        this._syncAsk();
       });
     }
     if (dq) {
@@ -2049,11 +2152,16 @@ ${this._stopPinCss()}
         clearTimeout(this._destTimer);
         this._destTimer = setTimeout(() => this._searchDest(dq.value.trim()), 280);
       });
-      dq.addEventListener('focus', () => this._searchDest(dq.value.trim()));
+      dq.addEventListener('focus', () => {
+        this._fieldUsed('to');
+        this._searchDest(dq.value.trim());
+      });
       dq.addEventListener('blur', () => {
         if ((this._config || {}).destName && !dq.value.trim()) dq.classList.add('compact-hide');
+        this._syncAsk();
       });
     }
+    [q, dq].forEach((input) => input && input.addEventListener('keydown', (ev) => this._toStub(ev, input)));
     const stop = this._planEl('pstop');
     const dest = this._planEl('pdest');
     if (stop && q) {
@@ -2068,6 +2176,8 @@ ${this._stopPinCss()}
         dq.focus();
       });
     }
+    this._planEl('pstopx').addEventListener('click', (ev) => this._clearEnd('from', ev));
+    this._planEl('pdestx').addEventListener('click', (ev) => this._clearEnd('to', ev));
     if (reset) reset.addEventListener('click', () => this._resetPlan());
     if (swap) swap.addEventListener('click', () => this._swapPlan());
     const seg = this._planEl('pwhen');
@@ -2102,6 +2212,40 @@ ${this._stopPinCss()}
       time.addEventListener('change', onPick);
     }
     this._paintMinutesAfter();
+  }
+
+  /* A field gets the focus: the next stop goes there, and an empty one
+     shows the suggestions again, not the stops nearby. */
+  _fieldUsed(end) {
+    this._fill = end;
+    if (end === 'to' || !this._planEl('pq').value.trim()) this._nearOpen = false;
+    this._syncAsk();
+    this._syncBlank();
+  }
+
+  /* The blank ticket's list stands under both fields: the down arrow steps
+     into it, and so does Tab from the origin's hits, which going on to the
+     destination would close. */
+  _toStub(ev, input) {
+    if (!this._isBlank()) return;
+    const hits = this._planEl('phits');
+    const tab = ev.key === 'Tab' && !ev.shiftKey && input.id === 'pq' && !hits.hidden;
+    if (ev.key !== 'ArrowDown' && !tab) return;
+    const first = [...this._planEl('pstub').querySelectorAll('button')].find((b) => !b.closest('[hidden]'));
+    if (!first) return;
+    ev.preventDefault();
+    first.focus();
+  }
+
+  /* The blank ticket's fields ask; the one typed in says what it takes. */
+  _syncAsk() {
+    const lang = this._lang();
+    const ask = this._isCoupons();
+    const active = this.shadowRoot.activeElement;
+    [['pq', 'plannerAskFrom', 'plannerSearchPlaceholder'], ['pdq', 'plannerAskTo', 'plannerDestPlaceholder']].forEach(([id, question, takes]) => {
+      const input = this._planEl(id);
+      if (input) input.placeholder = t(lang, ask && active !== input ? question : takes);
+    });
   }
 
   /* Most: live board. Indulás / Érkezés: itineraries for the picked time,
@@ -2289,6 +2433,7 @@ ${this._stopPinCss()}
         if (this._historyFor !== conn) return;
         this._historyList = list;
         this._paintFav();
+        this._syncBlank();
         if (!BkkLib.stopHistoryKept(hass)) retry();
       }).catch(retry);
     }
@@ -2298,10 +2443,12 @@ ${this._stopPinCss()}
       .replace(/\s+aut\u00f3busz-p\u00e1lyaudvar$/, '')
       .replace(/\s+vas\u00fat\u00e1llom\u00e1s$/, '')
       .replace(/\s+p\u00e1lyaudvar$/, '');
-    const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
-    const here = this._nearPlace();
+    const blank = this._isBlank();
+    const list = BkkLib.frequentStops((this._historyList || []).filter((e) => !blank || !e || e.id !== cfg.destStopId),
+      { excludeId: cfg.stopId, limit: 6 });
+    const here = blank && this._fillTo() === 'to' ? null : this._nearPlace();
     /* The same chips stay: a repaint must not take the focus off one. */
-    const shown = JSON.stringify([this._lang(), here ? here.name : null, list]);
+    const shown = JSON.stringify([this._lang(), blank, here ? here.name : null, list]);
     if (box.dataset.shown === shown) return;
     box.dataset.shown = shown;
     box.innerHTML = '';
@@ -2318,7 +2465,7 @@ ${this._stopPinCss()}
       near.title = t(this._lang(), 'plannerNearTip', here.name);
       near.innerHTML = '<ha-icon icon="mdi:crosshairs-gps"></ha-icon>';
       near.appendChild(document.createTextNode(t(this._lang(), 'plannerNearMe')));
-      near.addEventListener('click', () => this._showNearStops());
+      near.addEventListener('click', () => { this._nearOpen = true; this._showNearStops(); });
       stops.appendChild(near);
     }
     list.forEach((fav) => {
@@ -2327,14 +2474,23 @@ ${this._stopPinCss()}
       button.type = 'button';
       button.className = 'suggest-stop';
       button.title = fav.label || fav.name;
-      if (mark) {
+      if (mark && !blank) {
         const feed = document.createElement('span');
         feed.className = 'suggest-feed';
         feed.textContent = mark;
         button.appendChild(feed);
       }
       button.appendChild(document.createTextNode(shortName(fav.name)));
-      button.addEventListener('click', (ev) => this._pickOrigin(fav, ev));
+      const owner = blank && stopOwner(fav, this._lang());
+      if (owner) {
+        const own = document.createElement('small');
+        own.textContent = owner;
+        button.appendChild(own);
+      }
+      button.addEventListener('click', (ev) => {
+        if (this._isBlank() && this._fillTo() === 'to') this._pickDest(Object.assign({ key: BkkLib.stationKey(fav.name) }, fav), ev);
+        else this._pickOrigin(fav, ev);
+      });
       stops.appendChild(button);
     });
     row.appendChild(stops);
@@ -2393,8 +2549,9 @@ ${this._stopPinCss()}
       this._sayHits(box, hits.length);
       box.innerHTML = hits.map((st) => (
         `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${
-          BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
-          BkkLib.esc(t(lang, 'plannerNearDistance', st.distance))}</span></button>`
+          this._isBlank() ? hitHtml(st, '', lang, t(lang, 'plannerNearDistance', st.distance))
+            : `${BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
+              BkkLib.esc(t(lang, 'plannerNearDistance', st.distance))}</span>`}</button>`
       )).join('');
       box.querySelectorAll('.hit').forEach((btn) => {
         btn.addEventListener('click', (ev) => {
@@ -2430,18 +2587,24 @@ ${this._stopPinCss()}
       dest.classList.toggle('show', !!cfg.destName);
     }
     if (q) {
-      q.placeholder = t(lang, 'plannerSearchPlaceholder');
       const editing = this.shadowRoot.activeElement === q || !!(q.value || '').trim();
       q.classList.toggle('compact-hide', !!cfg.stopName && !editing);
     }
     if (dq) {
-      dq.placeholder = t(lang, 'plannerDestPlaceholder');
       const editing = this.shadowRoot.activeElement === dq || !!(dq.value || '').trim();
       dq.classList.toggle('compact-hide', !!cfg.destName && !editing);
     }
+    this._syncAsk();
+    [['pstopx', cfg.stopName], ['pdestx', cfg.destName]].forEach(([id, name]) => {
+      const btn = this._planEl(id);
+      if (!btn) return;
+      btn.setAttribute('aria-label', t(lang, 'plannerClearStop', name || ''));
+      btn.setAttribute('title', t(lang, 'plannerClearStop', name || ''));
+    });
     /* The suggestions follow the user's picks, so they are drawn again
        whenever the pickers change (a reset shows them again). */
     this._paintFav();
+    this._syncBlank();
     const lab1 = this._planEl('plab1');
     const lab2 = this._planEl('plab2');
     if (lab1) lab1.textContent = t(lang, 'plannerStep1');
@@ -2541,6 +2704,8 @@ ${this._stopPinCss()}
   }
 
   _resetPlan() {
+    this._fill = '';
+    this._nearOpen = false;
     if (this._pickTimer) { clearTimeout(this._pickTimer); this._pickTimer = null; }
     this._plan.setWhen({ mode: 'now', at: 0 });
     this._dests = [];
@@ -2577,12 +2742,17 @@ ${this._stopPinCss()}
     this._syncPickerLabels();
   }
 
+  _hitHtml(stop, q) {
+    return this._isBlank() ? hitHtml(stop, q, this._lang()) : BkkLib.esc(BkkLib.plannerHitLabel(stop, this._lang()));
+  }
+
   async _searchOrigin(q) {
     const box = this._planEl('phits');
     if (!box) return;
     /* A cleared or too short query also cancels the search still running. */
     const seq = this._originSearch.bump();
     this._sayAt(box, '');
+    this._nearOpen = false;
     if (!q || q.length < 2) { box.innerHTML = ''; return; }
     try {
       if (!this._hasFutar()) await this._fillKey();
@@ -2596,7 +2766,7 @@ ${this._stopPinCss()}
       }
       this._sayHits(box, hits.length);
       box.innerHTML = hits.map((s) => (
-        `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`
+        `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${this._hitHtml(s, q)}</button>`
       )).join('');
       box.querySelectorAll('.hit').forEach((btn) => {
         btn.addEventListener('click', (ev) => {
@@ -2634,25 +2804,37 @@ ${this._stopPinCss()}
   async _pickOrigin(stop, ev) {
     const byKey = this._pickedByKey(ev);
     this._rememberStop(stop);
+    /* On the blank ticket the destination may have come first. */
+    const keep = this._isBlank() && !!(this._config || {}).destName;
     this._config = Object.assign({}, this._config, {
       stopId: stop.id,
       stopName: stop.name,
       stopLat: stop.lat,
       stopLon: stop.lon,
       stopKind: stop.kind || '',
+      routeIds: [],
+    }, keep ? {} : {
       destKey: '',
       destName: '',
       destStopId: '',
       destLat: undefined,
       destLon: undefined,
       destKind: '',
-      routeIds: [],
     });
+    this._nearOpen = false;
+    this._fill = '';
     this._invalidatePlan();
-    this._dests = [];
-    this._destRoutes = {};
+    this._dropDests();
     this._clearPickerInputs();
     this._paint();
+    if (keep) {
+      this._editRoute = false;
+      this._paintHead();
+      /* No route list, as after a swap: plan now. */
+      this._reloadSafe();
+      if (byKey) this._editButton().focus({ preventScroll: true });
+      return;
+    }
     const next = byKey && this._planEl('pdq');
     if (next) next.focus({ preventScroll: true });
     await this._loadDests();
@@ -2741,7 +2923,7 @@ ${this._stopPinCss()}
     const box = this._planEl('pdhits');
     if (!box) return;
     const cfg = this._config || {};
-    if (!cfg.stopId) {
+    if (!cfg.stopId && !this._isCoupons()) {
       this._hint(box, 'plannerPickAll');
       return;
     }
@@ -2784,7 +2966,7 @@ ${this._stopPinCss()}
     this._sayHits(box, shown.length);
     /* By position: two towns' "autóbusz-állomás" can share a key. */
     box.innerHTML = shown.map((d, i) => (
-      `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || '')}">${BkkLib.esc(BkkLib.plannerHitLabel(d, this._lang()))}</button>`
+      `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || '')}">${this._hitHtml(d, (this._planEl('pdq').value || '').trim())}</button>`
     )).join('');
     box.querySelectorAll('.hit').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
@@ -2799,7 +2981,10 @@ ${this._stopPinCss()}
     if (!box) return;
     const cfg = this._config || {};
     if (!cfg.stopId) {
-      this._hint(box, 'plannerPickAll');
+      if (this._isCoupons()) {
+        this._sayAt(box, '');
+        box.innerHTML = '';
+      } else this._hint(box, 'plannerPickAll');
       return;
     }
     if (this._destsLoading && !this._dests.length) {
@@ -2836,7 +3021,14 @@ ${this._stopPinCss()}
     if (dq) dq.value = '';
     if (hits) hits.innerHTML = '';
     this._editRoute = false;
+    this._fill = '';
     this._syncPickerLabels();
+    if (!this._routePicked()) {
+      /* The blank ticket's destination came first. */
+      this._paint();
+      if (byKey) this._planEl('pq').focus({ preventScroll: true });
+      return;
+    }
     this._reloadSafe();
     const edit = byKey && this._editButton();
     if (edit) edit.focus({ preventScroll: true });

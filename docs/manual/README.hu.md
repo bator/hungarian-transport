@@ -770,6 +770,9 @@ megjelenésen tabletták sincsenek: koppints a jegyen az indulás vagy az
 érkezés idejére, görgesd be a napot, az órát és a percet, majd **Kész**. Az
 × mellette, vagy a görgetők alatt a **Most**, visszavált a mostani
 indulásra. Az előretekintés és az **Útvonal törlése** a ceruza alatt van.
+Amíg nincs két megálló, a jegy kitöltetlen: a gyakori megállóidra koppintva
+az első az indulás lesz, a második a cél. A megálló a bekeretezett mezőbe
+kerül, a mező melletti × üríti.
 
 A cím alatti tablettasor választja ki, mit mutat a tervező: **Most**,
 **Indulás** vagy **Érkezés**, mellette az előretekintés vagy az időpont.
