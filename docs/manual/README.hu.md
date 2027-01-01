@@ -450,10 +450,11 @@ FUTÁR-azonosítóval megadott szenzorhoz nincs ilyen ajánlat, és MÁV- vagy
 GYSEV-szenzorhoz sincs, amíg az integrációban nincs BKK-kulcs: a kártya
 azzal keresi meg az állomásokat a nevük alapján.
 
-A szerkesztő mellett ott a kártya élő előnézete. Amíg nincs kiválasztva két
-megálló, az előnézet erre kér.
+A szerkesztő mellett ott a kártya élő előnézete, és minden választást azonnal
+mutat. Amíg nincs kiválasztva két megálló, egy minta áll ott: azon látszik a
+téma, a megjelenés és a térkép színe is. Az irányítópultra a minta nem kerül.
 
-![Az üres kártyaszerkesztő; az előnézet két megállót kér](images/hu/editor-empty.webp)
+![Az új kártya szerkesztője; az előnézetben minta áll](images/hu/editor-empty.webp)
 
 A szerkesztő mezői fentről lefelé:
 

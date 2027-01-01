@@ -3,6 +3,7 @@ import { BKKHopCard, NARROW_ROWS_PX, TINY_ROWS_PX } from './hop-card.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { createMap } from './lib/map-view.js';
 import { errText, t } from './i18n.js';
+import { sampleJourney } from './preview.js';
 import { MIX_SUPPORTS } from './themes.js';
 import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
@@ -86,7 +87,8 @@ export class BKKPlannerCard extends BKKHopCard {
     /* The journey plan (lib/journey-plan.js): the plan for now or for a
        chosen time, and which answer is current. The planning time lives on
        the card only: a saved time would be stale on the next visit. */
-    this._planner = BkkLib.journeyPlanSources(this._ctx);
+    const sources = BkkLib.journeyPlanSources(this._ctx);
+    this._planner = { ...sources, now: async (pair) => (this._sampling() ? sampleJourney() : sources.now(pair)) };
     this._plan = BkkLib.journeyPlan({
       planner: this._planner,
       now: () => this._ctx.now(),
@@ -270,6 +272,42 @@ export class BKKPlannerCard extends BKKHopCard {
     }
     super.setConfig(config);
     this._plan.relang(this._planPair());
+  }
+
+  /* In the card editor: the plan goes over to the next card too. */
+  _takeOver(before) {
+    super._takeOver(before);
+    if (before._configDataKey !== this._configDataKey) return;
+    this._editRoute = before._editRoute;
+    this._editWhen = before._editWhen;
+    this._legsOpen = before._legsOpen;
+    this._plan.restore(before._plan.save());
+    this._plan.relang(this._planPair());
+    /* A plan is not asked again for a new colour. */
+    if (this._plan.shown && !before._accessArrived) this._accessArrived = false;
+  }
+
+  /* Itineraries are the planner's sample, no board of rides. */
+  _loadSample() {
+    this._rawRows = [];
+    this._rows = [];
+  }
+
+  _noteText() {
+    return t(this._lang(), 'previewSamplePlanner');
+  }
+
+  /* A planner's own title gives way to the route: over the sample both are
+     there, as the form sets it. */
+  _paintNote() {
+    super._paintNote();
+    if (!this._elTitle) {
+      this._elTitle = document.createElement('div');
+      this._elTitle.className = 'head';
+      this._elHead.before(this._elTitle);
+    }
+    this._elTitle.hidden = !this._sampling() || !this._pickersMounted;
+    this._elTitle.textContent = this._header();
   }
 
   /* A new origin, destination or a swap: whatever the running reload or

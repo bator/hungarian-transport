@@ -105,7 +105,7 @@ window.__mountCard = (opts) => {
    to it, wired like Home Assistant: config-changed goes back to both. */
 window.__mountEditor = (opts) => {
   const { tag, editorTag, config, lang, width, title, id, preview, noFutar } = opts;
-  const dlg = document.createElement('div');
+  const dlg = document.createElement('hui-dialog-edit-card'); /* by this the card knows the editor */
   dlg.className = 'dialog shot';
   dlg.id = id || 'shot';
   dlg.style.width = `${width || 1000}px`;

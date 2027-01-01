@@ -9,6 +9,7 @@ import { ASSET_BASE } from './config.js';
 import { BkkLib } from './lib/core.js';
 import { addMapTiles } from './lib/map-tiles.js';
 import { createMap } from './lib/map-view.js';
+import { inCardEditor, previewBefore, previewGone } from './preview.js';
 import { inkVars } from './themes.js';
 
 export const BUBI_CARD_TAG = 'hungarian-transport-bubi-card';
@@ -281,6 +282,8 @@ export class BubiMapCard extends HTMLElement {
     this._open = null;
     /* The markers on the map by key: `s:<station id>`, `g:<its stations>`. */
     this._markers = new Map();
+    /* In the card editor (preview.js); null until the card is on a page. */
+    this._inEditor = null;
   }
 
   static getStubConfig() {
@@ -350,10 +353,26 @@ export class BubiMapCard extends HTMLElement {
   }
 
   connectedCallback() {
+    if (this._inEditor === null) {
+      this._inEditor = inCardEditor(this);
+      const before = this._inEditor && previewBefore(this);
+      if (before) this._takeOver(before);
+    }
     if (this._hass) this._start();
   }
 
+  /* Every choice in the card editor makes a new card: this one starts with
+     the stations of the one it replaces. */
+  _takeOver(before) {
+    if (!before._loaded || before._shownSystem !== this._config.system) return;
+    this._configured = before._configured;
+    this._loaded = true;
+    this._showStations([...before._all.values()]);
+    this._paintStatus();
+  }
+
   disconnectedCallback() {
+    if (this._inEditor) previewGone(this);
     if (this._timer) clearInterval(this._timer);
     this._timer = null;
   }
@@ -572,6 +591,7 @@ export class BubiMapCard extends HTMLElement {
     if (this._config.show_map) {
       try {
         this._ensureMap(await loadLeaflet());
+        if (this._map && this._loaded) this._drawMarkers();
       } catch (_e) {
         /* No Leaflet (offline for a moment): the next refresh tries again. */
         this._mapFailed = true;
@@ -636,14 +656,7 @@ export class BubiMapCard extends HTMLElement {
         this._status = '';
         this._loaded = true;
         this._configured = new Set((payload.configured || []).map(String));
-        const rows = mappableStations(payload);
-        this._all = new Map(rows.map((st) => [String(st.id), st]));
-        let shown = rows;
-        const picked = new Set(this._picked());
-        if (picked.size && !this._config.show_others) shown = rows.filter((st) => picked.has(String(st.id)));
-        else if (this._config.only_configured) shown = rows.filter((st) => this._configured.has(String(st.id)));
-        this._stations = new Map(shown.map((st) => [String(st.id), st]));
-        this._shownSystem = system;
+        this._showStations(mappableStations(payload));
       }
     } catch (_e) {
       if (system !== this._config.system) stale = true;
@@ -669,6 +682,17 @@ export class BubiMapCard extends HTMLElement {
     if (!this._fitted) this._map.invalidateSize();
     this._drawMarkers();
     if (this._open) this._repaintPopup(this._open.id, false);
+  }
+
+  /* Every station of the system, and the ones the card is set to show. */
+  _showStations(rows) {
+    this._all = new Map(rows.map((st) => [String(st.id), st]));
+    let shown = rows;
+    const picked = new Set(this._picked());
+    if (picked.size && !this._config.show_others) shown = rows.filter((st) => picked.has(String(st.id)));
+    else if (this._config.only_configured) shown = rows.filter((st) => this._configured.has(String(st.id)));
+    this._stations = new Map(shown.map((st) => [String(st.id), st]));
+    this._shownSystem = this._config.system;
   }
 
   _pinHtml(st, onMap = true) {
@@ -959,7 +983,7 @@ export class BubiMapCardEditor extends HTMLElement {
   }
 
   _schema() {
-    const { stations: picked, system: current } = normalizeBubiConfig(this._config);
+    const { stations: picked, system: current, show_map: map } = normalizeBubiConfig(this._config);
     const known = new Set((this._options || []).map((o) => o.value));
     /* A picked station the feed no longer lists stays removable. */
     const options = [...(this._options || []), ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
@@ -969,30 +993,30 @@ export class BubiMapCardEditor extends HTMLElement {
     const systems = Object.entries(BUBI_SYSTEMS).filter(([value]) => offered(value)).map(([value, label]) => ({ value, label }));
     for (const row of this._systems || []) if (offered(row.value) && !systems.some((o) => o.value === row.value)) systems.push(row);
     if (!systems.some((o) => o.value === current)) systems.push({ value: current, label: systemName(current) });
+    const number = (min, max, step, unit) => ({ number: { min, max, step, mode: 'box', unit_of_measurement: unit } });
+    /* Only what changes the card as it is set: the map's own options go with
+       it, the list and the other stations need a picked one. */
     return [
       { name: 'system', selector: { select: { mode: 'dropdown', options: systems } } },
       { name: 'title', selector: { text: {} } },
-      { name: 'design', selector: { select: { mode: 'dropdown', options: [
+      ...(map ? [{ name: 'design', selector: { select: { mode: 'dropdown', options: [
         { value: 'panels', label: this._t('edPanels') }, { value: 'classic', label: this._t('edClassic') },
-      ] } } },
+      ] } } }] : []),
       { name: 'stations', selector: { select: { multiple: true, mode: 'dropdown', options, sort: false } } },
       {
         type: 'grid',
         name: '',
         schema: [
-          { name: 'show_map', selector: { boolean: {} } },
-          { name: 'show_list', selector: { boolean: {} } },
-          { name: 'show_others', selector: { boolean: {} } },
-          { name: 'cluster', selector: { boolean: {} } },
-          { name: 'scroll_zoom', selector: { boolean: {} } },
-        ],
+          'show_map', ...(picked.length ? ['show_list'] : []), ...(picked.length && map ? ['show_others'] : []),
+          ...(map ? ['cluster', 'scroll_zoom'] : []),
+        ].map((name) => ({ name, selector: { boolean: {} } })),
       },
       {
         type: 'grid',
         name: '',
         schema: [
-          { name: 'height', selector: { number: { min: 200, max: 1200, step: 10, mode: 'box', unit_of_measurement: 'px' } } },
-          { name: 'refresh', selector: { number: { min: MIN_REFRESH_S, max: 3600, step: 5, mode: 'box', unit_of_measurement: 's' } } },
+          ...(map ? [{ name: 'height', selector: number(200, 1200, 10, 'px') }] : []),
+          { name: 'refresh', selector: number(MIN_REFRESH_S, 3600, 5, 's') },
         ],
       },
     ];

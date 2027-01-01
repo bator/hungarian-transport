@@ -205,6 +205,21 @@ export function configDataKey(config) {
     .map((k) => [k, cfg[k]]));
 }
 
+/* `config` with the data of `other`: its stops and what is asked for them,
+   the presentation its own. */
+export function withDataOf(config, other) {
+  const pick = (cfg, shown) => Object.fromEntries(Object.entries(cfg || {})
+    .filter(([k]) => PRESENTATION_KEYS.includes(k) === shown));
+  return Object.assign(pick(config, true), pick(other, false));
+}
+
+/* Whether two configs list the same departures, within other times. */
+const LIST_KEYS = ['minutesAfter', 'walkMinutes', 'refresh', 'apiKey'];
+export function sameBoard(a, b) {
+  const key = (cfg) => configDataKey(Object.fromEntries(Object.entries(cfg || {}).filter(([k]) => !LIST_KEYS.includes(k))));
+  return key(a) === key(b);
+}
+
 /* Poll interval in seconds from the card's `refresh`. A value that is not a
    number ("30s") must not reach setInterval as NaN, which polls at once and
    forever. The floor is the shared departure board's lifetime (futar.js):

@@ -207,6 +207,17 @@ export function journeyPlan(deps) {
       if (held) held = journey;
     },
 
+    /* The plan as it stands, for the card that takes this one's place in
+       the card editor (preview.js). A search still running is not in it. */
+    save() {
+      return { when, own: shown(), list, open, key: loading ? '' : key, done, failed, loadedAt, lang };
+    },
+    restore(saved) {
+      ({ when, own, list, open, key, done, failed, loadedAt, lang } = saved);
+      held = null;
+      loading = false;
+    },
+
     /* The stop pair a task started on; samePair(token) is false once a new
        pair came (reset). */
     pairToken() { return pairs.token(); },

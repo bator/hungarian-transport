@@ -428,10 +428,12 @@ or one set by a FUTÁR stop id, has no such offer; nor has a MÁV or GYSEV
 sensor while the integration has no BKK key, which the card needs to find
 the stations by name.
 
-The editor opens with the card's live preview next to it. Until you pick two
-stops, the preview asks you to.
+The editor opens with the card's live preview next to it, which shows every
+choice at once. Until you pick two stops, a sample stands there, so the theme,
+the layout and the map colour show on it too. The dashboard never shows the
+sample.
 
-![The card editor, empty, with the preview asking for two stops](images/en/editor-empty.webp)
+![The card editor for a new card, with a sample in the preview](images/en/editor-empty.webp)
 
 The editor fields, from top to bottom:
 

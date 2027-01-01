@@ -50,6 +50,9 @@ export const I18N = {
     cardNoDepartures: 'Nincs k\u00f6zelg\u0151 indul\u00e1s.',
     cardNoneReachable: (min) => `Nincs olyan indul\u00e1s, amelyet ${min} perc s\u00e9t\u00e1val el\u00e9rsz.`,
     cardStopNotFound: (name) => `Nem tal\u00e1lom ezt a meg\u00e1ll\u00f3t: ${name}. V\u00e1laszd ki a k\u00e1rtya be\u00e1ll\u00edt\u00e1saiban.`,
+    /* Over the sample in the card editor's preview; the town picked, if any. */
+    previewSample: (city) => `Minta${city ? ` (${city})` : ''}. V\u00e1laszd ki a k\u00e9t meg\u00e1ll\u00f3t, \u00e9s a val\u00f3di indul\u00e1sok j\u00f6nnek ide.`,
+    previewSamplePlanner: 'Minta\u00fat. A meg\u00e1ll\u00f3kat az ir\u00e1ny\u00edt\u00f3pulton, mag\u00e1n a k\u00e1rty\u00e1n v\u00e1lasztod ki.',
     cardPickStops: 'V\u00e1lassz forr\u00e1s \u00e9s c\u00e9l meg\u00e1ll\u00f3t a k\u00e1rtya be\u00e1ll\u00edt\u00e1saiban.',
     cardLoading: 'Bet\u00f6lt\u00e9s\u2026',
     tipWheelchair: 'Akad\u00e1lymentes, alacsonypadl\u00f3s j\u00e1rm\u0171',
@@ -348,6 +351,8 @@ export const I18N = {
     cardNoDepartures: 'No upcoming departures.',
     cardNoneReachable: (min) => `No departure you can catch with a ${min} minute walk.`,
     cardStopNotFound: (name) => `Stop not found: ${name}. Pick it in the card settings.`,
+    previewSample: (city) => `Sample${city ? ` (${city})` : ''}. Pick the two stops and the real departures show here.`,
+    previewSamplePlanner: 'Sample trip. You pick the stops on the dashboard, on the card itself.',
     cardPickStops: 'Pick an origin and a destination stop in the card settings.',
     cardLoading: 'Loading\u2026',
     tipWheelchair: 'Wheelchair accessible, low-floor vehicle',

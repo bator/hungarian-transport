@@ -1,4 +1,4 @@
-import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureReachable, departureStillDue, maxDepartureRows, normalizeCardConfig, refreshSeconds } from './config.js';
+import { ASSET_BASE, DEFAULT_MINUTES_AFTER, clampMinutesAfter, configDataKey, departureReachable, departureStillDue, maxDepartureRows, normalizeCardConfig, refreshSeconds, sameBoard, withDataOf } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import './lib/alert-map.js';
@@ -7,6 +7,7 @@ import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { createMap } from './lib/map-view.js';
+import { inCardEditor, previewBefore, previewGone, samplePair, sampleRide, sampleRows } from './preview.js';
 import { BKK_HOP_EDITOR } from './tags.js';
 import { BIKE_ICON, DESIGN_TICKET, GRAY_MAP_CSS, TICKET_CSS, TICKET_MAP_CSS, WHEELCHAIR_ICON, leafletPaneCss, rideProgress, splitCount } from './ticket.js';
 import { TicketMap } from './ticket-map.js';
@@ -134,6 +135,11 @@ export class BKKHopCard extends HTMLElement {
     this._ticketMap = null;
     /* The last poll failed: the rows, and the GPS on them, are older. */
     this._gpsSilent = false;
+    /* In the card editor (preview.js; null until the card is on a page), and
+       the stop pair of the sample it shows there. */
+    this._inEditor = null;
+    this._sample = null;
+    this._sampleCity = '';
   }
 
   static async getConfigElement() {
@@ -199,6 +205,7 @@ export class BKKHopCard extends HTMLElement {
     this._rows = [];
     this._rawRows = [];
     this._pollRun = null;
+    if (this._inEditor) this._startSample();
     try {
       this._render();
     } catch (err) {
@@ -363,11 +370,89 @@ export class BKKHopCard extends HTMLElement {
     this._holdGate();
     this._bindVisibility();
     if (!this._painted) return;
+    if (this._inEditor === null) {
+      this._inEditor = inCardEditor(this);
+      if (this._inEditor) this._previewed();
+    }
     this._startTick();
     this._bindMapClicks();
     this._syncTicketMap();
     if (this._poll || this._reloadActive) return;
     if (this._accessArrived || this._shouldReloadOnConnect()) this._reloadSafe();
+  }
+
+  /* ---- In the card editor (preview.js) ---- */
+
+  /* A choice in the form made this card: it goes on from the one it
+     replaces, or shows the sample. */
+  _previewed() {
+    const before = previewBefore(this);
+    if (before) this._takeOver(before);
+    this._startSample();
+    this._render();
+  }
+
+  _takeOver(before) {
+    const same = before._configDataKey === this._configDataKey;
+    if (same) {
+      this._config = withDataOf(this._config, before._config);
+      this._sample = before._sample;
+    } else if (!sameBoard(before._config, this._config)) return;
+    this._borrowedKey = this._borrowedKey || before._borrowedKey;
+    const { destName, stopId, destStopId, minutesAfter } = this._config;
+    const until = Date.now() / 1000 + clampMinutesAfter(minutesAfter) * 60;
+    this._rawRows = (before._rawRows || []).filter((r) => same || r.dep <= until);
+    this._rows = this._rawRows.map((r) => BkkLib.asRow(r, destName, this._lang(), { stopId, destStopId: destStopId || '' }));
+    this._rowsFilled = before._rowsFilled;
+    this._boardState = before._boardState;
+    this._boardAt = before._boardAt;
+    this._gpsSilent = before._gpsSilent;
+  }
+
+  /* No pair to list yet: a sample one, so that every setting has something
+     to change. */
+  _startSample() {
+    const cfg = this._config || {};
+    if (this._sampling() || (cfg.stopId && cfg.destKey) || BkkLib.hasNamedStops(cfg)) return;
+    this._sample = samplePair(this._departMode());
+    this._config = Object.assign({}, cfg, this._sample, cfg.stopName ? { stopName: cfg.stopName } : {});
+    this._loadSample();
+    this._nameSampleCity(cfg.city);
+  }
+
+  _loadSample() {
+    const cfg = this._config;
+    this._rawRows = sampleRows(this._departMode(), clampMinutesAfter(cfg.minutesAfter));
+    this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), {}));
+  }
+
+  /* The sample's pair is the card's: not once another is picked on it. */
+  _sampling() {
+    const { stopId, destKey } = this._config || {};
+    return !!this._sample && stopId === this._sample.stopId && destKey === this._sample.destKey;
+  }
+
+  /* The sample is one town's: the note over it says which one was picked. */
+  async _nameSampleCity(city) {
+    this._sampleCity = '';
+    if (!city || this._departMode() !== 'helyi') return;
+    try {
+      const { ops } = await this._ctx.indexes().city();
+      const op = (ops || []).find((o) => o.id === city);
+      this._sampleCity = (op && op.name) || '';
+      this._paintNote();
+    } catch (_e) { /* the note goes without it */ }
+  }
+
+  _noteText() {
+    return t(this._lang(), 'previewSample', this._sampleCity);
+  }
+
+  _paintNote() {
+    const on = this._sampling();
+    this.toggleAttribute('sample', on);
+    this._elNote.hidden = !on;
+    this._elNote.textContent = on ? this._noteText() : '';
   }
 
   _pageHidden() {
@@ -447,6 +532,7 @@ export class BKKHopCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._inEditor) previewGone(this);
     this._unbindVisibility();
     if (this._gateHeld) {
       this._gateHeld = false;
@@ -548,6 +634,9 @@ export class BKKHopCard extends HTMLElement {
       ha-card { overflow: visible; pointer-events: auto; }
       :host([fit-rows]) { position: relative; height: 100%; }
       :host([fit-rows]) ha-card { height: 100%; box-sizing: border-box; overflow: hidden auto; }
+      .note { padding: 0 4px 8px; font-size: 12px; line-height: 1.4; color: var(--secondary-text-color); }
+      :host([fit-rows][sample]) { display: flex; flex-direction: column; }
+      :host([fit-rows][sample]) ha-card { flex: 1 1 0; min-height: 0; height: auto; }
       .wrap { padding: 10px 12px 11px; }
       .head { font-weight: 700; margin-bottom: 7px; overflow-wrap: break-word; }
       .head.with-badges { display: flex; align-items: center; gap: 8px; }
@@ -824,7 +913,11 @@ export class BKKHopCard extends HTMLElement {
       this._elBody.addEventListener(type, () => this._placeTip());
     });
     card.addEventListener('scroll', () => this._placeTip(), { passive: true });
+    this._elNote = document.createElement('div');
+    this._elNote.className = 'note';
+    this._elNote.hidden = true;
     root.appendChild(style);
+    root.appendChild(this._elNote);
     root.appendChild(card);
     root.appendChild(this._elTip);
     this._painted = true;
@@ -944,6 +1037,7 @@ export class BKKHopCard extends HTMLElement {
     if (!this._painted || !this._elBody) return;
     const lang = this._lang();
     const cfg = this._config || {};
+    this._paintNote();
     this._paintHead();
     const errMsg = this._errMessage(lang);
     if (this._elErr.textContent !== errMsg) this._elErr.textContent = errMsg;
@@ -1812,6 +1906,7 @@ ${this._stopPinCss()}
   /* The ride map's geometry (lib/ride-map.js) from this card's stop pair,
      context and sensor vehicle; the card only draws it. */
   async _loadRowMapShape(row) {
+    if (this._sampling()) return sampleRide(this._departMode());
     return BkkLib.rideMap({
       row,
       cfg: this._config || {},
@@ -2237,7 +2332,7 @@ ${this._stopPinCss()}
      row carries them in its index geometry; a FUTÁR trip (the row's own id,
      or the sensor vehicle's for an ELVIRA train) has trip-details. */
   async _rowTimedStops(row) {
-    if (!row) return [];
+    if (!row || this._sampling()) return [];
     if (row.gtfs) return BkkLib.gtfsTimedStops(row.gtfs);
     if (!this._hasFutar()) return [];
     let tripId = BkkLib.isFutarTripId(row.tripId) ? String(row.tripId) : '';
@@ -2497,6 +2592,14 @@ ${this._stopPinCss()}
     this._reloadActive = true;
     if (this._poll) { clearInterval(this._poll); this._poll = null; }
     this._pollRun = null;
+    if (this._sampling()) {
+      this._loadSample();
+      this._err = '';
+      this._loading = false;
+      this._paint();
+      this._reloadActive = false;
+      return;
+    }
     const mode = this._departMode();
     this._missingStop = '';
     if (BkkLib.hasNamedStops(this._config) && !(await this._nameStops(mode, gen))) return;
