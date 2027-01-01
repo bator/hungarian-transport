@@ -39,7 +39,7 @@ card.hass = { states: {}, language: 'hu' };
 card.setConfig({ name: 'Kelenf\u00f6ld \u2192 Sz\u00e9kesfeh\u00e9rv\u00e1r', language: 'hu' });
 
 const html = () => card.shadowRoot.innerHTML;
-check('unconfigured card asks for stops', html().includes('V\u00e1lassz forr\u00e1s'),
+check('unconfigured card asks for stops', html().includes('honnan hová mész'),
   html().slice(0, 120));
 
 const now = Math.floor(Date.now() / 1000);
