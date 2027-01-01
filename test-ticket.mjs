@@ -451,6 +451,25 @@ test('stop times that did not arrive are asked for again, on the same map', asyn
   assert.equal(count(card, '.tk-map [class*="ht-veh-dot"]') > 0, true);
 });
 
+test('a better route without its stops\' times keeps the ones known', async () => {
+  let down = false;
+  const timed = () => {
+    if (down) throw new Error('timeout');
+    return [{ pt: LINE[0], arr: sec() - 300, dep: sec() - 300 }, { pt: LINE[3], arr: sec() + 3600, dep: sec() + 3600 }];
+  };
+  const { card } = ticket([busRow('1', 50, { travelMin: 0 })], { shape: () => ({ ...GEO, approx: !down }), timed });
+  await settle();
+  const dashed = () => lines(card).some((l) => l.options.dashArray);
+  const seen = () => [dashed(), count(card, '.tk-map [class*="ht-veh-dot"]') > 0];
+  assert.deepEqual(seen(), [true, true]);
+  down = true;
+  later(301);
+  card._boardAt = Date.now();
+  card._tickPaint();
+  await settle();
+  assert.deepEqual(seen(), [false, true]);
+});
+
 test('the last ride\'s vehicle goes at once, its route when the next takes long; a late answer draws nothing', async () => {
   const gps = { lat: 47.489, lon: 19.059, hasGps: true };
   const gates = {};

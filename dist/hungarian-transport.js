@@ -15960,15 +15960,17 @@ var TicketMap = class {
     }
   }
   /* What a second load brought for the ride on the map: a real line for an
-     approximate one, the stops' times for none. */
+     approximate one, the stops' times for none. What it did not bring stays. */
   improve(L, ride) {
     const old = this.ride;
     if (!ride || !old) return;
+    const times = ({ timed, dep, untimed }) => ({ timed, dep, untimed });
+    if (ride.untimed && !old.untimed) Object.assign(ride, times(old));
     if (!ride.approx) {
       this.draw(L, ride);
       return;
     }
-    if (old.untimed && !ride.untimed) Object.assign(old, { timed: ride.timed, dep: ride.dep, untimed: false });
+    Object.assign(old, times(ride));
     this.place();
   }
   rideOf(row, geo, timed) {
