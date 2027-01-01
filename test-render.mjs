@@ -5420,16 +5420,16 @@ const waitForPoll = async (hop, ms) => {
   const panels = await bubiCard({ design: 'panels', stations: ['1', '2'] });
   const pq = (sel) => panels.shadowRoot.querySelector(sel);
   check('Bubi card, panels: the bikes of the stations and the one nearest home, the rest in the list',
-    pq('.bubi-total').textContent === '5' && pq('.bubi-sum').textContent === 'bikes at 2 stations, the nearest 56 m away'
+    pq('.bubi-total').textContent === '5' && pq('.bubi-sum').textContent === 'bikes at 2 stations'
       && pq('.bubi-near').textContent === '2B2 bikes, 5 free docks56 m'
       && [...panels.shadowRoot.querySelectorAll('.bubi-row')].map((el) => el.getAttribute('data-id')).join() === '1',
     `${pq('.bubi-sum').textContent} | ${pq('.bubi-near').textContent}`);
   pq('.bubi-near').click();
   check('Bubi card, panels: the nearest station opens in the place of its panel',
-    !pq('.bubi-st').hidden && pq('.bubi-st-name').textContent === 'B' && pq('.bubi-st-sub').textContent === '56 m from home' && pq('.bubi-near').hidden
+    !pq('.bubi-st').hidden && pq('.bubi-st-name').textContent === 'B' && pq('.bubi-st-sub').textContent === '56 m from home' && pq('.bubi-near').hidden && pq('.bubi-top').hidden
       && panels.shadowRoot.querySelectorAll('.bubi-row').length === 1, pq('.bubi-st').textContent);
   pq('.bubi-st-x').click();
-  check('and closed, the nearest one is back', pq('.bubi-st').hidden && !pq('.bubi-near').hidden);
+  check('and closed, the nearest one and the sum are back', pq('.bubi-st').hidden && !pq('.bubi-near').hidden && !pq('.bubi-top').hidden);
   delete hass.config;
   const homeless = await bubiCard({ design: 'panels' });
   check('Bubi card, panels: no home and no picked station, no panel for one',

@@ -13920,7 +13920,7 @@ var TEXT = {
     edPanels: "Full map with panels",
     edClassic: "Title, map and list",
     /* After the large number of the bikes. */
-    nearSum: (n, d) => `bikes at ${n} stations, the nearest ${d} away`
+    nearSum: (n) => `bikes at ${n} stations`
   },
   hu: {
     title: "MOL Bubi állomások",
@@ -13958,7 +13958,7 @@ var TEXT = {
     edDesign: "Megjelenés",
     edPanels: "Teljes térkép, panelekkel",
     edClassic: "Cím, térkép és lista",
-    nearSum: (n, d) => `bringa ${n} állomáson, a legközelebbi ${d}`
+    nearSum: (n) => `bringa ${n} állomáson`
   }
 };
 function lang(hass) {
@@ -14272,16 +14272,29 @@ var BubiMapCard = class extends HTMLElement {
         .bubi-rack.bar i{flex-grow:var(--w);max-width:none;border-radius:0}
         .bubi-st-note{margin-top:8px}
         @container (max-width:330px){
+          /* A narrow card keeps its height for the map: small type, and no
+             marks for the docks, whose numbers stand there. */
           .bubi-st-head{flex-wrap:wrap}
           .bubi-st-text{display:contents}
-          .bubi-st-name{flex:1 0 100%}
+          .bubi-st-name{flex:1 0 100%;font-size:15px}
           .bubi-st-sub{flex:1 1 0;min-width:0;margin-top:0;align-self:center}
-          .bubi-st-nums.long{flex-wrap:wrap;justify-content:space-between;row-gap:8px}
-          .bubi-st-nums.long .bubi-rack{order:3;flex:1 0 100%}
-          .bubi-st-nums.long i{max-width:none;height:14px}
+          .bubi-st button[data-add]:not([aria-disabled]){width:34px;padding:0;justify-content:center}
+          .bubi-st button[data-add]:not([aria-disabled]) span,.bubi-rack{display:none}
+          .bubi-st-nums{margin-top:2px;gap:16px}
+          .bubi-st-num b{font-size:20px}
         }
         .bubi-view .bubi-empty{background:#6f757b}
         .bubi-view .bubi-map .bubi-empty:not(.bubi-picked){width:20px;height:20px;margin:4px;font-size:10px}
+        .bubi-view{container-type:inline-size}
+        @container (max-width:360px){
+          .bubi-top{padding:6px 12px;gap:9px}
+          .bubi-total{font-size:26px}
+          .bubi-top .bubi-title{font-size:13px}
+          .bubi-top :is(.bubi-sum,.bubi-msg){font-size:12px}
+          .bubi-near{padding:6px 12px 6px 9px;gap:9px}
+          .bubi-near-text b{font-size:14px}
+          .bubi-near small{font-size:12px}
+        }
         .bubi-view .leaflet-top.leaflet-left{left:auto;right:0;top:0;bottom:auto}
         :host([fit-rows]) .bubi-view{min-height:180px}
       </style>
@@ -14367,8 +14380,9 @@ var BubiMapCard = class extends HTMLElement {
     const far = first ? this._fromHome(first) : NaN;
     const st = Number.isFinite(far) ? first : picked[0];
     root.querySelector(".bubi-total").textContent = shown.length ? bikes : "";
-    root.querySelector(".bubi-sum").textContent = sum && Number.isFinite(far) && shown.length > 1 ? this._t("nearSum")(shown.length, this._distance(far)) : sum;
+    root.querySelector(".bubi-sum").textContent = sum && Number.isFinite(far) && shown.length > 1 ? this._t("nearSum")(shown.length) : sum;
     near.hidden = !st || !!this._open;
+    root.querySelector(".bubi-top").hidden = !!this._open && !root.querySelector(".bubi-msg").textContent;
     if (st) {
       const html = `${this._pinHtml(st, false)}<span class="bubi-near-text"><b>${esc(st.name || st.id)}</b><small>${esc(this._countsText(st))}</small></span>` + (Number.isFinite(far) ? `<small>${esc(this._distance(far))}</small>` : "");
       if (near.innerHTML !== html) near.innerHTML = html;
@@ -14537,7 +14551,7 @@ var BubiMapCard = class extends HTMLElement {
     if (this._configured.has(id)) {
       action = `<span class="bubi-st-has">${DONE_SVG}${esc(this._t("hasSensor"))}</span>`;
     } else if (this._hass && this._hass.user && this._hass.user.is_admin) {
-      action = this._busy.has(id) ? `<button type="button" data-add="${esc(id)}" aria-disabled="true">${ADD_SVG}${esc(this._t("adding"))}</button>` : `<button type="button" data-add="${esc(id)}" aria-label="${esc(this._t("add"))}" title="${esc(this._t("add"))}">${ADD_SVG}${esc(this._t("sensor"))}</button>`;
+      action = this._busy.has(id) ? `<button type="button" data-add="${esc(id)}" aria-disabled="true">${ADD_SVG}${esc(this._t("adding"))}</button>` : `<button type="button" data-add="${esc(id)}" aria-label="${esc(this._t("add"))}" title="${esc(this._t("add"))}">${ADD_SVG}<span>${esc(this._t("sensor"))}</span></button>`;
     }
     const num = (key) => `<span class="bubi-st-num"><b>${count(st[key])}</b> ${esc(this._unit(key, st[key]))}</span>`;
     const rack = rackOf(st);
