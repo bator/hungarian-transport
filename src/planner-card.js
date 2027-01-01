@@ -3,12 +3,15 @@ import { BKKHopCard, NARROW_ROWS_PX, TINY_ROWS_PX } from './hop-card.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { createMap } from './lib/map-view.js';
 import { errText, t } from './i18n.js';
+import { sampleJourney } from './preview.js';
 import { MIX_SUPPORTS } from './themes.js';
 import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { BKK_PLANNER_EDITOR } from './tags.js';
-import { QUIET_CSS, leaveText, quietHtml } from './planner-quiet.js';
+import { QUIET_CSS, couponStubHtml, leaveText, quietHtml } from './planner-quiet.js';
+import { BLANK_CSS, hitHtml, stopOwner } from './planner-blank.js';
+import { WHEN_CSS, WhenWheels, nextMark } from './planner-when.js';
 import { DESIGN_COUPONS, DESIGN_TICKET, DESIGN_TIMES, TICKET_MAP_CSS, leafletPaneCss } from './ticket.js';
 
 /* After a failed stop-history read, the next one waits this long: hass
@@ -38,9 +41,14 @@ const HEAD_SEC_PCT = 50;
 const SWAP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9,3L5,7H8V14H10V7H13M16,17V10H14V17H11L15,21L19,17H16Z"/></svg>';
 const EDIT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/></svg>';
 const DONE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg>';
+const CLEAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg>';
 
 const CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg>';
 const CHEVRON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>';
+
+/* How long a direct plan waits for the pair's first board, which most likely
+   lists the same ride (_journeyWaits). */
+const DIRECT_PLAN_WAIT_MS = 1000;
 
 export class BKKPlannerCard extends BKKHopCard {
   constructor() {
@@ -48,6 +56,10 @@ export class BKKPlannerCard extends BKKHopCard {
     this._searchTimer = null;
     this._destTimer = null;
     this._pickTimer = null;
+    /* The blank coupon: the field used since the last pick ('from', 'to'),
+       and whether the stops nearby are listed. */
+    this._fill = '';
+    this._nearOpen = false;
     /* The Budapest day the time pickers' "ma" and "holnap" were painted on. */
     this._whenPaintedFor = '';
     /* The Budapest day the itinerary box was painted on. */
@@ -80,12 +92,18 @@ export class BKKPlannerCard extends BKKHopCard {
     /* The journey plan (lib/journey-plan.js): the plan for now or for a
        chosen time, and which answer is current. The planning time lives on
        the card only: a saved time would be stale on the next visit. */
-    this._planner = BkkLib.journeyPlanSources(this._ctx);
+    const sources = BkkLib.journeyPlanSources(this._ctx);
+    this._planner = { ...sources, now: async (pair) => (this._sampling() ? sampleJourney() : sources.now(pair)) };
     this._plan = BkkLib.journeyPlan({
       planner: this._planner,
       now: () => this._ctx.now(),
       changed: (part) => (part === 'journey' ? this._paintJourney() : this._paint()),
     });
+    /* The timer of a first board still on its way: a direct plan waits for
+       that board until it ends (_journeyWaits). */
+    this._boardWait = null;
+    /* Taken off the page while that timer ran. */
+    this._waitCut = false;
     /* The itinerary a journey map open still waiting draws (_openJourneyMap). */
     this._openingJourney = null;
     /* With both ends picked the title names the route and the pickers fold
@@ -93,6 +111,11 @@ export class BKKPlannerCard extends BKKHopCard {
     this._editRoute = false;
     /* In the quiet designs the time's controls fold away too. */
     this._editWhen = false;
+    /* The coupons' open time wheels (planner-when.js): which time they set,
+       and that time's button with what stood on it. */
+    this._wheels = null;
+    this._wheelsFor = '';
+    this._wheelsOn = null;
   }
 
   static async getConfigElement() {
@@ -186,9 +209,106 @@ export class BKKPlannerCard extends BKKHopCard {
     return design === DESIGN_COUPONS || design === DESIGN_TIMES;
   }
 
+  /* The coupons carry what the head otherwise does (the route, the time,
+     swap and edit) once there is a pair to plan. */
+  _isCoupons() {
+    return (this._config || {}).design === DESIGN_COUPONS;
+  }
+
+  _headOnCoupon() {
+    return this._isCoupons() && this._pickersMounted && this._routePicked() && !!this._config.stopId;
+  }
+
+  /* The coupons with a stop still missing, or its stops being changed: a
+     ticket to fill in. */
+  _isBlank() {
+    return this._isCoupons() && this._pickersMounted && (this._editRoute || !this._routePicked());
+  }
+
+  /* The framed field, which a tap on a stop fills: the one used last, else
+     the first empty one. */
+  _fillTo() {
+    return this._fill || ((this._config || {}).stopName ? 'to' : 'from');
+  }
+
+  /* The blank ticket's parts: the suggestions and both fields' hits share
+     the place under the tear, where the field in use has its own. In the
+     other layouts each stands under its field. */
+  _syncBlank() {
+    const plan = this._planEl('pplan');
+    if (!plan) return;
+    const on = this._isBlank();
+    const fav = this._planEl('pfav');
+    const boxes = { from: this._planEl('phits'), to: this._planEl('pdhits') };
+    const stub = this._planEl('pstub');
+    const home = on ? stub.lastElementChild : null;
+    plan.classList.toggle('blank', on);
+    plan.classList.toggle('tq', on);
+    plan.classList.toggle('more', on && this._routePicked());
+    if ((fav.parentNode === stub.lastElementChild) !== on) {
+      if (on) home.append(fav, boxes.from, boxes.to);
+      else {
+        this._planEl('pstop').parentNode.append(fav, boxes.from);
+        this._planEl('pdest').parentNode.append(boxes.to);
+      }
+    }
+    const to = this._fillTo();
+    ['pq', 'pdq'].forEach((id) => {
+      const input = this._planEl(id);
+      input.closest('.place').classList.toggle('on', on && (id === 'pq') === (to === 'from'));
+    });
+    if (!on) {
+      fav.hidden = false;
+      Object.values(boxes).forEach((box) => { box.hidden = false; });
+      return;
+    }
+    this._paintFav();
+    const lang = this._lang();
+    const box = boxes[to];
+    const typed = (this._planEl(to === 'from' ? 'pq' : 'pdq').value || '').trim().length > 1;
+    const near = to === 'from' && this._nearOpen;
+    const list = !!box.childNodes.length && (typed || near || !fav.childNodes.length);
+    fav.classList.remove('hidden');
+    fav.hidden = list;
+    Object.values(boxes).forEach((b) => { b.hidden = !(list && b === box); });
+    stub.hidden = !list && !fav.childNodes.length;
+    const title = !list ? 'plannerOften' : typed ? 'plannerFound' : near ? 'plannerNearby' : box.querySelector('.hit') ? 'plannerReach' : '';
+    const text = title ? t(lang, title) : '';
+    const tear = stub.firstElementChild;
+    if (tear.textContent !== text) tear.innerHTML = text ? `<span>${BkkLib.esc(text)}</span>` : '';
+  }
+
+  /* One end of the route taken off the ticket; the other stays. */
+  _clearEnd(end, ev) {
+    const byKey = this._pickedByKey(ev);
+    const gone = end === 'from'
+      ? { stopId: '', stopName: '', stopLat: undefined, stopLon: undefined, stopKind: '' }
+      : { destKey: '', destName: '', destStopId: '', destLat: undefined, destLon: undefined, destKind: '' };
+    this._config = Object.assign({}, this._config, gone, { routeIds: [] });
+    this._fill = end;
+    this._invalidatePlan();
+    if (end === 'from') this._dropDests();
+    this._clearPickerInputs();
+    this._paint();
+    if (byKey) this._planEl(end === 'from' ? 'pq' : 'pdq').focus({ preventScroll: true });
+    if (end === 'to') this._ensureDests();
+  }
+
+  /* The destinations of an origin that is no longer there; a load still
+     running belongs to it too. */
+  _dropDests() {
+    this._dests = [];
+    this._destRoutes = {};
+    this._destsFor = '';
+    this._destLoad.bump();
+    this._destsLoading = false;
+  }
+
   _applyTheme() {
     super._applyTheme();
-    if (this._elCard) this._elCard.classList.toggle('tk-q', this._isQuiet());
+    if (!this._elCard) return;
+    this._elCard.classList.toggle('tk-q', this._isQuiet());
+    this._elCard.classList.toggle('tk-cp', this._isCoupons());
   }
 
   /* The rows, and the positions on them, may be minutes old by now. */
@@ -246,6 +366,42 @@ export class BKKPlannerCard extends BKKHopCard {
     this._plan.relang(this._planPair());
   }
 
+  /* In the card editor: the plan goes over to the next card too. */
+  _takeOver(before) {
+    super._takeOver(before);
+    if (before._configDataKey !== this._configDataKey) return;
+    this._editRoute = before._editRoute;
+    this._editWhen = before._editWhen;
+    this._legsOpen = before._legsOpen;
+    this._plan.restore(before._plan.save());
+    this._plan.relang(this._planPair());
+    /* A plan is not asked again for a new colour. */
+    if (this._plan.shown && !before._accessArrived) this._accessArrived = false;
+  }
+
+  /* Itineraries are the planner's sample, no board of rides. */
+  _loadSample() {
+    this._rawRows = [];
+    this._rows = [];
+  }
+
+  _noteText() {
+    return t(this._lang(), 'previewSamplePlanner');
+  }
+
+  /* A planner's own title gives way to the route: over the sample both are
+     there, as the form sets it. */
+  _paintNote() {
+    super._paintNote();
+    if (!this._elTitle) {
+      this._elTitle = document.createElement('div');
+      this._elTitle.className = 'head';
+    }
+    if (this._sampling() && this._pickersMounted) this._elHead.before(this._elTitle);
+    else this._elTitle.remove();
+    this._elTitle.textContent = this._header();
+  }
+
   /* A new origin, destination or a swap: whatever the running reload or
      journey lookup still fetches belongs to the old pair and must not paint. */
   _invalidatePlan() {
@@ -284,8 +440,9 @@ export class BKKPlannerCard extends BKKHopCard {
 
   /* A chosen time plans itineraries for that moment. The live departure
      board stays for "now": FUTÁR, the GTFS indexes and ELVIRA all answer
-     for the present, and the plan for now starts once its rows are in
-     (_boardSettled). */
+     for the present. The plan for now is asked beside the board, not after
+     it: the board waits for its slowest source (ELVIRA, FUTÁR's name
+     searches, a Transitous fill), which the plan needs nothing of. */
   /* Its stops are picked on the card, never only named. */
   async _nameStops() { return true; }
 
@@ -293,7 +450,8 @@ export class BKKPlannerCard extends BKKHopCard {
     this._plan.begin();
     /* A plan made now has this moment's live delays already. */
     this._liveAt = Date.now();
-    if (!this._plan.timed) return super._reload();
+    this._endBoardWait();
+    if (!this._plan.timed) return this._reloadNow();
     const gen = this._runs.bump();
     this._reloadActive = true;
     if (this._poll) { clearInterval(this._poll); this._poll = null; }
@@ -306,10 +464,43 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!this._runs.stale(gen)) this._reloadActive = false;
   }
 
+  async _reloadNow() {
+    const cfg = this._config || {};
+    if (cfg.stopId && cfg.destKey) {
+      /* What is on screen stays there while the pair loads again. */
+      if (!this._plan.shown && !this._visibleRows().length) {
+        this._boardWait = setTimeout(() => this._boardArrived(), DIRECT_PLAN_WAIT_MS);
+      }
+      this._considerJourney();
+    }
+    const run = super._reload();
+    const gen = this._runs.token();
+    try {
+      await run;
+    } finally {
+      /* A board that failed never settled. */
+      if (!this._runs.stale(gen)) this._boardArrived();
+    }
+  }
+
   _boardSettled() {
     /* A run for the open map (_followMap) is no new plan. */
     if (this._pollRun && this._pollRun.busy) return;
     this._considerJourney();
+    this._boardArrived();
+  }
+
+  /* The board has its rows, or has none, or takes too long: a direct plan
+     that waited shows. */
+  _boardArrived() {
+    if (this._endBoardWait() && this._plan.shown) this._paint();
+  }
+
+  _endBoardWait() {
+    const waited = this._boardWait !== null;
+    clearTimeout(this._boardWait);
+    this._boardWait = null;
+    return waited;
   }
 
   /* The stop pair as the journey plan takes it. */
@@ -338,6 +529,7 @@ export class BKKPlannerCard extends BKKHopCard {
     if (this._historyDue((hass && hass.connection) || null) || near !== !!this._nearShown) {
       this._nearShown = near;
       this._paintFav();
+      this._syncBlank();
     }
     this._ensureDests();
   }
@@ -371,7 +563,11 @@ export class BKKPlannerCard extends BKKHopCard {
      that field. With the focus elsewhere it takes back its own last message,
      never the other field's. */
   _sayAt(box, text) {
-    const here = box.closest('.place').contains(this.shadowRoot.activeElement);
+    /* What it lists is there by then. */
+    Promise.resolve().then(() => this._syncBlank());
+    const active = this.shadowRoot.activeElement;
+    const field = this._planEl(box.id === 'phits' ? 'pq' : 'pdq').closest('.place');
+    const here = field.contains(active) || box.contains(active);
     if (here) this._sayBox = box;
     if (this._sayBox === box) this._say('psay', here ? text : '');
   }
@@ -396,7 +592,7 @@ export class BKKPlannerCard extends BKKHopCard {
     /* The pickers above already ask for both stops. */
     if (!cfg.stopId || !cfg.destKey) return '';
     const journey = this._plan.shown;
-    if (journey && journey.legs && journey.legs.length) return '';
+    if (journey && journey.legs && journey.legs.length && !this._journeyWaits(journey)) return '';
     if (this._plan.loading) return t(lang, 'cardLoading');
     /* An outage is not "no departures"; the board's own state comes first. */
     if (this._plan.failed && !this._loading && !this._err) return t(lang, 'plannerSearchFailed');
@@ -407,6 +603,8 @@ export class BKKPlannerCard extends BKKHopCard {
     if (this._searchTimer) { clearTimeout(this._searchTimer); this._searchTimer = null; }
     if (this._destTimer) { clearTimeout(this._destTimer); this._destTimer = null; }
     if (this._pickTimer) { clearTimeout(this._pickTimer); this._pickTimer = null; }
+    this._closeWheels();
+    this._waitCut = this._endBoardWait();
     this._teardownPlannerInlineMap();
     super.disconnectedCallback();
   }
@@ -419,9 +617,13 @@ export class BKKPlannerCard extends BKKHopCard {
        not on the first tick up to 15 s later. */
     this._rollWhenPickers();
     this._ensureDests();
-    if (this._plannerMap) return;
     const host = this._journeyHost && this._journeyHost.querySelector('.journey-plan');
-    if (host && host.querySelector('#pjmap')) this._mountPlannerInlineMap(host);
+    const cut = this._waitCut;
+    this._waitCut = false;
+    /* Moved while a direct plan waited for the board: nothing else paints
+       it, with its map, before that board is in. */
+    if (cut && !host && this._plan.shown) this._paint();
+    else if (!this._plannerMap && host && host.querySelector('#pjmap')) this._mountPlannerInlineMap(host);
   }
 
   /* A destination list held back while the tab was in the background
@@ -712,7 +914,14 @@ export class BKKPlannerCard extends BKKHopCard {
   _journeyLeads(visible) {
     const journey = this._plan.shown;
     return !!(journey && journey.legs && journey.legs.length
-      && (!visible.length || BkkLib.journeyBeatsBoard(journey, visible)));
+      && (visible.length ? BkkLib.journeyBeatsBoard(journey, visible) : !this._journeyWaits(journey)));
+  }
+
+  /* A plan without a change is a ride the first board most likely lists
+     itself: shown before it, the box would give way to the rows a moment
+     later. One with a change is no row of the board and shows at once. */
+  _journeyWaits(journey) {
+    return this._boardWait !== null && journey.legs.filter((leg) => !leg.walk).length < 2;
   }
 
   /* One map on the card: an itinerary brings its own. */
@@ -775,7 +984,39 @@ export class BKKPlannerCard extends BKKHopCard {
       mark: (leg) => this._legMark(leg),
       alerts: (leg) => this._legAlertsHtml(leg, lang),
       tone: (leg) => (BkkLib.normMapHex(leg.color) ? BkkLib.rideMapColor(leg) : 'var(--ht-ac)'),
+      ...this._endsView(),
     };
+  }
+
+  /* What the coupon's two ends need: the time set ("" for now), what the
+     times say with no itinerary, and the buttons. */
+  _endsView() {
+    const cfg = this._config || {};
+    const lang = this._lang();
+    const { when, timed } = this._plan;
+    const arrive = when.mode === 'arrive';
+    const clock = timed ? BkkLib.esc(this._fmtClock(when.at)) : '';
+    let set = '';
+    if (timed) {
+      const today = `${t(lang, 'plannerToday')} `;
+      const at = this._whenText(when.at);
+      set = t(lang, arrive ? 'plannerWhenBy' : 'plannerWhenFrom', at.startsWith(today) ? at.slice(today.length) : at);
+      set = set.charAt(0).toLowerCase() + set.slice(1);
+    }
+    return {
+      lang,
+      from: cfg.stopName || '',
+      to: cfg.destName || '',
+      set,
+      asked: { start: timed ? (arrive ? '' : clock) : BkkLib.esc(t(lang, 'plannerNow')), end: arrive ? clock : '' },
+      canSwap: this._canSwap(),
+      icons: { edit: EDIT_SVG, swap: SWAP_SVG, clear: CLEAR_SVG },
+    };
+  }
+
+  /* The coupon without an itinerary. */
+  _couponStub(msg) {
+    return { className: 'journey-plan', html: couponStubHtml(this._endsView(), msg), useBoard: false, named: true, empty: !msg };
   }
 
   _quietBox(list, open) {
@@ -810,6 +1051,9 @@ export class BKKPlannerCard extends BKKHopCard {
       /* The asked-for time is in the title's second line (_routeMeta). */
       let inner = '';
       const list = plan.list;
+      if (this._headOnCoupon() && (plan.loading || !list.length)) {
+        return this._couponStub(t(lang, plan.loading ? 'plannerSearching' : plan.failed ? 'plannerSearchFailed' : 'plannerNoJourneys'));
+      }
       if (plan.loading) {
         inner += `<div class="j-msg">${esc(t(lang, 'plannerSearching'))}</div>`;
       } else if (!list.length) {
@@ -825,6 +1069,7 @@ export class BKKPlannerCard extends BKKHopCard {
     const visible = this._visibleRows();
     const journey = plan.shown;
     const showJourney = this._journeyLeads(visible);
+    if (!showJourney && this._headOnCoupon()) return this._couponStub('');
     if (visible.length && !showJourney) {
       return {
         className: 'journey-plan j-map-only',
@@ -880,7 +1125,7 @@ export class BKKPlannerCard extends BKKHopCard {
     const active = this.shadowRoot.activeElement;
     const focus = !active || !host.contains(active) ? ''
       : active.id === 'pmap' || active.id === 'plegs' ? `#${active.id}`
-        : active.hasAttribute('data-i') ? `[data-i="${active.getAttribute('data-i')}"]` : '';
+        : ['data-i', 'data-act', 'data-set', 'tabindex'].filter((a) => active.hasAttribute(a)).map((a) => `[${a}="${active.getAttribute(a)}"]`)[0] || '';
     host.innerHTML = '';
     if (!view) { this._say('pjsay', ''); return; }
     const box = document.createElement('div');
@@ -891,13 +1136,101 @@ export class BKKPlannerCard extends BKKHopCard {
     /* The end of a search that was read out as running, in words too. */
     const said = this._planEl('pjsay');
     const found = this._plan.timed ? this._plan.list.length : 1;
-    this._say('pjsay', msg ? msg.textContent : (said && said.textContent ? t(this._lang(), 'plannerRoutesSay', found) : ''));
+    this._say('pjsay', msg ? msg.textContent : (said && said.textContent && !view.empty ? t(this._lang(), 'plannerRoutesSay', found) : ''));
     this._bindJourneyBox(box, view.useBoard);
     this._paintLeave();
+    this._showWheelTime();
     const again = focus && box.querySelector(focus);
     if (again) again.focus({ preventScroll: true });
     /* The quiet ticket's itinerary just opened has no button any more. */
     else if (focus && view.named) box.querySelector('[tabindex="-1"]').focus();
+  }
+
+  /* ---- The coupons' time wheels ---- */
+
+  _whenButton(mode) {
+    return this._journeyHost && this._journeyHost.querySelector(`[data-set="${mode}"]`);
+  }
+
+  /* They start from the time set before, or from the one on the ticket, at
+     the next five-minute mark. */
+  _openWheels(mode) {
+    const again = this._wheelsFor === mode;
+    this._closeWheels();
+    const button = this._whenButton(mode);
+    const wrap = this.shadowRoot.querySelector('.wrap');
+    if (again || !button || !wrap) return;
+    const lang = this._lang();
+    const { when, shown } = this._plan;
+    const ticket = shown ? (mode === 'arrive' ? shown.endMs : shown.startMs) : 0;
+    const from = when.mode === mode ? when.at : ticket;
+    const start = this._whenParts(nextMark(from > Date.now() - 3600000 ? from : Date.now()));
+    this._wheelsFor = mode;
+    this._wheelsDay = this._whenParts(Date.now()).ymd;
+    this._wheels = new WhenWheels(wrap, {
+      lang,
+      title: t(lang, mode === 'arrive' ? 'plannerArriveBy' : 'plannerDepartAt'),
+      days: this._whenDays(start.ymd).map(({ ymd, label }) => ({ value: ymd, label })),
+      start,
+      on: {
+        change: () => this._showWheelTime(),
+        done: () => this._useWheels(),
+        now: () => { this._closeWheels(true); if (this._plan.timed) this._setWhen('now'); },
+        close: (back) => this._closeWheels(back),
+      },
+    });
+    this.classList.add('when-open');
+    this._showWheelTime();
+    this._wheels.focus();
+    if (this._wheels.el.scrollIntoView) this._wheels.el.scrollIntoView({ block: 'nearest' });
+  }
+
+  /* The time on the wheels shows on its button too, also on one that a
+     repaint has just drawn. */
+  _showWheelTime() {
+    const wheels = this._wheels;
+    const button = wheels && this._whenButton(this._wheelsFor);
+    if (!button) {
+      if (wheels) this._closeWheels();
+      return;
+    }
+    if (!this._wheelsOn || this._wheelsOn.button !== button) this._wheelsOn = { button, html: button.innerHTML };
+    button.setAttribute('aria-expanded', 'true');
+    const { min } = wheels.value;
+    const time = button.querySelector('.tq-v');
+    time.classList.remove('none');
+    time.textContent = `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+    wheels.place(button);
+  }
+
+  _closeWheels(back) {
+    const wheels = this._wheels;
+    if (!wheels) return;
+    const { button, html } = this._wheelsOn || {};
+    /* First of all: taking the focused panel away fires focusout. */
+    this._wheels = null;
+    this._wheelsFor = '';
+    this._wheelsOn = null;
+    this.classList.remove('when-open');
+    if (button) {
+      button.innerHTML = html;
+      button.setAttribute('aria-expanded', 'false');
+      if (back) button.focus({ preventScroll: true });
+    }
+    wheels.remove();
+  }
+
+  _useWheels() {
+    const mode = this._wheelsFor;
+    const { ymd, min } = this._wheels.value;
+    this._closeWheels(true);
+    const { when } = this._plan;
+    const cur = this._whenParts(when.at || 0);
+    /* The time already set stays itself: the repeated hour of the autumn
+       clock change is not moved to its second occurrence. */
+    if (when.mode === mode && cur.ymd === ymd && cur.min === min) return;
+    const at = this._whenFromParts(ymd, min);
+    if (at) this._applyWhen({ mode, at });
   }
 
   _bindJourneyBox(box, useBoard) {
@@ -935,6 +1268,17 @@ export class BKKPlannerCard extends BKKHopCard {
         if (!Number.isInteger(i) || !plan.list[i]) return;
         plan.openItinerary(plan.openIndex === i ? -1 : i);
         this._paintJourney();
+      });
+    });
+    box.querySelectorAll('.tq-ends [data-act], .tq-clear').forEach((el) => {
+      el.addEventListener('click', (ev) => this._onHeadClick(ev));
+    });
+    box.querySelectorAll('.tq-set').forEach((el) => {
+      el.addEventListener('click', () => this._openWheels(el.getAttribute('data-set')));
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Escape' || !this._wheels) return;
+        ev.stopPropagation();
+        this._closeWheels(true);
       });
     });
     if (box.querySelector('#pjmap')) this._mountPlannerInlineMap(box);
@@ -1213,6 +1557,11 @@ export class BKKPlannerCard extends BKKHopCard {
       plan.classList.toggle('folded', picked && !this._editRoute);
       plan.classList.toggle('when-folded', quiet && !this._editRoute && !this._editWhen);
     }
+    /* A name given to the card stays over the blank ticket. */
+    const blank = !picked && this._isBlank();
+    head.classList.toggle('own', blank ? !(this._config || {}).name : picked && this._headOnCoupon());
+    head.classList.toggle('editing', this._editRoute);
+    this._syncBlank();
     if (!picked) {
       head.classList.remove('route-head');
       super._paintHead();
@@ -1261,8 +1610,13 @@ export class BKKPlannerCard extends BKKHopCard {
   _onHeadClick(ev) {
     const btn = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!btn) return;
+    this._closeWheels();
     if (btn.getAttribute('data-act') === 'swap') {
       this._swapPlan();
+      return;
+    }
+    if (btn.getAttribute('data-act') === 'now') {
+      this._setWhen('now');
       return;
     }
     if (btn.getAttribute('data-act') === 'when') {
@@ -1274,7 +1628,14 @@ export class BKKPlannerCard extends BKKHopCard {
     }
     this._editRoute = !this._editRoute;
     this._paintHead();
+    /* Its button is on the coupon while closed, over the stops while open. */
+    if (this._headOnCoupon()) this._editButton().focus({ preventScroll: !this._editRoute });
     this._ensureDests();
+  }
+
+  _editButton() {
+    const coupon = this._headOnCoupon() && !this._editRoute && this._journeyHost.querySelector('[data-act="edit"]');
+    return coupon || this._elHead.querySelector('[data-act="edit"]');
   }
 
   /* The planner spans every operator: `operator` keeps Home Assistant's look. */
@@ -1718,7 +2079,7 @@ ${this._stopPinCss()}
       @media (max-width: 600px), (pointer: coarse) {
         .plan input, .plan select, .plan .horizon select { font-size: 16px; }
       }
-    ` + QUIET_CSS;
+    ` + QUIET_CSS + BLANK_CSS + WHEN_CSS;
     this.shadowRoot.appendChild(style);
     const lang = this._lang();
     const esc = BkkLib.esc;
@@ -1733,6 +2094,7 @@ ${this._stopPinCss()}
             <label class="label" id="plab1" for="pq">${esc(t(lang, 'plannerStep1'))}</label>
             <input id="pq" type="search" placeholder="${esc(t(lang, 'plannerSearchPlaceholder'))}">
             <button type="button" class="picked" id="pstop" aria-labelledby="plab1 pstop"></button>
+            <button type="button" class="pclr" id="pstopx">${CLEAR_SVG}</button>
             <div class="suggest" id="pfav"></div>
             <div class="list" id="phits"></div>
           </div>
@@ -1740,6 +2102,7 @@ ${this._stopPinCss()}
             <label class="label" id="plab2" for="pdq">${esc(t(lang, 'plannerStep2'))}</label>
             <input id="pdq" type="search" placeholder="${esc(t(lang, 'plannerDestPlaceholder'))}">
             <button type="button" class="picked" id="pdest" aria-labelledby="plab2 pdest"></button>
+            <button type="button" class="pclr" id="pdestx">${CLEAR_SVG}</button>
             <div class="list" id="pdhits"></div>
           </div>
         </div>
@@ -1747,6 +2110,7 @@ ${this._stopPinCss()}
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9,3L5,7H8V14H10V7H13M16,17V10H14V17H11L15,21L19,17H16Z"/></svg>
         </button>
       </div>
+      <div class="stub" id="pstub"><div class="tq-tear"></div><div class="tq-pc"></div></div>
       <div class="when">
         <div class="seg" role="radiogroup" id="pwhen" aria-label="${esc(t(lang, 'plannerWhen'))}">
           <button type="button" role="radio" data-when="now"></button>
@@ -1783,8 +2147,10 @@ ${this._stopPinCss()}
         clearTimeout(this._searchTimer);
         this._searchTimer = setTimeout(() => this._searchOrigin(q.value.trim()), 280);
       });
+      q.addEventListener('focus', () => this._fieldUsed('from'));
       q.addEventListener('blur', () => {
         if ((this._config || {}).stopName && !q.value.trim()) q.classList.add('compact-hide');
+        this._syncAsk();
       });
     }
     if (dq) {
@@ -1792,11 +2158,16 @@ ${this._stopPinCss()}
         clearTimeout(this._destTimer);
         this._destTimer = setTimeout(() => this._searchDest(dq.value.trim()), 280);
       });
-      dq.addEventListener('focus', () => this._searchDest(dq.value.trim()));
+      dq.addEventListener('focus', () => {
+        this._fieldUsed('to');
+        this._searchDest(dq.value.trim());
+      });
       dq.addEventListener('blur', () => {
         if ((this._config || {}).destName && !dq.value.trim()) dq.classList.add('compact-hide');
+        this._syncAsk();
       });
     }
+    [q, dq].forEach((input) => input && input.addEventListener('keydown', (ev) => this._toStub(ev, input)));
     const stop = this._planEl('pstop');
     const dest = this._planEl('pdest');
     if (stop && q) {
@@ -1811,6 +2182,8 @@ ${this._stopPinCss()}
         dq.focus();
       });
     }
+    this._planEl('pstopx').addEventListener('click', (ev) => this._clearEnd('from', ev));
+    this._planEl('pdestx').addEventListener('click', (ev) => this._clearEnd('to', ev));
     if (reset) reset.addEventListener('click', () => this._resetPlan());
     if (swap) swap.addEventListener('click', () => this._swapPlan());
     const seg = this._planEl('pwhen');
@@ -1845,6 +2218,40 @@ ${this._stopPinCss()}
       time.addEventListener('change', onPick);
     }
     this._paintMinutesAfter();
+  }
+
+  /* A field gets the focus: the next stop goes there, and an empty one
+     shows the suggestions again, not the stops nearby. */
+  _fieldUsed(end) {
+    this._fill = end;
+    if (end === 'to' || !this._planEl('pq').value.trim()) this._nearOpen = false;
+    this._syncAsk();
+    this._syncBlank();
+  }
+
+  /* The blank ticket's list stands under both fields: the down arrow steps
+     into it, and so does Tab from the origin's hits, which going on to the
+     destination would close. */
+  _toStub(ev, input) {
+    if (!this._isBlank()) return;
+    const hits = this._planEl('phits');
+    const tab = ev.key === 'Tab' && !ev.shiftKey && input.id === 'pq' && !hits.hidden;
+    if (ev.key !== 'ArrowDown' && !tab) return;
+    const first = [...this._planEl('pstub').querySelectorAll('button')].find((b) => !b.closest('[hidden]'));
+    if (!first) return;
+    ev.preventDefault();
+    first.focus();
+  }
+
+  /* The blank ticket's fields ask; the one typed in says what it takes. */
+  _syncAsk() {
+    const lang = this._lang();
+    const ask = this._isCoupons();
+    const active = this.shadowRoot.activeElement;
+    [['pq', 'plannerAskFrom', 'plannerSearchPlaceholder'], ['pdq', 'plannerAskTo', 'plannerDestPlaceholder']].forEach(([id, question, takes]) => {
+      const input = this._planEl(id);
+      if (input) input.placeholder = t(lang, ask && active !== input ? question : takes);
+    });
   }
 
   /* Most: live board. Indulás / Érkezés: itineraries for the picked time,
@@ -1886,6 +2293,24 @@ ${this._stopPinCss()}
     return tzEpochSec(String(ymd), m) * 1000;
   }
 
+  /* The days to pick from, and the picked one when it lies outside them. */
+  _whenDays(picked) {
+    const lang = this._lang();
+    const today = this._whenParts(Date.now()).ymd;
+    const fmt = new Intl.DateTimeFormat(lang === 'hu' ? 'hu-HU' : 'en-GB', {
+      timeZone: 'Europe/Budapest', weekday: 'short', month: 'short', day: 'numeric',
+    });
+    const days = [];
+    for (let k = 0; k < 7; k += 1) days.push(tzShiftYmd(today, k));
+    if (!days.includes(picked)) days.push(picked);
+    return days.sort().map((ymd) => ({
+      ymd,
+      label: ymd === today ? t(lang, 'plannerToday')
+        : ymd === tzShiftYmd(today, 1) ? t(lang, 'plannerTomorrow')
+          : fmt.format(new Date(tzEpochSec(ymd, 720) * 1000)),
+    }));
+  }
+
   /* Today and the six days after it ("ma", "holnap", "h 11. 3."), plus the
      picked day when it lies outside them; every five minutes of the day,
      plus the picked minute when it is off the grid. The picked time is
@@ -1898,20 +2323,7 @@ ${this._stopPinCss()}
     const cur = this._whenParts(at || this._plan.when.at || Date.now());
     const today = this._whenParts(Date.now()).ymd;
     this._whenPaintedFor = today;
-    const fmt = new Intl.DateTimeFormat(lang === 'hu' ? 'hu-HU' : 'en-GB', {
-      timeZone: 'Europe/Budapest', weekday: 'short', month: 'short', day: 'numeric',
-    });
-    const days = [];
-    for (let k = 0; k < 7; k += 1) days.push(tzShiftYmd(today, k));
-    if (!days.includes(cur.ymd)) days.push(cur.ymd);
-    days.sort();
-    day.innerHTML = days.map((ymd) => {
-      let label;
-      if (ymd === today) label = t(lang, 'plannerToday');
-      else if (ymd === tzShiftYmd(today, 1)) label = t(lang, 'plannerTomorrow');
-      else label = fmt.format(new Date(tzEpochSec(ymd, 720) * 1000));
-      return `<option value="${ymd}">${BkkLib.esc(label)}</option>`;
-    }).join('');
+    day.innerHTML = this._whenDays(cur.ymd).map(({ ymd, label }) => `<option value="${ymd}">${BkkLib.esc(label)}</option>`).join('');
     day.value = cur.ymd;
     const mins = [];
     for (let m = 0; m < 1440; m += 5) mins.push(m);
@@ -1939,6 +2351,8 @@ ${this._stopPinCss()}
      plan up to five minutes later. */
   _rollWhenPickers() {
     const today = this._whenParts(Date.now()).ymd;
+    /* The wheels' "ma" would be yesterday. */
+    if (this._wheels && this._wheelsDay !== today) this._closeWheels();
     if (!this._plan.timed) {
       if (this._journeyPaintedFor && this._journeyPaintedFor !== today) {
         this._paintHead();
@@ -2025,6 +2439,7 @@ ${this._stopPinCss()}
         if (this._historyFor !== conn) return;
         this._historyList = list;
         this._paintFav();
+        this._syncBlank();
         if (!BkkLib.stopHistoryKept(hass)) retry();
       }).catch(retry);
     }
@@ -2034,10 +2449,12 @@ ${this._stopPinCss()}
       .replace(/\s+aut\u00f3busz-p\u00e1lyaudvar$/, '')
       .replace(/\s+vas\u00fat\u00e1llom\u00e1s$/, '')
       .replace(/\s+p\u00e1lyaudvar$/, '');
-    const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
-    const here = this._nearPlace();
+    const blank = this._isBlank();
+    const list = BkkLib.frequentStops((this._historyList || []).filter((e) => !blank || !e || e.id !== cfg.destStopId),
+      { excludeId: cfg.stopId, limit: 6 });
+    const here = blank && this._fillTo() === 'to' ? null : this._nearPlace();
     /* The same chips stay: a repaint must not take the focus off one. */
-    const shown = JSON.stringify([this._lang(), here ? here.name : null, list]);
+    const shown = JSON.stringify([this._lang(), blank, here ? here.name : null, list]);
     if (box.dataset.shown === shown) return;
     box.dataset.shown = shown;
     box.innerHTML = '';
@@ -2054,7 +2471,7 @@ ${this._stopPinCss()}
       near.title = t(this._lang(), 'plannerNearTip', here.name);
       near.innerHTML = '<ha-icon icon="mdi:crosshairs-gps"></ha-icon>';
       near.appendChild(document.createTextNode(t(this._lang(), 'plannerNearMe')));
-      near.addEventListener('click', () => this._showNearStops());
+      near.addEventListener('click', () => { this._nearOpen = true; this._showNearStops(); });
       stops.appendChild(near);
     }
     list.forEach((fav) => {
@@ -2063,14 +2480,23 @@ ${this._stopPinCss()}
       button.type = 'button';
       button.className = 'suggest-stop';
       button.title = fav.label || fav.name;
-      if (mark) {
+      if (mark && !blank) {
         const feed = document.createElement('span');
         feed.className = 'suggest-feed';
         feed.textContent = mark;
         button.appendChild(feed);
       }
       button.appendChild(document.createTextNode(shortName(fav.name)));
-      button.addEventListener('click', (ev) => this._pickOrigin(fav, ev));
+      const owner = blank && stopOwner(fav, this._lang());
+      if (owner) {
+        const own = document.createElement('small');
+        own.textContent = owner;
+        button.appendChild(own);
+      }
+      button.addEventListener('click', (ev) => {
+        if (this._isBlank() && this._fillTo() === 'to') this._pickDest(Object.assign({ key: BkkLib.stationKey(fav.name) }, fav), ev);
+        else this._pickOrigin(fav, ev);
+      });
       stops.appendChild(button);
     });
     row.appendChild(stops);
@@ -2129,8 +2555,9 @@ ${this._stopPinCss()}
       this._sayHits(box, hits.length);
       box.innerHTML = hits.map((st) => (
         `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${
-          BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
-          BkkLib.esc(t(lang, 'plannerNearDistance', st.distance))}</span></button>`
+          this._isBlank() ? hitHtml(st, '', lang, t(lang, 'plannerNearDistance', st.distance))
+            : `${BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
+              BkkLib.esc(t(lang, 'plannerNearDistance', st.distance))}</span>`}</button>`
       )).join('');
       box.querySelectorAll('.hit').forEach((btn) => {
         btn.addEventListener('click', (ev) => {
@@ -2166,18 +2593,24 @@ ${this._stopPinCss()}
       dest.classList.toggle('show', !!cfg.destName);
     }
     if (q) {
-      q.placeholder = t(lang, 'plannerSearchPlaceholder');
       const editing = this.shadowRoot.activeElement === q || !!(q.value || '').trim();
       q.classList.toggle('compact-hide', !!cfg.stopName && !editing);
     }
     if (dq) {
-      dq.placeholder = t(lang, 'plannerDestPlaceholder');
       const editing = this.shadowRoot.activeElement === dq || !!(dq.value || '').trim();
       dq.classList.toggle('compact-hide', !!cfg.destName && !editing);
     }
+    this._syncAsk();
+    [['pstopx', cfg.stopName], ['pdestx', cfg.destName]].forEach(([id, name]) => {
+      const btn = this._planEl(id);
+      if (!btn) return;
+      btn.setAttribute('aria-label', t(lang, 'plannerClearStop', name || ''));
+      btn.setAttribute('title', t(lang, 'plannerClearStop', name || ''));
+    });
     /* The suggestions follow the user's picks, so they are drawn again
        whenever the pickers change (a reset shows them again). */
     this._paintFav();
+    this._syncBlank();
     const lab1 = this._planEl('plab1');
     const lab2 = this._planEl('plab2');
     if (lab1) lab1.textContent = t(lang, 'plannerStep1');
@@ -2193,7 +2626,7 @@ ${this._stopPinCss()}
       swap.setAttribute('title', t(lang, 'plannerSwap'));
       this._syncSwapState(swap);
     }
-    if (reset) reset.textContent = t(lang, 'plannerReset');
+    if (reset) reset.textContent = t(lang, this._headOnCoupon() ? 'plannerResetRoute' : 'plannerReset');
     this._paintMinutesAfter();
     this._syncWhen();
     this._repaintHints();
@@ -2277,6 +2710,8 @@ ${this._stopPinCss()}
   }
 
   _resetPlan() {
+    this._fill = '';
+    this._nearOpen = false;
     if (this._pickTimer) { clearTimeout(this._pickTimer); this._pickTimer = null; }
     this._plan.setWhen({ mode: 'now', at: 0 });
     this._dests = [];
@@ -2313,12 +2748,17 @@ ${this._stopPinCss()}
     this._syncPickerLabels();
   }
 
+  _hitHtml(stop, q) {
+    return this._isBlank() ? hitHtml(stop, q, this._lang()) : BkkLib.esc(BkkLib.plannerHitLabel(stop, this._lang()));
+  }
+
   async _searchOrigin(q) {
     const box = this._planEl('phits');
     if (!box) return;
     /* A cleared or too short query also cancels the search still running. */
     const seq = this._originSearch.bump();
     this._sayAt(box, '');
+    this._nearOpen = false;
     if (!q || q.length < 2) { box.innerHTML = ''; return; }
     try {
       if (!this._hasFutar()) await this._fillKey();
@@ -2332,7 +2772,7 @@ ${this._stopPinCss()}
       }
       this._sayHits(box, hits.length);
       box.innerHTML = hits.map((s) => (
-        `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`
+        `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${this._hitHtml(s, q)}</button>`
       )).join('');
       box.querySelectorAll('.hit').forEach((btn) => {
         btn.addEventListener('click', (ev) => {
@@ -2370,25 +2810,37 @@ ${this._stopPinCss()}
   async _pickOrigin(stop, ev) {
     const byKey = this._pickedByKey(ev);
     this._rememberStop(stop);
+    /* On the blank ticket the destination may have come first. */
+    const keep = this._isBlank() && !!(this._config || {}).destName;
     this._config = Object.assign({}, this._config, {
       stopId: stop.id,
       stopName: stop.name,
       stopLat: stop.lat,
       stopLon: stop.lon,
       stopKind: stop.kind || '',
+      routeIds: [],
+    }, keep ? {} : {
       destKey: '',
       destName: '',
       destStopId: '',
       destLat: undefined,
       destLon: undefined,
       destKind: '',
-      routeIds: [],
     });
+    this._nearOpen = false;
+    this._fill = '';
     this._invalidatePlan();
-    this._dests = [];
-    this._destRoutes = {};
+    this._dropDests();
     this._clearPickerInputs();
     this._paint();
+    if (keep) {
+      this._editRoute = false;
+      this._paintHead();
+      /* No route list, as after a swap: plan now. */
+      this._reloadSafe();
+      if (byKey) this._editButton().focus({ preventScroll: true });
+      return;
+    }
     const next = byKey && this._planEl('pdq');
     if (next) next.focus({ preventScroll: true });
     await this._loadDests();
@@ -2477,7 +2929,7 @@ ${this._stopPinCss()}
     const box = this._planEl('pdhits');
     if (!box) return;
     const cfg = this._config || {};
-    if (!cfg.stopId) {
+    if (!cfg.stopId && !this._isCoupons()) {
       this._hint(box, 'plannerPickAll');
       return;
     }
@@ -2520,7 +2972,7 @@ ${this._stopPinCss()}
     this._sayHits(box, shown.length);
     /* By position: two towns' "autóbusz-állomás" can share a key. */
     box.innerHTML = shown.map((d, i) => (
-      `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || '')}">${BkkLib.esc(BkkLib.plannerHitLabel(d, this._lang()))}</button>`
+      `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || '')}">${this._hitHtml(d, (this._planEl('pdq').value || '').trim())}</button>`
     )).join('');
     box.querySelectorAll('.hit').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
@@ -2535,7 +2987,10 @@ ${this._stopPinCss()}
     if (!box) return;
     const cfg = this._config || {};
     if (!cfg.stopId) {
-      this._hint(box, 'plannerPickAll');
+      if (this._isCoupons()) {
+        this._sayAt(box, '');
+        box.innerHTML = '';
+      } else this._hint(box, 'plannerPickAll');
       return;
     }
     if (this._destsLoading && !this._dests.length) {
@@ -2572,9 +3027,16 @@ ${this._stopPinCss()}
     if (dq) dq.value = '';
     if (hits) hits.innerHTML = '';
     this._editRoute = false;
+    this._fill = '';
     this._syncPickerLabels();
+    if (!this._routePicked()) {
+      /* The blank ticket's destination came first. */
+      this._paint();
+      if (byKey) this._planEl('pq').focus({ preventScroll: true });
+      return;
+    }
     this._reloadSafe();
-    const edit = byKey && this._elHead.querySelector('[data-act="edit"]');
+    const edit = byKey && this._editButton();
     if (edit) edit.focus({ preventScroll: true });
   }
 }

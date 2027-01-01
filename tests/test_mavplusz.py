@@ -3801,7 +3801,7 @@ async def test_a_bug_reading_a_board_answer_is_a_warning_once(aioclient_mock, ca
 
 
 async def test_a_round_queued_when_the_option_turns_off_sends_nothing(aioclient_mock) -> None:
-    """"Ask mavplusz.hu" was read only when a round began: one queued for
+    """"Live data from MÁV's planner" was read only when a round began: one queued for
     the hub's lock while the options were saved still asked the planner.
     The limiter every planner request takes its token from reads the
     option now: that round sends nothing, nor its vehicle request, nor the

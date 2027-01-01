@@ -1236,6 +1236,7 @@ register({
     const pts = Array.isArray(geo.stops) ? geo.stops : [];
     const board = pts[geo.from] || null;
     const dest = pts[geo.to] || null;
+    const via = pts.slice(geo.from + 1, geo.to).filter(Boolean);
     let shape = [];
     try {
       shape = await BkkLib.gtfsShape(geo.shape);
@@ -1243,7 +1244,7 @@ register({
       shape = [];
     }
     if (shape.length >= 2 && !BkkLib.keepsFullLineShape(row) && board && dest) {
-      const hop = BkkLib.clipShapeToBoardDest(shape, board, dest);
+      const hop = BkkLib.clipShapeToBoardDest(shape, board, dest, via);
       if (hop.length >= 2) shape = hop;
     }
     return {
@@ -1254,6 +1255,7 @@ register({
       stops: pts,
       from: geo.from,
       to: geo.to,
+      via,
       boardName: board ? String(geo.fromName || '') : '',
       destName: dest ? String(geo.toName || '') : '',
       stopLine: BkkLib.validMapShape(pts.filter(Boolean)),

@@ -913,11 +913,11 @@ before, and the card fills the board from Transitous.
   MÁV boards 12 and one every five seconds, and the vehicle requests 6
   and one every ten seconds. It keeps the answers in memory only, for those
   intervals, and republishes nothing. **Opting out:** Settings → Devices &
-  services → Hungarian transport → Configure → *Ask mavplusz.hu (MÁV's
-  journey planner)*, on by default. Off, Home Assistant sends nothing to
-  mavplusz.hu: no delays, no vehicles, no departure boards, no routes for
-  the maps (they draw the timetable's `shapes.txt`). The trains and
-  buses then read only the GTFS-Realtime feeds (`jbb.ghsq.de`; Orosháza:
+  services → Hungarian transport → Configure → *Live data from MÁV's planner
+  (mavplusz.hu)*, on by default. Off, Home Assistant sends nothing to
+  mavplusz.hu: no delays, no vehicles, no departure boards, no routes for the
+  maps (they draw the timetable's `shapes.txt`). The trains and buses then read
+  only the GTFS-Realtime feeds (`jbb.ghsq.de`; Orosháza:
   `gtfs.gpspositions.net`), as before 1.10.19, the Volán, city and MÁV
   cards their boards from their GTFS indexes and ELVIRA, and a
   Budapest board or trip FUTÁR cannot answer gets FUTÁR's error, so the

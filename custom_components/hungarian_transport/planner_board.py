@@ -48,7 +48,7 @@ horizon and cap.
 The planner is asked through the integration's one limiter
 (mavplusz.PlannerLimiter, the boards' share of it, BOARD_RATE; over it the
 boards take turns, _Turns, and a board's last answer stands in for
-BOARD_STALE) and only while the "Ask mavplusz.hu" option is on. Every
+BOARD_STALE) and only while the "Live data from MÁV's planner" option is on. Every
 reason it cannot answer is a code (responses.py PLANNER_*), never an
 exception. No Home Assistant imports: tests/test_planner_board.py runs it
 bare.

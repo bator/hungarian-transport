@@ -27,6 +27,7 @@ globalThis.ResizeObserver = class {
 await import('./src/index.js');
 const { BkkLib } = await import('./src/lib/core.js');
 const { TICKET_CSS } = await import('./src/ticket.js');
+const { tzShiftYmd } = await import('./src/config.js');
 
 /* The clock can be moved on. */
 const realNow = Date.now;
@@ -344,7 +345,7 @@ test('a departure that skips the stop is never the large one', () => {
 test('a white line is drawn in the colour of its text', async () => {
   const { card } = ticket([busRow('1', 5, { color: 'fefefe', textcolor: 'c82227' })]);
   await settle();
-  assert.deepEqual([...new Set(lines(card).map((l) => l.options.color))], ['#c82227', '#fff']);
+  assert.deepEqual([...new Set(lines(card).map((l) => l.options.color))].sort(), ['#c82227', '#fff']);
 });
 
 test('the vehicle is live only while its fix is of now', async () => {
@@ -709,18 +710,18 @@ test('only the planner offers the two quiet designs, and its choice is kept', ()
     el.hass = { states: {}, language: 'hu' };
     el.setConfig({ language: 'hu', design });
     const select = el.querySelector('#design') || el.shadowRoot.querySelector('#design');
-    return { el, select, ids: [...select.options].map((o) => o.value), names: [...select.options].map((o) => o.textContent) };
+    const boxes = [...select.querySelectorAll('label')];
+    return { el, select, ids: boxes.map((o) => o.querySelector('input').value), names: boxes.map((o) => o.querySelector('b').textContent) };
   };
   assert.deepEqual(options('hungarian-transport-card-editor').ids, ['ticket', 'table']);
   const { el, select, ids, names } = options('hungarian-transit-stop-card-plan-editor', 'times');
   assert.deepEqual(ids, ['ticket', 'coupons', 'times', 'table']);
   assert.ok(names.every(Boolean));
-  assert.equal(select.value, 'times');
+  assert.equal(select.querySelector(':checked').value, 'times');
   const sent = [];
   el.addEventListener('config-changed', (ev) => sent.push(ev.detail.config.design));
   ['coupons', 'table'].forEach((id) => {
-    select.value = id;
-    select.dispatchEvent(new window.Event('change'));
+    select.querySelector(`[value=${id}]`).click();
   });
   assert.deepEqual(sent, ['coupons', undefined]);
 });
@@ -739,20 +740,16 @@ test('the map colour is offered where the card has a map, and turns only the map
   const plan = 'hungarian-transit-stop-card-plan-editor';
   assert.deepEqual([[hop, 'ticket'], [hop, 'table'], [plan, 'ticket'], [plan, 'coupons'], [plan, 'times'], [plan, 'table']]
     .map(([tag, design]) => editor(tag, { design }).shown()), [true, false, true, true, false, true]);
-  assert.equal(editor(plan, { design: 'coupons', mapColor: 'gray' }).select.value, 'gray');
+  assert.equal(editor(plan, { design: 'coupons', mapColor: 'gray' }).select.checked, true);
 
   const { el, select, design, shown } = editor(hop, { design: 'ticket' });
-  assert.equal(select.value, 'color');
-  assert.ok([...select.options].every((o) => o.textContent));
+  assert.equal(select.checked, false);
   const sent = [];
   el.addEventListener('config-changed', (ev) => sent.push(ev.detail.config.mapColor));
-  ['gray', 'color'].forEach((id) => {
-    select.value = id;
-    select.dispatchEvent(new window.Event('change'));
-  });
+  select.click();
+  select.click();
   assert.deepEqual(sent, ['gray', undefined]);
-  design.value = 'table';
-  design.dispatchEvent(new window.Event('change'));
+  design.querySelector('[value=table]').click();
   assert.equal(shown(), false);
 
   const gray = (mapColor) => q(make('hungarian-transport-card', { design: 'ticket', mapColor }), 'ha-card').classList.contains('map-gray');
@@ -769,7 +766,7 @@ test('a departure card with a planner design is a table', () => {
 
 test('coupons: a part for every ride, and on the tears what lies between them', () => {
   const { card } = planner([two()], null, {}, 'coupons');
-  assert.deepEqual(texts(card, '.tq-tear'), ['2 perc séta a megállóig', '2 perc séta, 3 perc várakozás']);
+  assert.deepEqual(texts(card, '.pjourney .tq-tear'), ['2 perc séta a megállóig', '2 perc séta, 3 perc várakozás']);
   assert.deepEqual(texts(card, '.tq-ride .j-badge'), ['1', '2']);
   assert.equal(q(card, '.tq-last').textContent, '2 perc séta a célig');
   assert.deepEqual(texts(card, '.tq-ends b'), ['A', 'B']);
@@ -942,10 +939,216 @@ test('the quiet head: the time in one line that opens its controls, the route wh
   assert.equal(q(card, '.rt-from').textContent, 'A');
 });
 
+/* The coupons' times are the buttons that set them. */
+const couponTimes = (list, more) => {
+  const { card, fake } = planner(list, null, more, 'coupons');
+  const asked = [];
+  card._applyWhen = (when) => { asked.push(when); };
+  const time = (mode) => q(card, `.tq-set[data-set="${mode}"]`);
+  const wheel = (key) => q(card, `.wp [data-c="${key}"]`);
+  const key = (el, name) => el.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true }));
+  const shown = (mode) => time(mode).querySelector('.tq-v').textContent;
+  return { card, fake, asked, time, wheel, key, shown };
+};
+const clockOf = (card, ms) => card._fmtClock(ms);
+
+test('coupons: the ticket sets the time, and nothing changes until Done', () => {
+  const { card, asked, time, wheel, key, shown } = couponTimes([two(10)], { when: { mode: 'now', at: 0 }, timed: false });
+  const was = shown('arrive');
+  assert.equal(was, clockOf(card, at(42)));
+  assert.match(time('arrive').textContent, /^Érkezés /);
+  time('arrive').click();
+  assert.equal(time('arrive').getAttribute('aria-expanded'), 'true');
+  assert.equal(card.shadowRoot.activeElement, wheel('hour'));
+  key(wheel('day'), 'Home');
+  assert.equal(wheel('day').querySelector('[aria-selected="true"]').textContent, 'ma');
+  ['1', '8'].forEach((k) => key(wheel('hour'), k));
+  key(wheel('minute'), 'Home');
+  assert.equal(shown('arrive'), '18:00');
+  /* A repaint in the meantime draws the button anew, the wheels stay. */
+  card._journeySig = '';
+  card._paintJourney();
+  assert.equal(shown('arrive'), '18:00');
+  key(wheel('minute'), 'Escape');
+  assert.equal(count(card, '.wp'), 0);
+  assert.equal(shown('arrive'), was);
+  assert.equal(card.shadowRoot.activeElement, time('arrive'));
+  assert.deepEqual(asked, []);
+
+  time('arrive').click();
+  key(wheel('day'), 'Home');
+  key(wheel('day'), 'ArrowDown');
+  ['1', '8'].forEach((k) => key(wheel('hour'), k));
+  key(wheel('minute'), 'Home');
+  q(card, '.wp-ok').click();
+  const tomorrow = tzShiftYmd(card._whenParts(Date.now()).ymd, 1);
+  assert.deepEqual(asked, [{ mode: 'arrive', at: card._whenFromParts(tomorrow, 18 * 60) }]);
+  assert.equal(count(card, '.wp'), 0);
+});
+
+test('coupons: a tap elsewhere or on the same time closes the wheels, one on the other time moves them', () => {
+  const { card, asked, time } = couponTimes([two(10)]);
+  time('depart').click();
+  time('arrive').click();
+  assert.deepEqual(['depart', 'arrive'].map((m) => time(m).getAttribute('aria-expanded')), ['false', 'true']);
+  assert.equal(count(card, '.wp'), 1);
+  time('arrive').click();
+  assert.equal(count(card, '.wp'), 0);
+  time('depart').click();
+  document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true, composed: true }));
+  assert.equal(count(card, '.wp'), 0);
+  assert.deepEqual(asked, []);
+});
+
+test('coupons: the time that was set stands on the ticket with its way back to now', () => {
+  const { card, asked, shown } = couponTimes([two(10)], { when: { mode: 'arrive', at: at(60) } });
+  assert.equal(shown('arrive'), clockOf(card, at(42)));
+  assert.match(q(card, '.tq-clear').textContent, /^érkezés .*\d\d:\d\d-ig$/);
+  q(card, '.tq-clear').click();
+  assert.deepEqual(asked, [{ mode: 'now', at: 0 }]);
+  const now = couponTimes([two(10)], { when: { mode: 'now', at: 0 }, timed: false });
+  assert.equal(count(now.card, '.tq-clear'), 0);
+});
+
+test('coupons: without an itinerary the ticket still names the route and the time', () => {
+  const when = { mode: 'arrive', at: at(60) };
+  const empty = (more) => couponTimes([], { when, shown: null, openIndex: -1, ...more });
+  const none = empty();
+  assert.equal(q(none.card, '.tq-meta .j-msg').textContent, 'Erre az időpontra nem találtam útvonalat.');
+  assert.deepEqual([none.shown('depart'), none.shown('arrive')], ['Indulás', clockOf(none.card, when.at)]);
+  assert.equal(q(empty({ loading: true }).card, '.j-msg').textContent, 'Útvonalak keresése…');
+  assert.match(q(empty({ failed: true }).card, '.j-msg').textContent, /nem érhető el/);
+  /* Direct departures: the board lists them, the ticket is over it. */
+  const live = empty({ when: { mode: 'now', at: 0 }, timed: false });
+  live.card._rows = [busRow('1', 5)];
+  live.card._paint();
+  assert.deepEqual([live.shown('depart'), live.shown('arrive')], ['Most', 'Érkezés']);
+  assert.equal(count(live.card, '.j-msg'), 0);
+});
+
+test('coupons: the head is only there while the stops are changed', () => {
+  const { card } = couponTimes([two(10)]);
+  const head = () => ['own', 'editing'].map((c) => q(card, '.head').classList.contains(c));
+  const pencil = () => q(card, '.tq-ends [data-act="edit"]');
+  assert.deepEqual(head(), [true, false]);
+  assert.equal(q(card, '#preset').textContent, 'Útvonal törlése');
+  pencil().click();
+  assert.deepEqual(head(), [true, true]);
+  assert.equal(q(card, '#pplan').classList.contains('folded'), false);
+  assert.equal(card.shadowRoot.activeElement, q(card, '.head [data-act="edit"]'));
+  q(card, '.head [data-act="edit"]').click();
+  assert.deepEqual(head(), [true, false]);
+  assert.equal(card.shadowRoot.activeElement, pencil());
+  /* A pair without the destination's stop cannot be turned round. */
+  assert.equal(q(card, '.tq-ends [data-act="swap"]').disabled, true);
+  const times = planner([two(10)], null, {}, 'times').card;
+  assert.equal(q(times, '.head').classList.contains('own'), false);
+});
+
 test('a walk all the way has no rides to unfold', () => {
   const only = { startMs: at(5), endMs: at(17), durationMin: 12, transfers: 0, walkMin: 12, legs: [walk(5, 17)] };
   const { card } = planner([only], null, {}, 'times');
   assert.equal(q(card, '.tq-line').getAttribute('aria-label'), 'Gyalog');
   assert.equal(count(card, '#plegs'), 0);
   assert.equal(count(planner([only], null, {}, 'coupons').card, '.tq-ride'), 0);
+});
+
+/* The coupons with no stops yet, and this user's frequent ones. */
+const blankTicket = (more = {}) => {
+  const card = document.createElement('hungarian-transit-stop-card-plan');
+  cards.push(card);
+  document.body.appendChild(card);
+  const asked = [];
+  card._reloadSafe = () => { asked.push([card._config.stopName, card._config.destName]); };
+  card._loadDests = async () => {};
+  card._historyFor = null;
+  card.hass = { states: {}, language: 'hu' };
+  card.setConfig({ language: 'hu', design: 'coupons', ...more });
+  asked.length = 0;
+  card._historyList = [['BKK_0055', 'Agárd'], ['hkir_1', 'Égerszög, iskola'], ['BKK_F1', 'Fóti út']]
+    .map(([id, name]) => ({ id, name, lat: 47.5, lon: 19, n: 1, t: Date.now() }));
+  card._paintFav();
+  card._paint();
+  const chips = () => [...card.shadowRoot.querySelectorAll('#pfav .suggest-stop')];
+  return {
+    card, asked, chips,
+    chip: (name) => chips().find((b) => b.textContent.startsWith(name)),
+    framed: () => q(card, '.place.on input').id,
+    tear: () => q(card, '#pstub .tq-tear').textContent,
+    names: () => [card._config.stopName || '', card._config.destName || ''],
+  };
+};
+
+test('coupons: a ticket to fill in, two taps from the frequent stops to a route', () => {
+  const { card, asked, chips, chip, framed, tear, names } = blankTicket();
+  assert.deepEqual([...card.shadowRoot.querySelectorAll('.place input')].map((i) => i.placeholder), ['Honnan indulsz?', 'Hová mész?']);
+  assert.deepEqual(chips().map((b) => b.textContent), ['AgárdMÁV', 'Égerszög, iskolaVolán', 'Fóti útBKK']);
+  assert.deepEqual([framed(), tear(), q(card, '.head').classList.contains('own')], ['pq', 'Gyakori megállóid', true]);
+  chip('Agárd').click();
+  assert.deepEqual([names(), framed(), asked.length], [['Agárd', ''], 'pdq', 0]);
+  assert.deepEqual(chips().map((b) => b.firstChild.textContent), ['Égerszög, iskola', 'Fóti út']);
+  chip('Fóti').click();
+  assert.deepEqual([names(), asked], [['Agárd', 'Fóti út'], [['Agárd', 'Fóti út']]]);
+  assert.equal(q(card, '#pplan').classList.contains('blank'), false);
+});
+
+test('coupons: the destination may come first, and an end cleared leaves the other', () => {
+  const { card, asked, chip, framed, names } = blankTicket();
+  q(card, '#pdq').focus();
+  assert.deepEqual([framed(), q(card, '#pdq').placeholder], ['pdq', 'Utca, házszám, város, megálló…']);
+  chip('Fóti').click();
+  assert.deepEqual([names(), framed(), asked.length], [['', 'Fóti út'], 'pq', 0]);
+  chip('Agárd').click();
+  assert.deepEqual([names(), asked.length], [['Agárd', 'Fóti út'], 1]);
+  /* The pencil opens the same ticket, filled in. */
+  card._editRoute = true;
+  card._paintHead();
+  assert.equal(q(card, '#pplan').classList.contains('blank'), true);
+  q(card, '#pstopx').click();
+  assert.deepEqual([names(), framed(), card._plan.shown], [['', 'Fóti út'], 'pq', null]);
+});
+
+test('coupons: hits take the place of the frequent stops, the typed text marked', async () => {
+  const { card, tear } = blankTicket();
+  const real = BkkLib.searchPlannerStops;
+  const field = q(card, '#pq');
+  const shown = () => ['pfav', 'phits', 'pdhits'].filter((id) => !q(card, `#${id}`).hidden);
+  try {
+    BkkLib.searchPlannerStops = async () => [
+      { id: 'BKK_F1', name: 'Fóti út', label: 'Fóti út (Budapest)' }, { id: 'geo:1,2', name: 'Fóti út', kind: 'address' }];
+    field.focus();
+    field.value = 'foti';
+    await card._searchOrigin('foti');
+    await settle();
+    assert.deepEqual([tear(), shown()], ['Találatok', ['phits']]);
+    assert.deepEqual([...card.shadowRoot.querySelectorAll('#phits .hit')].map((b) => b.innerHTML), [
+      '<span><mark>Fóti</mark> út (Budapest)</span><small>BKK</small>', '<span><mark>Fóti</mark> út</span><small>cím</small>']);
+    /* Tab steps into the origin's hits, not past them. */
+    field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    assert.equal(card.shadowRoot.activeElement.className, 'hit');
+    field.focus();
+    field.value = '';
+    await card._searchOrigin('');
+    await settle();
+    assert.deepEqual([tear(), shown()], ['Gyakori megállóid', ['pfav']]);
+  } finally {
+    BkkLib.searchPlannerStops = real;
+  }
+});
+
+test('the other layouts keep their fields, a name its title over the blank ticket', () => {
+  const { card, chip, names } = blankTicket({ design: 'ticket' });
+  assert.equal(q(card, '#pplan').classList.contains('blank'), false);
+  assert.equal(q(card, '#pfav').parentNode, q(card, '#pq').parentNode);
+  assert.match(chip('M').textContent, /^MAgárd$/);
+  chip('M').click();
+  assert.deepEqual(names(), ['Agárd', '']);
+  /* A layout changed in place takes the lists with it, both ways. */
+  card.setConfig({ language: 'hu', design: 'coupons', name: 'Hazaút' });
+  card._paint();
+  assert.equal(q(card, '#pfav').closest('#pstub') !== null, true);
+  assert.deepEqual([q(card, '.head').textContent, q(card, '.head').classList.contains('own')], ['Hazaút', false]);
+  card.setConfig({ language: 'hu', design: 'table' });
+  card._paint();
+  assert.equal(q(card, '#pdhits').parentNode, q(card, '#pdq').parentNode);
 });

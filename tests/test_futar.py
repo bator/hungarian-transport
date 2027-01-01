@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components import hungarian_transport as integration
 from custom_components.hungarian_transport import bkk_departure, cache as cache_mod, departure, futar
+from custom_components.hungarian_transport.config_flow import SECTION_KEY, SECTION_NOTIFICATIONS, SECTION_TIMETABLES
 from custom_components.hungarian_transport.const import CONF_API_KEY, DOMAIN, SERVICE_FUTAR
 from custom_components.hungarian_transport.futar import BKK_API
 
@@ -447,7 +448,8 @@ async def test_same_key_saved_in_options_asks_futar_again(hass, aioclient_mock) 
     aioclient_mock.get(SEARCH, json={"status": "OK", "data": {}})
     result = await hass.config_entries.options.async_init(entry.entry_id)
     await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_API_KEY: "secret-key"}
+        result["flow_id"],
+        {SECTION_KEY: {CONF_API_KEY: "secret-key"}, SECTION_TIMETABLES: {}, SECTION_NOTIFICATIONS: {}},
     )
     await hass.async_block_till_done()
     assert (await _call(hass))["data"]["status"] == "OK"

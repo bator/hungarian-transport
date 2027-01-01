@@ -11,6 +11,7 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_LOCATION, CONF_NAME
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN, HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -60,8 +61,18 @@ except ImportError:  # Home Assistant before 2025.3: no next departure sensors
 _LOGGER = logging.getLogger(__name__)
 
 KEY_URL = "https://opendata.bkk.hu/data-sources"
-# Options flow: an empty key field keeps the stored key, this removes it.
-CONF_REMOVE_KEY = "remove_key"
+# The manual's section on the options: what each one sends and where. The
+# form has room for a sentence each and links it.
+MANUAL_URL = {
+    "en": "https://github.com/bator/hungarian-transport/blob/main/docs/manual/README.md#31-settings",
+    "hu": "https://github.com/bator/hungarian-transport/blob/main/docs/manual/README.hu.md#31-beállítások",
+}
+# The options form's groups (Home Assistant's own collapsible form sections).
+# Only the form has them: the options are stored flat. The key's is there
+# while a key is stored; without one its field stands in the form itself.
+SECTION_KEY = "saved_key"
+SECTION_TIMETABLES = "timetables"
+SECTION_NOTIFICATIONS = "notifications"
 # The service list's "none" entry: persistent notifications only, saved as "".
 # Not "": the frontend's combo box ignores picking an option whose value is
 # empty, so a stored service could not be unset from the list. A service is
@@ -128,22 +139,25 @@ async def _validate_key(hass: HomeAssistant, api_key: str) -> str | None:
     return None
 
 
-def _key_schema(has_key: bool = False) -> vol.Schema:
+def _key_schema() -> vol.Schema:
     """The key field, masked like a password and always empty.
 
     The stored key is never put in the form (not even as a suggested value):
     the form data goes to the browser, and the key moved into Home Assistant
-    so that browsers do not hold it. With a key stored, an empty field keeps
-    it and a checkbox removes it.
+    so that browsers do not hold it.
     """
-    fields: dict[Any, Any] = {
-        vol.Optional(CONF_API_KEY): TextSelector(
-            TextSelectorConfig(type=TextSelectorType.PASSWORD)
-        )
-    }
-    if has_key:
-        fields[vol.Optional(CONF_REMOVE_KEY, default=False)] = BooleanSelector()
-    return vol.Schema(fields)
+    return vol.Schema(
+        {
+            vol.Optional(CONF_API_KEY): TextSelector(
+                TextSelectorConfig(type=TextSelectorType.PASSWORD)
+            )
+        }
+    )
+
+
+def _lang(hass: HomeAssistant) -> str:
+    """Home Assistant's language, of the two the integration speaks."""
+    return "hu" if str(hass.config.language or "").lower().startswith("hu") else "en"
 
 
 def _script_name(hass: HomeAssistant, name: str) -> str | None:
@@ -182,44 +196,59 @@ def _service_options(hass: HomeAssistant, current: str) -> list[SelectOptionDict
                 label = f"{friendly} (script.{name})"
             found.append(SelectOptionDict(value=f"{domain}.{name}", label=label))
     if current and current != NO_SERVICE and all(o["value"] != current for o in found):
-        lang = "hu" if str(hass.config.language or "").lower().startswith("hu") else "en"
-        found.append(SelectOptionDict(value=current, label=f"{current} ({MISSING[lang]})"))
+        found.append(SelectOptionDict(value=current, label=f"{current} ({MISSING[_lang(hass)]})"))
     found.sort(key=lambda o: (*_sort_key(o["label"]), o["value"]))
     return [SelectOptionDict(value=NO_SERVICE, label="— none —"), *found]
 
 
-def _options_schema(hass: HomeAssistant, has_key: bool, values: dict[str, Any]) -> vol.Schema:
-    """The key fields, whether mavplusz.hu is asked at all (the realtime
-    delays' first source and the BKK boards' fallback), the daily MÁV route
-    index from GitHub (mav_daily.py),
-    the weekly Volán and city timetables from GitHub (weekly_timetables.py)
-    and the time of their daily check, then the update notifications (timetable_notify.py): on or
-    off, the service, and whether daily index installs call it.
+def _options_schema(
+    hass: HomeAssistant, has_key: bool, values: dict[str, Any], opened: str = ""
+) -> vol.Schema:
+    """The key field (with a key stored a closed section, where an empty
+    field keeps it), whether mavplusz.hu is asked at
+    all (the realtime delays' first source and the BKK boards' fallback),
+    then two closed sections: the daily MÁV route index (mav_daily.py), the weekly Volán and
+    city timetables (weekly_timetables.py) and the time of their daily
+    check; and the update notifications (timetable_notify.py): on or off,
+    the service, and whether daily index installs call it. The frontend does
+    not show the error of a field inside a section, only the section's own
+    above it; opened is the section to show open, the one refused.
 
     The service is picked from a list (_service_options) or typed. It is a
     suggested value, not a default: a default would come back when the field
     is cleared. The list is sorted here, not by the frontend, so that "none"
     stays first; its label is translated (selector.notify_service)."""
     service = values[CONF_NOTIFY_SERVICE]
-    return _key_schema(has_key).extend(
+    timetables = {
+        vol.Optional(CONF_DAILY_MAV, default=values[CONF_DAILY_MAV]): BooleanSelector(),
+        vol.Optional(CONF_PAGES_TIMETABLES, default=values[CONF_PAGES_TIMETABLES]): BooleanSelector(),
+        vol.Optional(CONF_DAILY_TIME, default=values[CONF_DAILY_TIME]): TimeSelector(),
+    }
+    notifications = {
+        vol.Optional(CONF_NOTIFY_UPDATES, default=values[CONF_NOTIFY_UPDATES]): BooleanSelector(),
+        vol.Optional(
+            CONF_NOTIFY_SERVICE, description={"suggested_value": service or NO_SERVICE}
+        ): SelectSelector(
+            SelectSelectorConfig(
+                options=_service_options(hass, service),
+                mode=SelectSelectorMode.DROPDOWN,
+                custom_value=True,
+                translation_key=CONF_NOTIFY_SERVICE,
+            )
+        ),
+        # Whether that service hears about the daily MÁV index too.
+        vol.Optional(CONF_NOTIFY_DAILY, default=values[CONF_NOTIFY_DAILY]): BooleanSelector(),
+    }
+    key = _key_schema()
+    if has_key:
+        key = vol.Schema({vol.Required(SECTION_KEY): section(key, {"collapsed": opened != SECTION_KEY})})
+    return key.extend(
         {
             vol.Optional(CONF_MAVPLUSZ, default=values[CONF_MAVPLUSZ]): BooleanSelector(),
-            vol.Optional(CONF_DAILY_MAV, default=values[CONF_DAILY_MAV]): BooleanSelector(),
-            vol.Optional(CONF_PAGES_TIMETABLES, default=values[CONF_PAGES_TIMETABLES]): BooleanSelector(),
-            vol.Optional(CONF_DAILY_TIME, default=values[CONF_DAILY_TIME]): TimeSelector(),
-            vol.Optional(CONF_NOTIFY_UPDATES, default=values[CONF_NOTIFY_UPDATES]): BooleanSelector(),
-            vol.Optional(
-                CONF_NOTIFY_SERVICE, description={"suggested_value": service or NO_SERVICE}
-            ): SelectSelector(
-                SelectSelectorConfig(
-                    options=_service_options(hass, service),
-                    mode=SelectSelectorMode.DROPDOWN,
-                    custom_value=True,
-                    translation_key=CONF_NOTIFY_SERVICE,
-                )
+            vol.Required(SECTION_TIMETABLES): section(vol.Schema(timetables), {"collapsed": True}),
+            vol.Required(SECTION_NOTIFICATIONS): section(
+                vol.Schema(notifications), {"collapsed": opened != SECTION_NOTIFICATIONS}
             ),
-            # Whether that service hears about the daily MÁV index too.
-            vol.Optional(CONF_NOTIFY_DAILY, default=values[CONF_NOTIFY_DAILY]): BooleanSelector(),
         }
     )
 
@@ -336,9 +365,11 @@ class HungarianTransportConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class HungarianTransportOptionsFlow(config_entries.OptionsFlow):
-    """Set, change or clear the BKK Open Data key; mavplusz.hu, the daily
+    """Set or change the BKK Open Data key; mavplusz.hu, the daily
     MÁV index and the weekly timetables on or off, and their time; update
     notifications."""
+
+    _typed = ""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -360,6 +391,12 @@ class HungarianTransportOptionsFlow(config_entries.OptionsFlow):
         stored_service = values[CONF_NOTIFY_SERVICE]
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = {
+                **user_input,
+                **user_input.get(SECTION_KEY, {}),
+                **user_input[SECTION_TIMETABLES],
+                **user_input[SECTION_NOTIFICATIONS],
+            }
             # What the form shows again on an error: what was submitted.
             # (The time selector has checked the time already.)
             # "none" from the list, or the field cleared: no service.
@@ -383,18 +420,14 @@ class HungarianTransportOptionsFlow(config_entries.OptionsFlow):
                 CONF_NOTIFY_SERVICE: service,
             }
             if error:
-                errors[CONF_NOTIFY_SERVICE] = error
-            typed = (user_input.get(CONF_API_KEY) or "").strip()
-            if user_input.get(CONF_REMOVE_KEY):
-                # A new key and "remove" at once: saving either one would
-                # silently drop the other, so the form asks again.
-                api_key = ""
-                if typed:
-                    errors["base"] = "remove_and_new_key"
-            else:
-                # An empty field keeps the stored key, saved again (a reload).
-                api_key = typed or current
-            if not errors and api_key and api_key == typed:
+                errors[SECTION_NOTIFICATIONS] = error
+            # The form never shows a key again: one typed beside a refused
+            # service is kept here for the next submission.
+            typed = (user_input.get(CONF_API_KEY) or "").strip() or self._typed
+            self._typed = typed if error else ""
+            # An empty field keeps the stored key, saved again (a reload).
+            api_key = typed or current
+            if typed and not errors:
                 if error := await _validate_key(self.hass, api_key):
                     errors["base"] = error
             if not errors:
@@ -405,16 +438,20 @@ class HungarianTransportOptionsFlow(config_entries.OptionsFlow):
                     # the entry is not reloaded: reload it here, or a proxy
                     # that saw the key rejected would keep failing.
                     self.hass.config_entries.async_schedule_reload(entry.entry_id)
-                if entry is not None and (user_input.get(CONF_REMOVE_KEY) or (api_key and api_key == typed)):
-                    # A checked or removed key answers a pending reauth:
-                    # its notification would stay until dismissed.
+                if entry is not None and typed:
+                    # A checked key answers a pending reauth: its
+                    # notification would stay until dismissed.
                     async_end_reauth(self.hass, entry.entry_id)
                 return self.async_create_entry(data=new)
+        # Every error but the service's is the key's.
+        opened = ""
+        if errors:
+            opened = SECTION_NOTIFICATIONS if SECTION_NOTIFICATIONS in errors else SECTION_KEY
         return self.async_show_form(
             step_id="init",
-            data_schema=_options_schema(self.hass, bool(current), values),
+            data_schema=_options_schema(self.hass, bool(current), values, opened),
             errors=errors,
-            description_placeholders={"url": KEY_URL},
+            description_placeholders={"url": KEY_URL, "manual": MANUAL_URL[_lang(self.hass)]},
         )
 
 

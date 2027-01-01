@@ -366,23 +366,23 @@ async def test_bkk_index_comes_from_pages(hass: HomeAssistant, aioclient_mock, c
     assert (await bkk_round("bkk:2920.20261103"))[1] == wt.SUPERSEDED
     later, result = await bkk_round("bkk:2931.20261117")
     assert result == wt.INSTALLED and path.read_bytes() == later
-    text = timetable_notify.TEXT["en"]
-    assert timetable_notify._pages_name("bkk", "bkk:2931.20261117", text).startswith("BKK lines (2026-11-17")
 
 
 async def test_a_bkk_only_round_names_it_in_the_notification(hass: HomeAssistant, monkeypatch) -> None:
     """BKK's index is the integration's only, but its weekly install is news too."""
     created = []
 
-    async def notify(_self, _nid, _title, message):
-        created.append(message)
+    async def notify(_self, _nid, _title, message, *, plain):
+        created.append((message, plain))
 
     monkeypatch.setattr(timetable_notify.UpdateNotifier, "async_notify", notify)
     notifier = timetable_notify.UpdateNotifier(hass, {CONF_NOTIFY_UPDATES: True})
     await notifier.async_pages_result(wt.TimetablesRound({
-        "volan": wt.IndexResult(wt.UP_TO_DATE, VOLAN_NEW), "bkk": wt.IndexResult(wt.INSTALLED, "bkk:2931.20261117"),
+        "volan": wt.IndexResult(wt.UP_TO_DATE, VOLAN_NEW), "bkk": wt.IndexResult(wt.INSTALLED, "bkk:2931.20261117", before="bkk:2928.20261110"),
     }))
-    assert len(created) == 1 and "installed: BKK lines (2026-11-17 timetable)" in created[0]
+    assert len(created) == 1
+    assert created[0][0].endswith("\n| BKK lines | – |")
+    assert created[0][1] == "New: BKK lines."
 
 
 @pytest.mark.parametrize(
@@ -923,12 +923,12 @@ async def test_an_install_notifies_once_and_counts_as_seen_for_the_next_release(
     pages = [c for c in created if c[0] == timetable_notify.NOTIFICATION_PAGES]
     assert pages == [(
         timetable_notify.NOTIFICATION_PAGES,
-        "Hungarian transport: timetables updated",
-        "New weekly timetables from GitHub Pages are installed: Volán buses (2026-11-02 timetable),"
-        " city lines (newest feed: 2026-11-10).",
+        "New timetables",
+        "The weekly update brought these:\n\n"
+        "| Timetable | Valid until |\n|:--|:--|\n| bkk | – |\n| Volán buses | – |",
     )]
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert [c["message"] for c in calls] == [pages[0][2]]
+    assert [c["message"] for c in calls] == ["New: bkk, Volán buses."]
     # Nothing new the next day: no second notification.
     await _at(hass, freezer, "2026-11-16 06:05:01+00:00")
     assert len([c for c in created if c[0] == timetable_notify.NOTIFICATION_PAGES]) == 1
@@ -994,8 +994,7 @@ async def test_a_city_copy_of_the_updater_is_its_source(hass: HomeAssistant, car
 def test_the_option_and_the_new_states_are_translated(lang) -> None:
     pkg = ROOT / "custom_components" / "hungarian_transport"
     strings = json.loads((pkg / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
-    init = strings["options"]["step"]["init"]
-    assert init["data"][CONF_PAGES_TIMETABLES] and "bator.github.io" in init["data_description"][CONF_PAGES_TIMETABLES]
+    assert strings["options"]["step"]["init"]["sections"]["timetables"]["data"][CONF_PAGES_TIMETABLES]
     results = {wt.INSTALLED, wt.UP_TO_DATE, wt.LOCAL_WINS, wt.SUPERSEDED, wt.NOT_PUBLISHED, wt.FAILED,
                wt.UNSUPPORTED, "disabled"}
     for key in ("volan_timetable", "city_timetables"):

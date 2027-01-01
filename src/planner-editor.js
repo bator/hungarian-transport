@@ -18,7 +18,10 @@ export class BKKPlannerCardEditor extends BKKHopCardEditor {
 
   _designIds() { return [DESIGN_TICKET, DESIGN_COUPONS, DESIGN_TIMES, DESIGN_TABLE]; }
 
-  _designHint() { return 'designHintPlanner'; }
+  /* The ticket and the table show itineraries here, not departures. */
+  _designHint(design) {
+    return { [DESIGN_TICKET]: 'designTicketPlan', [DESIGN_TABLE]: 'designTablePlan' }[design] || super._designHint(design);
+  }
 
   /* The planner's table draws the open itinerary's map too. */
   _designHasMap(design) { return design !== DESIGN_TIMES; }
@@ -26,34 +29,17 @@ export class BKKPlannerCardEditor extends BKKHopCardEditor {
   /* Nor are its stops the editor's to look up. */
   async _adoptNamedStops() {}
 
-  setConfig(config) {
-    super.setConfig(config);
-    this._hideModeControls();
-  }
-
-  _hideModeControls() {
-    const row = this._el('modeSwitches');
-    if (row) row.style.display = 'none';
-    const city = this._el('cityWrap');
-    if (city) city.style.display = 'none';
-    /* A picked pair is the planner's title: it has no room for line badges. */
-    const hb = this._el('headerBadges');
-    const hbRow = hb && hb.closest('label');
-    if (hbRow) hbRow.style.display = 'none';
-    /* Origin, destination and look-ahead are picked on the planner card
-       itself (its fields and its "3 h" select), so the editor does not
-       offer them. A YAML stopId/destName/minutesAfter still sets the pair
-       and look-ahead the card opens with. The walk is the departure card's:
-       an itinerary has its own. */
-    ['modeSwitches', 'q', 'dq', 'minutesAfterChips', 'walkMinutesChips'].forEach((id) => {
-      const el = this._el(id);
-      const field = el && el.closest('.f');
-      if (field) field.style.display = 'none';
+  /* Origin, destination and look-ahead are picked on the planner card itself
+     (its fields and its "3 h" select), so the editor does not offer them. A
+     YAML stopId/destName/minutesAfter still sets the pair and look-ahead the
+     card opens with. The walk is the departure card's: an itinerary has its
+     own. And a picked pair is the planner's title, with no room for badges.
+     What is left is the looks: open from the start. */
+  _build() {
+    super._build();
+    ['modeSwitches', 'cityWrap', 'pair', 'hits', 'destHits', 'fav', 'whenRow', 'badgesWrap'].forEach((id) => {
+      this._el(id).classList.add('off');
     });
-  }
-
-  _syncMode() {
-    super._syncMode();
-    this._hideModeControls();
+    this._el('looks').open = true;
   }
 }

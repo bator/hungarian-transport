@@ -138,7 +138,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
 
-from . import jsonsafe, mav, mav_daily, mav_index, served_index, storage, timetables
+from . import jsonsafe, mav, mav_daily, mav_index, served_index, storage, timetable_ends, timetables
 from .const import DOMAIN, INDEX_SCHEMA
 from .fallback_departure import BKK_INDEX
 
@@ -265,6 +265,12 @@ class IndexResult:
     # Why it was not installed (SUPERSEDED, FAILED, UNSUPPORTED, SETTLING):
     # mav_daily.reason_of, RELEASE_NEWER or SERVED_NEWER.
     reason: str | None = None
+    # INSTALLED, for the notification (timetable_notify.py): the feed www/
+    # served until then (None when it had no readable index), and the city
+    # operators that index had and the new one has not: by id the name and
+    # the last day of its timetable (None when it had no end).
+    before: str | None = None
+    gone: Mapping[str, tuple[str, date | None]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -431,6 +437,17 @@ def check_entry(name: str, entry: Any, today: date | None = None) -> dict[str, A
         "feed": feed, "size": size, "sha256": sha, "shapes": checked, "release_feed": release_feed,
         "release_version": release_version, "built_at": built.timestamp() if built is not None else None,
     }
+
+
+def _served_before(www: Path, name: str, feed: str) -> tuple[str | None, dict[str, tuple[str, date | None]]]:
+    """IndexResult's before and gone, while www/ still serves the index that
+    one of feed replaces."""
+    before = served_index.read_feed(www / INDEXES[name])
+    went = timetables.city_feeds(before).keys() - timetables.city_feeds(feed).keys() if name == "city" else ()
+    if not went:
+        return before, {}
+    had = timetable_ends.read(www / INDEXES[name], name, _today())
+    return before, {op: (had.names[op], had.ends.get(op)) for op in went if op in had.names}
 
 
 def check_index(raw: bytes, entry: Mapping[str, Any]) -> None:
@@ -1241,6 +1258,7 @@ async def _update_index(
         # www/ may have changed during the download (the local updater).
         try:
             decision, why = await hass.async_add_executor_job(decide_now)
+            before, gone = await hass.async_add_executor_job(_served_before, www, name, feed)
         except asyncio.CancelledError:
             # Stopped after the download: the shards checked out, the next
             # try of the same entry needs none of them again.
@@ -1294,7 +1312,7 @@ async def _update_index(
         "Installed the weekly %s timetable of feed %s from GitHub Pages%s",
         name, feed[:200], " again" if again else "",
     )
-    return IndexResult(INSTALLED, feed, again=again)
+    return IndexResult(INSTALLED, feed, again=again, before=before, gone=gone)
 
 
 class PagesTimetables:

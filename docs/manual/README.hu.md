@@ -97,7 +97,7 @@ szolgáltatások → Integráció hozzáadása**.
 Az integráció maga tölti be a kártyát, Lovelace-erőforrást **nem** kell
 kézzel felvenni.
 
-### 2.2 A BKK API kulcs
+### 2.2 A BKK kulcs
 
 A BKK (budapesti) kártyákhoz ingyenes BKK Open Data kulcs kell. A MÁV
 kártyákhoz csak a szerkesztő állomáskeresője kéri. A Volán és a helyi
@@ -133,15 +133,15 @@ MÁV vágány és helyjegy, élő késések) nem.
 ### 3.1 Beállítások
 
 A **Beállítások → Eszközök és szolgáltatások → Hungarian transport →
-Konfigurálás** a **BKK API kulcs** mezőt, tárolt kulcsnál a **Tárolt kulcs
-törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
+Konfigurálás** gomb nyitja meg a beállításokat: a BKK kulcsot, az élő adatok
+kapcsolóját, meg a csukott **Menetrendek frissítése** és **Értesítések**
+csoportot.
 
-- Írj be új kulcsot, és ments: az integráció újratölt, és minden kártya az
-  új kulcsot használja.
-- Hagyd üresen a mezőt, és ments: a tárolt kulcs megmarad (nem jelenik meg).
-  A **Tárolt kulcs törlése** jelölőnégyzettel és mentéssel törölheted.
-- A mező gépelés közben is elrejti a kulcsot.
-- **mavplusz.hu (a MÁV útvonaltervezője) használata** (alapból
+- **BKK kulcs**: írd be, és ments; az integráció újratölt, és minden kártya
+  ezt használja. A mező gépelés közben is elrejti a kulcsot. Ha már van
+  tárolt kulcs, a mező a csukott **BKK kulcs, mentve** csoportba kerül, és
+  csak cserére való: üresen hagyva a tárolt kulcs megmarad (nem jelenik meg).
+- **Élő adatok a MÁV tervezőjéből (mavplusz.hu)** (alapból
   bekapcsolva): amíg egy kártya látszik, az integráció a Volán-, helyi
   és MÁV-kártyák indulási tábláját elsőként a MÁV útvonaltervezőjétől
   (`mavplusz.hu`) kéri (csak a kártya megállóit, előretekintését és
@@ -167,22 +167,24 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   indulásra váró kérés (egy másik kártyáé mögött sorban álló) sem megy
   el; a már elküldött megkapja a válaszát. Részletek:
   [Live delays and positions](../realtime.md).
-- **Napi MÁV útvonal-index a GitHubról** (alapból bekapcsolva): az
+- **Menetrendek frissítése**, **Vonatok, naponta** (alapból bekapcsolva): az
   integráció naponta egyszer megnézi a `bator.github.io` oldalon az aznap
   a MÁV legfrissebb menetrendjéből épített vonatútvonal-indexet, és
   ha újabb a használtnál, átveszi. Kikapcsolva a kiadás indexe marad, és
   a Home Assistant ilyen kérést nem küld. Részletek:
   [The daily MÁV index](../timetables.md#the-daily-máv-index).
-- **Heti Volán- és városi menetrend a GitHubról** (alapból bekapcsolva):
+- **Buszok és helyi járatok, hetente** (alapból bekapcsolva):
   ugyanabban a napi ellenőrzésben, közvetlenül a MÁV index után az
   integráció megnézi, milyen Volán- és városi menetrend van a
   `bator.github.io` oldalon (ott hetente újraépülnek), és ami újabb a
   használtnál, azt telepíti. Így az új menetrendekhez nem kell frissíteni
-  az integrációt. A saját, újabb feedekből épített menetrended megmarad.
+  az integrációt. Csak azt telepíti, ami aláírt manifestben szerepel, és egy
+  újabb kiadás városi menetrendjét megtartja, amíg az oldal azzal újra nem
+  épül. A saját, újabb feedekből épített menetrended megmarad.
   Kikapcsolva a kiadás menetrendjei maradnak, és a Home Assistant ilyen
   kérést nem küld. Részletek:
   [The Volán and city indexes](../timetables.md#the-volán-and-city-indexes).
-- **Napi ellenőrzés ideje** (alapból 06:00): ennek az ellenőrzésnek a helyi
+- **Az ellenőrzés ideje** (alapból 06:00): ennek az ellenőrzésnek a helyi
   ideje (legfeljebb 5 perccel később); a Home Assistant indulása és a
   beállítások mentése után 10–20 perccel egyszer szintén lefut. A sikertelen
   MÁV-ellenőrzést (a GitHub nem érhető el, épp a saját feeded indexe készül)
@@ -190,22 +192,22 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   legfeljebb 3-szor újrapróbálja. Az aznapi index általában
   délre kerül fel a GitHubra, ezért amíg az ott lévő még egy korábbi napé,
   az ellenőrzés 2–3 óránként újra megnézi, legfeljebb 4-szer, éjfélig.
-- **Értesítés a menetrend-frissítésekről** (alapból kikapcsolva): állandó
-  értesítés, ha új napi MÁV index települt, ha új Volán- vagy városi
-  menetrend települt a GitHubról, ha az integráció frissítése új Volán-,
-  városi vagy MÁV-menetrendet hozott, és egyszer, ha a napi index
-  3 egymást követő napon nem frissült (a GitHubon 3 napja nem frissített
-  index is hibának számít).
-- **Ezt a szolgáltatást is hívja** (nem kötelező): például `script.ertesit`
+- **Értesítések**, **Szóljon, ha új menetrend érkezett** (alapból kikapcsolva):
+  állandó értesítés, ha új napi MÁV index települt, ha új Volán- vagy városi
+  menetrend települt a GitHubról, ha az integráció frissítése új Volán-, városi
+  vagy MÁV-menetrendet hozott, és egyszer, ha a napi index 3 egymást követő
+  napon nem frissült (a GitHubon 3 napja nem frissített index is hibának
+  számít).
+- **Küldje el ide is** (nem kötelező): például `script.ertesit`
   vagy `notify.mobile_app_iphone`, amelyet a kiadással érkező, a GitHubról
   telepített menetrendekről és a hibákról szóló értesítés mellett `title` és
-  `message` mezőkkel hív meg. A scriptek és notify szolgáltatások listájából választható, vagy
+  `message` mezőkkel hív meg; a cím elején a Hungarian transport név áll. A scriptek és notify szolgáltatások listájából választható, vagy
   beírható más is; csak a **— nincs —** jelent kizárólag állandó
   értesítést. Az űrlap nem fogad el `domain.service` alaktól eltérő nevet
   (a beírt `None`-t sem) vagy nem létező szolgáltatást. A már nem létező
   tárolt szolgáltatás *(hiányzik)* jelöléssel látszik, és megmarad, amíg
   mást nem választasz, így a többi beállítás továbbra is menthető.
-- **Napi MÁV index telepítéséről is értesítsen** (alapból kikapcsolva): a
+- **A napi vonatmenetrendről is küldjön** (alapból kikapcsolva): a
   MÁV szinte minden nap új menetrendet ad ki, ezért az új napi indexről
   csak állandó értesítés készül, hacsak ez nincs bekapcsolva; akkor a
   szolgáltatást is meghívja.
@@ -243,7 +245,7 @@ Ezeket a **Fejlesztői eszközök → Műveletek** alatt próbálhatod ki.
 
 ### 3.4 Vonatútvonalak a térképen (opcionális)
 
-A kiadások vonatútvonal-indexet is hoznak, és a **Napi MÁV útvonal-index**
+A kiadások vonatútvonal-indexet is hoznak, és a **Vonatok, naponta**
 beállítással (lásd [3.1](#31-beállítások)) az integráció legfeljebb egy
 nappal marad el a MÁV menetrendjétől: nincs teendő. Az alábbi lépések saját
 menetrendhez kellenek, vagy ha a beállítás ki van kapcsolva. Index nélkül
@@ -292,7 +294,7 @@ következő indulás (élő, ha a tervező tudja a késést), az attribútumai
 forgalmi változásai az indulásra vagy a megállóra) és `departures`, a
 következő öt.
 Percenként kérdezi a mavplusz.hu-t, a kártyákkal közös korláton át, és
-bekapcsolt **mavplusz.hu használata** beállítás kell hozzá. Amíg a
+bekapcsolt **Élő adatok a MÁV tervezőjéből** beállítás kell hozzá. Amíg a
 mavplusz.hu foglalt, legfeljebb 15 percig a már ismert indulásokat mutatja.
 Ha a mavplusz.hu három perce nem érhető el (nincs internet), a szenzor a Home
 Assistantban tárolt menetrendből folytatja: ezeknél az indulásoknál
@@ -306,15 +308,15 @@ frissítéssel kilenc nyitott kártya. Ha ennél több van, felváltva kerülnek
 meg a megállókat úgy, ahogy a FUTÁR (a BKK alkalmazás) nevezi őket:
 `Móricz Zsigmond körtér M`, `Széll Kálmán tér M`, vagy a FUTÁR-azonosítóval
 (`BKK_F00941`). BKK Open Data kulcs kell hozzá az integráció beállításaiban,
-a **mavplusz.hu használata** beállítás viszont nem. A szenzor a FUTÁR élő
-tábláját olvassa, a kártyákkal közös kulccsal, gyorsítótárral és korláttal;
-célmegállóval csak azokat a járatokat tartja meg, amelyek később ott
-megállnak (egy járat megállóit egyszer kérdezi le, és fél óráig megtartja).
-Amíg a FUTÁR hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak is.
-Ha egy név több megállóhelyet jelöl, és csak némelyikük táblája hibázik, az
-onnan már ismert indulások legfeljebb 15 percig megmaradnak.
-Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
-előretekintésnél az utolsó sorok hiányozhatnak.
+az **Élő adatok a MÁV tervezőjéből** beállítás viszont nem. A szenzor a FUTÁR
+élő tábláját olvassa, a kártyákkal közös kulccsal, gyorsítótárral és korláttal;
+célmegállóval csak azokat a járatokat tartja meg, amelyek később ott megállnak
+(egy járat megállóit egyszer kérdezi le, és fél óráig megtartja). Amíg a FUTÁR
+hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak is. Ha egy név
+több megállóhelyet jelöl, és csak némelyikük táblája hibázik, az onnan már
+ismert indulások legfeljebb 15 percig megmaradnak. Nagyon forgalmas megálló
+táblája kb. 60 indulás után véget ér, így hosszú előretekintésnél az utolsó
+sorok hiányozhatnak.
 
 **A mavplusz.hu-n nem szereplő városi hálózatok** (a listában *menetrend*
 jelöléssel, például Dombóvár, Orosháza vagy a Szántód–Tihany komp): a
@@ -322,7 +324,7 @@ szenzor a kártyák városi menetrendjét olvassa, amelyet a heti
 menetrendfrissítés tart naprakészen. A megállókat úgy add meg, ahogy az
 indulási kártya szerkesztője listázza őket (`Autóbusz-állomás`, `Városi
 uszoda`). Ezeknek a szenzoroknak nincs élő időadatuk, és sem kulcs, sem a
-**mavplusz.hu használata** beállítás nem kell hozzájuk. Ha a tárolt
+**Élő adatok a MÁV tervezőjéből** beállítás nem kell hozzájuk. Ha a tárolt
 menetrend lejárt, a szenzor nem elérhető, amíg újabb nem érkezik. A
 `timetable_until` attribútum a menetrend utolsó napja (`2027-01-06`).
 
@@ -447,39 +449,44 @@ ugyanebben az ablakban kártya helyett a szenzort válaszd ki, és a közösség
 kártyák közt felkínálja hozzá ezt a kártyát, a szenzor szolgáltatójával és
 megállóival. Cél nélküli vagy
 FUTÁR-azonosítóval megadott szenzorhoz nincs ilyen ajánlat, és MÁV- vagy
-GYSEV-szenzorhoz sincs, amíg az integrációban nincs BKK-kulcs: a kártya
+GYSEV-szenzorhoz sincs, amíg az integrációban nincs BKK kulcs: a kártya
 azzal keresi meg az állomásokat a nevük alapján.
 
-A szerkesztő mellett ott a kártya élő előnézete. Amíg nincs kiválasztva két
-megálló, az előnézet erre kér.
+A szerkesztő mellett ott a kártya élő előnézete, és minden választást azonnal
+mutat. Amíg nincs kiválasztva két megálló, egy minta áll ott: azon látszik a
+téma, a megjelenés és a térkép színe is. Az irányítópultra a minta nem kerül.
 
-![Az üres kártyaszerkesztő; az előnézet két megállót kér](images/hu/editor-empty.webp)
+![Az új kártya szerkesztője; az előnézetben minta áll](images/hu/editor-empty.webp)
 
 A szerkesztő mezői fentről lefelé:
 
 | Mező | Mire való |
 | --- | --- |
-| **Nyelv** | Az *Automatikus* a Home Assistant nyelvét követi. Rögzítheted a magyart vagy az angolt. |
-| **Téma** | A *Home Assistant téma* változatlanul hagyja a kártyát. A *Szolgáltató szerint* a forrás utasoldalának színeit adja a fejlécnek (BKK, MÁV, Volán, városi szolgáltató); vagy választhatsz egy szolgáltatót. |
-| **Megjelenés** | *Jegy, térképpel* vagy *Táblázat* ([8.2](#82-jegy-vagy-táblázat)). |
-| **A térkép színe** | *Színes* vagy *Szürke*, a kártyán lévő kis térképre. Csak akkor látszik, ha a megjelenésben van térkép. |
-| BKK API kulcs sor | Megmutatja, honnan jön a kulcs. A *Módosítás* megnyitja a kulcsmezőt. |
-| **Név (opcionális)** | A kártya címe. Üresen „forrás → cél”. A szerkesztő kitölti a megállók kiválasztásakor, de a magad írta címet megtartja. |
-| **Járatjelvények a cím mellett** | Kapcsoló a Név alatt: a kártya címe mellé kiteszi a táblán szereplő járatok jelvényeit. Alapból kikapcsolva. |
-| **MÁV / Volán / Helyi** | Az üzemmód. Ha egyik sincs bepipálva, budapesti BKK. Egyszerre csak egy lehet bekapcsolva. |
+| **BKK / MÁV / Volán / Helyi** | Kinek az indulásait mutassa a kártya. |
 | **Város** | Csak Helyi módban: melyik város hálózata. |
-| **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
-| **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. |
-| **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz egy gyorsgombbal (30–480 perc), alapból 180. YAML-ben bármely érték 15 és 480 között megadható. |
-| **Séta a megállóig (perc)** | Elrejti azokat az indulásokat, amelyeket már nem érnél el: 8-ra állítva a 7 perc múlva induló járat nem látszik. Az élő idő számít, ezért a késő busz tovább marad a listán. Az előretekintés attól számít, hogy a megállóhoz érsz. Alapból 0: minden indulás látszik. YAML-ben legfeljebb 60. |
+| **BKK kulcs** | Csak amíg nincs működő kulcs ([4.2](#42-a-bkk-kulcs-a-szerkesztőben)). |
+| **Honnan** | A megálló, ahonnan indulsz; amíg nem választottál, a fő csomópontok gombjaival. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
+| **Hová** | Csak azok a megállók, ahová az elsőből tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. Bármelyik mezőt a benne lévő kereszt törli. |
+| **Előretekintés** | Milyen messzire nézzen előre a kártya: 30 perctől 8 óráig, alapból 3 óra. YAML-ben bármely érték 15 és 480 perc között megadható. |
+| **Séta a megállóig** | Elrejti azokat az indulásokat, amelyeket már nem érnél el: 8 percre állítva a 7 perc múlva induló járat nem látszik. Az élő idő számít, ezért a késő busz tovább marad a listán. Az előretekintés attól számít, hogy a megállóhoz érsz. Alapból *Nem számít*: minden indulás látszik. YAML-ben legfeljebb 60. |
+
+A többi a kártya kinézete, a **Megjelenés** alatt összecsukva:
+
+| Mező | Mire való |
+| --- | --- |
+| *Jegy, térképpel* vagy *Táblázat* | A kártya elrendezése ([8.2](#82-jegy-vagy-táblázat)). |
+| **Szürke térkép** | A kártyán lévő kis térkép színek nélkül. Csak akkor látszik, ha az elrendezésben van térkép. |
+| **Név (opcionális)** | A kártya címe. Üresen „forrás → cél”. A szerkesztő kitölti a megállók kiválasztásakor, de a magad írta címet megtartja. |
+| **Járatjelvények a cím mellett** | A kártya címe mellé kiteszi a táblán szereplő járatok jelvényeit. Alapból kikapcsolva. |
+| **Téma** | A *Home Assistant téma* változatlanul hagyja a kártyát. A *Szolgáltató szerint* a forrás utasoldalának színeit adja a fejlécnek (BKK, MÁV, Volán, városi szolgáltató); vagy választhatsz egy szolgáltatót. |
+| **Nyelv** | Az *Automatikus* a Home Assistant nyelvét követi. Rögzítheted a magyart vagy az angolt. |
 
 ### 4.2 A BKK kulcs a szerkesztőben
 
-Ha az integrációban van kulcs, a szerkesztő csak ennyit ír ki (lásd a fenti
-képet). Ha nincs, megjelenik a **BKK API kulcs** mező, mellette az ingyenes
+Ha az integrációban van kulcs, a szerkesztő alján egy sor jelzi. Ha nincs, megjelenik a **BKK kulcs** mező, mellette az ingyenes
 regisztráció linkje. A **Mutat** gombbal láthatod, amit beírtál.
 
-![A szerkesztő BKK API kulcsot kér, a regisztrációs linkkel](images/hu/editor-key.webp)
+![A szerkesztő BKK kulcsot kér, a regisztrációs linkkel](images/hu/editor-key.webp)
 
 Ha a kulcs működik, a mező összecsukódik, és egy **Módosítás** link marad.
 Ha a BKK elutasítja, a mező hibaüzenettel visszajön.
@@ -495,19 +502,19 @@ dashboardokat, amelyeken még van ilyen kártya.
 
 | Mód | Mit mutat | Kell BKK kulcs? |
 | --- | --- | --- |
-| *(nincs bepipálva)* BKK | Budapesti busz, villamos, troli, metró, HÉV | Igen |
+| **BKK** | Budapesti busz, villamos, troli, metró, HÉV | Igen |
 | **MÁV** | Vonatok két állomás között | Csak a szerkesztő állomáskeresőjéhez |
 | **Volán** | Távolsági és regionális buszok | Nem |
 | **Helyi** | Egy város saját hálózata | Nem |
 
 ### 4.4 Lépésről lépésre: egy MÁV kártya
 
-Pipáld be a **MÁV** módot, és kezdd el beírni az állomás nevét. Az
-üzemmód-kapcsolók alatti tipp megmondja, mit kell választani.
+Válaszd a **MÁV**-ot, és kezdd el beírni az állomás nevét a **Honnan**
+mezőbe.
 
 ![A „Kelenföld” forrásállomás keresése MÁV módban](images/hu/editor-mav-search.webp)
 
-Kattints az állomásra. Utána kattints a **Cél állomás** mezőbe: a lista
+Kattints az állomásra. Utána kattints a **Hová** mezőbe: a lista
 minden olyan állomást mutat, ahová a forrásból közvetlen vonat megy.
 Gépeléssel szűrheted.
 
@@ -533,7 +540,7 @@ mavplusz.hu-ról jönnek, H és OB jel nélkül.
 
 ### 4.5 BKK kártya
 
-Ha egyik mód sincs bepipálva, a kártya a budapesti közösségi közlekedést
+**BKK** módban a kártya a budapesti közösségi közlekedést
 mutatja. Itt a Móricz Zsigmond körtér és a Fővám tér közötti összes járat
 (M4-es metró, 47-es és 49-es villamos):
 
@@ -546,7 +553,7 @@ okot.
 
 ### 4.6 Volán kártya
 
-Pipáld be a **Volán** módot, és válassz két buszmegállót. A Volán
+Válaszd a **Volánt**, és két buszmegállót. A Volán
 menetrend az országos GTFS-ből jön, ezért BKK kulcs nélkül is működik, és
 ebben a módban a szerkesztő el is rejti a kulcs sorát.
 
@@ -558,12 +565,12 @@ ebben a módban a szerkesztő el is rejti a kulcs sorát.
 
 ### 4.7 Helyi kártya
 
-Pipáld be a **Helyi** módot, válaszd ki a várost, majd a két megállót.
+Válaszd a **Helyit**, utána a várost, majd a két megállót.
 
 ![Helyi mód, Szeged kiválasztva, a forrásmegálló keresése](images/hu/editor-city-search.webp)
 
-Az **Előretekintés** gyorsgombjai állítják, milyen
-messzire nézzen előre a kártya. Itt a *60* egy képernyőn tartja a sűrűn járó villamost:
+Az **Előretekintés** állítja, milyen messzire nézzen előre a kártya. Itt az
+*1 óra* egy képernyőn tartja a sűrűn járó villamost:
 
 ![Helyi kártya a szerkesztőben: a szegedi 2-es villamos, 60 perces előretekintéssel](images/hu/editor-city-done.webp)
 
@@ -646,7 +653,7 @@ lásd [3.4](#34-vonatútvonalak-a-térképen-opcionális)):
 ![Egy MÁV vonat térképe Kelenföldről](images/hu/map-mav.webp)
 
 A Volán buszok és a helyi járatok a járat útvonalát a `mavplusz.hu`-ról
-rajzolják, amíg a **mavplusz.hu használata** beállítás be van kapcsolva.
+rajzolják, amíg az **Élő adatok a MÁV tervezőjéből** beállítás be van kapcsolva.
 Nélküle, vagy ha a `mavplusz.hu` nem ad választ, az útvonal az üzemeltető
 saját menetrendi adataiból jön, külső szolgáltatás nélkül:
 
@@ -656,8 +663,8 @@ saját menetrendi adataiból jön, külső szolgáltatás nélkül:
 
 Minden térkép háttere, a tervezőé is, az OpenStreetMap France-tól jön: a
 böngésződ a `tile.openstreetmap.fr` címről tölti le a csempéit, a
-**mavplusz.hu használata** beállítástól függetlenül. Ha ezek a csempék nem
-érhetők el, a Home Assistant saját csempeproxyja lép a helyükre (Home
+**Élő adatok a MÁV tervezőjéből** beállítástól függetlenül. Ha ezek a csempék
+nem érhetők el, a Home Assistant saját csempeproxyja lép a helyükre (Home
 Assistant 2026.9-től).
 
 A térképet a **×** gombbal vagy az **Esc** billentyűvel zárhatod be.
@@ -708,7 +715,7 @@ megjelenítése**).
 
 ### 7.2 Helyek kiválasztása
 
-Az új tervezőn egy **Forrás** és egy **Cél** mező van. Írhatsz megállót,
+Az új tervezőn egy **Honnan** és egy **Hová** mező van. Írhatsz megállót,
 utcát házszámmal, települést vagy helyet.
 
 ![Új, üres tervező](images/hu/planner-new.webp)
@@ -731,7 +738,7 @@ ismét összecsukja őket. A **Törlés** mindkettőt törli.
 
 ### 7.3 A saját javaslataid
 
-A **Forrás** alatt a tervező azokat a megállókat ajánlja, amelyeket *te*
+A **Honnan** alatt a tervező azokat a megállókat ajánlja, amelyeket *te*
 választasz a leggyakrabban. Az előttük álló betű a hálózatot jelzi:
 **B** BKK, **M** MÁV, **V** Volán, **H** helyi hálózat.
 
@@ -749,7 +756,10 @@ választasz a leggyakrabban. Az előttük álló betű a hálózatot jelzi:
   kattintás ezt a pontos koordinátát küldi el a böngésződből a Transitousnak
   (`api.transitous.org`), amely az ottani BKK- és MÁV-megállókat keresi meg;
   kattintás előtt semmi nem megy el. A tervező a keresőmezőkbe írt szöveget
-  és a megtervezett utak helyeit is a Transitousnak küldi.
+  és a megtervezett utak helyeit is a Transitousnak küldi. Mindegyik ilyen
+  kérés a Home Assistantod címét is viszi `Referer`-ként (csak a gépnevet, az
+  irányítópult útvonalát nem): a Transitous ezt kéri a böngészős
+  alkalmazásoktól, és nélküle lassítja vagy elutasítja a kérést.
 
 Ha egy útvonal egyik szakaszán forgalmi változás van (a Transitous
 szerint), az a szakasz alatt sárga dobozban látszik, hivatkozással, ha a
@@ -760,8 +770,15 @@ szolgáltató ad ilyet.
 A 7.4 és a 7.5 a **Táblázat** megjelenést mutatja
 ([8.2](#82-jegy-vagy-táblázat)). A jegyen a **Térkép** gomb helyett a felül
 lévő térképre koppints, az idővonalat pedig a **Részletek** nyitja ki.
-A **Szelvények** és a **Két időpont** megjelenésen az időpont egyetlen sor
-a kártya tetején („Indulás most”): rákoppintva nyílnak ki a tabletták.
+A **Két időpont** megjelenésen az időpont egyetlen sor a kártya tetején
+(„Indulás most”): rákoppintva nyílnak ki a tabletták. A **Szelvények**
+megjelenésen tabletták sincsenek: koppints a jegyen az indulás vagy az
+érkezés idejére, görgesd be a napot, az órát és a percet, majd **Kész**. Az
+× mellette, vagy a görgetők alatt a **Most**, visszavált a mostani
+indulásra. Az előretekintés és az **Útvonal törlése** a ceruza alatt van.
+Amíg nincs két megálló, a jegy kitöltetlen: a gyakori megállóidra koppintva
+az első az indulás lesz, a második a cél. A megálló a bekeretezett mezőbe
+kerül, a mező melletti × üríti.
 
 A cím alatti tablettasor választja ki, mit mutat a tervező: **Most**,
 **Indulás** vagy **Érkezés**, mellette az előretekintés vagy az időpont.
@@ -871,7 +888,7 @@ kerül a kiemelt helyre; ha egyik sem jár, csak a lista látszik. A MOL Bubi
 térképkártyának saját **Megjelenés** beállítása van: a térkép kitölti a
 kártyát, rajta panelekkel, vagy egymás alatt a cím, a térkép és a lista.
 
-A szerkesztő **A térkép színe** beállítása (`mapColor: gray`) szürkére veszi a
+A szerkesztő **Szürke térkép** kapcsolója (`mapColor: gray`) szürkére veszi a
 kártyán lévő kis térképet, minden megjelenésben, amelyikben van; sötét témán
 sötét lesz. Az útvonal megtartja a színét, a nagy térkép pedig színes marad.
 
@@ -934,13 +951,13 @@ Assistant témádat követi, világosban és sötétben is.
 Minden kiadás a megjelenésekor érvényes Volán- és helyi menetrendet hozza;
 egy kiadás, ha egyszer kint van, már nem változik, és új kiadás csak új
 kóddal jön. A két kiadás között a menetrendek hetente újraépülnek a
-GitHubon, és az integráció telepíti őket, ha újabbak a használtnál (**Heti
-Volán- és városi menetrend a GitHubról** beállítás, [3.1](#31-beállítások)).
-Az új menetrendekhez a HACS-ban nincs mit frissíteni.
+GitHubon, és az integráció telepíti őket, ha újabbak a használtnál (**Buszok és
+helyi járatok, hetente** beállítás, [3.1](#31-beállítások)). Az új
+menetrendekhez a HACS-ban nincs mit frissíteni.
 
 A vonatútvonalak ugyanígy naponta követik a MÁV menetrendjét: az
-integráció letölti a minden reggel épített indexet (**Napi MÁV
-útvonal-index** beállítás, [3.1](#31-beállítások)).
+integráció letölti a minden reggel épített indexet (**Vonatok, naponta**
+beállítás, [3.1](#31-beállítások)).
 
 A Volán és a helyi menetrendek napi frissítéséhez a saját Home
 Assistantodon kövesd a menetrend-útmutató
@@ -1011,8 +1028,8 @@ Az összes attribútum leírása:
 
 | Ezt látod | Ok | Megoldás |
 | --- | --- | --- |
-| *Nincs BKK API kulcs: add meg a Hungarian transport integrációban vagy a kártyában.* | Egy BKK kártyának vagy a szerkesztő MÁV-állomáskeresőjének nincs kulcsa. | Add meg a kulcsot az integráció **Konfigurálás** pontjában vagy a kártyaszerkesztőben. |
-| *A BKK API kulcs érvénytelen (401/403).* | A BKK elutasítja a kulcsot. | Kérj új kulcsot, és add meg **A BKK kulcsot elutasították** ablakban vagy a **Konfigurálás** alatt. |
+| *Nincs BKK kulcs: add meg a Hungarian transport integrációban vagy a kártyában.* | Egy BKK kártyának vagy a szerkesztő MÁV-állomáskeresőjének nincs kulcsa. | Add meg a kulcsot az integráció **Konfigurálás** pontjában vagy a kártyaszerkesztőben. |
+| *A BKK kulcs érvénytelen (401/403).* | A BKK elutasítja a kulcsot. | Kérj új kulcsot, és add meg **A BKK kulcsot elutasították** ablakban vagy a **Konfigurálás** alatt. |
 | *Nincs közelgő indulás.* | Az előretekintési időben nem indul semmi (gyakran éjjel). | Növeld az **Előretekintés** értékét, vagy ellenőrizd a megállókat. |
 | *Nincs közvetlen járat erre a célra. Elérhető célok: …* | A célba nem megy közvetlen járat a forrásból. | Válassz a felsorolt célok közül, vagy használd a tervezőt. |
 | *A menetrend-index nem töltődött le (időtúllépés vagy hálózati hiba). A kártya a következő frissítésnél újra próbálja.* | A böngésző nem tudta letölteni a Volán vagy a helyi menetrendet. | Töltsd újra az oldalt. Ha marad, telepítsd újra a kiadást (HACS → Újraletöltés), és indítsd újra a Home Assistantot. |

@@ -1,6 +1,7 @@
 /* The small map on top of a `design: ticket` board: the next ride between
    its two stops, and the vehicle once it is near. It only looks: a tap opens
    the card's own map window. */
+import { contrastRatio } from './lib/contrast.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { addMapTiles } from './lib/map-tiles.js';
@@ -18,6 +19,43 @@ const STILL = {
   scrollWheelZoom: false, dragging: false, touchZoom: false, doubleClickZoom: false, boxZoom: false,
   keyboard: false, zoomSnap: 0.5, zoomControl: false, zoomAnimation: false, attributionControl: true,
 };
+
+/* The rest of the line, before the boarding stop and after the alighting
+   one: pale, on white of its own. A translucent line alone was lost on a
+   road of its own colour (Volán's amber on the trunk roads, a town bus's
+   blue on the motorways). */
+const REST_CASE = { color: '#fff', weight: 7, opacity: 0.9, dashArray: null };
+const REST = { weight: 4, opacity: 0.65 };
+const RIDE_CASE = { color: '#fff', weight: 9, opacity: 1, dashArray: null };
+const RIDE = { weight: 5, opacity: 1 };
+/* A light colour (the trams' yellow, Volán's amber) is lost on that white:
+   it gets a thin dark edge between the two. */
+const EDGE = { color: '#1a1a1a', dashArray: null };
+const REST_EDGE = { ...EDGE, weight: 5.5, opacity: 0.35 };
+const RIDE_EDGE = { ...EDGE, weight: 7, opacity: 0.55 };
+const LIGHT = 3;
+/* The map has room for this much of it at each end, of the ride's length. */
+const REST_ROOM = 0.08;
+
+/* The part of a route the rider rides: the whole of it without both stops.
+   via: the trip's stops between them, where known. */
+export const ridePart = (shape, board, alight, via) => (
+  board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight, via) : shape);
+
+/* A route as its lines in drawing order, [points, style] each: the rest of
+   it, where it goes on past the ride, and the ride over that. */
+export function routeLines(shape, part, color) {
+  const at = (pts, i) => String(pts[i < 0 ? pts.length + i : i]);
+  const goesOn = shape.length > 1
+    && (shape.length !== part.length || at(shape, 0) !== at(part, 0) || at(shape, -1) !== at(part, -1));
+  const hex = BkkLib.normMapHex(color);
+  const light = !!hex && contrastRatio(hex, '#ffffff') < LIGHT;
+  const line = (pts, under, edge, style) => [[pts, under], ...(light ? [[pts, edge]] : []), [pts, { color, ...style }]];
+  return [
+    ...(goesOn ? line(shape, REST_CASE, REST_EDGE, REST) : []),
+    ...(part.length > 1 ? line(part, RIDE_CASE, RIDE_EDGE, RIDE) : []),
+  ];
+}
 
 /* `card`: the departure card, which loads the geometry and draws the pins. */
 export class TicketMap {
@@ -158,7 +196,7 @@ export class TicketMap {
       || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
     let alight = geo.alight || null;
     if (alight && board && BkkLib.haversineMeters(board, alight) < 30) alight = null;
-    const part = board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight) : shape;
+    const part = ridePart(shape, board, alight, geo.via);
     const view = part.length > 1 ? part : [board, alight].filter(Boolean);
     if (view.length < 2) return null;
     return {
@@ -196,11 +234,7 @@ export class TicketMap {
     const line = (pts, style) => L.polyline(pts, Object.assign({
       lineJoin: 'round', lineCap: 'round', interactive: false,
     }, ride.approx ? { dashArray: '8 8' } : {}, style)).addTo(this.layer);
-    if (ride.shape.length > 1) line(ride.shape, { color, weight: 3, opacity: 0.4 });
-    if (ride.part.length > 1) {
-      line(ride.part, { color: '#fff', weight: 9, opacity: 1, dashArray: null });
-      line(ride.part, { color, weight: 5, opacity: 1 });
-    }
+    routeLines(ride.shape, ride.part, color).forEach(([pts, style]) => line(pts, style));
     const pins = [
       ride.board && { kind: 'board', pt: ride.board, name: ride.boardName, color },
       ride.alight && { kind: 'alight', pt: ride.alight, name: ride.alightName, color },
@@ -257,6 +291,10 @@ export class TicketMap {
       const size = map.getSize();
       if (!size.x || !size.y) return;
       const bounds = L.latLngBounds(ride.view);
+      const ends = [ride.board, ride.alight].filter(Boolean);
+      ride.shape.forEach((pt) => {
+        if (ends.some((end) => BkkLib.haversineMeters(end, pt) <= ride.length * REST_ROOM)) bounds.extend(pt);
+      });
       if (this.marker) bounds.extend(this.marker.getLatLng());
       map.fitBounds(bounds, { padding: [Math.min(40, size.x / 8), 24], maxZoom: 16, animate: false });
     } catch (_e) { /* the map is gone */ }

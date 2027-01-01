@@ -278,7 +278,7 @@ class PlannerLimiter:
     vehicle requests never set one (realtime's _mav_vehicles).
 
     enabled says whether the planner may be asked at all (the integration's
-    "Ask mavplusz.hu" option, __init__._planner_limiter), read at every
+    "Live data from MÁV's planner" option, __init__._planner_limiter), read at every
     take(): turned off, nobody gets a token, so a request already on its
     way to one (a hub round queued for its lock, a board's trip details
     waiting for their batch) is not sent either, whoever made it.

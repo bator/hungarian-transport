@@ -63,8 +63,9 @@ every screen, step by step, with screenshots.
   `height`, `refresh`, `title`). `design: panels` (new cards start with it) lets the
   map fill the card, with the sum and the station nearest home floating over it;
   without the key the title is above the map. Pins show the free bikes (green, amber
-  under 3, red when empty, grey when closed or not known); an admin can also add a
-  station sensor from a pin's popup. A row count set in a sections view's
+  under 3, red when empty, grey when closed or not known). Tap one: a panel at the
+  map's foot shows the station's docks, a mark for each bike, e-bike and free dock,
+  and an admin can add a sensor for it there. A row count set in a sections view's
   Layout tab goes before `height`: the map fills the card.
 - **Any other GBFS system:** "Add another GBFS system (by URL)" takes the
   `gbfs.json` URL of any public GBFS feed (a city's bike share, Lime,
@@ -143,7 +144,8 @@ planner: `ha` (default, Home Assistant's own look), `operator`
 `bkv`, `dunakomp`. Background, text and status colours
 stay with the Home Assistant theme, so light and dark mode both work. The
 planner card keeps Home Assistant's look under `operator`. In the editor,
-these are the **Theme** list and the **Line badges beside the title** switch.
+these are the **Theme** list and the **Line badges beside the title** switch,
+both under **Appearance**.
 
 Every option: [configuration reference][manual-config]. A key on the card
 (`apiKey`) still works but is deprecated and will be removed in 2.0: every

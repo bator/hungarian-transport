@@ -70,6 +70,12 @@ register({
     try {
       const res = await fetch(`${base}${rel}?${q}`, {
         cache: 'no-store',
+        /* Home Assistant serves its pages with `Referrer-Policy:
+           no-referrer`. Transitous tells browser apps apart by the Referer
+           (its usage policy asks for it, a page cannot set User-Agent) and
+           limits all requests without one together: they wait, then get a
+           429. The origin only, never the dashboard's path. */
+        referrerPolicy: 'origin',
         signal: ctrl ? ctrl.signal : undefined,
         headers: {
           Accept: 'application/json',
@@ -1258,8 +1264,12 @@ register({
       const journey = BkkLib.journeyFromMotis(data);
       if (journey && journey.legs.some((leg) => !leg.walk)) return journey;
       return null;
-    } catch (_e) {
-      if (asked) asked.failed = true;
+    } catch (err) {
+      if (asked) {
+        asked.failed = true;
+        /* Turned down (too many requests, a bad one): not to be asked again. */
+        asked.refused = !!(err && err.status >= 400 && err.status < 500);
+      }
       return null;
     }
   },

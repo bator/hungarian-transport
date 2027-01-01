@@ -91,7 +91,7 @@ in HACS; the setup is at **Settings → Devices & services → Add integration**
 The integration loads the card for you. You do **not** need to add a
 Lovelace resource by hand.
 
-### 2.2 The BKK API key
+### 2.2 The BKK key
 
 BKK (Budapest) cards need a free BKK Open Data key. MÁV cards need it only
 for the station search in the editor. Volán and city cards and the planner
@@ -126,14 +126,14 @@ delays).
 ### 3.1 Settings
 
 **Settings → Devices & services → Hungarian transport → Configure** opens
-the **BKK API key** field and, once a key is stored, a **Remove the stored
-key** checkbox.
+the options: the BKK key, the live data switch, and the closed groups
+**Timetable updates** and **Notifications**.
 
-- Enter a new key and save: the integration reloads and every card uses it.
-- Leave the field empty and save to keep the stored key (it is never shown).
-  Tick **Remove the stored key** and save to remove it.
-- The field hides the key while you type.
-- **Ask mavplusz.hu (MÁV's journey planner)** (on by default): while a
+- **BKK key**: enter it and save; the integration reloads and every card
+  uses it. The field hides the key while you type. Once a key is stored, the
+  field moves into the closed **BKK key, saved** group and only replaces it:
+  left empty, the stored key stays (it is never shown).
+- **Live data from MÁV's planner (mavplusz.hu)** (on by default): while a
   card is shown, the integration asks MÁV's journey planner at
   `mavplusz.hu` for the departure board of a Volán, city or MÁV card
   first (only the card's stops, its look-ahead and its row count; the
@@ -158,23 +158,25 @@ key** checkbox.
   waiting to go when you save (one queued behind another card's) is not
   sent either; one already sent gets its answer. See
   [Live delays and positions](../realtime.md).
-- **Daily MÁV route index from GitHub** (on by default): once a day the
+- **Timetable updates**, **Trains, every day** (on by default): once a day the
   integration checks `bator.github.io` for the train route index built that
   day from MÁV's newest timetable, and uses it when it is newer than the
   one in use. Untick it to stay on the release's index; Home
   Assistant then makes no such request. See
   [The daily MÁV index](../timetables.md#the-daily-máv-index).
-- **Weekly Volán and city timetables from GitHub** (on by default): in the
+- **Buses and town lines, every week** (on by default): in the
   same daily check, right after the MÁV index, the integration reads which
   Volán and city timetables `bator.github.io` has (rebuilt there every
   week) and installs those that are newer than the ones in use, so new
   timetables arrive without an update of the integration. BKK's timetable
   comes the same way (0.6 MB), only for the departures shown without
-  internet; releases do not ship it. A timetable you
+  internet; releases do not ship it. Only what a signed manifest lists is
+  installed, and the city timetables of a newer release stay until the site
+  has been rebuilt with it. A timetable you
   built yourself from newer feeds stays. Untick it to stay on the
   release's timetables; Home Assistant then makes no such request. See
   [The Volán and city indexes](../timetables.md#the-volán-and-city-indexes).
-- **Daily check time** (06:00 by default): the local time of that check
+- **Time of the check** (06:00 by default): the local time of that check
   (up to 5 minutes later); it also runs once 10–20 minutes after Home
   Assistant starts and after you save these options. A MÁV check that
   fails (GitHub unreachable, a build of your own feed running) is tried
@@ -182,23 +184,23 @@ key** checkbox.
   minutes, up to 3 times. The day's index is usually on GitHub
   around midday, so while the one there is still of an earlier day the
   check looks again every 2–3 hours, up to 4 times, until midnight.
-- **Notify about timetable updates** (off by default): a persistent
-  notification when a new daily MÁV index is installed, when new Volán or
-  city timetables are installed from GitHub, when an update of the
-  integration ships new Volán, city or MÁV timetables, and once when the
-  daily index fails on 3 consecutive days (an index on GitHub not rebuilt
-  for 3 days counts as failing).
-- **Also call this service** (optional): a service such as `script.ertesit`
+- **Notifications**, **Notify me about new timetables** (off by default): a
+  persistent notification when a new daily MÁV index is installed, when new
+  Volán or city timetables are installed from GitHub, when an update of the
+  integration ships new Volán, city or MÁV timetables, and once when the daily
+  index fails on 3 consecutive days (an index on GitHub not rebuilt for 3 days
+  counts as failing).
+- **Send it here too** (optional): a service such as `script.ertesit`
   or `notify.mobile_app_iphone`, called with `title` and `message` next to
   the notifications about shipped timetables, timetables installed from
-  GitHub and failures. Pick it from the
+  GitHub and failures; the title starts with Hungarian transport. Pick it from the
   list of scripts and notify services, or type another one; only
   **— none —** means persistent notifications only. The form refuses a name
   that is not `domain.service` (a typed `None` too) or a service Home
   Assistant does not have. A stored service that is gone shows as
   *(missing)* and stays until you pick another, so the other options can
   still be saved.
-- **Also notify about daily MÁV index installs** (off by default): MÁV
+- **Send the daily train timetable there too** (off by default): MÁV
   publishes almost every day, so a new daily index only creates the
   persistent notification unless this is on; then the service is called for
   it too.
@@ -280,10 +282,11 @@ are `line`, `train`, `headsign`, `platform`, `scheduled`, `delay` (minutes),
 `realtime`, `arrival`, `travel_time` (minutes), `alerts` (BKK only: FUTÁR's
 service changes for the departure or the stop) and `departures`, the next
 five. It asks mavplusz.hu once a minute, through the same limit as the
-cards, and needs the **Ask mavplusz.hu** option on. While mavplusz.hu is busy,
-the departures already known stand in for up to 15 minutes. When mavplusz.hu
-cannot be reached for three minutes (no internet), the sensor goes on from
-the timetable stored in Home Assistant: those departures have
+cards, and needs the **Live data from MÁV's planner** option on. While
+mavplusz.hu is busy, the departures already known stand in for up to 15
+minutes. When mavplusz.hu cannot be reached for three minutes (no internet),
+the sensor goes on from the timetable stored in Home Assistant: those
+departures have
 `timetable_only: true` and no delays, until mavplusz.hu answers again. It is
 unavailable only when there is no valid timetable of the operator. The limit is twelve different boards a minute, about
 twelve sensors, or nine open cards at the default refresh. With more of them
@@ -292,24 +295,25 @@ they take turns, so each is refreshed less often.
 **BKK (Budapest):** pick **BKK (Budapest, FUTÁR)** and name the stops as
 FUTÁR (the BKK app) does, `Móricz Zsigmond körtér M`, `Széll Kálmán tér M`,
 or give a FUTÁR stop id (`BKK_F00941`). It needs a BKK Open Data key in the
-integration's options, but not the **Ask mavplusz.hu** option. The sensor
-reads FUTÁR's live board through the same key, cache and limit as the cards,
-and with a destination keeps only the trips that stop there later (each
-trip's stops are read once and kept for half an hour). While FUTÁR fails,
-its mavplusz.hu fallback answers as it does for the cards. When a name is
-several stops of the city and only some of their boards fail, the departures
-already known from those stand in for up to 15 minutes. A very busy stop's
-board ends after about 60 departures, so with a far look-ahead its last rows
-may be missing.
+integration's options, but not the **Live data from MÁV's planner** option. The
+sensor reads FUTÁR's live board through the same key, cache and limit as the
+cards, and with a destination keeps only the trips that stop there later (each
+trip's stops are read once and kept for half an hour). While FUTÁR fails, its
+mavplusz.hu fallback answers as it does for the cards. When a name is several
+stops of the city and only some of their boards fail, the departures already
+known from those stand in for up to 15 minutes. A very busy stop's board ends
+after about 60 departures, so with a far look-ahead its last rows may be
+missing.
 
 **City networks mavplusz.hu does not carry** (the entries marked
 *timetable* in the list, such as Dombóvár, Orosháza or the Szántód–Tihany
 ferry): the sensor reads the city timetable the cards use, kept current by
 the weekly timetables. Name the stops as the departure card's editor lists
 them (`Autóbusz-állomás`, `Városi uszoda`). These sensors have no live times
-and need neither a key nor the **Ask mavplusz.hu** option. Once the stored
-timetable has ended, the sensor is unavailable until a newer one arrives.
-The `timetable_until` attribute is the timetable's last day (`2027-01-06`).
+and need neither a key nor the **Live data from MÁV's planner** option. Once
+the stored timetable has ended, the sensor is unavailable until a newer one
+arrives. The `timetable_until` attribute is the timetable's last day
+(`2027-01-06`).
 
 ```yaml
 triggers:
@@ -428,36 +432,43 @@ or one set by a FUTÁR stop id, has no such offer; nor has a MÁV or GYSEV
 sensor while the integration has no BKK key, which the card needs to find
 the stations by name.
 
-The editor opens with the card's live preview next to it. Until you pick two
-stops, the preview asks you to.
+The editor opens with the card's live preview next to it, which shows every
+choice at once. Until you pick two stops, a sample stands there, so the theme,
+the layout and the map colour show on it too. The dashboard never shows the
+sample.
 
-![The card editor, empty, with the preview asking for two stops](images/en/editor-empty.webp)
+![The card editor for a new card, with a sample in the preview](images/en/editor-empty.webp)
 
 The editor fields, from top to bottom:
 
 | Field | What it does |
 | --- | --- |
-| **Language** | *Automatic* follows your Home Assistant language. You can pin Hungarian or English. |
-| **Theme** | *Home Assistant theme* keeps the card as it is. *By operator* colours the title like the source's passenger site (BKK, MÁV, Volán, city operator); or pick one operator. |
-| **Layout** | *Ticket, with a map* or *Table* ([8.2](#82-ticket-or-table)). |
-| **Map colour** | *Colour* or *Grey*, for the small map on the card. Shown only when the layout has one. |
-| BKK API key line | Shows where the key comes from. *Change* opens the key field. |
+| **BKK / MÁV / Volán / Local** | Whose departures the card shows. |
+| **City** | Only with Local: which city's network. |
+| **BKK key** | Only while there is no working key ([4.2](#42-the-bkk-key-in-the-editor)). |
+| **From** | The stop you leave from, with the main hubs as buttons until you pick one. With Local a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
+| **To** | Only stops that a vehicle from the first one actually reaches. A click lists them, the first 50 when there are more; type a name to find the rest. The cross in either field clears it. |
+| **Look-ahead** | How far ahead to list departures: 30 minutes to 8 hours, 3 hours by default. In YAML any value from 15 to 480 minutes works. |
+| **Walk to the stop** | Hides the departures you would no longer catch: with 8 minutes set, one leaving in 7 minutes is not shown. The live time counts, so a late bus stays on the list longer. The look-ahead counts from when you get to the stop. *Show all* by default: every departure is shown. In YAML up to 60. |
+
+The rest is how the card looks, folded away under **Appearance**:
+
+| Field | What it does |
+| --- | --- |
+| *Ticket, with a map* or *Table* | The card's layout ([8.2](#82-ticket-or-table)). |
+| **Grey map** | The small map on the card without its colours. Shown only when the layout has a map. |
 | **Name (optional)** | The card title. Empty means "origin → destination". The editor fills it in when you pick stops, and keeps a title you typed yourself. |
-| **Line badges beside the title** | A switch under the name: shows the board's lines as badges next to the card title. Off by default. |
-| **MÁV / Volán / Local** | The mode. None ticked means Budapest BKK. Only one can be on. |
-| **City** | Only in Local mode: which city's network. |
-| **Origin stop** | Search box, with shortcut chips for the main hubs. In Local mode a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
-| **Destination stop** | Only stops that a vehicle from the origin actually reaches. A click lists them, the first 50 when there are more; type a name to find the rest. |
-| **Look-ahead (minutes)** | How far ahead to list departures: pick a preset chip (30 to 480 minutes), default 180. In YAML any value from 15 to 480 works. |
-| **Walk to the stop (minutes)** | Hides the departures you would no longer catch: with 8 set, one leaving in 7 minutes is not shown. The live time counts, so a late bus stays on the list longer. The look-ahead counts from when you get to the stop. Default 0: every departure is shown. In YAML up to 60. |
+| **Line badges beside the title** | Shows the board's lines as badges next to the card title. Off by default. |
+| **Theme** | *Home Assistant theme* keeps the card as it is. *By operator* colours the title like the source's passenger site (BKK, MÁV, Volán, city operator); or pick one operator. |
+| **Language** | *Automatic* follows your Home Assistant language. You can pin Hungarian or English. |
 
 ### 4.2 The BKK key in the editor
 
-When the integration holds the key, the editor only says so (see the picture
-above). Without one, a **BKK API key** field appears with a link to the free
+When the integration holds the key, a line at the bottom of the editor says
+so. Without one, a **BKK key** field appears with a link to the free
 sign-up. **Show** reveals what you typed.
 
-![The editor asking for a BKK API key, with the sign-up link](images/en/editor-key.webp)
+![The editor asking for a BKK key, with the sign-up link](images/en/editor-key.webp)
 
 Once the key works, the field folds away and a **Change** link stays. If BKK
 rejects the key, the field comes back with an error.
@@ -472,19 +483,18 @@ the editor shows a note while the card's YAML holds one, in every mode, and
 
 | Mode | Shows | Needs the BKK key |
 | --- | --- | --- |
-| *(none ticked)* BKK | Budapest buses, trams, trolleybuses, metro, HÉV | Yes |
+| **BKK** | Budapest buses, trams, trolleybuses, metro, HÉV | Yes |
 | **MÁV** | Trains between two stations | Only for the station search in the editor |
 | **Volán** | Long-distance and regional coaches | No |
 | **Local** | One city's own network | No |
 
 ### 4.4 Step by step: a MÁV card
 
-Tick **MÁV**, then type part of the station name. The hint under the mode
-switches tells you what to pick.
+Pick **MÁV**, then type part of the station name into **From**.
 
 ![Searching for the origin station "Kelenföld" in MÁV mode](images/en/editor-mav-search.webp)
 
-Click the station. Then click into **Destination station**: it lists every
+Click the station. Then click into **To**: it lists every
 station a train from the origin reaches directly. Type to filter the list.
 
 ![The list of stations reachable from Budapest-Kelenföld](images/en/editor-mav-dests.webp)
@@ -507,7 +517,7 @@ that are still due and says why above them.
 
 ### 4.5 A BKK card
 
-With no mode ticked, the card shows Budapest public transport. Here: every
+With **BKK**, the card shows Budapest public transport. Here: every
 line from Móricz Zsigmond körtér to Fővám tér (M4 metro, trams 47 and 49):
 
 ![BKK card: M4 metro and trams from Móricz Zsigmond körtér to Fővám tér](images/en/card-bkk.webp)
@@ -519,7 +529,7 @@ says why above them.
 
 ### 4.6 A Volán card
 
-Tick **Volán** and pick two coach stops. Coach timetables come from the
+Pick **Volán** and two coach stops. Coach timetables come from the
 national GTFS, so they work without a BKK key, and the editor hides the key
 line in this mode.
 
@@ -531,13 +541,12 @@ With a 240-minute look-ahead, the card on the dashboard:
 
 ### 4.7 A local city card
 
-Tick **Local**, choose the city, then the two stops.
+Pick **Local**, choose the city, then the two stops.
 
 ![Local mode with Szeged selected, searching for the origin stop](images/en/editor-city-search.webp)
 
-The **Look-ahead** chips set how far ahead the card lists
-departures. Here
-*60* keeps the frequent tram to one screen:
+**Look-ahead** sets how far ahead the card lists departures. Here
+*1 hour* keeps the frequent tram to one screen:
 
 ![Local card in the editor: tram 2 in Szeged, 60-minute look-ahead](images/en/editor-city-done.webp)
 
@@ -620,9 +629,9 @@ Trains draw their own route (best with the MÁV timetable added, see
 ![Map of a MÁV train from Kelenföld](images/en/map-mav.webp)
 
 Volán coaches and city lines draw the trip's route from `mavplusz.hu` while
-the **Ask mavplusz.hu** option is on. Without it, or when `mavplusz.hu` has
-no answer, the route comes from the operator's own timetable data, without
-any third-party service:
+the **Live data from MÁV's planner** option is on. Without it, or when
+`mavplusz.hu` has no answer, the route comes from the operator's own timetable
+data, without any third-party service:
 
 ![Map of a Volán coach from Népliget to Kecskemét](images/en/map-volan.webp)
 
@@ -630,8 +639,8 @@ any third-party service:
 
 The background of every map, the planner's too, comes from OpenStreetMap
 France: your browser loads its tiles from `tile.openstreetmap.fr`, whatever
-the **Ask mavplusz.hu** option is. When those tiles fail, Home Assistant's own
-tile proxy stands in (Home Assistant 2026.9 or newer).
+the **Live data from MÁV's planner** option is. When those tiles fail, Home
+Assistant's own tile proxy stands in (Home Assistant 2026.9 or newer).
 
 Close the map with **×** or the **Escape** key. Zoom with the **+** and
 **−** buttons, the mouse wheel or two fingers. The map's credit line folds into
@@ -678,7 +687,7 @@ a destination; pick one once, then copy `destKey` from the card's YAML
 
 ### 7.2 Picking places
 
-A new planner has an **Origin** and a **Destination** field. Type a stop,
+A new planner has a **From** and a **To** field. Type a stop,
 a street with house number, a town or a place.
 
 ![A new, empty planner](images/en/planner-new.webp)
@@ -700,7 +709,7 @@ back. **Clear** clears both.
 
 ### 7.3 Your own suggestions
 
-Under **Origin**, the planner suggests the stops *you* pick most often. The
+Under **From**, the planner suggests the stops *you* pick most often. The
 letter in front shows the network: **B** BKK, **M** MÁV, **V** Volán,
 **H** city network.
 
@@ -718,7 +727,9 @@ letter in front shows the network: **B** BKK, **M** MÁV, **V** Volán,
   browser to Transitous (`api.transitous.org`), which finds the BKK and MÁV
   stops there; nothing is sent before the click. The planner also sends
   Transitous the text you type into the search fields and the places of the
-  trips it plans.
+  trips it plans. Each of these requests carries your Home Assistant's address
+  (the host, not the dashboard's path) as its `Referer`: Transitous asks
+  browser apps for one and slows or refuses requests without it.
 
 A ride of an itinerary with a service change (from Transitous) shows it in a
 yellow box under the ride, linked where the operator gives a link.
@@ -727,9 +738,15 @@ yellow box under the ride, linked where the operator gives a link.
 
 Sections 7.4 and 7.5 show the **Table** layout
 ([8.2](#82-ticket-or-table)). On a ticket, tap the map on top instead of
-**Map**, and **Details** unfolds the timeline. In the **Coupons** and
-**Departure and arrival** layouts the time is one line on top of the card
-("Leaving now"): a tap on it opens the pills.
+**Map**, and **Details** unfolds the timeline. In the **Departure and
+arrival** layout the time is one line on top of the card ("Leaving now"): a
+tap on it opens the pills. The **Coupons** have no pills: tap the departure
+or the arrival time on the ticket, scroll to the day, hour and minute, then
+**Done**. The × beside the time you set, or **Now** under the wheels, goes
+back to leaving now. The look-ahead and **Clear route** are under the pencil.
+Until two stops are picked, the ticket is blank: tap your frequent stops, the
+first is where you start, the second where you go. A stop goes into the
+framed field, and the × in a field empties it.
 
 The row of pills under the title picks what the planner shows: **Now**,
 **Depart** or **Arrive**, then the look-ahead or the time.
@@ -814,7 +831,7 @@ need, the card scrolls inside.
 
 ### 8.2 Ticket or table
 
-**Layout** in the card's editor has two values, for the departure card and
+**Appearance** in the card's editor offers two layouts, for the departure card and
 the planner (which has two more, see below):
 
 - **Ticket, with a map**: the next departure is large, with its ride on a
@@ -834,7 +851,7 @@ none runs, the list stands alone. The MOL Bubi map card has a
 **Layout** of its own: the map fills the card with panels over it, or a
 title, the map and the list one under the other.
 
-**Map colour** in the editor (`mapColor: gray`) takes the colour out of the
+**Grey map** in the editor (`mapColor: gray`) takes the colour out of the
 small map on the card, in every layout that has one; on a dark theme it turns
 dark. The route keeps its colour, and the large map stays in colour.
 
@@ -895,7 +912,7 @@ Each release ships the Volán and city timetables current when it was cut;
 a release, once out, never changes, and a new one comes only with new code.
 Between releases the timetables are rebuilt on GitHub every week, and the
 integration installs them when they are newer than the ones in use (the
-**Weekly Volán and city timetables from GitHub** option,
+**Buses and town lines, every week** option,
 [3.1](#31-settings)). There is nothing to update in HACS for new
 timetables.
 
@@ -967,8 +984,8 @@ Every attribute is listed in
 
 | You see | Cause | Fix |
 | --- | --- | --- |
-| *No BKK API key: set it in the Hungarian transport integration or in the card.* | A BKK card, or the MÁV station search in the editor, has no key. | Add the key under the integration's **Configure**, or in the card editor. |
-| *The BKK API key is invalid (401/403).* | BKK rejects the key. | Get a new key and enter it in the **BKK key rejected** prompt or under **Configure**. |
+| *No BKK key: set it in the Hungarian transport integration or in the card.* | A BKK card, or the MÁV station search in the editor, has no key. | Add the key under the integration's **Configure**, or in the card editor. |
+| *The BKK key is invalid (401/403).* | BKK rejects the key. | Get a new key and enter it in the **BKK key rejected** prompt or under **Configure**. |
 | *No upcoming departures.* | Nothing runs in the look-ahead window (often at night). | Raise **Look-ahead**, or check the stops. |
 | *No direct service to that destination. Reachable destinations: …* | The destination has no direct service from the origin. | Pick one of the listed destinations, or use the planner. |
 | *Could not download the timetable index (timeout or network error). The card tries again on the next refresh.* | The browser could not load the Volán or city timetable. | Reload the page. If it persists, reinstall the release (HACS → Redownload) and restart Home Assistant. |

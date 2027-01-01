@@ -21,6 +21,7 @@ import './src/lib/rows.js';
 import './src/lib/context.js';
 import { rideGeometry } from './src/lib/ride-map.js';
 import { rideProgress, splitCount, vehicleInView } from './src/ticket.js';
+import { ridePart, TicketMap } from './src/ticket-map.js';
 
 const M_PER_DEG = 6371000 * Math.PI / 180;
 const LON = 19.0;
@@ -631,4 +632,79 @@ test('a planner train takes its number from the trip where the route has none', 
       from: { name: 'A', stopId: 'hu-mav_005501024' }, to: { name: 'B' } },
   ] });
   assert.deepEqual(BkkLib.journeyTrains([journey])[0].numbers, ['914']);
+});
+
+/* 9 · The ticket's small map */
+
+/* A route that passes its stops twice, as Békéscsaba's 7F: east to A, B
+   (150 m on), round a triangle and back past A. */
+const pass = (x, y) => [47.5 + y / 110540, LON + x / (111320 * Math.cos(47.5 * Math.PI / 180))];
+const TWICE = [pass(-4000, 0), pass(0, 0), pass(150, 0), pass(3000, -1000), pass(3000, 2000), pass(0, 10), pass(-4000, 10)];
+const metres = (pts) => pts.reduce((m, p, i) => (i ? m + BkkLib.haversineMeters(pts[i - 1], p) : 0), 0);
+
+test('a ride of one short stop is that stop, not the whole line', () => {
+  const ridden = metres(ridePart(TWICE, pass(0, 0), pass(150, 0), []));
+  assert.ok(ridden > 140 && ridden < 160, String(ridden));
+  /* Without the trip's stops known too, when the two are not one place. */
+  assert.ok(metres(ridePart(TWICE, pass(0, 0), pass(150, 0))) < 160);
+  assert.equal(ridePart(TWICE, pass(0, 0), pass(60, 0)).length, TWICE.length);
+  /* Two stops the route does not pass, on one spot of it. */
+  assert.equal(ridePart(TWICE, pass(-2000, 900), pass(-1990, -900), []).length, TWICE.length);
+});
+
+test('a ride goes round the way its stops in between lie', async () => {
+  const stops = [pass(-4000, 0), pass(0, 0), pass(150, 0), pass(3000, -1000), pass(3000, 2000), pass(0, 10), pass(-4000, 10)];
+  const via = stops.slice(3, 5);
+  const f = sources({
+    gtfsRow: async () => ({ shape: TWICE, board: stops[2], dest: stops[5], stops, from: 2, to: 5, via, stopLine: [] }),
+  });
+  const got = await rideGeometry(ride(bus({ tripId: 'gtfs:1' })), f.src);
+  assert.deepEqual(got.via, via);
+  const ridden = metres(ridePart(got.shape, got.board, got.alight, got.via));
+  assert.ok(ridden > 9000 && ridden < 10000, String(ridden));
+  /* Unknown stops between leave the destination's own guess alone. */
+  const bare = sources({ gtfsRow: async () => ({ shape: TWICE, board: stops[2], dest: null, stops, via, stopLine: [] }) });
+  assert.equal((await rideGeometry(ride(bus({ tripId: 'gtfs:1' })), bare.src)).via, undefined);
+});
+
+test('the small map draws the rest of the line pale on white, and leaves it some room', () => {
+  const lines = [];
+  let fitted = null;
+  const layer = { addTo: () => layer, remove() {}, on() {} };
+  const map = {
+    setView: () => map, on() {}, remove() {}, invalidateSize() {}, getSize: () => ({ x: 400, y: 170 }),
+    fitBounds: (b) => { fitted = b.pts; },
+  };
+  const L = {
+    map: () => map,
+    layerGroup: () => layer,
+    tileLayer: () => layer,
+    marker: () => layer,
+    polyline: (pts, o) => { lines.push({ pts, o }); return layer; },
+    latLngBounds: (pts) => ({ pts: pts.slice(), extend(pt) { this.pts.push(pt); } }),
+  };
+  const card = {
+    _config: PAIR, _hass: null, _rowTone: () => '#F9AB13', _lang: () => 'hu', _rideTimes: () => [],
+    _pinSides: (pins) => pins, _stopPinIcon: () => ({}), _gpsIsLive: () => false,
+  };
+  const el = { hidden: true, classList: { add() {}, toggle() {} }, querySelector: () => null, appendChild() {} };
+  const shape = line(47.4, 47.8, 401);
+  const tm = new TicketMap(card, el);
+  tm.row = { tripId: 'x' };
+  tm.draw(L, tm.rideOf(tm.row, { shape, board: BOARD, alight: DEST }, []));
+  /* Volán's amber is light: each coloured line has a dark edge on its white. */
+  const [restCase, restEdge, rest, rideCase, rideEdge, ride] = lines;
+  assert.equal(lines.length, 6);
+  for (const [under, edge, over] of [[restCase, restEdge, rest], [rideCase, rideEdge, ride]]) {
+    assert.ok(edge.o.color === '#1a1a1a' && under.o.weight > edge.o.weight && edge.o.weight > over.o.weight);
+    assert.equal(edge.pts.length, over.pts.length);
+  }
+  assert.deepEqual([restCase.pts.length, rest.pts.length], [401, 401]);
+  assert.equal(restCase.o.color, '#fff');
+  assert.equal(rideCase.o.color, '#fff');
+  assert.ok(rest.o.opacity < 1 && rest.o.weight < ride.o.weight && ride.o.opacity === 1);
+  assert.ok(near(ride.pts[0], BOARD) && near(ride.pts[ride.pts.length - 1], DEST));
+  const lats = fitted.map((pt) => pt[0]);
+  assert.ok(Math.min(...lats) < 47.495 && Math.min(...lats) > 47.48);
+  assert.ok(Math.max(...lats) > 47.605 && Math.max(...lats) < 47.62);
 });

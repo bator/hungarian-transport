@@ -81,7 +81,7 @@ await scenario('editor-city', async (page) => {
     mode: 'helyi', city: 'szeged', origin: 'Széchenyi tér', dest: 'Európa liget',
     shots: { search: 'editor-city-search' }, shotFn: (n) => shot(page, lang, n),
   });
-  await page.evaluate(() => [...document.querySelectorAll('#minutesAfterChips .chip')].find((b) => b.textContent.trim() === '60').click());
+  await page.select('#minutesAfter', '60');
   await sleep(800);
   saveCfg('city', await page.evaluate(() => window.__lastConfig));
   await waitRows(page, 3);

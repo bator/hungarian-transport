@@ -314,7 +314,7 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         if board is None:
             raise UpdateFailed(
                 {
-                    "mavplusz_off": "the Ask mavplusz.hu option is off",
+                    "mavplusz_off": "the mavplusz.hu option is off",
                     "no_futar_key": "no FUTÁR key is configured (or Hungarian transport is starting)",
                 }.get(str(why), "Hungarian transport is starting or reloading")
             )

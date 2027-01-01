@@ -816,6 +816,15 @@ function configDataKey(config) {
   const cfg = config || {};
   return JSON.stringify(Object.keys(cfg).filter((k) => PRESENTATION_KEYS.indexOf(k) < 0).sort().map((k) => [k, cfg[k]]));
 }
+function withDataOf(config, other) {
+  const pick = (cfg, shown) => Object.fromEntries(Object.entries(cfg || {}).filter(([k]) => PRESENTATION_KEYS.includes(k) === shown));
+  return Object.assign(pick(config, true), pick(other, false));
+}
+var LIST_KEYS = ["minutesAfter", "walkMinutes", "refresh", "apiKey"];
+function sameBoard(a, b) {
+  const key = (cfg) => configDataKey(Object.fromEntries(Object.entries(cfg || {}).filter(([k]) => !LIST_KEYS.includes(k))));
+  return key(a) === key(b);
+}
 var DEFAULT_REFRESH_S = 45;
 var MIN_REFRESH_S = 20;
 function refreshSeconds(value) {
@@ -1118,8 +1127,8 @@ register({
   },
   /* wholeFold() of a name with its fold() at hand: the same but for the
      closing word norm() drops. */
-  wholeFoldOf(name, fold) {
-    return /vas\u00fat\u00e1llom\u00e1s|p\u00e1lyaudvar|pu\./i.test(String(name || "").normalize("NFC")) ? BkkLib.wholeFold(name) : fold;
+  wholeFoldOf(name, fold2) {
+    return /vas\u00fat\u00e1llom\u00e1s|p\u00e1lyaudvar|pu\./i.test(String(name || "").normalize("NFC")) ? BkkLib.wholeFold(name) : fold2;
   },
   /* A picker's typed text as a search of stop names: how good a hit a name
      is, the lower the better, -1 none. A name holds the text by fold()
@@ -1130,8 +1139,8 @@ register({
   nameSearch(q) {
     const f = BkkLib.fold(q);
     const whole = BkkLib.wholeFold(q);
-    return (name, fold, wholeName) => {
-      const nf = fold == null ? BkkLib.fold(name) : fold;
+    return (name, fold2, wholeName) => {
+      const nf = fold2 == null ? BkkLib.fold(name) : fold2;
       const nw = wholeName == null ? BkkLib.wholeFoldOf(name, nf) : wholeName;
       const written = !!whole && nw.indexOf(whole) >= 0;
       if (written && whole !== f) return nw === whole ? 0 : 1;
@@ -1790,12 +1799,12 @@ var affected = (raw, refs) => {
   });
   const lines = refs && refs.routes || {};
   const routes = Array.from(byId.values()).slice(0, MAX_MAP_ROUTES).map((r) => {
-    const line = lines[r.routeId] || {};
+    const line2 = lines[r.routeId] || {};
     return {
       id: String(r.routeId),
-      label: String(line.iconDisplayText || line.shortName || ""),
-      color: String(line.color || ""),
-      text: String(line.textColor || ""),
+      label: String(line2.iconDisplayText || line2.shortName || ""),
+      color: String(line2.color || ""),
+      text: String(line2.textColor || ""),
       note: translations(r.header),
       closed: r.effectType === "NO_SERVICE",
       stops: idList(r.stopIds)
@@ -1939,43 +1948,43 @@ register({
 // src/i18n.js
 var I18N = {
   hu: {
-    langAuto: "Automatikus (Home Assistant nyelve)",
+    langAuto: "Automatikus",
     langHu: "Magyar",
     langEn: "English",
     langLabel: "Nyelv",
     themeLabel: "Téma",
     headerBadgesLabel: "Járatjelvények a cím mellett",
     themeHa: "Home Assistant téma",
-    themeOperator: "Szolgáltató szerint (automatikus)",
-    themeHint: "A kártya fejléce a szolgáltató utasoldalának színeit kapja. A háttér és a szöveg a Home Assistant témáját követi.",
+    themeOperator: "Szolgáltató szerint",
     designLabel: "Megjelenés",
     designTicket: "Jegy, térképpel",
+    designTicketHint: "A következő járat kiemelve, alatta a többi.",
     designTable: "Táblázat",
-    designHint: "A jegy a következő járatot térképpel, kiemelve mutatja, alatta a többit. A táblázat minden járatnak egy sort ad.",
+    designTableHint: "Minden járatnak egy sora van.",
+    designTicketPlan: "Egy útvonal, a járatai egymás alatt.",
+    designTablePlan: "Minden útvonalnak egy sora van.",
     designCoupons: "Szelvények, térképpel",
+    designCouponsHint: "Minden járatnak saját szelvénye van.",
     designTimes: "Két időpont",
-    designHintPlanner: "A jegy és a szelvények térképpel mutatják a megnyitott útvonalat, a szelvényeken minden járatnak saját része van. A két időpont az indulást és az érkezést emeli ki, térkép nélkül. A táblázat minden útvonalnak egy sort ad.",
-    mapColorLabel: "A térkép színe",
-    mapColorFull: "Színes",
-    mapColorGray: "Szürke",
-    mapColorHint: "A kártyán lévő kis térképre vonatkozik. Koppintásra a nagy térkép mindig színesben nyílik.",
+    designTimesHint: "Az indulás és az érkezés kiemelve, térkép nélkül.",
+    mapColorLabel: "Szürke térkép",
+    mapColorHint: "A koppintásra nyíló nagy térkép színes marad.",
     ticketTrack: (p) => `${p}. vg.`,
     ticketRide: (n) => `${n} perc út`,
     ticketMin: "perc",
     ticketDetails: "Részletek",
     ticketHour: "óra",
-    apiKeyLabel: "BKK API kulcs",
+    apiKeyLabel: "BKK kulcs",
     apiKeyPlaceholder: "UUID a BKK Open Datából",
     apiKeyHint: "Ingyenes kulcs, egyszerű regisztráció után:",
-    apiKeyOk: "A BKK API kulcs rendben van.",
+    apiKeyOk: "A BKK kulcs rendben van.",
     apiKeyChange: "Módosítás",
     apiKeyShow: "Mutat",
     apiKeyHide: "Elrejt",
-    apiKeyIntegration: "A BKK API kulcsot a Hungarian transport integráció adja.",
-    apiKeyBorrowed: "A BKK API kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: tedd át a Hungarian transport integrációba.",
+    apiKeyIntegration: "A BKK kulcsot a Hungarian transport integráció adja.",
+    apiKeyBorrowed: "A BKK kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: tedd át a Hungarian transport integrációba.",
     apiKeyDeprecated: "A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: minden bejelentkezett Home Assistant-felhasználó kiolvashatja az irányítópult beállításaiból, és a kérés címében megy a BKK-nak. Add meg inkább a Hungarian transport integrációban, és töröld innen.",
     nameLabel: "Név (opcionális)",
-    namePlaceholder: "Hungarian transport",
     cardTitle: "Hungarian transport",
     helyiLabel: "Helyi",
     editorModes: "Szolgáltató",
@@ -1989,7 +1998,10 @@ var I18N = {
     cardNoDepartures: "Nincs közelgő indulás.",
     cardNoneReachable: (min) => `Nincs olyan indulás, amelyet ${min} perc sétával elérsz.`,
     cardStopNotFound: (name) => `Nem találom ezt a megállót: ${name}. Válaszd ki a kártya beállításaiban.`,
-    cardPickStops: "Válassz forrás és cél megállót a kártya beállításaiban.",
+    /* Over the sample in the card editor's preview; the town picked, if any. */
+    previewSample: (city) => `Minta${city ? ` (${city})` : ""}. Válaszd ki a két megállót, és a valódi indulások jönnek ide.`,
+    previewSamplePlanner: "Mintaút. A megállókat az irányítópulton, magán a kártyán választod ki.",
+    cardPickStops: "Válaszd ki a kártya beállításaiban, honnan hová mész.",
     cardLoading: "Betöltés…",
     tipWheelchair: "Akadálymentes, alacsonypadlós jármű",
     tipBike: "Kerékpár szállítható",
@@ -2068,8 +2080,8 @@ var I18N = {
     mapTypeFunicular: "Sikló",
     mapTypeAerial: "Kötélpálya",
     mapTypeVehicle: "Jármű",
-    errNoApiKey: "Nincs BKK API kulcs: add meg a Hungarian transport integrációban vagy a kártyában.",
-    errApiKeyBad: "A BKK API kulcs érvénytelen (401/403). Kérj újat, és add meg az integráció beállításaiban.",
+    errNoApiKey: "Nincs BKK kulcs: add meg a Hungarian transport integrációban vagy a kártyában.",
+    errApiKeyBad: "A BKK kulcs érvénytelen (401/403). Kérj újat, és add meg az integráció beállításaiban.",
     errFutarRateLimited: "Átmenetileg túl sok BKK lekérdezés ment; a következő frissítés újra próbálja.",
     errFutarBadRequest: "A kérés túl hosszú, a BKK nem kapta meg.",
     errFutarDown: (why) => `A BKK FUTÁR nem érhető el (${why}). A kártya a következő frissítésnél újra próbálja.`,
@@ -2077,7 +2089,7 @@ var I18N = {
     errBkkTimetable: "A BKK FUTÁR most nem érhető el. A járatok menetrend szerint látszanak, késések nélkül.",
     errMavTimetable: "A MÁV élő indulásai most nem érhetők el. A vonatok menetrend szerint látszanak, késések nélkül.",
     errElviraNoCode: (name) => `${name}: nincs MÁV állomáskód. Válaszd ki az állomást a kártyaszerkesztőben.`,
-    errApiKeyProbe: "A BKK API kulcsot nem sikerült ellenőrizni. Fél perc múlva magától újra megpróbálja.",
+    errApiKeyProbe: "A BKK kulcsot nem sikerült ellenőrizni. Fél perc múlva magától újra megpróbálja.",
     errVolanHttp: (status) => `A Volán menetrend nem töltődött le (HTTP ${status}). A kártya a következő frissítésnél újra próbálja.`,
     errVolanGunzip: "A böngésző nem tudja kicsomagolni a Volán menetrendet. Frissítsd a böngészőt vagy a Home Assistant appot.",
     errCityHttp: (status) => `A helyi menetrend nem töltődött le (HTTP ${status}). A kártya a következő frissítésnél újra próbálja.`,
@@ -2088,13 +2100,16 @@ var I18N = {
     errIndexSchema: (v) => `A menetrend-index újabb (v${v}), mint amit ez a kártya ismer. Frissítsd a kártyát.`,
     cityLabel: "Város",
     cityPlaceholder: "Válassz várost",
-    walkMinutesLabel: "Séta a megállóig (perc)",
-    walkMinutesHint: "Az ennél hamarabb induló járatok nem látszanak. 0: minden indulás látszik.",
-    minutesAfterLabel: "Előretekintés (perc)",
-    minutesAfterHint: (def) => `Hány percet nézzen előre az indulásokból. Alapértelmezés: ${def} perc.`,
+    walkMinutesLabel: "Séta a megállóig",
+    minutesAfterLabel: "Előretekintés",
+    span: (n) => n < 60 || n % 30 ? `${n} perc` : `${String(n / 60).replace(".", ",")} óra`,
+    walkMinutesHint: "Az ennél hamarabb induló járatok nem látszanak.",
+    walkNone: "Nem számít",
+    stopFrom: "Honnan",
+    stopTo: "Hová",
     plannerTitle: "Tervező",
-    plannerStep1: "Forrás",
-    plannerStep2: "Cél",
+    plannerStep1: "Honnan",
+    plannerStep2: "Hová",
     plannerStep3: "Előretekintés",
     plannerSwap: "Csere",
     plannerDepartures: "Indulások",
@@ -2107,7 +2122,7 @@ var I18N = {
     plannerMissed: "Nem éred el",
     tipMissed: "Ez a járat elindul, mielőtt az előző odaér (élő adat)",
     plannerSearchFailed: "Az útvonalkeresés most nem érhető el. Próbáld újra.",
-    plannerPickAll: "Válassz forrás és cél megállót.",
+    plannerPickAll: "Válaszd ki, honnan hová mész.",
     plannerJourneyTitle: "Átszállással",
     plannerJourneyDirect: "Átszállás nélkül",
     plannerJourneyWalk: "Gyalog",
@@ -2127,9 +2142,20 @@ var I18N = {
       return m % 60 ? `${Math.floor(m / 60)} óra ${m % 60} perc` : `${m / 60} óra`;
     },
     plannerLiveMeta: (horizon) => `élő indulások, ${horizon}`,
-    plannerEdit: "Forrás és cél módosítása",
+    plannerEdit: "Útvonal módosítása",
     plannerEditDone: "Kész",
     plannerDay: "Nap",
+    plannerHour: "Óra",
+    plannerMinute: "Perc",
+    plannerBackToNow: "Vissza a mostani indulásra",
+    plannerResetRoute: "Útvonal törlése",
+    plannerAskFrom: "Honnan indulsz?",
+    plannerAskTo: "Hová mész?",
+    plannerOften: "Gyakori megállóid",
+    plannerFound: "Találatok",
+    plannerNearby: "Közeli megállók",
+    plannerReach: "Innen elérhető",
+    plannerClearStop: (name) => `${name} törlése`,
     plannerTime: "Időpont",
     plannerColDepart: "Indul",
     plannerColLines: "Járatok",
@@ -2183,8 +2209,8 @@ var I18N = {
         destPh: "Keresés a forrásból elérhető megállók között",
         empty: "Nincs BKK megálló erre a keresésre.",
         destEmpty: "Erről a megállóról nincs járat erre a célra.",
-        destNeedOrigin: "Előbb válassz forrás megállót.",
-        destNone: "Nincs elérhető BKK cél ebből a forrásból."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem érhető el BKK megálló."
       },
       all: {
         stop: "Forrás megálló",
@@ -2194,8 +2220,8 @@ var I18N = {
         destPh: "Cél megálló keresése…",
         empty: "Nincs megálló erre a keresésre.",
         destEmpty: "Nincs járat ebből a megállóból oda.",
-        destNeedOrigin: "Előbb válassz forrás megállót.",
-        destNone: "Ebből a forrásból nincs közvetlen cél."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem indul közvetlen járat."
       },
       mav: {
         stop: "Forrás állomás",
@@ -2205,8 +2231,8 @@ var I18N = {
         destPh: "Keresés a forrásból elérhető állomások között",
         empty: "Nincs MÁV állomás erre a keresésre.",
         destEmpty: "Erről az állomásról nincs vonat erre a célra.",
-        destNeedOrigin: "Előbb válassz forrás állomást.",
-        destNone: "Nincs elérhető MÁV célállomás ebből a forrásból."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem érhető el MÁV állomás."
       },
       volan: {
         stop: "Forrás megálló",
@@ -2216,8 +2242,8 @@ var I18N = {
         destPh: "Keresés a forrásból elérhető Volán megállók között",
         empty: "Nincs Volán megálló erre a keresésre.",
         destEmpty: "Erről a megállóról nincs közvetlen Volán-járat erre a célra.",
-        destNeedOrigin: "Előbb válassz forrás megállót.",
-        destNone: "Nincs elérhető Volán cél ebből a forrásból."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem érhető el Volán megálló."
       },
       helyi: {
         stop: "Forrás megálló",
@@ -2227,49 +2253,49 @@ var I18N = {
         destPh: "Keresés a forrásból elérhető megállók között",
         empty: "Nincs megálló erre a keresésre ebben a városban.",
         destEmpty: "Erről a megállóról nincs közvetlen járat erre a célra.",
-        destNeedOrigin: "Előbb válassz forrás megállót.",
-        destNone: "Nincs elérhető cél ebből a forrásból."
+        destNeedOrigin: "Előbb válaszd ki, honnan indulsz.",
+        destNone: "Innen nem érhető el megálló."
       }
     }
   },
   en: {
-    langAuto: "Automatic (Home Assistant language)",
+    langAuto: "Automatic",
     langHu: "Magyar",
     langEn: "English",
     langLabel: "Language",
     themeLabel: "Theme",
     headerBadgesLabel: "Line badges beside the title",
     themeHa: "Home Assistant theme",
-    themeOperator: "By operator (automatic)",
-    themeHint: "The card's title takes the colours of the operator's passenger site. Background and text follow the Home Assistant theme.",
-    designLabel: "Layout",
+    themeOperator: "By operator",
+    designLabel: "Appearance",
     designTicket: "Ticket, with a map",
+    designTicketHint: "The next departure large, the rest under it.",
     designTable: "Table",
-    designHint: "The ticket shows the next departure large, with its map, and the rest under it. The table gives every departure a row.",
+    designTableHint: "A row for every departure.",
+    designTicketPlan: "One itinerary, its rides under each other.",
+    designTablePlan: "A row for every itinerary.",
     designCoupons: "Coupons, with a map",
+    designCouponsHint: "Every ride has its own part.",
     designTimes: "Departure and arrival",
-    designHintPlanner: "The ticket and the coupons show the open itinerary with its map; on the coupons every ride has its own part. Departure and arrival has the two times first, without a map. The table gives every itinerary a row.",
-    mapColorLabel: "Map colour",
-    mapColorFull: "Colour",
-    mapColorGray: "Grey",
-    mapColorHint: "For the small map on the card. The large map a tap opens is always in colour.",
+    designTimesHint: "The two times first, without a map.",
+    mapColorLabel: "Grey map",
+    mapColorHint: "The large map a tap opens stays in colour.",
     ticketTrack: (p) => `Pl. ${p}`,
     ticketRide: (n) => `${n} min ride`,
     ticketMin: "min",
     ticketDetails: "Details",
     ticketHour: "h",
-    apiKeyLabel: "BKK API key",
+    apiKeyLabel: "BKK key",
     apiKeyPlaceholder: "UUID from BKK Open Data",
     apiKeyHint: "Free key, after a quick sign-up:",
-    apiKeyOk: "The BKK API key is working.",
+    apiKeyOk: "The BKK key is working.",
     apiKeyChange: "Change",
     apiKeyShow: "Show",
     apiKeyHide: "Hide",
-    apiKeyIntegration: "The BKK API key comes from the Hungarian transport integration.",
-    apiKeyBorrowed: "The BKK API key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated and will be removed in 2.0: move it into the Hungarian transport integration.",
+    apiKeyIntegration: "The BKK key comes from the Hungarian transport integration.",
+    apiKeyBorrowed: "The BKK key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated and will be removed in 2.0: move it into the Hungarian transport integration.",
     apiKeyDeprecated: "A key on the card is deprecated and will be removed in 2.0: every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter it in the Hungarian transport integration instead and remove it here.",
     nameLabel: "Name (optional)",
-    namePlaceholder: "Hungarian transport",
     cardTitle: "Hungarian transport",
     helyiLabel: "Local",
     editorModes: "Operator",
@@ -2283,7 +2309,9 @@ var I18N = {
     cardNoDepartures: "No upcoming departures.",
     cardNoneReachable: (min) => `No departure you can catch with a ${min} minute walk.`,
     cardStopNotFound: (name) => `Stop not found: ${name}. Pick it in the card settings.`,
-    cardPickStops: "Pick an origin and a destination stop in the card settings.",
+    previewSample: (city) => `Sample${city ? ` (${city})` : ""}. Pick the two stops and the real departures show here.`,
+    previewSamplePlanner: "Sample trip. You pick the stops on the dashboard, on the card itself.",
+    cardPickStops: "Pick where you go from and to in the card settings.",
     cardLoading: "Loading…",
     tipWheelchair: "Wheelchair accessible, low-floor vehicle",
     tipBike: "Bikes allowed",
@@ -2362,8 +2390,8 @@ var I18N = {
     mapTypeFunicular: "Funicular",
     mapTypeAerial: "Aerial lift",
     mapTypeVehicle: "Vehicle",
-    errNoApiKey: "No BKK API key: set it in the Hungarian transport integration or in the card.",
-    errApiKeyBad: "The BKK API key is invalid (401/403). Get a new one and enter it in the integration options.",
+    errNoApiKey: "No BKK key: set it in the Hungarian transport integration or in the card.",
+    errApiKeyBad: "The BKK key is invalid (401/403). Get a new one and enter it in the integration options.",
     errFutarRateLimited: "Too many BKK requests for a moment; the next refresh tries again.",
     errFutarBadRequest: "The request was too long and was not sent to BKK.",
     errFutarDown: (why) => `BKK FUTÁR is unavailable (${why}). The card tries again on the next refresh.`,
@@ -2371,7 +2399,7 @@ var I18N = {
     errBkkTimetable: "BKK FUTÁR cannot be reached now. The departures are shown from the timetable, without delays.",
     errMavTimetable: "MÁV’s live departures cannot be reached now. The trains are shown from the timetable, without delays.",
     errElviraNoCode: (name) => `${name}: no MÁV station code. Pick the station in the card editor.`,
-    errApiKeyProbe: "Could not verify the BKK API key. It is checked again in half a minute.",
+    errApiKeyProbe: "Could not verify the BKK key. It is checked again in half a minute.",
     errVolanHttp: (status) => `The Volán timetable did not download (HTTP ${status}). The card tries again on the next refresh.`,
     errVolanGunzip: "This browser cannot decompress the Volán timetable. Update the browser or the Home Assistant app.",
     errCityHttp: (status) => `The local timetable did not download (HTTP ${status}). The card tries again on the next refresh.`,
@@ -2382,13 +2410,16 @@ var I18N = {
     errIndexSchema: (v) => `The timetable index is newer (v${v}) than this card understands. Please update the card.`,
     cityLabel: "City",
     cityPlaceholder: "Pick a city",
-    walkMinutesLabel: "Walk to the stop (minutes)",
-    walkMinutesHint: "Departures sooner than this are not shown. 0 shows every departure.",
-    minutesAfterLabel: "Look-ahead (minutes)",
-    minutesAfterHint: (def) => `How far ahead to list departures. Default: ${def} minutes.`,
+    walkMinutesLabel: "Walk to the stop",
+    minutesAfterLabel: "Look-ahead",
+    span: (n) => n < 60 || n % 30 ? `${n} min` : `${n / 60} ${n === 60 ? "hour" : "hours"}`,
+    walkMinutesHint: "Departures sooner than this are hidden.",
+    walkNone: "Show all",
+    stopFrom: "From",
+    stopTo: "To",
     plannerTitle: "Planner",
-    plannerStep1: "Origin",
-    plannerStep2: "Destination",
+    plannerStep1: "From",
+    plannerStep2: "To",
     plannerStep3: "Look-ahead",
     plannerSwap: "Swap",
     plannerDepartures: "Departures",
@@ -2401,7 +2432,7 @@ var I18N = {
     plannerMissed: "Missed",
     tipMissed: "This ride leaves before the one ahead of it arrives (live data)",
     plannerSearchFailed: "Route search is unavailable right now. Try again.",
-    plannerPickAll: "Pick an origin and a destination stop.",
+    plannerPickAll: "Pick where you go from and to.",
     plannerJourneyTitle: "With a transfer",
     plannerJourneyDirect: "Direct",
     plannerJourneyWalk: "On foot",
@@ -2421,9 +2452,20 @@ var I18N = {
       return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
     },
     plannerLiveMeta: (horizon) => `live departures, ${horizon}`,
-    plannerEdit: "Change origin and destination",
+    plannerEdit: "Change route",
     plannerEditDone: "Done",
     plannerDay: "Day",
+    plannerHour: "Hour",
+    plannerMinute: "Minute",
+    plannerBackToNow: "Back to leaving now",
+    plannerResetRoute: "Clear route",
+    plannerAskFrom: "Where from?",
+    plannerAskTo: "Where to?",
+    plannerOften: "Your frequent stops",
+    plannerFound: "Results",
+    plannerNearby: "Stops nearby",
+    plannerReach: "Reachable from here",
+    plannerClearStop: (name) => `Clear ${name}`,
     plannerTime: "Time",
     plannerColDepart: "Dep.",
     plannerColLines: "Lines",
@@ -2475,8 +2517,8 @@ var I18N = {
         destPh: "Search among the stops reachable from the origin",
         empty: "No BKK stop matches this search.",
         destEmpty: "No service from this stop to that destination.",
-        destNeedOrigin: "Pick an origin stop first.",
-        destNone: "No BKK destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No BKK stop is reachable from here."
       },
       all: {
         stop: "Origin stop",
@@ -2486,8 +2528,8 @@ var I18N = {
         destPh: "Search destination stop…",
         empty: "No stop matches this search.",
         destEmpty: "No service from this stop to that destination.",
-        destNeedOrigin: "Pick an origin stop first.",
-        destNone: "No destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No stop is directly reachable from here."
       },
       mav: {
         stop: "Origin station",
@@ -2497,8 +2539,8 @@ var I18N = {
         destPh: "Search among the stations reachable from the origin",
         empty: "No MÁV station matches this search.",
         destEmpty: "No train from this station to that destination.",
-        destNeedOrigin: "Pick an origin station first.",
-        destNone: "No MÁV destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No MÁV station is reachable from here."
       },
       volan: {
         stop: "Origin stop",
@@ -2508,8 +2550,8 @@ var I18N = {
         destPh: "Search among the Volán stops reachable from the origin",
         empty: "No Volán stop matches this search.",
         destEmpty: "No direct coach from this stop to that destination.",
-        destNeedOrigin: "Pick an origin stop first.",
-        destNone: "No Volán destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No Volán stop is reachable from here."
       },
       helyi: {
         stop: "Origin stop",
@@ -2519,8 +2561,8 @@ var I18N = {
         destPh: "Search among the stops reachable from the origin",
         empty: "No stop in this city matches the search.",
         destEmpty: "No direct service from this stop to that destination.",
-        destNeedOrigin: "Pick an origin stop first.",
-        destNone: "No destination is reachable from this origin."
+        destNeedOrigin: "First pick where you leave from.",
+        destNone: "No stop is reachable from here."
       }
     }
   }
@@ -2751,13 +2793,13 @@ register({
   },
   boardSpanMin(data, nowSec) {
     const times = (((data || {}).data || {}).entry || {}).stopTimes || [];
-    let last = 0;
+    let last2 = 0;
     times.forEach((st) => {
       const dep = st.predictedDepartureTime || st.departureTime || 0;
-      if (dep > last) last = dep;
+      if (dep > last2) last2 = dep;
     });
-    if (!last) return { count: times.length, spanMin: 0 };
-    return { count: times.length, spanMin: (last - nowSec) / 60 };
+    if (!last2) return { count: times.length, spanMin: 0 };
+    return { count: times.length, spanMin: (last2 - nowSec) / 60 };
   },
   planPlaceVertex(name, id) {
     const label = String(name || "").replace(/::/g, " ").trim();
@@ -2856,6 +2898,12 @@ register({
     try {
       const res = await fetch(`${base}${rel}?${q}`, {
         cache: "no-store",
+        /* Home Assistant serves its pages with `Referrer-Policy:
+           no-referrer`. Transitous tells browser apps apart by the Referer
+           (its usage policy asks for it, a page cannot set User-Agent) and
+           limits all requests without one together: they wait, then get a
+           429. The origin only, never the dashboard's path. */
+        referrerPolicy: "origin",
         signal: ctrl ? ctrl.signal : void 0,
         headers: {
           Accept: "application/json"
@@ -3519,8 +3567,8 @@ register({
     const fb = BkkLib.fold(lb);
     if (!fa || !fb) return false;
     if (fa === fb) return true;
-    const esc3 = fa.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp("(?:^|[^a-z0-9])" + esc3 + "(?:[^a-z0-9]|$)").test(fb);
+    const esc4 = fa.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(?:^|[^a-z0-9])" + esc4 + "(?:[^a-z0-9]|$)").test(fb);
   },
   /* True when the Transitous departure lists where it goes (next stops or
      a terminus) and neither the hop's destination nor the row's headsign
@@ -3646,8 +3694,8 @@ register({
       legs.forEach((leg) => {
         if (String(leg && leg.mode || "").toUpperCase() === "WALK") return;
         BkkLib.validMapShape(BkkLib.decodePolyline(leg && leg.legGeometry)).forEach((pt) => {
-          const last = pts[pts.length - 1];
-          if (last && last[0] === pt[0] && last[1] === pt[1]) return;
+          const last2 = pts[pts.length - 1];
+          if (last2 && last2[0] === pt[0] && last2[1] === pt[1]) return;
           pts.push(pt);
         });
       });
@@ -3756,9 +3804,9 @@ register({
   _transitousFillInflight: /* @__PURE__ */ new Map(),
   _transitousFillFailed(key) {
     const now = Date.now();
-    const last = BkkLib._transitousFailed.get(key);
-    if (last && now - last.at < BkkLib._transitousFailRoundMs) return null;
-    const wait = last ? Math.min(last.wait * 2, BkkLib._transitousEmptyRetryMs) : BkkLib._transitousFailRetryMs;
+    const last2 = BkkLib._transitousFailed.get(key);
+    if (last2 && now - last2.at < BkkLib._transitousFailRoundMs) return null;
+    const wait = last2 ? Math.min(last2.wait * 2, BkkLib._transitousEmptyRetryMs) : BkkLib._transitousFailRetryMs;
     BkkLib._transitousFailed.set(key, { at: now, wait });
     return null;
   },
@@ -3972,8 +4020,11 @@ register({
       const journey = BkkLib.journeyFromMotis(data);
       if (journey && journey.legs.some((leg) => !leg.walk)) return journey;
       return null;
-    } catch (_e) {
-      if (asked) asked.failed = true;
+    } catch (err) {
+      if (asked) {
+        asked.failed = true;
+        asked.refused = !!(err && err.status >= 400 && err.status < 500);
+      }
       return null;
     }
   },
@@ -4463,6 +4514,7 @@ var LIVE_AHEAD_S = 3 * 3600;
 var LIVE_ALT_BACK_S = 30 * 60;
 var LIVE_ALT_AHEAD_S = 30 * 60;
 var LIVE_ALTS = 3;
+var NOW_ITINERARIES = 5;
 var LIVE_ROUNDS = 4;
 var liveAskable = (leg, nowSec, behindS) => {
   const lv = leg && !leg.walk && leg.live;
@@ -4637,10 +4689,10 @@ register({
     }, params), true);
   },
   /* Several itineraries for the planner's chosen time: Transitous first,
-     FUTÁR plan-trip when it has none. Nothing found because every source
-     that was asked failed (Transitous down, FUTÁR down or not set up), or
-     because ELVIRA did not say which trains go on from the city's station,
-     rejects: that is "try again", not "no route for this time". */
+     FUTÁR plan-trip when it has none. Nothing found with Transitous down,
+     or because ELVIRA did not say which trains go on from the city's
+     station, rejects: that is "try again", not "no route for this time".
+     FUTÁR finding nothing is no answer then: it knows Budapest only. */
   async planJourneys(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
@@ -4651,7 +4703,6 @@ register({
     const motis = await BkkLib.transitousJourneysResult(origin, dest, opts);
     let list = ahead(motis.list);
     let failed = motis.failed;
-    let answered = motis.answered;
     if (!list.length) {
       try {
         const data = await BkkLib.futarPlanTrip(
@@ -4662,11 +4713,10 @@ register({
         );
         if (data) {
           list = ahead(BkkLib.journeysFromPlan(data).filter((j) => j.legs.some((leg) => !leg.walk)));
-          answered = true;
         }
       } catch (_e) {
         list = [];
-        failed = true;
+        if (!motis.answered) failed = true;
       }
     }
     const asked = { railFailed: false };
@@ -4674,7 +4724,7 @@ register({
       const viaCity = await BkkLib.timedCityRailJourney(ix, apiKey, hass, origin, dest, Object.assign({}, opts, { asked }));
       if (viaCity) list = [viaCity];
     }
-    if (!list.length && (asked.railFailed || failed && !answered)) throw new Error("route search unavailable");
+    if (!list.length && (asked.railFailed || failed)) throw new Error("route search unavailable");
     list.forEach((j) => BkkLib.nameJourneyEnds(j, origin, dest));
     list = BkkLib.dropDominatedJourneys(list);
     const key = opts.arriveBy ? "endMs" : "startMs";
@@ -4705,15 +4755,22 @@ register({
     return null;
   },
   /* The best journey leaving now, or null. As with planJourneys, nothing
-     found because every source that was asked failed, or ELVIRA did,
-     rejects. */
+     found with Transitous down, or with ELVIRA down, rejects. Transitous is
+     asked once more before that: its public server has short bad spells, and
+     the planner does not poll. */
   async planJourney(ix, apiKey, origin, dest, hass, opts) {
     needIndexes(ix);
     opts = opts || {};
     [origin, dest] = await BkkLib.withGtfsCoords(ix, [origin, dest]);
     const asked = { failed: false, answered: false, railFailed: false };
-    const motis = await BkkLib.transitousJourney(origin, dest, opts, asked);
+    const motis = await BkkLib.transitousJourney(
+      origin,
+      dest,
+      Object.assign({ numItineraries: NOW_ITINERARIES }, opts),
+      asked
+    );
     if (motis && motis.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(motis, origin, dest);
+    let down = asked.failed;
     let futar = null;
     try {
       const horizon = clampMinutesAfter(opts.minutesAfter);
@@ -4721,18 +4778,27 @@ register({
         numItineraries: String(Math.min(12, Math.max(5, Math.round(horizon / 40)))),
         searchWindow: String(horizon * 60)
       });
-      if (data) {
-        futar = BkkLib.journeyFromPlan(data);
-        asked.answered = true;
-      }
+      if (data) futar = BkkLib.journeyFromPlan(data);
     } catch (_e) {
       futar = null;
-      asked.failed = true;
+      if (!asked.answered) down = true;
     }
     if (futar && futar.legs.some((leg) => !leg.walk)) return BkkLib.nameJourneyEnds(futar, origin, dest);
     const viaCity = await BkkLib.cityRailJourney(ix, apiKey, hass, origin, dest, { asked });
-    if (!viaCity && !futar && (asked.railFailed || asked.failed && !asked.answered)) throw new Error("route search unavailable");
-    return viaCity || futar;
+    if (viaCity || futar) return viaCity || futar;
+    if (asked.failed && !asked.refused) {
+      const again = {};
+      const late = await BkkLib.transitousJourney(
+        origin,
+        dest,
+        Object.assign({ numItineraries: NOW_ITINERARIES }, opts),
+        again
+      );
+      if (late) return BkkLib.nameJourneyEnds(late, origin, dest);
+      down = !again.answered;
+    }
+    if (down || asked.railFailed) throw new Error("route search unavailable");
+    return null;
   },
   /* One operator's ride and walk edges for a service day and the next: the
      fastest ride between any two stops of a trip (up to 150 minutes), with
@@ -4798,10 +4864,10 @@ register({
       if (BkkLib.volanServiceOk(idx, t2[0], ymd, dow) || BkkLib.volanServiceOk(idx, t2[0], tomorrow, tdow)) {
         addPairs(ride, t2, -Infinity);
       }
-      const last = ms[ps.length - 1];
-      if (last > 24 * 60 && BkkLib.volanServiceOk(idx, t2[0], yday, ydow)) {
+      const last2 = ms[ps.length - 1];
+      if (last2 > 24 * 60 && BkkLib.volanServiceOk(idx, t2[0], yday, ydow)) {
         addPairs(night, t2, 24 * 60);
-        if (last > nightUntil) nightUntil = last;
+        if (last2 > nightUntil) nightUntil = last2;
       }
     }
     const adjacency = (edges) => {
@@ -5243,10 +5309,10 @@ register({
       legs[0].fromLon = start[1];
     }
     if (end && legs.length) {
-      const last = legs[legs.length - 1];
-      if (last.toLat == null) {
-        last.toLat = end[0];
-        last.toLon = end[1];
+      const last2 = legs[legs.length - 1];
+      if (last2.toLat == null) {
+        last2.toLat = end[0];
+        last2.toLon = end[1];
       }
     }
     const stopAt = (i) => {
@@ -5351,16 +5417,16 @@ register({
       if (!lines.has(key)) lines.set(key, { edge, rides: [], rest: /* @__PURE__ */ new Map() });
       return lines.get(key);
     };
-    const add = (line, ride, made) => {
-      const known = line.rides.find((r) => r.trip === ride.trip && r.dep === ride.dep);
+    const add = (line2, ride, made) => {
+      const known = line2.rides.find((r) => r.trip === ride.trip && r.dep === ride.dep);
       if (known) return known.leg;
-      const leg = made || rideLeg(line.edge, ride);
-      line.rides.push({ trip: ride.trip, dep: ride.dep, leg });
-      line.rest.clear();
+      const leg = made || rideLeg(line2.edge, ride);
+      line2.rides.push({ trip: ride.trip, dep: ride.dep, leg });
+      line2.rest.clear();
       return leg;
     };
-    const addNear = (line, ready, dep) => {
-      const { fromI, toI, routes } = line.edge;
+    const addNear = (line2, ready, dep) => {
+      const { fromI, toI, routes } = line2.edge;
       const near2 = BkkLib.cityRidesBetween(
         idx,
         fromI,
@@ -5370,7 +5436,7 @@ register({
         dep + LIVE_ALT_AHEAD_S,
         atMs
       ).sort((a, b) => a.dep - b.dep);
-      return near2.filter((r) => r.dep <= dep).slice(-LIVE_ALTS - 1).concat(near2.filter((r) => r.dep > dep).slice(0, LIVE_ALTS)).map((ride) => add(line, ride));
+      return near2.filter((r) => r.dep <= dep).slice(-LIVE_ALTS - 1).concat(near2.filter((r) => r.dep > dep).slice(0, LIVE_ALTS)).map((ride) => add(line2, ride));
     };
     const saidGone = (leg) => {
       if (leg.live && BkkLib._rtFlagGet(cancelKey(leg.live.rt), Date.now())) return { gone: true, canceled: true };
@@ -5389,32 +5455,32 @@ register({
       const { delay } = known;
       return { startMs: leg.startMs + delay * 1e3, endMs: leg.endMs + delay * 1e3, delay, arrDelay: delay };
     };
-    const nextUnknown = (line, ready) => {
-      const { fromI, toI, routes } = line.edge;
-      const seen = (trip, dep) => line.rides.some((r) => r.trip === trip && r.dep === dep);
+    const nextUnknown = (line2, ready) => {
+      const { fromI, toI, routes } = line2.edge;
+      const seen = (trip, dep) => line2.rides.some((r) => r.trip === trip && r.dep === dep);
       for (; ; ) {
         const ride = BkkLib.nextCityRide(idx, fromI, toI, routes, ready, atMs, seen);
         if (!ride) return null;
-        const leg = rideLeg(line.edge, ride);
+        const leg = rideLeg(line2.edge, ride);
         if (!tripHit(ride.trip, ride.ymd) && !saidGone(leg)) {
-          return { line, ride, leg, at: { startMs: ride.dep * 1e3, endMs: ride.arr * 1e3 } };
+          return { line: line2, ride, leg, at: { startMs: ride.dep * 1e3, endMs: ride.arr * 1e3 } };
         }
-        add(line, ride, leg);
+        add(line2, ride, leg);
       }
     };
     const toAsk = ({ leg }) => !asked.has(keyOf(leg)) && liveAskable(leg, nowSec, LIVE_ALT_BACK_S);
     const isAsked = (leg) => asked.has(keyOf(leg)) || !!(leg.live && tripHit(leg.live.trip, leg.live.rt && leg.live.rt.date));
     const pick = (edge, ready, askedOnly) => {
-      const line = lineOf(edge);
-      if (!askedOnly && !line.rest.has(ready)) line.rest.set(ready, nextUnknown(line, ready));
+      const line2 = lineOf(edge);
+      if (!askedOnly && !line2.rest.has(ready)) line2.rest.set(ready, nextUnknown(line2, ready));
       let best = null;
-      line.rides.forEach(({ leg }) => {
+      line2.rides.forEach(({ leg }) => {
         const at = timesOf(leg);
         if (!at || askedOnly && !isAsked(leg)) return;
         if (Math.round(at.startMs / 1e3) < ready - 30) return;
-        if (!best || at.endMs < best.at.endMs || at.endMs === best.at.endMs && at.startMs > best.at.startMs) best = { line, leg, at };
+        if (!best || at.endMs < best.at.endMs || at.endMs === best.at.endMs && at.startMs > best.at.startMs) best = { line: line2, leg, at };
       });
-      const rest = askedOnly ? null : line.rest.get(ready);
+      const rest = askedOnly ? null : line2.rest.get(ready);
       return rest && (!best || rest.at.endMs < best.at.endMs) ? rest : best;
     };
     const own = [];
@@ -5425,9 +5491,9 @@ register({
         const at = ready;
         ready = Math.round(leg.endMs / 1e3);
         if (leg.walk || !leg.live) return;
-        const line = lineOf(timed.path.edges[i]);
-        own.push(add(line, { trip: leg.live.trip, dep: leg.live.sched }, leg));
-        near.push(...addNear(line, at, leg.live.sched));
+        const line2 = lineOf(timed.path.edges[i]);
+        own.push(add(line2, { trip: leg.live.trip, dep: leg.live.sched }, leg));
+        near.push(...addNear(line2, at, leg.live.sched));
       });
     });
     await ask(own.concat(near));
@@ -5442,7 +5508,7 @@ register({
       return kept;
     };
     for (let round = 0; ; round++) {
-      lines.forEach((line) => line.rest.clear());
+      lines.forEach((line2) => line2.rest.clear());
       const best = Array.from(choose(pick).values()).sort(order);
       if (!best.length) break;
       const taken = best.slice(0, stations).flatMap((timed) => timed.picks.filter(toAsk));
@@ -5456,9 +5522,9 @@ register({
       }
       const theirs = [];
       const around = [];
-      taken.forEach(({ line, ride, leg, ready }) => {
-        theirs.push(ride ? add(line, ride, leg) : leg);
-        around.push(...addNear(line, ready, leg.live.sched));
+      taken.forEach(({ line: line2, ride, leg, ready }) => {
+        theirs.push(ride ? add(line2, ride, leg) : leg);
+        around.push(...addNear(line2, ready, leg.live.sched));
       });
       await ask(theirs.concat(around));
     }
@@ -5763,14 +5829,14 @@ register({
       graph.calls.set(from, calls);
     }
     const routesTo = new Map(edges.map((edge) => [edge.to, edge.routes]));
-    let last = Infinity;
+    let last2 = Infinity;
     let lo = 0;
     for (let hi = calls.length; lo < hi; ) {
       const mid = lo + hi >> 1;
       if (calls[mid].dep < ready - 30) lo = mid + 1;
       else hi = mid;
     }
-    for (let n = lo; n < calls.length && calls[n].dep < last; n++) {
+    for (let n = lo; n < calls.length && calls[n].dep < last2; n++) {
       const { t: t2, o, base } = calls[n];
       const route = String(t2[1]);
       let better = false;
@@ -5782,7 +5848,7 @@ register({
         out.set(t2[2][d], arr);
         better = true;
       }
-      if (better && out.size === routesTo.size) last = Math.max(...out.values());
+      if (better && out.size === routesTo.size) last2 = Math.max(...out.values());
     }
     return out;
   },
@@ -6002,6 +6068,7 @@ var SHAPE_VIA_M = 60;
 var SHAPE_SKIP_RATIO = 4;
 var SHAPE_STOP_OFF_M = 1500;
 var SHAPE_VEHICLE_OFF_M = 300;
+var SHAPE_SAME_STOP_M = 100;
 var SHAPE_WAIT_AHEAD_S = 20 * 60;
 register({
   hm(ts) {
@@ -6092,8 +6159,8 @@ register({
           out.push(pt);
         }
       }
-      const last = coords[coords.length - 1];
-      if (out[out.length - 1][0] !== last[0] || out[out.length - 1][1] !== last[1]) out.push(last);
+      const last2 = coords[coords.length - 1];
+      if (out[out.length - 1][0] !== last2[0] || out[out.length - 1][1] !== last2[1]) out.push(last2);
       result = out;
     }
     return result;
@@ -6229,24 +6296,24 @@ register({
     for (let k = Math.min(from, head); k < head; k++) if (list[k]) before.push(list[k]);
     const after = [];
     for (let k = tail + 1; k <= Math.max(to, tail); k++) if (list[k]) after.push(list[k]);
-    const line = before.concat(pts, after);
-    if (from <= head && list[from] && BkkLib.distanceToShapeMeters(list[from], line) > far) line.unshift(list[from]);
-    if (to >= tail && list[to] && BkkLib.distanceToShapeMeters(list[to], line) > far) line.push(list[to]);
+    const line2 = before.concat(pts, after);
+    if (from <= head && list[from] && BkkLib.distanceToShapeMeters(list[from], line2) > far) line2.unshift(list[from]);
+    if (to >= tail && list[to] && BkkLib.distanceToShapeMeters(list[to], line2) > far) line2.push(list[to]);
     [from, to].forEach((k) => {
       const pt = list[k];
-      if (!pt || BkkLib.distanceToShapeMeters(pt, line) <= far) return;
+      if (!pt || BkkLib.distanceToShapeMeters(pt, line2) <= far) return;
       let at = 0;
       let gap = Infinity;
-      line.forEach((q, i) => {
+      line2.forEach((q, i) => {
         const d = BkkLib.haversineMeters(q, pt);
         if (d < gap) {
           gap = d;
           at = i;
         }
       });
-      line.splice(at + 1, 0, pt, line[at]);
+      line2.splice(at + 1, 0, pt, line2[at]);
     });
-    return line;
+    return line2;
   },
   /* A stop pin belongs on the drawn route. When the chosen point is off it
      (a hand-kept or configured coordinate) and another source puts the stop
@@ -6555,8 +6622,8 @@ register({
     };
     const mid = (via || []).map((p) => BkkLib.finiteLatLon(p && p[0], p && p[1])).filter(Boolean).map((p) => ({ at: xy(p), feet: BkkLib._shapeFeet(xy, cum, p) })).filter((stop) => stop.feet.some((f) => f.d <= SHAPE_VIA_M));
     if (mid.length) {
-      const line = [xy(a), ...mid.map((stop) => stop.at), xy(b)];
-      const far = (i) => Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      const line2 = [xy(a), ...mid.map((stop) => stop.at), xy(b)];
+      const far = (i) => Math.hypot(line2[i][0] - line2[i - 1][0], line2[i][1] - line2[i - 1][1]);
       pick = BkkLib._shapeRun([
         { passes: boards },
         ...mid.map((stop, i) => ({
@@ -6577,8 +6644,8 @@ register({
     const between = (pa, pb, wrap) => {
       const out = [foot(pa)];
       const push = (p) => {
-        const last = out[out.length - 1];
-        if (last[0] !== p[0] || last[1] !== p[1]) out.push(p);
+        const last2 = out[out.length - 1];
+        if (last2[0] !== p[0] || last2[1] !== p[1]) out.push(p);
       };
       if (wrap) {
         for (let i = pa.seg + 1; i < pts.length; i++) push(pts[i]);
@@ -6762,16 +6829,22 @@ register({
     };
     return result(along(pick.pa.at + pick.span * f));
   },
-  clipShapeToBoardDest(shape, board, dest) {
+  /* The ride's part of a route. via: the trip's stops between the two
+     ([lat, lon] in order, maybe none), given when board and dest are the
+     trip's own stops: they say which way round a route goes that passes a
+     stop twice. Without them a dest that fell onto the board (a name placed
+     at the wrong stop) leaves the route whole. */
+  clipShapeToBoardDest(shape, board, dest, via) {
     const pts = BkkLib.validMapShape(shape);
     const a = Array.isArray(board) ? BkkLib.mapGpsLatLon(board[0], board[1]) : BkkLib.mapGpsLatLon(board && board.lat, board && board.lon);
     const b = Array.isArray(dest) ? BkkLib.mapGpsLatLon(dest[0], dest[1]) : BkkLib.mapGpsLatLon(dest && dest.lat, dest && dest.lon);
     if (pts.length < 2 || !a || !b) return pts;
-    const sliced = BkkLib.sliceShapeBetween(pts, a, b);
+    const sliced = BkkLib.sliceShapeBetween(pts, a, b, via);
     if (sliced.length < 2) return pts;
+    const gap = BkkLib.haversineMeters(a, b);
     const span = BkkLib.shapeSpanMeters(sliced);
-    const orig = BkkLib.shapeSpanMeters(pts);
-    if (span < 200 && orig > 2e3) return pts;
+    const collapsed = span < gap / 2 || !via && gap < SHAPE_SAME_STOP_M;
+    if (collapsed && span < 200 && BkkLib.shapeSpanMeters(pts) > 2e3) return pts;
     return sliced;
   },
   /* The card, its inline map and the full map all ask for the same
@@ -6884,26 +6957,26 @@ register({
     const rides = list.filter((s) => !s.walk && Array.isArray(s.shape) && s.shape.length >= 2);
     if (!rides.length) return pins;
     const first = list[0];
-    const last = list[list.length - 1];
+    const last2 = list[list.length - 1];
     const ownPin = (pt, name, ridePt, rideName) => BkkLib.haversineMeters(pt, ridePt) > 150 && !BkkLib.nameEq(name, rideName);
     if (first.walk && first.shape.length && ownPin(first.shape[0], first.from, rides[0].shape[0], rides[0].from)) {
       pins.push({ kind: "start", pt: first.shape[0], name: first.from || "" });
     }
     rides.forEach((seg) => {
       const board = seg.shape[0];
-      const line = { color: seg.color, label: seg.label || "", text: seg.text || "" };
+      const line2 = { color: seg.color, label: seg.label || "", text: seg.text || "" };
       const prev = pins[pins.length - 1];
       if (prev && prev.kind === "alight" && BkkLib.haversineMeters(prev.pt, board) <= 60) {
-        Object.assign(prev, line, { kind: "transfer", name: prev.name || seg.from || "" });
+        Object.assign(prev, line2, { kind: "transfer", name: prev.name || seg.from || "" });
       } else {
-        pins.push(Object.assign({ kind: "board", pt: board, name: seg.from || "" }, line));
+        pins.push(Object.assign({ kind: "board", pt: board, name: seg.from || "" }, line2));
       }
       pins.push({ kind: "alight", pt: seg.shape[seg.shape.length - 1], name: seg.to || "", color: seg.color });
     });
     const lastRide = rides[rides.length - 1];
-    const endPt = last.walk && last.shape.length ? last.shape[last.shape.length - 1] : null;
-    if (endPt && ownPin(endPt, last.to, lastRide.shape[lastRide.shape.length - 1], lastRide.to)) {
-      pins.push({ kind: "end", pt: endPt, name: last.to || "" });
+    const endPt = last2.walk && last2.shape.length ? last2.shape[last2.shape.length - 1] : null;
+    if (endPt && ownPin(endPt, last2.to, lastRide.shape[lastRide.shape.length - 1], lastRide.to)) {
+      pins.push({ kind: "end", pt: endPt, name: last2.to || "" });
     }
     return pins;
   },
@@ -7238,9 +7311,9 @@ register({
     const num = BkkLib.rowTrainNumber(row);
     const label = String(row && (row.label || row.route || "") || "").trim().toUpperCase();
     if (!idx) return null;
-    const line = (label.match(/^[SGZ]\d{2,3}(?!\d)/) || [])[0];
-    if (BkkLib.suburbanLineLabel(label) && line && idx.l && idx.l[line] != null) {
-      return { kind: "l", key: line, ix: idx.l[line] };
+    const line2 = (label.match(/^[SGZ]\d{2,3}(?!\d)/) || [])[0];
+    if (BkkLib.suburbanLineLabel(label) && line2 && idx.l && idx.l[line2] != null) {
+      return { kind: "l", key: line2, ix: idx.l[line2] };
     }
     if (num && idx.n && idx.n[num] != null) {
       return { kind: "n", key: num, ix: idx.n[num] };
@@ -7337,7 +7410,7 @@ register({
     await BkkLib._sliced(rows.length, (i) => {
       const row = rows[i];
       const key = BkkLib.norm(row[1]);
-      const fold = BkkLib.foldNormed(key);
+      const fold2 = BkkLib.foldNormed(key);
       const st = {
         i,
         id: row[0],
@@ -7345,8 +7418,8 @@ register({
         num: String(row[2] || ""),
         op: row.length > 3 ? Number(row[3]) : 0,
         key,
-        fold,
-        whole: BkkLib.wholeFoldOf(row[1], fold),
+        fold: fold2,
+        whole: BkkLib.wholeFoldOf(row[1], fold2),
         lat: g && (g[2 * i] || g[2 * i + 1]) ? g[2 * i] / 1e5 : null,
         lon: g && (g[2 * i] || g[2 * i + 1]) ? g[2 * i + 1] / 1e5 : null
       };
@@ -7894,12 +7967,12 @@ register({
     (idx.stops || []).forEach((s) => {
       const op = ops.get(s.op);
       if (!op) return;
-      const fold = s.fold || BkkLib.fold(s.name);
+      const fold2 = s.fold || BkkLib.fold(s.name);
       let start = -1;
       op.asked.forEach((ask) => {
-        const at = fold ? ask.rank(s.name, fold, s.whole) : -1;
+        const at = fold2 ? ask.rank(s.name, fold2, s.whole) : -1;
         if (at < 0) return;
-        const score = 3 * at + (fold === ask.f ? 0 : fold.startsWith(ask.f) ? 1 : 2);
+        const score = 3 * at + (fold2 === ask.f ? 0 : fold2.startsWith(ask.f) ? 1 : 2);
         if (start < 0 || score < start) start = score;
       });
       if (start < 0) return;
@@ -8142,8 +8215,8 @@ register({
      missing folder too. */
   _idxReloadAt: /* @__PURE__ */ new Map(),
   _reloadIndexOf(abs) {
-    const last = BkkLib._idxReloadAt.get(abs);
-    if (last && Date.now() - last < BkkLib._idxFailRetryMs) return;
+    const last2 = BkkLib._idxReloadAt.get(abs);
+    if (last2 && Date.now() - last2 < BkkLib._idxFailRetryMs) return;
     BkkLib._idxReloadAt.delete(abs);
     BkkLib._idxReloadAt.set(abs, Date.now());
     while (BkkLib._idxReloadAt.size > 8) BkkLib._idxReloadAt.delete(BkkLib._idxReloadAt.keys().next().value);
@@ -8180,6 +8253,7 @@ register({
     const pts = Array.isArray(geo.stops) ? geo.stops : [];
     const board = pts[geo.from] || null;
     const dest = pts[geo.to] || null;
+    const via = pts.slice(geo.from + 1, geo.to).filter(Boolean);
     let shape = [];
     try {
       shape = await BkkLib.gtfsShape(geo.shape);
@@ -8187,7 +8261,7 @@ register({
       shape = [];
     }
     if (shape.length >= 2 && !BkkLib.keepsFullLineShape(row) && board && dest) {
-      const hop = BkkLib.clipShapeToBoardDest(shape, board, dest);
+      const hop = BkkLib.clipShapeToBoardDest(shape, board, dest, via);
       if (hop.length >= 2) shape = hop;
     }
     return {
@@ -8198,6 +8272,7 @@ register({
       stops: pts,
       from: geo.from,
       to: geo.to,
+      via,
       boardName: board ? String(geo.fromName || "") : "",
       destName: dest ? String(geo.toName || "") : "",
       stopLine: BkkLib.validMapShape(pts.filter(Boolean))
@@ -8242,14 +8317,14 @@ register({
   _namedDestStation(idx, dest, opIx) {
     const name = dest.name || dest.key || "";
     const whole = BkkLib.wholeFold(name);
-    const fold = BkkLib.fold(name);
-    if (whole === fold || !BkkLib._isTownName(idx, name)) return null;
-    return (idx.stops || []).find((st) => st.fold === fold && (opIx == null || st.op === opIx) && BkkLib.wholeFold(st.name) === whole) || null;
+    const fold2 = BkkLib.fold(name);
+    if (whole === fold2 || !BkkLib._isTownName(idx, name)) return null;
+    return (idx.stops || []).find((st) => st.fold === fold2 && (opIx == null || st.op === opIx) && BkkLib.wholeFold(st.name) === whole) || null;
   },
   /* Whether a destination's name reads as a whole town of the index. */
   _isTownName(idx, name) {
-    const fold = BkkLib.fold(name);
-    return !!fold && !BkkLib.splitCityPrefix(name) && BkkLib.gtfsTowns(idx).has(fold);
+    const fold2 = BkkLib.fold(name);
+    return !!fold2 && !BkkLib.splitCityPrefix(name) && BkkLib.gtfsTowns(idx).has(fold2);
   },
   /* How a timetable's stop is the card's destination (volanDestHit's
      arguments): its key, its folded name and the options. A destination
@@ -9008,9 +9083,9 @@ register({
     const picked = BkkLib._pickedDestStop(idx, dest, opIx) && BkkLib._plannerDestStops(idx, dest, opIx);
     if (picked) return picked;
     const key = dest && dest.key ? String(dest.key) : "";
-    const fold = BkkLib.fold(dest && (dest.name || dest.key) || "");
-    if (!idx || !key && !fold) return [];
-    return (idx.stops || []).filter((st) => st && (opIx == null || st.op === opIx) && (key && st.key === key || fold && st.fold === fold)).map((st) => st.i);
+    const fold2 = BkkLib.fold(dest && (dest.name || dest.key) || "");
+    if (!idx || !key && !fold2) return [];
+    return (idx.stops || []).filter((st) => st && (opIx == null || st.op === opIx) && (key && st.key === key || fold2 && st.fold === fold2)).map((st) => st.i);
   },
   /* Index stops' points ({lat, lon}) by index. */
   _stopPoints(idx, indexes) {
@@ -9273,9 +9348,9 @@ register({
       opts.nowSec,
       data.origin && data.origin.stops
     );
-    const last = Math.max(...merged.map((r) => Number(r.sched)));
+    const last2 = Math.max(...merged.map((r) => Number(r.sched)));
     const end = (opts.nowSec || Math.floor(Date.now() / 1e3)) + data.minutes_after * 60 - PLANNER_EDGE_SEC;
-    const plannerTo = rows.length < data.limit ? Math.max(last, end) : last;
+    const plannerTo = rows.length < data.limit ? Math.max(last2, end) : last2;
     merged.forEach((r) => {
       r.plannerTo = plannerTo;
     });
@@ -9317,12 +9392,12 @@ register({
       const end = String(p.trip_headsign || p.headsign || "");
       const kindLabel = train.kind === "S" ? "SV" : train.kind;
       const route = String(p.route || "").trim();
-      const line = RAIL_LINE.test(route) ? route : "";
+      const line2 = RAIL_LINE.test(route) ? route : "";
       out.push({
         tripId: "mavplusz:" + String(p.trip_id || "") + ":" + String(p.date || ""),
         source: "mavplusz",
-        label: line || train.name || kindLabel || route || train.number || "?",
-        plannerLine: !!line,
+        label: line2 || train.name || kindLabel || route || train.number || "?",
+        plannerLine: !!line2,
         plannerRoute: !!route,
         railKind: train.kind,
         head: end,
@@ -9936,8 +10011,8 @@ register({
       const oidx = ids.findIndex((id) => BkkLib.stopMatchesOrigin(Object.assign({ id }, stops[id] || {}), origin));
       if (oidx < 0) continue;
       if (ids.slice(oidx + 1).some((id) => isDest((stops[id] || {}).name))) return false;
-      const last = (stops[ids[ids.length - 1]] || {}).name;
-      if (!(isHead(v.headsign) || isHead(v.name) || isHead(last))) continue;
+      const last2 = (stops[ids[ids.length - 1]] || {}).name;
+      if (!(isHead(v.headsign) || isHead(v.name) || isHead(last2))) continue;
       if (ids.slice(oidx).some((id) => BkkLib.sameStop(id, pole))) known = true;
     }
     return known;
@@ -10052,8 +10127,9 @@ register({
     const hit = BkkLib._cached(cache, "trip:" + tripId);
     return hit ? BkkLib.tripReaches(hit, origin, destKey) : void 0;
   },
-  /* The trip's own stops for the map: where the rider boards, and the first
-     later stop named like the card's destination. Exact, and on the route. */
+  /* The trip's own stops for the map: where the rider boards, the first
+     later stop named like the card's destination, and those between (via).
+     Exact, and on the route. */
   async tripHopStops(apiKey, cache, tripId, origin, destKey) {
     const { sts, stops } = await BkkLib.tripDetails(apiKey, cache, tripId);
     const oidx = BkkLib.originIndex(sts, stops, origin);
@@ -10063,8 +10139,9 @@ register({
       return BkkLib.mapGpsLatLon(stop.lat, stop.lon);
     };
     const isDest = BkkLib.nameMatcher(destKey);
-    const hit = destKey ? sts.slice(oidx + 1).find((s) => isDest((stops[s.stopId] || {}).name)) : null;
-    return { board: at(sts[oidx]), alight: hit ? at(hit) : null };
+    const didx = destKey ? sts.findIndex((s, i) => i > oidx && isDest((stops[s.stopId] || {}).name)) : -1;
+    if (didx < 0) return { board: at(sts[oidx]), alight: null };
+    return { board: at(sts[oidx]), alight: at(sts[didx]), via: sts.slice(oidx + 1, didx).map(at).filter(Boolean) };
   },
   /* The trip's stops with their (predicted, else scheduled) times, in
      running order, for the timetable position of a vehicle without GPS. */
@@ -10705,10 +10782,10 @@ register({
   _emmaRowKey(row) {
     const name = String(row.label || "").trim().toUpperCase();
     const named = !!name && name.length >= 3 && !BkkLib.genericRailLabel(name);
-    const esc3 = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const esc4 = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return {
       num: BkkLib.rowTrainNumber(row),
-      re: named ? new RegExp("(?:^|[^\\p{L}\\p{N}])" + esc3 + "(?:[^\\p{L}\\p{N}]|$)", "u") : null
+      re: named ? new RegExp("(?:^|[^\\p{L}\\p{N}])" + esc4 + "(?:[^\\p{L}\\p{N}]|$)", "u") : null
     };
   },
   _emmaKeysMatch(rk, vk) {
@@ -10790,7 +10867,7 @@ register({
     }
     const vehs = Array.isArray(vehicles) ? vehicles : [];
     const byRoute = /* @__PURE__ */ new Map();
-    const fold = (value) => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+    const fold2 = (value) => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
     vehs.forEach((vehicle) => {
       if (!vehicle) return;
       if (!BkkLib.mapGpsLatLon(vehicle.lat, vehicle.lon)) return;
@@ -10799,7 +10876,7 @@ register({
         byRoute.get(key).push(vehicle);
       });
     });
-    const rowHead = (row) => fold(row.headsign || row.head);
+    const rowHead = (row) => fold2(row.headsign || row.head);
     const vehicleClassOk = (row, vehicle) => {
       const route = String(vehicle.route || "").trim().toUpperCase();
       const kind = String(row.vehicle || "").toLowerCase();
@@ -10810,7 +10887,7 @@ register({
     const pairOk = (row, vehicle) => {
       if (!vehicleClassOk(row, vehicle)) return false;
       const head = rowHead(row);
-      const vehicleHead = fold(vehicle.head);
+      const vehicleHead = fold2(vehicle.head);
       if (head && vehicleHead && (head.indexOf(vehicleHead) >= 0 || vehicleHead.indexOf(head) >= 0)) return true;
       if (!vehicleHead) {
         const dep = Number(row.dep || row.sched || 0);
@@ -10849,7 +10926,7 @@ register({
           if (!pairOk(list[idx], vehicle)) return;
           const dep = Number(list[idx].dep || list[idx].sched || 0);
           const head = rowHead(list[idx]);
-          const vehicleHead = fold(vehicle.head);
+          const vehicleHead = fold2(vehicle.head);
           const headMatch = !!(head && vehicleHead && (head.indexOf(vehicleHead) >= 0 || vehicleHead.indexOf(head) >= 0));
           const distance = Math.abs((dep || now) - now);
           pairs.push({ idx, vehicle, score: (headMatch ? 0 : 1) * 1e12 + distance });
@@ -11758,18 +11835,18 @@ var wear = (item, text2) => {
 register({
   /* What a card shows for a train: {label, number, color, text}. `line`: the
      name ELVIRA gave it, looked up by its number when left out. */
-  mavTrain(label, number, color, text2, line) {
+  mavTrain(label, number, color, text2, line2) {
     const own = { label, number: String(number || ""), color, text: text2 };
     const said = kindOf(label);
     const shade = BkkLib.mavBadge(label, color, text2);
     if (!said) return Object.assign(own, shade);
     const num = said.number || own.number;
-    if (line === void 0) line = num ? BkkLib.knownTrainLine(num) : "";
-    if (line || said.kind) own.number = num;
-    if (!line) return Object.assign(own, said.kind ? { label: said.kind } : null, shade);
-    const badge = BkkLib.applyRailBadge({ label: line, color: "", vehicle: "rail", rawType: "RAIL" });
+    if (line2 === void 0) line2 = num ? BkkLib.knownTrainLine(num) : "";
+    if (line2 || said.kind) own.number = num;
+    if (!line2) return Object.assign(own, said.kind ? { label: said.kind } : null, shade);
+    const badge = BkkLib.applyRailBadge({ label: line2, color: "", vehicle: "rail", rawType: "RAIL" });
     const hex = (v) => String(v || "").replace("#", "");
-    return Object.assign(own, { label: line }, badge.color ? { color: hex(badge.color), text: hex(badge.text) } : shade);
+    return Object.assign(own, { label: line2 }, badge.color ? { color: hex(badge.color), text: hex(badge.text) } : shade);
   },
   /* A board's trains, in place. */
   nameRows(rows) {
@@ -12072,7 +12149,7 @@ async function runBoard(poll, src, knownElvira) {
   const planned = (row) => BkkLib.rowSource(row) === "mavplusz";
   const plannerTold = (row) => planned(row) || row.delayFrom === "mavplusz";
   const plannerKept = (rows, list) => {
-    const line = (r) => String(r.label || "").trim().toUpperCase();
+    const line2 = (r) => String(r.label || "").trim().toUpperCase();
     const at = (r) => Number(r.sched || r.dep || 0);
     const free = list.filter((r) => !before.some((old) => old && old.tripId === r.tripId));
     const twins = /* @__PURE__ */ new Map();
@@ -12094,7 +12171,7 @@ async function runBoard(poll, src, knownElvira) {
     });
     pair((row) => {
       const gap = (r) => Math.abs(at(r) - at(row));
-      return free.filter((r) => !taken.has(r) && line(r) === line(row) && gap(r) < PLANNER_JOIN_SEC).sort((x, y) => gap(x) - gap(y))[0];
+      return free.filter((r) => !taken.has(r) && line2(r) === line2(row) && gap(r) < PLANNER_JOIN_SEC).sort((x, y) => gap(x) - gap(y))[0];
     });
     return rows.map((row) => {
       const twin = twins.get(row);
@@ -12450,9 +12527,9 @@ async function runBoard(poll, src, knownElvira) {
     show("settled", { quiet: true });
     await gpsTravel;
     if (!live()) return;
-    let last = shown().rows;
-    if (last !== firstRows) {
-      const latest = last;
+    let last2 = shown().rows;
+    if (last2 !== firstRows) {
+      const latest = last2;
       const [withGps] = await Promise.all([
         src.coachGps(hass(), latest),
         fillTravel(latest)
@@ -12460,9 +12537,9 @@ async function runBoard(poll, src, knownElvira) {
       if (!live() || shown().rows !== latest) return;
       await src.realtime(hass(), withGps, rtCtx);
       if (!live() || shown().rows !== latest) return;
-      last = byDeparture(withGps);
+      last2 = byDeparture(withGps);
     }
-    show("done", { rows: last });
+    show("done", { rows: last2 });
   } catch (err) {
     if (!live()) return;
     show("failing", { loading: false, quiet: true });
@@ -12613,6 +12690,7 @@ function journeyPlan(deps) {
   let done = false;
   let failed = false;
   let loadedAt = 0;
+  let cut = false;
   let lang2 = "";
   const timed = () => when.mode !== "now" && when.at > 0;
   const shown = () => own || (timed() ? null : held);
@@ -12644,6 +12722,7 @@ function journeyPlan(deps) {
     deps.planner.now(pair).then(async (journey) => {
       if (runs.stale(token)) return;
       loading = false;
+      done = true;
       failed = false;
       held = null;
       own = journey;
@@ -12659,6 +12738,7 @@ function journeyPlan(deps) {
     }).catch(() => {
       if (runs.stale(token)) return;
       loading = false;
+      done = true;
       held = null;
       failed = true;
       deps.changed("card");
@@ -12727,6 +12807,7 @@ function journeyPlan(deps) {
        the plan on screen is held over until this run's lands. */
     begin() {
       loadedAt = deps.now();
+      cut = false;
       runs.bump();
       key = "";
       failed = false;
@@ -12738,13 +12819,14 @@ function journeyPlan(deps) {
       own = null;
       loading = false;
     },
-    /* Plan for the pair, unless that plan is running or already here. */
+    /* Plan for the pair, unless that plan is running or has answered: a
+       reload asks for it twice, as it starts and once its board is in. */
     consider(pair) {
       const isTimed = timed();
       const at = isTimed ? `${when.mode}@${when.at}` : "now";
       const next = [pair.origin.id, pair.dest.id || "", pair.dest.name, pair.horizon, at].join("|");
       if (!pair.origin.id || !pair.dest.name) return;
-      if (key === next && (loading || own || isTimed && done)) return;
+      if (key === next && (loading || own || done)) return;
       key = next;
       lang2 = pair.lang || "";
       loading = true;
@@ -12773,6 +12855,17 @@ function journeyPlan(deps) {
       own = journey;
       if (held) held = journey;
     },
+    /* The plan as it stands, for the card that takes this one's place in
+       the card editor (preview.js). A search still running answers only
+       the card that asked: `cut` has the next one ask again. */
+    save() {
+      return { when, own: shown(), list, open, key: loading ? "" : key, done, failed, loadedAt, lang: lang2, cut: cut || loading };
+    },
+    restore(saved) {
+      ({ when, own, list, open, key, done, failed, loadedAt, lang: lang2, cut } = saved);
+      held = null;
+      loading = false;
+    },
     /* The stop pair a task started on; samePair(token) is false once a new
        pair came (reset). */
     pairToken() {
@@ -12781,13 +12874,13 @@ function journeyPlan(deps) {
     samePair(token) {
       return !pairs.stale(token);
     },
-    /* Back on the view: plan again when nothing is on screen or "now" is
-       stale. A chosen time does not go stale, nor do its itineraries when
+    /* Back on the view: plan again when nothing is on screen, "now" is
+       stale or a search was cut off. A chosen time does not go stale, nor do its itineraries when
        all are folded or none was found. */
     wantsReload(boardHasRows) {
       const planned = timed() && (list.length || done);
       const idle = !(planned || shown() || loading || boardHasRows);
-      return idle || this.stale;
+      return idle || cut || this.stale;
     }
   };
 }
@@ -12890,6 +12983,7 @@ async function rideGeometry(ride, src) {
   }
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
+  const rideVia = gtfsGeo && gtfsGeo.board && gtfsGeo.dest ? gtfsGeo.via : void 0;
   const servesInOrder = (planned, from, to) => {
     const nearest = (pts, pt) => {
       let best = -1;
@@ -12923,13 +13017,14 @@ async function rideGeometry(ride, src) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
       if (board && near(board) && near(alight) && servesInOrder(planned, board, alight)) {
-        const cut = !BkkLib.keepsFullLineShape(row) && alight ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
-        const line = cut && cut.length >= 2 ? cut : planned.shape;
+        const cut = !BkkLib.keepsFullLineShape(row) && alight ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight, rideVia) : null;
+        const line2 = cut && cut.length >= 2 ? cut : planned.shape;
         return {
-          shape: line,
+          shape: line2,
           approx: false,
-          board: BkkLib.snapPinToShape(board, line),
-          alight: alight && BkkLib.snapPinToShape(alight, line),
+          board: BkkLib.snapPinToShape(board, line2),
+          alight: alight && BkkLib.snapPinToShape(alight, line2),
+          via: rideVia,
           boardName: gtfsGeo ? ownName(gtfsGeo.boardName, cfg.stopName) : "",
           alightName: gtfsGeo && gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : ""
         };
@@ -12938,12 +13033,13 @@ async function rideGeometry(ride, src) {
   }
   if (gtfsGeo && gtfsGeo.shape.length >= 2) {
     const alight = await alightPoint(row, cfg, [gtfsGeo.dest], src);
-    const line = BkkLib.shapeReachingStops(gtfsGeo.shape, gtfsGeo.stops, gtfsGeo.from, gtfsGeo.to);
+    const line2 = BkkLib.shapeReachingStops(gtfsGeo.shape, gtfsGeo.stops, gtfsGeo.from, gtfsGeo.to);
     return {
-      shape: line,
+      shape: line2,
       approx: false,
-      board: BkkLib.snapPinToShape(board, line),
-      alight: alight && BkkLib.snapPinToShape(alight, line),
+      board: BkkLib.snapPinToShape(board, line2),
+      alight: alight && BkkLib.snapPinToShape(alight, line2),
+      via: rideVia,
       /* The trip's own stops' names, where they are not the card's. */
       boardName: ownName(gtfsGeo.boardName, cfg.stopName),
       alightName: gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : ""
@@ -13098,7 +13194,8 @@ async function rideGeometry(ride, src) {
     shape,
     approx,
     board: onLine ? BkkLib.snapPinToShape(boardPin, shape) : boardPin,
-    alight: onLine && alightPin ? BkkLib.snapPinToShape(alightPin, shape) : alightPin
+    alight: onLine && alightPin ? BkkLib.snapPinToShape(alightPin, shape) : alightPin,
+    via: futarHop && futarHop.board && futarHop.alight ? futarHop.via : rideVia
   };
 }
 register({
@@ -13123,10 +13220,11 @@ register({
       stopRef: (stop, bucket) => BkkLib.transitousStopRef(stop, bucket)
     };
   },
-  /* A departure row's ride map as {shape, approx, board, alight}: shape the
-     route ([lat, lon] points, maybe empty), approx true for the straight
+  /* A departure row's ride map as {shape, approx, board, alight, via}: shape
+     the route ([lat, lon] points, maybe empty), approx true for the straight
      stand-in line, board and alight the stop pins (alight null without a
-     destination). ride: row and cfg (the stop pair), hasFutar (a FUTÁR key
+     destination), via the trip's stops between them where both are the
+     trip's own (else undefined). ride: row and cfg (the stop pair), hasFutar (a FUTÁR key
      or the integration's), vehicle (the HA sensor vehicle matched to the
      row, or null), and sources, or ctx (the card's context) for the
      production ones. */
@@ -13210,14 +13308,14 @@ var CREDIT_LEAVE_MS = 300;
 var BUTTON_CSS = "float:right;clear:none;box-sizing:border-box;width:24px;height:24px;margin:0 6px 6px 0;padding:0;border:0;border-radius:50%;cursor:pointer;pointer-events:auto;font:italic 700 14px/24px Georgia,serif;text-align:center;color:#333;background:rgba(255,255,255,.8);box-shadow:0 1px 3px rgba(0,0,0,.3)";
 function foldMapCredit(L, map, hass, clock) {
   const control = map && map.attributionControl;
-  const line = control && typeof control.getContainer === "function" ? control.getContainer() : null;
-  if (!line) return () => {
+  const line2 = control && typeof control.getContainer === "function" ? control.getContainer() : null;
+  if (!line2) return () => {
   };
   control.setPrefix(false);
   let button = null;
   let kept = false;
   const folding = clock.setTimeout(() => {
-    if (!line.parentNode) return;
+    if (!line2.parentNode) return;
     button = document.createElement("button");
     button.type = "button";
     button.className = "ht-map-credit";
@@ -13228,10 +13326,10 @@ function foldMapCredit(L, map, hass, clock) {
     button.setAttribute("aria-label", label);
     const show = (wanted) => {
       const open = wanted || kept;
-      const root = line.getRootNode();
-      const held = !open && root.activeElement && line.contains(root.activeElement);
-      line.style.display = open ? "" : "none";
-      line.querySelectorAll("a").forEach((a) => {
+      const root = line2.getRootNode();
+      const held = !open && root.activeElement && line2.contains(root.activeElement);
+      line2.style.display = open ? "" : "none";
+      line2.querySelectorAll("a").forEach((a) => {
         a.tabIndex = open ? 0 : -1;
       });
       if (held) button.focus();
@@ -13245,24 +13343,24 @@ function foldMapCredit(L, map, hass, clock) {
       if (on) show(true);
       else away = clock.setTimeout(() => show(false), CREDIT_LEAVE_MS);
     };
-    [button, line].forEach((el) => {
+    [button, line2].forEach((el) => {
       el.addEventListener("pointerenter", point(true));
       el.addEventListener("pointerleave", point(false));
     });
     button.addEventListener("click", (ev) => {
       if (ev.pointerType === "mouse") return;
-      show(line.style.display === "none");
+      show(line2.style.display === "none");
     });
-    line.style.clear = "none";
-    line.parentNode.insertBefore(button, line);
+    line2.style.clear = "none";
+    line2.parentNode.insertBefore(button, line2);
     show(false);
   }, CREDIT_OPEN_MS);
   return () => {
     kept = true;
     clock.clearTimeout(folding);
     if (button) button.remove();
-    line.style.display = "";
-    line.querySelectorAll("a").forEach((a) => {
+    line2.style.display = "";
+    line2.querySelectorAll("a").forEach((a) => {
       a.tabIndex = 0;
     });
   };
@@ -13445,6 +13543,151 @@ function nameZoomButtons(el, lang2) {
     btn.title = t(lang2, key);
     btn.setAttribute("aria-label", t(lang2, key));
   });
+}
+
+// src/preview.js
+var DIALOG = "hui-dialog-edit-card";
+var NEXT_MS = 1e3;
+function inCardEditor(el) {
+  for (let node = el; node; node = node.parentNode || node.host) {
+    if (node.localName === DIALOG) return true;
+  }
+  return false;
+}
+var last = /* @__PURE__ */ new Map();
+function previewBefore(card) {
+  const before = last.get(card.localName);
+  last.set(card.localName, card);
+  return before && before !== card ? before : null;
+}
+function previewGone(card) {
+  if (last.get(card.localName) !== card) return;
+  setTimeout(() => {
+    if (last.get(card.localName) === card && !card.isConnected) last.delete(card.localName);
+  }, NEXT_MS);
+}
+var TRAM = "m}z`H}yksBkW|A_KxBkIjFeQdR{HpJ_S|[mJhNuAvC";
+var RIDES = {
+  bkk: {
+    from: ["sample_from", "Rákóczi tér M"],
+    to: ["sample_to", "Nyugati pályaudvar M"],
+    line: TRAM,
+    rides: [["4", "Széll Kálmán tér M", 8], ["6", "Széll Kálmán tér M", 8]],
+    look: { rawType: "TRAM", color: "ffd800", text: "000000", wheelchair: true }
+  },
+  mav: {
+    from: ["sample_from", "Székesfehérvár"],
+    to: ["sample_to", "Budapest-Kelenföld"],
+    line: "sn~~G}rmoBoOmcAtBkj@fKsYn_AqyAvKka@zDaf@si@mgNcIsh@ucDarKwiEizJwjOwdR}Xkh@o`I{lTi`@woDa{AygCyDa^aKmiHk{AitFuS}JynAzHkdCruA_Yl`@ys@bF",
+    rides: [["S36", "Kőbánya-Kispest", 54], ["G43", "Budapest-Déli", 42]],
+    look: { rawType: "RAIL", bikesAllowed: true }
+  },
+  volan: {
+    from: ["sample_from", "Veszprém, autóbusz-állomás"],
+    to: ["sample_to", "Balatonfüred, Arany Csillag"],
+    line: "_jm~G_xilBcCYPxAvFbBbLoBzEbMpo@}IzX}L`DpAb_@eUvf@iPhy@a_@zJnDty@l}@dWdGlq@kBzaA`p@nFOfEaDtPe`@pGyFhgAwBvRhE|X_MzLbFbIrT|QnJjI}Da@_UrJwT~KgL`XmCKyAbW{TzIuTzO_TfGzSjBpbAlAzJ`Nl\\di@ff@~C|LDdTjAjIbMh_@xInI",
+    rides: [["7350", "Balatonfüred, autóbusz-állomás", 33], ["7346", "Balatonfüred, autóbusz-állomás", 40], ["1806", "Szombathely, autóbusz-állomás", 23]],
+    look: { rawType: "BUS", color: "f6ac00", text: "152b32" }
+  },
+  helyi: {
+    from: ["sample_from", "Rét utca"],
+    to: ["sample_to", "Uránváros"],
+    line: "gndxGm`fnBhAvFpRzpA?tI_Bbm@zB~f@CfCi@`Di@nA}FlEPlIUr@[XwAUC{A",
+    rides: [["4", "Uránváros", 9], ["4Y", "Uránváros", 9]],
+    look: { rawType: "BUS", color: "2fb457", text: "ffffff", wheelchair: true }
+  }
+};
+var LEAVES = [2, 4, 7, 9, 13, 18, 45, 75, 110, 160, 220, 320, 440];
+var WALK = ["", "", ""];
+var TRIP = {
+  from: ["BKK_CS007896", "Kelenföld vasútállomás"],
+  to: ["BKK_005510033", "Budapest-Nyugati"],
+  /* minutes, metres on foot, line, [label, colour, text], headsign, its end */
+  legs: [
+    [10, 0, "sju`Hu}asBr@{OXwOIiJg@iIuD_Y}Ikh@sAcHwAiE{DwFwEyDyn@oPkF}B_DkCoBmC{Sub@yByCyB_CcQuK{BaCgGiNmP{k@uAkIy@uI", ["M4", "4ca22f", "ffffff"], "Keleti pályaudvar", "Rákóczi tér"],
+    [2, 129, "{|z`H_blsB\\nCi@LEdB", WALK, "", "Rákóczi tér M"],
+    [8, 0, TRAM, ["4", "ffd800", "000000"], "Széll Kálmán tér M", "Nyugati pályaudvar M"],
+    [3, 145, "ij~`H_|hsBg@j@Gw@d@{@_@m@NU_@u@", WALK, "", "Budapest-Nyugati"]
+  ],
+  waits: [0, 0, 1, 0]
+};
+var sampleStart = () => Math.floor(Date.now() / 6e4) * 6e4;
+var line = (points) => BkkLib.decodePolyline(points);
+function samplePair(of) {
+  const { from, to, line: points, legs } = of === "all" ? TRIP : RIDES[of];
+  const way = points ? line(points) : line(legs[0][2]).concat(line(legs[legs.length - 1][2]));
+  const [a, b] = [way[0], way[way.length - 1]];
+  return {
+    stopId: from[0],
+    stopName: from[1],
+    stopLat: a[0],
+    stopLon: a[1],
+    destKey: BkkLib.norm(to[1]),
+    destName: to[1],
+    destStopId: to[0],
+    destLat: b[0],
+    destLon: b[1]
+  };
+}
+function sampleRows(mode, minutesAfter) {
+  const { rides, look, line: points } = RIDES[mode];
+  const shape = line(points);
+  const now = sampleStart() / 1e3;
+  return LEAVES.filter((min) => min <= minutesAfter).map((min, i) => {
+    const [label, head, travel] = rides[i % rides.length];
+    const dep = now + min * 60;
+    const late = i === 1 ? 120 : 0;
+    return Object.assign({ label, head, travel, dep, sched: dep - late, delay: late, shape }, look);
+  });
+}
+function sampleRide(mode) {
+  const shape = line(RIDES[mode].line);
+  return { shape, approx: false, board: shape[0], alight: shape[shape.length - 1] };
+}
+function sampleJourney() {
+  const startMs = sampleStart() + 6 * 6e4;
+  let at = startMs;
+  let from = TRIP.from[1];
+  const legs = TRIP.legs.map(([minutes, meters, points, [label, color, text2], headsign, to], i) => {
+    const shape = line(points);
+    const [a, b] = [shape[0], shape[shape.length - 1]];
+    const waitMin = TRIP.waits[i];
+    at += waitMin * 6e4;
+    const leg = {
+      walk: !label,
+      startMs: at,
+      endMs: at + minutes * 6e4,
+      minutes,
+      meters,
+      label,
+      headsign,
+      color,
+      text: text2,
+      from,
+      to,
+      waitMin,
+      tripId: "",
+      shape,
+      fromLat: a[0],
+      fromLon: a[1],
+      toLat: b[0],
+      toLon: b[1],
+      alerts: []
+    };
+    at = leg.endMs;
+    from = to;
+    return leg;
+  });
+  const sum = (list) => list.reduce((n, v) => n + v, 0);
+  return {
+    durationMin: (at - startMs) / 6e4,
+    walkMin: sum(legs.filter((l) => l.walk).map((l) => l.minutes)),
+    waitMin: sum(TRIP.waits),
+    transfers: 1,
+    startMs,
+    endMs: at,
+    legs
+  };
 }
 
 // src/themes.js
@@ -13644,11 +13887,15 @@ var TEXT = {
     bikes: "bikes",
     ebikes: "e-bikes",
     docks: "free docks",
+    one: { bikes: "bike", ebikes: "e-bike", docks: "free dock" },
     capacity: "capacity",
     closed: "Not renting now",
     stale: "No recent report",
     hasSensor: "Has a sensor",
     add: "Add sensor",
+    sensor: "Sensor",
+    close: "Close",
+    home: (d) => `${d} from home`,
     adding: "Adding…",
     added: "Sensor added",
     failed: "Could not add it",
@@ -13673,7 +13920,7 @@ var TEXT = {
     edPanels: "Full map with panels",
     edClassic: "Title, map and list",
     /* After the large number of the bikes. */
-    nearSum: (n, d) => `bikes at ${n} stations, the nearest ${d} away`
+    nearSum: (n) => `bikes at ${n} stations`
   },
   hu: {
     title: "MOL Bubi állomások",
@@ -13685,6 +13932,9 @@ var TEXT = {
     stale: "Nincs friss jelentés",
     hasSensor: "Van szenzora",
     add: "Szenzor hozzáadása",
+    sensor: "Szenzor",
+    close: "Bezárás",
+    home: (d) => `otthontól ${d}`,
     adding: "Hozzáadás…",
     added: "Szenzor hozzáadva",
     failed: "Nem sikerült hozzáadni",
@@ -13708,7 +13958,7 @@ var TEXT = {
     edDesign: "Megjelenés",
     edPanels: "Teljes térkép, panelekkel",
     edClassic: "Cím, térkép és lista",
-    nearSum: (n, d) => `bringa ${n} állomáson, a legközelebbi ${d}`
+    nearSum: (n) => `bringa ${n} állomáson`
   }
 };
 function lang(hass) {
@@ -13807,6 +14057,18 @@ function clusterStations(rows, toPx, cell) {
 }
 var CLUSTER_UNTIL_ZOOM = 15;
 var CLUSTER_PX = 44;
+var RACK_MAX = 40;
+var svg = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
+var ADD_SVG = svg("M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z");
+var DONE_SVG = svg("M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z");
+var CLOSE_SVG = svg("M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z");
+function rackOf(st) {
+  const [bikes, docks] = [numeric(st.bikes), numeric(st.docks)];
+  if (!(bikes >= 0) || !(docks >= 0)) return [];
+  const electric = Math.min(bikes, Math.max(0, numeric(st.ebikes) || 0));
+  const rest = Math.max(0, (numeric(st.capacity) || 0) - bikes - docks);
+  return [["bike", bikes - electric], ["ebike", electric], ["free", docks], ["none", rest]].filter(([, n]) => n > 0);
+}
 function bikesOf(st) {
   return Number.isFinite(numeric(st.bikes)) ? numeric(st.bikes) : 0;
 }
@@ -13831,6 +14093,7 @@ var BubiMapCard = class extends HTMLElement {
     this._note = /* @__PURE__ */ new Map();
     this._open = null;
     this._markers = /* @__PURE__ */ new Map();
+    this._inEditor = null;
   }
   static getStubConfig() {
     return { design: "panels", stations: [] };
@@ -13845,6 +14108,7 @@ var BubiMapCard = class extends HTMLElement {
     this.toggleAttribute("fit-rows", typeof (grid ? grid.rows : (old || {}).grid_rows) === "number");
     if (before !== JSON.stringify(this._config)) {
       this._fitted = false;
+      this._open = null;
       if (this.shadowRoot) this.shadowRoot.innerHTML = "";
       if (this._resize) {
         this._resize.disconnect();
@@ -13888,14 +14152,34 @@ var BubiMapCard = class extends HTMLElement {
     return { columns: 12, min_columns: 6, rows: "auto", min_rows: this._config.show_map ? 4 : 2 };
   }
   connectedCallback() {
+    if (this._inEditor === null) {
+      this._inEditor = inCardEditor(this);
+      const before = this._inEditor && previewBefore(this);
+      if (before) this._takeOver(before);
+    }
     if (this._hass) this._start();
   }
+  /* Every choice in the card editor makes a new card: this one starts with
+     the stations of the one it replaces. */
+  _takeOver(before) {
+    if (!before._loaded || before._shownSystem !== this._config.system) return;
+    this._configured = before._configured;
+    this._loaded = true;
+    this._showStations([...before._all.values()]);
+    this._paintStatus();
+  }
   disconnectedCallback() {
+    if (this._inEditor) previewGone(this);
     if (this._timer) clearInterval(this._timer);
     this._timer = null;
   }
   _t(key) {
     return systemText(TEXT[lang(this._hass)][key], this._config.system);
+  }
+  /* "bikes", or "bike" for one of them. */
+  _unit(key, n) {
+    const { one } = TEXT[lang(this._hass)];
+    return numeric(n) === 1 && one ? one[key] : this._t(key);
   }
   _render() {
     if (!this.shadowRoot || this.shadowRoot.querySelector("ha-card")) {
@@ -13903,7 +14187,7 @@ var BubiMapCard = class extends HTMLElement {
       return;
     }
     const css = new URL("leaflet/leaflet.css", ASSET_BASE).href;
-    const map = this._config.show_map ? '<div class="bubi-map"></div>' : "";
+    const map = this._config.show_map ? '<div class="bubi-map"></div><div class="bubi-float bubi-st" role="group" hidden></div>' : "";
     const top = `<div class="bubi-head"><span class="bubi-title"></span><span class="bubi-sum"></span></div>
         <div class="bubi-msg" role="status"></div>`;
     this.shadowRoot.innerHTML = `
@@ -13917,9 +14201,6 @@ var BubiMapCard = class extends HTMLElement {
         .bubi-msg{padding:0 16px 8px;color:var(--secondary-text-color);font-size:.9em}
         .bubi-msg:empty{padding:0}
         .bubi-map{width:100%;height:${this._config.height}px}
-        /* On a narrow map the zoom buttons would cover the popup's text. */
-        .bubi-map{container-type:inline-size}
-        @container (max-width:340px){.leaflet-top.leaflet-left{top:auto;bottom:32px}}
         .bubi-list{padding:4px 8px 8px}
         .bubi-list:empty{display:none}
         /* A set row count: the map takes what the rest leaves of the cell, a
@@ -13928,6 +14209,7 @@ var BubiMapCard = class extends HTMLElement {
         :host([fit-rows]) ha-card{height:100%;box-sizing:border-box;display:flex;flex-direction:column}
         :host([fit-rows]) :is(.bubi-head,.bubi-msg){flex:none}
         :host([fit-rows]) .bubi-map{height:auto;flex:1 1 ${this._config.height}px;min-height:120px}
+        :host([fit-rows]) .bubi-box{flex:1 1 ${this._config.height}px;min-height:120px;display:flex;flex-direction:column}
         :host([fit-rows]) .bubi-list{min-height:0;overflow-y:auto}
         .bubi-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;width:100%;box-sizing:border-box;border:0;background:none;color:inherit;font:inherit;text-align:start}
         button.bubi-row{cursor:pointer}
@@ -13943,12 +14225,9 @@ var BubiMapCard = class extends HTMLElement {
         .bubi-picked{width:32px;height:32px;border-color:#ffd600;border-width:3px;font-size:13px}
         .bubi-group{border-radius:50%;background:rgba(21,101,192,.88);color:#fff;border:2px solid #fff;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px/1.05 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45)}
         .bubi-group small{font-weight:400;font-size:10px}
-        .bubi-pop{font:13px/1.45 var(--paper-font-body1_-_font-family,sans-serif);overflow-wrap:break-word}
-        .bubi-pop b{font-size:14px}
-        .bubi-pop .bubi-warn{color:#c62828}
-        .bubi-pop button{margin-top:6px;padding:4px 10px;border-radius:6px;border:0;background:var(--ht-fill);color:var(--ht-fill-ink);cursor:pointer;font:inherit}
-        .bubi-pop button[aria-disabled]{opacity:.6;cursor:default}
-        .bubi-view{position:relative;isolation:isolate}
+        .bubi-open{transform:scale(1.25);box-shadow:0 0 0 3px #141414,0 0 0 4px rgba(255,255,255,.7),0 3px 9px rgba(0,0,0,.6)}
+        .bubi-box{position:relative;isolation:isolate}
+        .bubi-box .leaflet-bottom{bottom:var(--near,0px)}
         .bubi-float{position:absolute;left:12px;z-index:1000;box-sizing:border-box;max-width:calc(100% - 24px);border:0;border-radius:14px;padding:9px 14px;background:linear-gradient(var(--card-background-color,#fff),var(--card-background-color,#fff)),var(--primary-background-color,#fff);color:var(--primary-text-color,#212121);box-shadow:0 2px 10px rgba(0,0,0,.25);font:inherit;text-align:start}
         .bubi-float[hidden]{display:none}
         .bubi-top{top:12px;max-width:calc(100% - 70px);display:flex;align-items:center;gap:12px;pointer-events:none}
@@ -13958,28 +14237,89 @@ var BubiMapCard = class extends HTMLElement {
         .bubi-top :is(.bubi-title,.bubi-sum){display:block;line-height:1.3}
         .bubi-top .bubi-title{font-size:15px}
         .bubi-top :is(.bubi-sum,.bubi-msg){font-size:12.5px;padding:0}
-        .bubi-near{bottom:12px;right:12px;max-width:none;display:flex;align-items:center;gap:11px;cursor:pointer}
+        .bubi-near{bottom:12px;right:12px;max-width:460px;display:flex;align-items:center;gap:11px;cursor:pointer}
         .bubi-near:focus-visible{outline:2px solid var(--ht-ac);outline-offset:2px}
         .bubi-near .bubi-pin{flex:none;width:32px;height:32px;font-size:14px;box-shadow:none}
         .bubi-near-text{flex:1;min-width:0}
         .bubi-near-text b{display:block;font-size:15px;font-weight:650;overflow-wrap:break-word}
         .bubi-near small{font-size:12.5px;color:var(--secondary-text-color,#727272)}
         .bubi-near>small{flex:none}
+        .bubi-st{bottom:12px;right:12px;max-width:460px;max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;padding:11px 14px 13px;font-size:13px;line-height:1.3;container-type:inline-size}
+        .bubi-st-head{display:flex;align-items:flex-start;gap:6px}
+        .bubi-st-text{flex:1;min-width:0}
+        .bubi-st-name{display:block;font-size:17px;font-weight:700;line-height:1.25;overflow-wrap:break-word}
+        .bubi-st-sub{display:flex;flex-wrap:wrap;column-gap:10px;margin-top:1px;color:var(--secondary-text-color,#727272)}
+        .bubi-st .bubi-warn{color:var(--ht-late);font-weight:600}
+        .bubi-st-e{display:inline-flex;align-items:center;gap:5px}
+        .bubi-st-e::before{content:'';width:5px;height:11px;border-radius:2px;background:var(--ht-ac)}
+        .bubi-st button{flex:none;height:34px;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 11px 0 7px;border:0;border-radius:8px;background:var(--secondary-background-color,#e5e5e5);color:var(--primary-text-color,#212121);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+        .bubi-st button[aria-disabled]{opacity:.6;cursor:default}
+        .bubi-st button:focus-visible{outline:2px solid var(--ht-ac);outline-offset:1px}
+        .bubi-st .bubi-st-x{width:32px;padding:0;margin-right:-8px;justify-content:center;background:none;color:var(--secondary-text-color,#727272)}
+        .bubi-st-has{display:flex;align-items:center;gap:4px;min-height:34px;color:var(--secondary-text-color,#727272)}
+        .bubi-st-nums{display:flex;align-items:center;gap:12px;margin-top:9px}
+        .bubi-st-num{flex:none;display:flex;align-items:baseline;gap:5px;white-space:nowrap;color:var(--secondary-text-color,#727272)}
+        .bubi-st-num b{font-size:26px;line-height:1;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--primary-text-color,#212121)}
+        .bubi-st-off b:not(.bubi-st-name){color:inherit}
+        .bubi-rack{flex:0 1 calc(var(--n)*12px);min-width:0;display:flex;gap:3px;color:var(--secondary-text-color,#727272)}
+        .bubi-rack i{flex:1 1 0;max-width:9px;height:18px;box-sizing:border-box;border:1.5px solid currentColor;border-radius:2.5px}
+        .bubi-rack .r-bike{color:var(--primary-text-color,#212121);background:currentColor}
+        .bubi-st-off .r-bike{color:inherit}
+        .bubi-rack .r-ebike{color:var(--ht-ac);background:currentColor}
+        .bubi-rack .r-free{opacity:.75}
+        .bubi-rack .r-none{border-style:dotted;opacity:.5}
+        .bubi-rack.bar{flex:1 1 0;gap:0}
+        .bubi-rack.bar i{flex-grow:var(--w);max-width:none;border-radius:0}
+        .bubi-st-note{margin-top:8px}
+        @container (max-width:330px){
+          /* A narrow card keeps its height for the map: small type, and no
+             marks for the docks, whose numbers stand there. */
+          .bubi-st-head{flex-wrap:wrap}
+          .bubi-st-text{display:contents}
+          .bubi-st-name{flex:1 0 100%;font-size:15px}
+          .bubi-st-sub{flex:1 1 0;min-width:0;margin-top:0;align-self:center}
+          .bubi-st button[data-add]:not([aria-disabled]){width:34px;padding:0;justify-content:center}
+          .bubi-st button[data-add]:not([aria-disabled]) span,.bubi-rack{display:none}
+          .bubi-st-nums{margin-top:2px;gap:16px}
+          .bubi-st-num b{font-size:20px}
+        }
         .bubi-view .bubi-empty{background:#6f757b}
         .bubi-view .bubi-map .bubi-empty:not(.bubi-picked){width:20px;height:20px;margin:4px;font-size:10px}
+        .bubi-view{container-type:inline-size}
+        @container (max-width:360px){
+          .bubi-top{padding:6px 12px;gap:9px}
+          .bubi-total{font-size:26px}
+          .bubi-top .bubi-title{font-size:13px}
+          .bubi-top :is(.bubi-sum,.bubi-msg){font-size:12px}
+          .bubi-near{padding:6px 12px 6px 9px;gap:9px}
+          .bubi-near-text b{font-size:14px}
+          .bubi-near small{font-size:12px}
+        }
         .bubi-view .leaflet-top.leaflet-left{left:auto;right:0;top:0;bottom:auto}
-        .bubi-view .leaflet-bottom{bottom:var(--near,0px)}
-        :host([fit-rows]) .bubi-view{flex:1 1 ${this._config.height}px;min-height:180px;display:flex;flex-direction:column}
+        :host([fit-rows]) .bubi-view{min-height:180px}
       </style>
       <ha-card>
-        ${this._config.panels ? `<div class="bubi-view">${map}
+        ${this._config.panels ? `<div class="bubi-box bubi-view">${map}
           <div class="bubi-float bubi-top"><b class="bubi-total"></b><div>${top}</div></div>
           <button type="button" class="bubi-float bubi-near" hidden></button></div>` : `${top}
-        ${map}`}
+        ${map && `<div class="bubi-box">${map}</div>`}`}
         <div class="bubi-list"></div>
       </ha-card>`;
     const near = this.shadowRoot.querySelector(".bubi-near");
     if (near) near.addEventListener("click", () => this._focus(near.getAttribute("data-id")));
+    const panel = this.shadowRoot.querySelector(".bubi-st");
+    if (panel) {
+      panel.addEventListener("click", (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+        if (btn && btn.hasAttribute("data-add")) this._add(btn.getAttribute("data-add"));
+        else if (btn) this._close();
+      });
+      panel.parentNode.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Escape" || !this._open) return;
+        ev.stopPropagation();
+        this._close();
+      });
+    }
     this.shadowRoot.querySelector(".bubi-list").addEventListener("click", (ev) => {
       const row = ev.target && ev.target.closest ? ev.target.closest("[data-id]") : null;
       if (row) this._focus(row.getAttribute("data-id"));
@@ -14025,9 +14365,9 @@ var BubiMapCard = class extends HTMLElement {
   /* "5 bikes, 2 e-bikes, 7 free docks". */
   _countsText(st) {
     return [
-      `${count(st.bikes)} ${this._t("bikes")}`,
-      st.ebikes != null ? `${count(st.ebikes)} ${this._t("ebikes")}` : "",
-      this._troubleText(st) || `${count(st.docks)} ${this._t("docks")}`
+      `${count(st.bikes)} ${this._unit("bikes", st.bikes)}`,
+      numeric(st.ebikes) > 0 ? `${count(st.ebikes)} ${this._unit("ebikes", st.ebikes)}` : "",
+      this._troubleText(st) || `${count(st.docks)} ${this._unit("docks", st.docks)}`
     ].filter(Boolean).join(", ");
   }
   /* The panels over the map: the bikes of the stations shown, and the
@@ -14040,22 +14380,30 @@ var BubiMapCard = class extends HTMLElement {
     const far = first ? this._fromHome(first) : NaN;
     const st = Number.isFinite(far) ? first : picked[0];
     root.querySelector(".bubi-total").textContent = shown.length ? bikes : "";
-    root.querySelector(".bubi-sum").textContent = sum && Number.isFinite(far) && shown.length > 1 ? this._t("nearSum")(shown.length, this._distance(far)) : sum;
-    near.hidden = !st;
+    root.querySelector(".bubi-sum").textContent = sum && Number.isFinite(far) && shown.length > 1 ? this._t("nearSum")(shown.length) : sum;
+    near.hidden = !st || !!this._open;
+    root.querySelector(".bubi-top").hidden = !!this._open && !root.querySelector(".bubi-msg").textContent;
     if (st) {
       const html = `${this._pinHtml(st, false)}<span class="bubi-near-text"><b>${esc(st.name || st.id)}</b><small>${esc(this._countsText(st))}</small></span>` + (Number.isFinite(far) ? `<small>${esc(this._distance(far))}</small>` : "");
       if (near.innerHTML !== html) near.innerHTML = html;
       near.setAttribute("data-id", String(st.id));
+    } else {
+      near.removeAttribute("data-id");
     }
-    root.querySelector(".bubi-view").style.setProperty("--near", `${this._panelRoom().bottom}px`);
+    this._placeCredit();
+  }
+  /* The credit line stays in sight above the panel at the map's foot. */
+  _placeCredit() {
+    const box = this.shadowRoot.querySelector(".bubi-box");
+    if (box) box.style.setProperty("--near", `${this._panelRoom().bottom}px`);
   }
   /* What the panels cover of the map, at its top and its foot. */
   _panelRoom() {
     const high = (name) => {
-      const el = this._config.panels && this.shadowRoot.querySelector(name);
+      const el = this.shadowRoot.querySelector(name);
       return el && !el.hidden ? el.offsetHeight + 12 : 0;
     };
-    return { top: high(".bubi-top"), bottom: high(".bubi-near") };
+    return { top: high(".bubi-top"), bottom: high(".bubi-st") || high(".bubi-near") };
   }
   _paintList() {
     const el = this.shadowRoot && this.shadowRoot.querySelector(".bubi-list");
@@ -14067,7 +14415,7 @@ var BubiMapCard = class extends HTMLElement {
     const at = this._focused();
     const focusedId = at && el.contains(at) ? at.getAttribute("data-id") : null;
     const tag = this._config.show_map ? "button" : "div";
-    const near = this.shadowRoot.querySelector(".bubi-near:not([hidden])");
+    const near = this.shadowRoot.querySelector(".bubi-near");
     const above = near ? near.getAttribute("data-id") : null;
     el.innerHTML = this._picked().filter((id) => id !== above).map((id) => {
       const st = this._all.get(id);
@@ -14089,6 +14437,7 @@ var BubiMapCard = class extends HTMLElement {
     if (this._config.show_map) {
       try {
         this._ensureMap(await loadLeaflet());
+        if (this._map && this._loaded) this._drawMarkers();
       } catch (_e) {
         this._mapFailed = true;
       }
@@ -14109,6 +14458,7 @@ var BubiMapCard = class extends HTMLElement {
       this._paintStatus();
     }
     this._map.on("zoomend moveend", () => this._drawMarkers());
+    this._map.on("click", () => this._close());
     setTimeout(() => this._map && this._map.invalidateSize(), 0);
     if (observed) {
       if (this._resize) this._resize.disconnect();
@@ -14143,14 +14493,7 @@ var BubiMapCard = class extends HTMLElement {
         this._status = "";
         this._loaded = true;
         this._configured = new Set((payload.configured || []).map(String));
-        const rows = mappableStations(payload);
-        this._all = new Map(rows.map((st) => [String(st.id), st]));
-        let shown = rows;
-        const picked = new Set(this._picked());
-        if (picked.size && !this._config.show_others) shown = rows.filter((st) => picked.has(String(st.id)));
-        else if (this._config.only_configured) shown = rows.filter((st) => this._configured.has(String(st.id)));
-        this._stations = new Map(shown.map((st) => [String(st.id), st]));
-        this._shownSystem = system;
+        this._showStations(mappableStations(payload));
       }
     } catch (_e) {
       if (system !== this._config.system) stale = true;
@@ -14172,41 +14515,52 @@ var BubiMapCard = class extends HTMLElement {
       }
     }
     if (!this._fitted) this._map.invalidateSize();
+    if (this._open && !this._all.has(this._open)) this._close();
+    this._paintStation();
     this._drawMarkers();
-    if (this._open) this._repaintPopup(this._open.id, false);
+  }
+  /* Every station of the system, and the ones the card is set to show. */
+  _showStations(rows) {
+    this._all = new Map(rows.map((st) => [String(st.id), st]));
+    let shown = rows;
+    const picked = new Set(this._picked());
+    if (picked.size && !this._config.show_others) shown = rows.filter((st) => picked.has(String(st.id)));
+    else if (this._config.only_configured) shown = rows.filter((st) => this._configured.has(String(st.id)));
+    this._stations = new Map(shown.map((st) => [String(st.id), st]));
+    this._shownSystem = this._config.system;
   }
   _pinHtml(st, onMap = true) {
     const id = String(st.id);
     const mine = this._configured.has(id) ? " bubi-mine" : "";
     const picked = onMap && this._config.show_others && this._picked().includes(id) ? " bubi-picked" : "";
-    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}">${count(st.bikes)}</div>`;
+    const open = onMap && this._open === id ? " bubi-open" : "";
+    return `<div class="bubi-pin bubi-${stationLevel(st)}${mine}${picked}${open}">${count(st.bikes)}</div>`;
   }
-  _popupHtml(st) {
+  /* The station's panel: its name, how far it is, and between the bikes and
+     the free docks the docks themselves. */
+  _stationHtml(st) {
     const id = String(st.id);
-    const lines = [`<b>${esc(st.name || id)}</b>`];
-    lines.push(`🚲 ${count(st.bikes)} ${esc(this._t("bikes"))}${st.ebikes != null ? ` · ⚡ ${count(st.ebikes)} ${esc(this._t("ebikes"))}` : ""}`);
-    lines.push(`🅿️ ${count(st.docks)} ${esc(this._t("docks"))}${st.capacity != null ? ` · ${esc(this._t("capacity"))} ${count(st.capacity)}` : ""}`);
-    if (st.renting === false) lines.push(`<span class="bubi-warn">${esc(this._t("closed"))}</span>`);
-    if (st.stale) lines.push(`<span class="bubi-warn">${esc(this._t("stale"))}</span>`);
-    const note = this._note.get(id);
+    const far = this._fromHome(st);
+    const trouble = this._troubleText(st);
+    const sub = [
+      trouble ? `<span class="bubi-warn">${esc(trouble)}</span>` : "",
+      !trouble && Number.isFinite(far) ? `<span>${esc(this._t("home")(this._distance(far)))}</span>` : "",
+      numeric(st.ebikes) > 0 ? `<span class="bubi-st-e">${count(st.ebikes)} ${esc(this._unit("ebikes", st.ebikes))}</span>` : ""
+    ].join("");
+    let action = "";
     if (this._configured.has(id)) {
-      lines.push(`✔ ${esc(this._t("hasSensor"))}`);
+      action = `<span class="bubi-st-has">${DONE_SVG}${esc(this._t("hasSensor"))}</span>`;
     } else if (this._hass && this._hass.user && this._hass.user.is_admin) {
-      const busy = this._busy.has(id);
-      lines.push(`<button data-add="${esc(id)}"${busy ? ' aria-disabled="true"' : ""}>${esc(this._t(busy ? "adding" : "add"))}</button>`);
+      action = this._busy.has(id) ? `<button type="button" data-add="${esc(id)}" aria-disabled="true">${ADD_SVG}${esc(this._t("adding"))}</button>` : `<button type="button" data-add="${esc(id)}" aria-label="${esc(this._t("add"))}" title="${esc(this._t("add"))}">${ADD_SVG}<span>${esc(this._t("sensor"))}</span></button>`;
     }
-    if (note) lines.push(`<span class="bubi-warn">${esc(note)}</span>`);
-    return `<div class="bubi-pop">${lines.join("<br>")}</div>`;
-  }
-  _wirePopup(popup, id) {
-    const el = popup && popup.getElement && popup.getElement();
-    const btn = el && el.querySelector("button[data-add]");
-    if (btn) {
-      btn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this._add(id);
-      });
-    }
+    const num = (key) => `<span class="bubi-st-num"><b>${count(st[key])}</b> ${esc(this._unit(key, st[key]))}</span>`;
+    const rack = rackOf(st);
+    const total = rack.reduce((n, [, part]) => n + part, 0);
+    const bar = total > RACK_MAX;
+    const marks = rack.map(([kind, n]) => bar ? `<i class="r-${kind}" style="--w:${n}"></i>` : `<i class="r-${kind}"></i>`.repeat(n)).join("");
+    const size = st.capacity != null ? `${this._t("capacity")}: ${count(st.capacity)}` : "";
+    const note = this._note.get(id);
+    return `<div class="bubi-st-head"><div class="bubi-st-text"><b class="bubi-st-name">${esc(st.name || id)}</b><div class="bubi-st-sub">${sub}</div></div>${action}<button type="button" class="bubi-st-x" aria-label="${esc(this._t("close"))}" title="${esc(this._t("close"))}">${CLOSE_SVG}</button></div><div class="bubi-st-nums${total > 8 ? " long" : ""}${trouble ? " bubi-st-off" : ""}" style="--n:${total}">${num("bikes")}${total ? `<span class="bubi-rack${bar ? " bar" : ""}"${size ? ` role="img" aria-label="${esc(size)}" title="${esc(size)}"` : ' aria-hidden="true"'}>${marks}</span>` : ""}${num("docks")}</div>${note ? `<div class="bubi-st-note bubi-warn" role="alert">${esc(note)}</div>` : ""}`;
   }
   async _add(id) {
     if (this._busy.has(id) || !this._hass) return;
@@ -14214,7 +14568,7 @@ var BubiMapCard = class extends HTMLElement {
     if (system === void 0 || system !== this._config.system) return;
     this._busy.add(id);
     this._note.delete(id);
-    this._repaintPopup(id);
+    this._paintStation();
     try {
       await BkkLib.callServiceResponse(
         this._hass,
@@ -14228,72 +14582,78 @@ var BubiMapCard = class extends HTMLElement {
     } finally {
       this._busy.delete(id);
     }
-    this._repaintPopup(id);
+    this._paintStation();
     this._drawMarkers();
   }
-  /* The open popup with the station as it is now. A refresh does not move
-     the map back to it (autoPan) when the user has moved on. */
-  _repaintPopup(id, autoPan = true) {
-    const open = this._open;
-    const st = this._all.get(id);
-    if (!open || open.id !== id || !st) return;
-    const html = this._popupHtml(st);
-    if (open.popup.getContent() === html) return;
-    const el = open.popup.getElement();
-    const old = el && el.querySelector("button[data-add]");
-    const focused = !!old && old === this._focused();
-    open.popup.options.autoPan = autoPan;
-    open.popup.setContent(html);
-    this._wirePopup(open.popup, id);
-    if (!focused) return;
-    const next = el.querySelector("button[data-add]") || el.querySelector(".leaflet-popup-close-button");
-    if (next) next.focus({ preventScroll: true });
+  /* The panel with the open station as it is now, or none. Drawn again only
+     when something changed; the Add button keeps the focus (so it is never
+     `disabled`, _add() refuses a second press), and once it is gone the
+     close button has it. */
+  _paintStation() {
+    const el = this.shadowRoot.querySelector(".bubi-st");
+    if (!el) return;
+    const st = this._open && this._all.get(this._open);
+    const html = st ? this._stationHtml(st) : "";
+    if (el.hidden === !st && this._drawn === html) return;
+    this._drawn = html;
+    const at = this._focused();
+    const held = !!at && el.contains(at);
+    const add = held && at.hasAttribute("data-add");
+    el.innerHTML = html;
+    el.hidden = !st;
+    el.setAttribute("aria-label", st ? String(st.name || st.id) : "");
+    if (held && st) (add && el.querySelector("[data-add]") || el.querySelector(".bubi-st-x")).focus({ preventScroll: true });
+    this._placeCredit();
   }
-  /* Opens a station's popup (a list row, or a pin). */
+  /* Opens a station (a list row, the nearest one's panel, or a pin). The map
+     moves only when the pin would not be seen clear of the panels. */
   _focus(id) {
     const st = this._all.get(String(id));
-    const L = this._L;
-    if (!st || !this._map || !L) return;
+    if (!st || !this._map || !this._L) return;
+    const at = this._focused();
+    this._open = String(st.id);
+    this._paintStation();
+    this._paintStatus();
+    if (at && at.classList.contains("bubi-near")) this.shadowRoot.querySelector(".bubi-st-x").focus({ preventScroll: true });
+    const map = this._map;
     const ll = [Number(st.lat), Number(st.lon)];
-    const zoom = Math.max(this._map.getZoom(), CLUSTER_UNTIL_ZOOM + 1);
-    let popup = null;
-    if (zoom !== this._map.getZoom()) {
-      this._map.once("zoomend", () => {
-        if (!popup || !popup.isOpen()) return;
-        popup.update();
-        this._wirePopup(popup, String(id));
-      });
-    }
-    this._map.setView(ll, zoom);
-    const size = this._map.getSize();
-    const width = Math.max(100, Math.min(300, size.x - 60));
+    const zoom = Math.max(map.getZoom(), CLUSTER_UNTIL_ZOOM + 1);
     const room = this._panelRoom();
-    popup = L.popup({
-      offset: [0, -12],
-      maxWidth: width,
-      minWidth: Math.min(170, width),
-      maxHeight: Math.max(50, size.y - 68 - room.top - room.bottom),
-      autoPanPaddingTopLeft: [5, 5 + room.top],
-      autoPanPaddingBottomRight: [5, 5 + room.bottom]
-    }).setLatLng(ll).setContent(this._popupHtml(st));
-    popup.openOn(this._map);
-    this._open = { id: String(id), popup };
-    this._wirePopup(popup, String(id));
-    this._map.once("popupclose", () => {
-      if (this._open && this._open.popup === popup) this._open = null;
-      const el = popup.getElement();
-      const m = this._markers.get(`s:${id}`);
-      if (m && el && el.contains(this._focused())) m.getElement().focus({ preventScroll: true });
-    });
+    const size = map.getSize();
+    const p = map.latLngToContainerPoint(ll);
+    const edge = 26;
+    const seen = p.x >= edge && p.x <= size.x - edge && p.y >= room.top + edge && p.y <= size.y - room.bottom - edge;
+    if (seen && zoom === map.getZoom()) {
+      this._drawMarkers();
+      return;
+    }
+    const middle = map.project(ll, zoom).add([0, (room.bottom - room.top) / 2]);
+    map.setView(map.unproject(middle, zoom), zoom);
+    this._drawMarkers();
+  }
+  /* Closes the station's panel. Left from the keyboard, the focus goes back
+     to the station's pin, not to the page's top. */
+  _close() {
+    const id = this._open;
+    if (!id) return;
+    const at = this._focused();
+    const panel = this.shadowRoot.querySelector(".bubi-st");
+    const held = !!at && !!panel && panel.contains(at);
+    this._open = null;
+    this._paintStation();
+    this._paintStatus();
+    this._drawMarkers();
+    const m = this._markers.get(`s:${id}`);
+    if (held && m) m.getElement().focus({ preventScroll: true });
   }
   /* One marker of the map, by its key. One already there is changed in
      place: a marker drawn anew at every refresh and move lost the keyboard
      focus, and with it the way out of the map. */
-  _putMarker(key, latlng, { icon, title, name = title, zIndexOffset = 0 }, open) {
+  _putMarker(key, latlng, { icon: icon2, title, name = title, zIndexOffset = 0 }, open) {
     const L = this._L;
     let m = this._markers.get(key);
     if (!m) {
-      m = L.marker(latlng, { icon, title, zIndexOffset, autoPanOnFocus: false });
+      m = L.marker(latlng, { icon: icon2, title, zIndexOffset, autoPanOnFocus: false });
       m.on("click", () => m.open());
       m.on("keypress", (ev) => {
         if (ev.originalEvent.key !== "Enter" && ev.originalEvent.key !== " ") return;
@@ -14304,10 +14664,11 @@ var BubiMapCard = class extends HTMLElement {
       m.addTo(this._layer);
     } else {
       if (!m.getLatLng().equals(latlng)) m.setLatLng(latlng);
-      if (m.options.icon.options.html !== icon.options.html || m.options.title !== title) {
+      if (m.options.icon.options.html !== icon2.options.html || m.options.title !== title) {
         m.options.title = title;
-        m.setIcon(icon);
+        m.setIcon(icon2);
       }
+      if (m.options.zIndexOffset !== zIndexOffset) m.setZIndexOffset(zIndexOffset);
     }
     m.open = open;
     const el = m.getElement();
@@ -14335,8 +14696,9 @@ var BubiMapCard = class extends HTMLElement {
     const keys = /* @__PURE__ */ new Set();
     const picked = new Set(this._picked());
     const groupable = this._config.cluster && map.getZoom() < CLUSTER_UNTIL_ZOOM;
-    const loose = groupable ? rows.filter((st) => !picked.has(String(st.id))) : [];
-    const single = groupable ? rows.filter((st) => picked.has(String(st.id))) : rows;
+    const apart = (st) => picked.has(String(st.id)) || this._open === String(st.id);
+    const loose = groupable ? rows.filter((st) => !apart(st)) : [];
+    const single = groupable ? rows.filter(apart) : rows;
     const groups = groupable ? clusterStations(loose, (st) => map.project([Number(st.lat), Number(st.lon)]), CLUSTER_PX) : [];
     for (const g of groups) {
       if (g.items.length === 1) {
@@ -14345,7 +14707,7 @@ var BubiMapCard = class extends HTMLElement {
       }
       const bikes = g.items.reduce((n, st) => n + bikesOf(st), 0);
       const size2 = Math.min(52, 30 + Math.round(Math.sqrt(g.items.length) * 3));
-      const icon = L.divIcon({
+      const icon2 = L.divIcon({
         className: "",
         html: `<div class="bubi-group" style="width:${size2}px;height:${size2}px">${bikes}<small>${g.items.length}</small></div>`,
         iconSize: [size2, size2],
@@ -14353,7 +14715,7 @@ var BubiMapCard = class extends HTMLElement {
       });
       const key = `g:${g.items.map((st) => st.id).join()}`;
       keys.add(key);
-      this._putMarker(key, [g.lat, g.lon], { icon, title: this._t("cluster")(g.items.length, bikes) }, () => {
+      this._putMarker(key, [g.lat, g.lon], { icon: icon2, title: this._t("cluster")(g.items.length, bikes) }, () => {
         const bounds = L.latLngBounds(g.items.map((st) => [Number(st.lat), Number(st.lon)]));
         const fit = Math.max(map.getZoom() + 1, map.getBoundsZoom(bounds, false, [60, 60]));
         map.setView(bounds.getCenter(), Math.min(fit, CLUSTER_UNTIL_ZOOM + 1));
@@ -14363,13 +14725,13 @@ var BubiMapCard = class extends HTMLElement {
       const id = String(st.id);
       const big = st && this._config.show_others && picked.has(id);
       const px = big ? 32 : 28;
-      const icon = L.divIcon({ className: "", html: this._pinHtml(st), iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
+      const icon2 = L.divIcon({ className: "", html: this._pinHtml(st), iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
       keys.add(`s:${id}`);
       this._putMarker(`s:${id}`, [Number(st.lat), Number(st.lon)], {
-        icon,
+        icon: icon2,
         title: String(st.name || id),
         name: `${st.name || id}: ${this._countsText(st)}`,
-        zIndexOffset: big ? 500 : 0
+        zIndexOffset: this._open === id ? 1e3 : big ? 500 : 0
       }, () => this._focus(id));
     }
     for (const [key, m] of this._markers) {
@@ -14429,38 +14791,38 @@ var BubiMapCardEditor = class extends HTMLElement {
     this._paint();
   }
   _schema() {
-    const { stations: picked, system: current } = normalizeBubiConfig(this._config);
+    const { stations: picked, system: current, show_map: map } = normalizeBubiConfig(this._config);
     const known = new Set((this._options || []).map((o) => o.value));
     const options = [...this._options || [], ...picked.filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
     const offered = (value) => !RETIRED_SYSTEMS.has(value) || value === current;
     const systems = Object.entries(BUBI_SYSTEMS).filter(([value]) => offered(value)).map(([value, label]) => ({ value, label }));
     for (const row of this._systems || []) if (offered(row.value) && !systems.some((o) => o.value === row.value)) systems.push(row);
     if (!systems.some((o) => o.value === current)) systems.push({ value: current, label: systemName(current) });
+    const number = (min, max, step, unit) => ({ number: { min, max, step, mode: "box", unit_of_measurement: unit } });
     return [
       { name: "system", selector: { select: { mode: "dropdown", options: systems } } },
       { name: "title", selector: { text: {} } },
-      { name: "design", selector: { select: { mode: "dropdown", options: [
+      ...map ? [{ name: "design", selector: { select: { mode: "dropdown", options: [
         { value: "panels", label: this._t("edPanels") },
         { value: "classic", label: this._t("edClassic") }
-      ] } } },
+      ] } } }] : [],
       { name: "stations", selector: { select: { multiple: true, mode: "dropdown", options, sort: false } } },
       {
         type: "grid",
         name: "",
         schema: [
-          { name: "show_map", selector: { boolean: {} } },
-          { name: "show_list", selector: { boolean: {} } },
-          { name: "show_others", selector: { boolean: {} } },
-          { name: "cluster", selector: { boolean: {} } },
-          { name: "scroll_zoom", selector: { boolean: {} } }
-        ]
+          "show_map",
+          ...picked.length ? ["show_list"] : [],
+          ...picked.length && map ? ["show_others"] : [],
+          ...map ? ["cluster", "scroll_zoom"] : []
+        ].map((name) => ({ name, selector: { boolean: {} } }))
       },
       {
         type: "grid",
         name: "",
         schema: [
-          { name: "height", selector: { number: { min: 200, max: 1200, step: 10, mode: "box", unit_of_measurement: "px" } } },
-          { name: "refresh", selector: { number: { min: MIN_REFRESH_S2, max: 3600, step: 5, mode: "box", unit_of_measurement: "s" } } }
+          ...map ? [{ name: "height", selector: number(200, 1200, 10, "px") }] : [],
+          { name: "refresh", selector: number(MIN_REFRESH_S2, 3600, 5, "s") }
         ]
       }
     ];
@@ -14812,8 +15174,115 @@ var DESIGN_NAMES = {
   [DESIGN_TIMES]: "designTimes",
   [DESIGN_TABLE]: "designTable"
 };
+var editors = 0;
 var DEST_RETRY_MS = 30 * 1e3;
 var DEST_RETRIES = 6;
+var MODE_NAMES = { bkk: "BKK", mav: "MÁV", volan: "Volán" };
+var icon = (d, cls) => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+var ICON_CLOSE = icon("M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z", "x");
+var ICON_CHEVRON = icon("M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z", "chev");
+var EDITOR_CSS = `
+  .card-config {
+    --ed-fill: var(--ha-color-form-background, var(--mdc-text-field-fill-color, var(--secondary-background-color, rgba(128, 128, 128, 0.12))));
+    --ed-rule: var(--mdc-text-field-idle-line-color, var(--ha-color-border-neutral-loud, var(--secondary-text-color)));
+    --ed-line: var(--outline-color, var(--divider-color));
+    /* Small text on a filled field: Home Assistant's own colour for it. */
+    --ed-sub: var(--ha-color-text-secondary, var(--secondary-text-color));
+    --ed-on: var(--ha-color-fill-primary-normal-resting, rgba(0, 154, 199, 0.16));
+    display: grid; gap: 16px; padding: 8px 0 4px; color: var(--primary-text-color);
+  }
+  .card-config > .off, .card-config .in > .off { display: none !important; }
+  .card-config > *, .card-config .fld, .card-config .fld > * { min-width: 0; }
+  .card-config input, .card-config select, .card-config button { font: inherit; color: inherit; box-sizing: border-box; }
+  .card-config :is(input, select, button, summary):focus, .card-config .ops label:has(:focus-visible) { outline: 2px solid transparent; outline-offset: -2px; }
+
+  .card-config .fld { position: relative; background: var(--ed-fill); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--ed-rule); }
+  .card-config .fld:focus-within { box-shadow: inset 0 -2px 0 var(--ht-ac); }
+  .card-config .fld > label { position: absolute; left: 16px; right: 40px; top: 9px; font-size: 12px; line-height: 16px; color: var(--ed-sub);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  .card-config .fld > input, .card-config .fld > select { display: block; width: 100%; height: 56px; margin: 0; padding: 23px 16px 7px; border: 0; border-radius: inherit;
+    background: none; font-size: 16px; text-overflow: ellipsis; appearance: none; }
+  .card-config .fld > input:placeholder-shown:not(:focus) { padding-block: 0; }
+  .card-config .fld:has(> input:placeholder-shown:not(:focus)) > label { top: 18px; font-size: 16px; line-height: 20px; }
+  .card-config .sel > select { padding-right: 40px; cursor: pointer; }
+  .card-config .sel::after { content: ""; position: absolute; right: 18px; top: 26px; border: 5px solid transparent; border-top-color: var(--ed-sub);
+    clip-path: polygon(0 0, 100% 0, 50% 50%); pointer-events: none; }
+  .card-config option { background: var(--card-background-color); color: var(--primary-text-color); }
+
+  .card-config .ops { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--ed-line); border-radius: 8px; overflow: hidden; }
+  .card-config .ops label { position: relative; display: grid; place-items: center; box-sizing: border-box; height: 40px; padding-top: 3px; border-bottom: 3px solid transparent;
+    cursor: pointer; font-size: 14px; font-weight: 500; }
+  .card-config .ops label + label { border-left: 1px solid var(--ed-line); }
+  .card-config .ops input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .card-config .ops label:has(:checked) { background: var(--ed-on); border-bottom-color: var(--ht-ac); color: var(--ht-ac); font-weight: 700; }
+  .card-config .ops label:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--ht-ac); }
+
+  .card-config .pair { position: relative; background: var(--ed-fill); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--ed-rule); }
+  .card-config .pair .fld { margin-left: 40px; background: none; border-radius: 0; box-shadow: none; }
+  .card-config .pair .fld + .fld { border-top: 1px solid var(--ed-line); }
+  .card-config .pair .fld > label { left: 0; }
+  .card-config .pair .fld > input { padding-left: 0; padding-right: 48px; font-weight: 500; }
+  .card-config .pair .fld:focus-within { box-shadow: inset 0 -2px 0 var(--ht-ac); }
+  .card-config .rail { position: absolute; left: 15px; top: 23px; bottom: 23px; width: 10px; display: flex; flex-direction: column; align-items: center; }
+  .card-config .rail i { flex: none; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--secondary-text-color); border-radius: 50%; }
+  .card-config .pair:has(#qClear:not([hidden])) .rail i:first-child, .card-config .pair:has(#dqClear:not([hidden])) .rail i:last-child { border-color: var(--primary-text-color); }
+  .card-config .rail b { flex: 1; width: 2px; background: var(--ed-rule); }
+  .card-config .clr, .card-config .reveal { position: absolute; right: 4px; top: 8px; height: 40px; min-width: 40px; display: grid; place-items: center; padding: 0 8px;
+    border: 0; border-radius: 20px; background: none; color: var(--ed-sub); cursor: pointer; }
+  .card-config .clr[hidden] { display: none; }
+  .card-config .reveal { color: var(--ht-ac); font-size: 14px; }
+  .card-config #apiKey { padding-right: 84px; }
+  .card-config svg { width: 20px; height: 20px; fill: currentColor; }
+  .card-config :is(.clr, .reveal, .chip, .hit):focus-visible { box-shadow: inset 0 0 0 2px var(--ht-ac); }
+
+  .card-config .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; align-items: start; }
+  .card-config .hint { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
+  .card-config > .hint { margin-top: -8px; }
+  .card-config .fld + .hint { margin-top: 4px; }
+  .card-config .list, .card-config .chips { margin-top: -8px; }
+  .card-config :is(.list, .chips, .err):empty { display: none; }
+  .card-config .list { max-height: 280px; overflow: auto; }
+  .card-config .hit { display: block; width: 100%; padding: 11px 8px 11px 40px; border: 0; border-bottom: 1px solid var(--ed-line); background: none; text-align: left; cursor: pointer; }
+  .card-config .list .hint { display: block; padding: 4px 0 4px 40px; }
+  .card-config .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .card-config .chip { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--ed-fill); font-size: 14px; cursor: pointer; }
+  .card-config .err { color: var(--ht-late); font-size: 12px; }
+
+  .card-config .panel { border: 1px solid var(--ed-line); border-radius: 8px; }
+  .card-config summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 12px; font-weight: 500; cursor: pointer; list-style: none; border-radius: 8px; }
+  .card-config summary::-webkit-details-marker { display: none; }
+  .card-config summary:focus-visible { box-shadow: inset 0 0 0 2px var(--ht-ac); }
+  .card-config .chev { width: 24px; height: 24px; }
+  .card-config [open] > summary .chev { transform: rotate(180deg); }
+  .card-config .in { display: grid; gap: 16px; padding: 4px 12px 12px; }
+  .card-config .boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card-config .boxes label { display: flex; gap: 8px; padding: 12px; border: 1px solid var(--ed-line); border-radius: 8px; cursor: pointer; }
+  .card-config .boxes label:has(:checked) { background: var(--ed-on); border-color: var(--ed-on); }
+  .card-config .boxes label:has(:focus-visible) { border-color: var(--ht-ac); box-shadow: inset 0 0 0 1px var(--ht-ac); }
+  .card-config .boxes input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+  .card-config :is(.boxes, .switch) b { display: block; font-size: 14px; line-height: 20px; font-weight: 400; }
+  .card-config :is(.boxes, .switch) small { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
+  .card-config :is(.boxes, .switch) small:empty { display: none; }
+  .card-config .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 28px; cursor: pointer; }
+  .card-config .switch input { flex: none; appearance: none; position: relative; width: 48px; height: 24px; margin: 0; border: 1px solid var(--ed-rule); border-radius: 12px; cursor: pointer; transition: background .15s; }
+  .card-config .switch input::before { content: ""; position: absolute; left: 2px; top: 2px; border: 9px solid var(--secondary-text-color); border-radius: 50%; transition: translate .15s; }
+  .card-config .switch input:checked { background: var(--ht-fill); border-color: var(--ht-fill); }
+  .card-config .switch input:checked::before { translate: 24px; border-color: var(--ht-fill-ink); }
+  .card-config .switch input:focus-visible { box-shadow: 0 0 0 2px var(--ht-ac); }
+  @media (hover: hover) {
+    .card-config .hit:hover { background: var(--ed-fill); }
+    .card-config .clr:hover { color: var(--primary-text-color); }
+  }
+  /* Forced colours drop every fill and shadow: what they drew gets a line,
+     and the operator picked has one alone. */
+  @media (forced-colors: active) {
+    .card-config :is(.pair, .fld:not(.pair .fld), .chip) { border: 1px solid; }
+    .card-config .ops label { border-bottom-color: Canvas; }
+    .card-config .ops label:has(:checked) { border-bottom-color: Highlight; }
+  }
+  @media (prefers-reduced-motion: reduce) { .card-config * { transition: none !important; } }
+  .card-config a { color: var(--ht-ac); }
+`;
 var BKKHopCardEditor = class extends HTMLElement {
   constructor() {
     super();
@@ -14825,6 +15294,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       tripCache: () => this._cache
     });
     this._built = false;
+    this._uid = ++editors;
     this._searchTimer = null;
     this._destTimer = null;
     this._loadingKey = false;
@@ -15018,145 +15488,64 @@ var BKKHopCardEditor = class extends HTMLElement {
   _build() {
     this._built = true;
     this.innerHTML = `
-      <style>${inkVars(".card-config")}
-        .card-config { padding: 8px 0 4px; }
-        .card-config .f { margin-bottom: 18px; }
-        .card-config label, .card-config .lbl {
-          display: block; font-weight: 500; margin-bottom: 8px;
-          color: var(--primary-text-color);
-        }
-        .card-config input, .card-config select {
-          width: 100%; box-sizing: border-box; font: inherit;
-          background: var(--mdc-text-field-fill-color, var(--secondary-background-color, rgba(128,128,128,.12)));
-          color: var(--primary-text-color);
-          border: 0; border-bottom: 1px solid var(--divider-color);
-          border-radius: 4px 4px 0 0; padding: 12px 12px 10px;
-        }
-        .card-config .hint { font-size: 12px; color: var(--secondary-text-color); margin: 6px 0 0; }
-        .card-config .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-        .card-config .chip {
-          font: inherit; font-size: 14px; min-height: 32px; padding: 4px 12px; cursor: pointer;
-          background: transparent; color: var(--primary-text-color);
-          border: 1px solid var(--divider-color); border-radius: 999px;
-        }
-        .card-config .chip.on {
-          color: var(--ht-fill-ink); background: var(--ht-fill); border-color: var(--ht-fill);
-        }
-        .card-config .hit {
-          display: block; width: 100%; text-align: left; font: inherit;
-          background: transparent; color: var(--primary-text-color);
-          border: 0; border-bottom: 1px solid var(--divider-color);
-          padding: 10px 8px; cursor: pointer;
-        }
-        @media (hover: hover) {
-          .card-config .hit:hover { background: var(--secondary-background-color); }
-        }
-        .card-config .list { max-height: 280px; overflow: auto; }
-        .card-config .picked { font-weight: 600; margin-top: 6px; }
-        .card-config .err { color: var(--ht-late); font-size: 12px; margin-top: 8px; }
-        .card-config .switch {
-          display: flex; align-items: center; gap: 10px; font-weight: 500;
-        }
-        .card-config .switch input { width: auto; margin: 0; }
-        .card-config .row { display: flex; gap: 18px; flex-wrap: wrap; }
-        .card-config .row .switch { margin-right: 8px; }
-        .card-config .hb-switch { margin-top: 8px; }
-        .card-config .keyrow { display: flex; gap: 6px; align-items: stretch; }
-        .card-config .keyrow input { flex: 1 1 auto; min-width: 0; }
-        .card-config .reveal {
-          flex: 0 0 auto; font: inherit; cursor: pointer; padding: 0 12px;
-          background: transparent; color: var(--ht-ac);
-          border: 1px solid var(--divider-color); border-radius: 4px;
-        }
-        .card-config a { color: var(--ht-ac); }
-        /* iOS zooms the page in on a field with smaller text. */
-        @media (max-width: 600px), (pointer: coarse) {
-          .card-config input, .card-config select { font-size: 16px; }
-        }
-      </style>
+      <style>${inkVars(".card-config")}${EDITOR_CSS}</style>
       <div class="card-config">
-        <div class="f">
-          <label id="lblLang" for="lang"></label>
-          <select id="lang">
-            <option value="auto"></option>
-            <option value="hu"></option>
-            <option value="en"></option>
-          </select>
+        <div class="ops" id="modeSwitches" role="radiogroup">
+          ${["bkk", "mav", "volan", "helyi"].map((id) => `<label><input type="radio" name="ht-mode-${this._uid}" id="${id}" value="${id}"><span${id === "helyi" ? ' id="lblHelyi"' : ""}>${MODE_NAMES[id] || ""}</span></label>`).join("")}
         </div>
-        <div class="f">
-          <label id="lblTheme" for="theme"></label>
-          <select id="theme">${this._themeIds().map((id) => `<option value="${id}"></option>`).join("")}</select>
-          <div class="hint" id="hintTheme"></div>
-        </div>
-        <div class="f">
-          <label id="lblDesign" for="design"></label>
-          <select id="design">${this._designIds().map((id) => `<option value="${id}"></option>`).join("")}</select>
-          <div class="hint" id="hintDesign"></div>
-        </div>
-        <div class="f" id="mapColorWrap">
-          <label id="lblMapColor" for="mapColor"></label>
-          <select id="mapColor"><option value="color"></option><option value="gray"></option></select>
-          <div class="hint" id="hintMapColor"></div>
-        </div>
-        <div class="f" id="apiKeyWrap">
-          <label id="lblApiKey" for="apiKey"></label>
-          <div class="keyrow">
-            <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
-            <button type="button" class="reveal" id="apiKeyShow" aria-pressed="false"></button>
-          </div>
-          <div class="hint"><span id="hintApiKey"></span>
-            <a href="https://opendata.bkk.hu/data-sources" target="_blank" rel="noopener">opendata.bkk.hu/data-sources</a>
-          </div>
-        </div>
-        <div class="f" id="apiKeyOkWrap" style="display:none">
-          <div class="hint"><span id="apiKeyOkText"></span>
-            <a href="#" id="apiKeyEdit"></a>
-          </div>
-        </div>
-        <div class="f" id="apiKeyDeprecatedWrap" style="display:none">
-          <div class="hint" id="apiKeyDeprecated"></div>
-        </div>
-        <div class="f">
-          <label id="lblName" for="name"></label>
-          <input id="name" type="text" placeholder="Hungarian transport">
-          <label class="switch hb-switch"><input id="headerBadges" type="checkbox"> <span id="lblHeaderBadges"></span></label>
-        </div>
-        <div class="f">
-          <div class="row" id="modeSwitches" role="group">
-            <label class="switch"><input id="mav" type="checkbox"> MÁV</label>
-            <label class="switch"><input id="volan" type="checkbox"> Volán</label>
-            <label class="switch"><input id="helyi" type="checkbox"> <span id="lblHelyi"></span></label>
-          </div>
-          <div class="hint" id="modeHint"></div>
-        </div>
-        <div class="f" id="cityWrap" style="display:none">
+        <div class="fld sel" id="cityWrap" style="display:none">
           <label id="lblCity" for="city"></label>
           <select id="city"></select>
         </div>
-        <div class="f">
-          <label id="lblStop" for="q"></label>
-          <input id="q" type="search">
-          <div class="chips" id="fav"></div>
-          <div class="picked" id="stopPicked" tabindex="-1"></div>
-          <div class="list" id="hits"></div>
+        <div class="fld" id="apiKeyWrap">
+          <label id="lblApiKey" for="apiKey"></label>
+          <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
+          <button type="button" class="reveal" id="apiKeyShow" aria-pressed="false"></button>
         </div>
-        <div class="f">
-          <label id="lblDest" for="dq"></label>
-          <input id="dq" type="search">
-          <div class="picked" id="destPicked" tabindex="-1"></div>
-          <div class="list" id="destHits"></div>
+        <div class="hint" id="apiKeyHelp"><span id="hintApiKey"></span>
+          <a href="https://opendata.bkk.hu/data-sources" target="_blank" rel="noopener">opendata.bkk.hu/data-sources</a>
         </div>
-        <div class="f">
-          <div class="lbl" id="lblMinutesAfter"></div>
-          <div class="chips" id="minutesAfterChips" role="group" aria-labelledby="lblMinutesAfter"></div>
-          <div class="hint" id="hintMinutesAfter"></div>
+        <div class="pair" id="pair">
+          <span class="rail" aria-hidden="true"><i></i><b></b><i></i></span>
+          <div class="fld">
+            <label id="lblStop" for="q"></label>
+            <input id="q" type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder=" ">
+            <button type="button" class="clr" id="qClear" hidden>${ICON_CLOSE}</button>
+          </div>
+          <div class="fld">
+            <label id="lblDest" for="dq"></label>
+            <input id="dq" type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder=" ">
+            <button type="button" class="clr" id="dqClear" hidden>${ICON_CLOSE}</button>
+          </div>
         </div>
-        <div class="f">
-          <div class="lbl" id="lblWalkMinutes"></div>
-          <div class="chips" id="walkMinutesChips" role="group" aria-labelledby="lblWalkMinutes"></div>
-          <div class="hint" id="hintWalkMinutes"></div>
-        </div>
+        <div class="list" id="hits"></div>
+        <div class="list" id="destHits"></div>
+        <div class="chips" id="fav"></div>
         <div class="err" id="err" role="status"></div>
+        <div class="two" id="whenRow">
+          <div class="fld sel"><label id="lblMinutesAfter" for="minutesAfter"></label><select id="minutesAfter"></select></div>
+          <div>
+            <div class="fld sel"><label id="lblWalkMinutes" for="walkMinutes"></label><select id="walkMinutes" aria-describedby="hintWalkMinutes"></select></div>
+            <div class="hint" id="hintWalkMinutes"></div>
+          </div>
+        </div>
+        <details class="panel" id="looks">
+          <summary><span id="lblLooks"></span>${ICON_CHEVRON}</summary>
+          <div class="in">
+            <div class="boxes" id="design" role="radiogroup">
+              ${this._designIds().map((id) => `<label><input type="radio" name="ht-design-${this._uid}" value="${id}"><span><b></b><small></small></span></label>`).join("")}
+            </div>
+            <label class="switch" id="mapColorWrap"><span><b id="lblMapColor"></b><small id="hintMapColor"></small></span><input id="mapColor" type="checkbox" role="switch"></label>
+            <div class="fld"><label id="lblName" for="name"></label><input id="name" type="text" placeholder=" "></div>
+            <label class="switch" id="badgesWrap"><span><b id="lblHeaderBadges"></b></span><input id="headerBadges" type="checkbox" role="switch"></label>
+            <div class="two">
+              <div class="fld sel"><label id="lblTheme" for="theme"></label><select id="theme">${this._themeIds().map((id) => `<option value="${id}"></option>`).join("")}</select></div>
+              <div class="fld sel"><label id="lblLang" for="lang"></label><select id="lang"><option value="auto"></option><option value="hu"></option><option value="en"></option></select></div>
+            </div>
+          </div>
+        </details>
+        <div class="hint" id="apiKeyOkWrap" style="display:none"><span id="apiKeyOkText"></span> <a href="#" id="apiKeyEdit"></a></div>
+        <div class="hint" id="apiKeyDeprecatedWrap" style="display:none"><span id="apiKeyDeprecated"></span></div>
       </div>
     `;
     this._el("headerBadges").addEventListener("change", (ev) => {
@@ -15170,13 +15559,13 @@ var BKKHopCardEditor = class extends HTMLElement {
       this._syncMapColor();
     });
     this._el("mapColor").addEventListener("change", (ev) => {
-      this._emit({ mapColor: ev.target.value === "gray" ? "gray" : void 0 });
+      this._emit({ mapColor: ev.target.checked ? "gray" : void 0 });
     });
     this._el("lang").addEventListener("change", (ev) => {
       this._emit({ language: ev.target.value });
       this._syncTexts();
       this._syncMode();
-      this._paintDestHits(this._el("dq") ? this._el("dq").value.trim() : "");
+      this._paintDestHits(this._destQuery());
     });
     this._el("name").addEventListener("input", (ev) => {
       this._emit({ name: ev.target.value });
@@ -15205,9 +15594,9 @@ var BKKHopCardEditor = class extends HTMLElement {
       const el = this._el("apiKey");
       if (el) el.focus();
     });
-    this._el("mav").addEventListener("change", () => this._onModeToggle("mav"));
-    this._el("volan").addEventListener("change", () => this._onModeToggle("volan"));
-    this._el("helyi").addEventListener("change", () => this._onModeToggle("helyi"));
+    this._el("modeSwitches").addEventListener("change", (ev) => this._onModeToggle(ev.target.value));
+    this._el("minutesAfter").addEventListener("change", (ev) => this._emit({ minutesAfter: Number(ev.target.value) }));
+    this._el("walkMinutes").addEventListener("change", (ev) => this._emit({ walkMinutes: Number(ev.target.value) || void 0 }));
     this._el("city").addEventListener("change", (ev) => {
       this._cancelSearches();
       this._keepAutoTitle();
@@ -15224,17 +15613,40 @@ var BKKHopCardEditor = class extends HTMLElement {
       clearTimeout(this._destTimer);
       this._destTimer = setTimeout(() => this._search(this._el("dq").value.trim(), "dest"), 280);
     });
-    this._el("q").addEventListener("focus", () => {
-      const q = this._el("q");
-      if (this._mode() === "helyi" && this._config.city) {
-        if (q.value) q.select();
-        this._search("", "origin");
-        return;
-      }
-      this._search(q.value.trim(), "origin");
+    [["q", "origin"], ["dq", "dest"]].forEach(([id, which]) => {
+      const field = this._el(id);
+      const open = () => {
+        field.select();
+        this._closeList(which === "dest" ? "origin" : "dest");
+        this._search("", which);
+      };
+      field.addEventListener("focus", () => {
+        if (!this._backInField) open();
+      });
+      field.addEventListener("click", () => {
+        if (!this._listBox(which).childElementCount) open();
+      });
+      field.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" ? !this._listBox(which).childElementCount : !this._intoList(ev, which)) return;
+        ev.stopPropagation();
+        ev.preventDefault();
+        if (ev.key === "Escape") this._closeList(which);
+      });
+      this._listBox(which).addEventListener("keydown", (ev) => this._onListKey(ev, which));
+      this._el(`${id}Clear`).addEventListener("click", () => {
+        this._clearStop(which);
+        if (this._isEditing(field)) open();
+        else field.focus();
+      });
     });
-    this._el("dq").addEventListener("focus", () => {
-      this._search(this._el("dq").value.trim(), "dest");
+    this.addEventListener("focusout", (ev) => {
+      if (ev.relatedTarget && this._el("pair").parentNode.contains(ev.relatedTarget) && ev.relatedTarget.closest(".pair, .list, .chips")) return;
+      if (!ev.target.closest(".pair, .list")) return;
+      this._closeList("origin");
+      this._closeList("dest");
+    });
+    this.addEventListener("mousedown", (ev) => {
+      if (ev.target.closest(".list, .chips")) ev.preventDefault();
     });
     this._paintFav();
   }
@@ -15266,67 +15678,108 @@ var BKKHopCardEditor = class extends HTMLElement {
     if (!el || this._isEditing(el)) return;
     el.value = this._config.name || "";
   }
+  _listBox(which) {
+    return this._el(which === "dest" ? "destHits" : "hits");
+  }
+  _stopField(which) {
+    return this._el(which === "dest" ? "dq" : "q");
+  }
+  /* The lists stand under both fields, and going on to the other field closes
+     this one's: the down arrow steps into it, and so does Tab, but for a
+     field that still holds the picked stop. True when it did. */
+  _intoList(ev, which) {
+    const field = this._stopField(which);
+    const picked = which === "dest" ? this._config.destName : this._config.stopName;
+    const tab = ev.key === "Tab" && !ev.shiftKey && !(picked && field.value === picked);
+    if (ev.key !== "ArrowDown" && !tab) return false;
+    if (which === "dest") this._paintDestHits(this._destQuery());
+    const first = this._listBox(which).querySelector(".hit");
+    if (first) first.focus();
+    return !!first;
+  }
+  /* Back in the field with its list and its text as they are. */
+  _toField(which) {
+    this._backInField = true;
+    this._stopField(which).focus();
+    this._backInField = false;
+  }
+  _onListKey(ev, which) {
+    const hits = [...this._listBox(which).querySelectorAll(".hit")];
+    const at = hits.indexOf(ev.target);
+    const tab = ev.key === "Tab";
+    const back = ev.key === "ArrowUp" || tab && ev.shiftKey;
+    if (ev.key === "Escape") {
+      this._toField(which);
+      this._closeList(which);
+    } else if (back && at === 0) this._toField(which);
+    else if (tab && !back && which !== "dest" && at === hits.length - 1) this._el("dq").focus();
+    else if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+      const next = hits[at + (back ? -1 : 1)];
+      if (next) next.focus();
+    } else return;
+    ev.stopPropagation();
+    ev.preventDefault();
+  }
+  _closeList(which) {
+    clearTimeout(which === "dest" ? this._destTimer : this._searchTimer);
+    if (which !== "dest") this._stopSearch.bump();
+    this._listBox(which).innerHTML = "";
+    this._syncStopField(which, true);
+    this._paintFav();
+  }
+  /* The picked stop is the field's own text, with a cross to drop it. */
+  _syncStopField(which, force) {
+    const id = which === "dest" ? "dq" : "q";
+    const el = this._el(id);
+    if (!el) return;
+    const name = (which === "dest" ? this._config.destName : this._config.stopName) || "";
+    if (force || !this._isEditing(el)) el.value = name;
+    const clear = this._el(`${id}Clear`);
+    clear.hidden = !name;
+    clear.title = name && t(this._lang(), "plannerClearStop", name);
+    clear.setAttribute("aria-label", clear.title);
+  }
   _syncStopLabel() {
-    const el = this._el("stopPicked");
-    if (el) el.textContent = this._config.stopName || "";
-    const q = this._el("q");
-    if (q && !this._isEditing(q) && this._config.stopName) {
-      q.placeholder = this._config.stopName;
-    }
+    this._syncStopField("origin");
   }
   _syncDestLabel() {
-    const el = this._el("destPicked");
-    if (el) el.textContent = this._config.destName || "";
-    const q = this._el("dq");
-    if (q && !this._isEditing(q) && this._config.destName) {
-      q.placeholder = this._config.destName;
+    this._syncStopField("dest");
+  }
+  _clearStop(which) {
+    this._cancelSearches();
+    this._keepAutoTitle();
+    if (which === "dest") {
+      this._emit(Object.assign({ destKey: "", destName: "", destStopId: void 0, routeIds: [] }, this._stopPatch(null, "dest")));
+    } else {
+      this._dropDestLoad();
+      this._emit(this._noStops());
     }
+    this._syncStopField("origin", true);
+    this._syncStopField("dest", true);
   }
   _syncMinutesAfter() {
-    this._syncMinuteChips(
-      "minutesAfterChips",
+    const lang2 = this._lang();
+    this._syncMinutes(
+      "minutesAfter",
       MINUTES_AFTER_PRESETS,
-      () => clampMinutesAfter(this._config.minutesAfter),
-      (n) => this._emit({ minutesAfter: n })
+      clampMinutesAfter(this._config.minutesAfter),
+      (n) => t(lang2, "span", n)
     );
-    this._syncMinuteChips(
-      "walkMinutesChips",
+    this._syncMinutes(
+      "walkMinutes",
       WALK_MINUTES_PRESETS,
-      () => clampWalkMinutes(this._config.walkMinutes),
-      (n) => this._emit({ walkMinutes: n || void 0 })
+      clampWalkMinutes(this._config.walkMinutes),
+      (n) => n ? t(lang2, "span", n) : t(lang2, "walkNone")
     );
   }
-  _syncMinuteChips(id, presets, current, pick) {
-    const cur = current();
-    const box = this._el(id);
-    if (!box) return;
+  /* A value set in YAML that no preset has (a look-ahead of 45) gets an
+     option of its own, so the editor shows what the card uses. */
+  _syncMinutes(id, presets, cur, word) {
+    const el = this._el(id);
+    if (!el || this._isEditing(el)) return;
     const values = presets.includes(cur) ? presets : presets.concat([cur]).sort((x, y) => x - y);
-    const mark = () => Array.from(box.children).forEach((b) => {
-      const on = Number(b.getAttribute("data-min")) === cur;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-pressed", on ? "true" : "false");
-    });
-    const signature = values.join();
-    if (box.dataset.values === signature && box.childElementCount) {
-      mark();
-      return;
-    }
-    const focused = box.querySelector(":focus");
-    box.innerHTML = "";
-    box.dataset.values = signature;
-    values.forEach((n) => {
-      const b = document.createElement("button");
-      b.className = "chip";
-      b.type = "button";
-      b.setAttribute("data-min", String(n));
-      b.textContent = String(n);
-      b.addEventListener("click", () => {
-        if (n !== current()) pick(n);
-      });
-      box.appendChild(b);
-      if (focused && focused.getAttribute("data-min") === String(n)) b.focus({ preventScroll: true });
-    });
-    mark();
+    el.innerHTML = values.map((n) => `<option value="${n}">${BkkLib.esc(word(n))}</option>`).join("");
+    el.value = String(cur);
   }
   _syncApiKey() {
     this._syncApiKeyVisibility();
@@ -15350,8 +15803,11 @@ var BKKHopCardEditor = class extends HTMLElement {
     };
     const own = (this._config.apiKey || "").trim();
     const mode = this._mode();
+    const show = (on) => [wrap, this._el("apiKeyHelp")].forEach((el) => {
+      el.style.display = on ? "" : "none";
+    });
     if (mode === "volan" || mode === "helyi") {
-      wrap.style.display = "none";
+      show(false);
       if (okWrap) okWrap.style.display = "none";
       showDeprecated(!!own);
       return;
@@ -15359,7 +15815,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     const viaIntegration = !own && BkkLib.integrationHasKey(this._hass);
     const borrowed = !own && !viaIntegration && !!String(this._borrowedKey || "").trim();
     const settled = !this._keyReveal && (viaIntegration && this._keyOk !== false || (!!own || borrowed) && this._keyOk === true);
-    wrap.style.display = settled ? "none" : "";
+    show(!settled);
     if (okWrap) okWrap.style.display = settled ? "" : "none";
     const okText = this._el("apiKeyOkText");
     if (okText) {
@@ -15395,13 +15851,12 @@ var BKKHopCardEditor = class extends HTMLElement {
   _themeIds() {
     return THEME_IDS;
   }
-  /* The layouts the select offers, and the key of its hint (the planner has
-     two of its own). */
+  /* The layouts to choose from (the planner has two of its own). */
   _designIds() {
     return [DESIGN_TICKET, DESIGN_TABLE];
   }
-  _designHint() {
-    return "designHint";
+  _designHint(design) {
+    return `${DESIGN_NAMES[design]}Hint`;
   }
   /* Whether the layout has a map on the card: only then is there a colour to
      choose for it. */
@@ -15412,11 +15867,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     const el = this._el("mapColor");
     if (!el) return;
     this._el("mapColorWrap").style.display = this._designHasMap(this._config.design) ? "" : "none";
-    const lang2 = this._lang();
-    Array.from(el.options).forEach((opt) => {
-      opt.textContent = t(lang2, opt.value === "gray" ? "mapColorGray" : "mapColorFull");
-    });
-    if (!this._isEditing(el)) el.value = this._config.mapColor === "gray" ? "gray" : "color";
+    el.checked = this._config.mapColor === "gray";
   }
   /* Operator names are proper nouns: only the two generic entries are worded. */
   _syncTheme() {
@@ -15431,14 +15882,13 @@ var BKKHopCardEditor = class extends HTMLElement {
     const want = themeKey(this._config.theme);
     const cur = this._themeIds().indexOf(want) >= 0 ? want : THEME_DEFAULT;
     if (!this._isEditing(el)) el.value = cur;
-    const design = this._el("design");
-    if (design) {
-      Array.from(design.options).forEach((opt) => {
-        opt.textContent = t(lang2, DESIGN_NAMES[opt.value]);
-      });
-      const id = this._designIds().indexOf(this._config.design) >= 0 ? this._config.design : DESIGN_TABLE;
-      if (!this._isEditing(design)) design.value = id;
-    }
+    const design = this._designIds().indexOf(this._config.design) >= 0 ? this._config.design : DESIGN_TABLE;
+    this._el("design").querySelectorAll("label").forEach((box) => {
+      const input = box.querySelector("input");
+      input.checked = input.value === design;
+      box.querySelector("b").textContent = t(lang2, DESIGN_NAMES[input.value]);
+      box.querySelector("small").textContent = t(lang2, this._designHint(input.value));
+    });
     this._syncMapColor();
     const hb = this._el("headerBadges");
     if (hb && !this._isEditing(hb)) hb.checked = this._config.headerBadges === true;
@@ -15454,9 +15904,10 @@ var BKKHopCardEditor = class extends HTMLElement {
     set("lblLang", t(lang2, "langLabel"));
     set("lblTheme", t(lang2, "themeLabel"));
     set("lblHeaderBadges", t(lang2, "headerBadgesLabel"));
-    set("hintTheme", t(lang2, "themeHint"));
-    set("lblDesign", t(lang2, "designLabel"));
-    set("hintDesign", t(lang2, this._designHint()));
+    set("lblLooks", t(lang2, "designLabel"));
+    this._el("design").setAttribute("aria-label", t(lang2, "designLabel"));
+    this._syncStopLabel();
+    this._syncDestLabel();
     set("lblMapColor", t(lang2, "mapColorLabel"));
     set("hintMapColor", t(lang2, "mapColorHint"));
     set("lblApiKey", t(lang2, "apiKeyLabel"));
@@ -15469,39 +15920,24 @@ var BKKHopCardEditor = class extends HTMLElement {
     if (modes) modes.setAttribute("aria-label", t(lang2, "editorModes"));
     set("lblCity", t(lang2, "cityLabel"));
     set("lblMinutesAfter", t(lang2, "minutesAfterLabel"));
-    set("hintMinutesAfter", t(lang2, "minutesAfterHint", DEFAULT_MINUTES_AFTER));
     set("lblWalkMinutes", t(lang2, "walkMinutesLabel"));
     set("hintWalkMinutes", t(lang2, "walkMinutesHint"));
     this._syncMinutesAfter();
     const key = this._el("apiKey");
-    if (key) key.placeholder = t(lang2, "apiKeyPlaceholder");
+    if (key) key.title = t(lang2, "apiKeyPlaceholder");
     this._syncKeyReveal();
-    const name = this._el("name");
-    if (name) name.placeholder = t(lang2, "namePlaceholder");
     this._syncErr();
   }
   _syncMode() {
     const mode = this._mode();
-    const mav = this._el("mav");
-    const volan = this._el("volan");
-    const helyi = this._el("helyi");
-    if (mav && !this._isEditing(mav)) mav.checked = mode === "mav";
-    if (volan && !this._isEditing(volan)) volan.checked = mode === "volan";
-    if (helyi && !this._isEditing(helyi)) helyi.checked = mode === "helyi";
+    ["bkk", "mav", "volan", "helyi"].forEach((id) => {
+      this._el(id).checked = mode === id;
+    });
     const wrap = this._el("cityWrap");
     if (wrap) wrap.style.display = mode === "helyi" ? "" : "none";
     if (mode === "helyi") this._fillCities();
-    const copy = this._modeCopy(mode);
-    const hint = this._el("modeHint");
-    if (hint) hint.textContent = copy.hint;
-    const lblStop = this._el("lblStop");
-    if (lblStop) lblStop.textContent = copy.stop;
-    const lblDest = this._el("lblDest");
-    if (lblDest) lblDest.textContent = copy.dest;
-    const q = this._el("q");
-    if (q && !this._isEditing(q) && !this._config.stopName) q.placeholder = copy.originPh;
-    const dq = this._el("dq");
-    if (dq && !this._isEditing(dq) && !this._config.destName) dq.placeholder = copy.destPh;
+    this._el("lblStop").textContent = t(this._lang(), "stopFrom");
+    this._el("lblDest").textContent = t(this._lang(), "stopTo");
     this._syncApiKeyVisibility();
     this._paintFav();
   }
@@ -15511,7 +15947,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     const mode = this._mode();
     const custom = Array.isArray(this._config.favorites) ? this._config.favorites : null;
     const list = (custom || DEFAULT_FAVORITES[mode] || []).filter((f) => f && f.id && f.name);
-    const shown = !custom && mode === "all" ? BkkLib.collapseSameNameStops(list) : list;
+    const shown = this._config.stopName ? [] : !custom && mode === "all" ? BkkLib.collapseSameNameStops(list) : list;
     const signature = JSON.stringify(shown);
     if (fav.dataset.shown === signature) return;
     fav.dataset.shown = signature;
@@ -15526,44 +15962,18 @@ var BKKHopCardEditor = class extends HTMLElement {
     });
   }
   _onModeToggle(which) {
-    const mavOn = !!(this._el("mav") && this._el("mav").checked);
-    const volanOn = !!(this._el("volan") && this._el("volan").checked);
-    const helyiOn = !!(this._el("helyi") && this._el("helyi").checked);
-    let mav = mavOn;
-    let volan = volanOn;
-    let helyi = helyiOn;
-    if (which === "mav" && mav) {
-      volan = false;
-      helyi = false;
-    }
-    if (which === "volan" && volan) {
-      mav = false;
-      helyi = false;
-    }
-    if (which === "helyi" && helyi) {
-      mav = false;
-      volan = false;
-    }
-    if (this._el("mav")) this._el("mav").checked = mav;
-    if (this._el("volan")) this._el("volan").checked = volan;
-    if (this._el("helyi")) this._el("helyi").checked = helyi;
-    const q = this._el("q");
-    const dq = this._el("dq");
-    if (q) q.value = "";
-    if (dq) dq.value = "";
-    const hits = this._el("hits");
-    const destHits = this._el("destHits");
-    if (hits) hits.innerHTML = "";
-    if (destHits) destHits.innerHTML = "";
+    ["hits", "destHits"].forEach((id) => {
+      this._el(id).innerHTML = "";
+    });
     this._cancelSearches();
     this._dropDestLoad();
     this._cache = {};
     this._keepAutoTitle();
     this._emit(Object.assign({
-      mav,
-      volan,
-      helyi,
-      city: helyi ? this._config.city || "" : ""
+      mav: which === "mav",
+      volan: which === "volan",
+      helyi: which === "helyi",
+      city: which === "helyi" ? this._config.city || "" : ""
     }, this._noStops()));
     this._syncMode();
     this._syncStopLabel();
@@ -15704,6 +16114,8 @@ var BKKHopCardEditor = class extends HTMLElement {
       const mode = this._mode();
       const hits = await BkkLib.searchStops(this._ctx.indexes(), this._apiKey(), q, mode, this._config.city);
       if (this._stopSearch.stale(seq)) return;
+      const stepped = this._isEditing(box);
+      if (stepped) this._toField(which);
       if (!hits.length) {
         box.innerHTML = '<span class="hint">' + BkkLib.esc(this._modeCopy(mode).empty) + "</span>";
         return;
@@ -15716,6 +16128,7 @@ var BKKHopCardEditor = class extends HTMLElement {
           if (st) this._pickStop(st, which);
         });
       });
+      if (stepped) box.querySelector(".hit").focus();
     } catch (err) {
       if (this._stopSearch.stale(seq)) return;
       this._error(err);
@@ -15730,10 +16143,10 @@ var BKKHopCardEditor = class extends HTMLElement {
     const grams = /* @__PURE__ */ new Set();
     for (let i = 0; i + 3 <= f.length; i++) grams.add(f.slice(i, i + 3));
     const scored = dests.map((d) => {
-      const fold = BkkLib.fold(d.name);
+      const fold2 = BkkLib.fold(d.name);
       let score = 0;
       grams.forEach((g) => {
-        if (fold.indexOf(g) >= 0) score += 1;
+        if (fold2.indexOf(g) >= 0) score += 1;
       });
       return { d, score };
     }).filter((x) => x.score > 0);
@@ -15741,9 +16154,15 @@ var BKKHopCardEditor = class extends HTMLElement {
     const picked = scored.slice(0, 6).map((x) => x.d);
     return picked.length ? picked : dests.slice(0, 6);
   }
+  /* What is typed in the destination field; the picked name is not. */
+  _destQuery() {
+    const q = this._el("dq").value.trim();
+    return q === (this._config.destName || "") ? "" : q;
+  }
+  /* Only while the field is open: a list loaded meanwhile waits for it. */
   _paintDestHits(q) {
     const box = this._el("destHits");
-    if (!box) return;
+    if (!box || !this._isEditing(this._el("dq"))) return;
     const copy = this._modeCopy(this._mode());
     if (!this._config.stopId) {
       box.innerHTML = '<span class="hint">' + BkkLib.esc(copy.destNeedOrigin) + "</span>";
@@ -15788,8 +16207,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     this._loadingStop = stopId;
     this._loadingScope = scope;
     this._failedStop = "";
-    const box = this._el("destHits");
-    if (box && !this._destsShown()) box.innerHTML = '<span class="hint">' + BkkLib.esc(t(this._lang(), "destLoading")) + "</span>";
+    this._paintDestHits(this._destQuery());
     try {
       this._error("");
       const idx = await BkkLib.reachableDests(
@@ -15814,8 +16232,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       const cur = this._config.routeIds || [];
       const saved = this._config.destKey ? this._savedDestRoutes() : null;
       if (saved && !cur.length) this._emit({ routeIds: destRouteIds(saved, this._mode()) });
-      const dq = this._el("dq");
-      this._paintDestHits(dq ? dq.value.trim() : "");
+      this._paintDestHits(this._destQuery());
     } catch (err) {
       if (this._destLoad.stale(seq)) return;
       this._loadedStop = "";
@@ -15823,7 +16240,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       this._failedAccess = this._keyAccess();
       this._failedAt = Date.now();
       this._error(err);
-      if (box) box.innerHTML = "";
+      this._el("destHits").innerHTML = "";
     } finally {
       if (!this._destLoad.stale(seq)) {
         this._destsLoading = false;
@@ -15899,16 +16316,12 @@ var BKKHopCardEditor = class extends HTMLElement {
   _pickStop(stop, which) {
     this._cancelSearches();
     const inList = (list) => !!(list && list.querySelector(":focus"));
-    const toPicked = (id) => {
-      const el = this._el(id);
-      if (el) el.focus({ preventScroll: true });
-    };
     if (which === "dest") {
       const box2 = this._el("destHits");
       const dq2 = this._el("dq");
       const focused2 = inList(box2);
       if (box2) box2.innerHTML = "";
-      if (dq2) dq2.value = stop.label || stop.name;
+      if (dq2) dq2.value = stop.name;
       const listKey = stop.key || BkkLib.norm(stop.name);
       const key = BkkLib.splitCityPrefix(stop.name || "") ? BkkLib.norm(stop.name) : listKey;
       const patch2 = Object.assign({
@@ -15924,14 +16337,14 @@ var BKKHopCardEditor = class extends HTMLElement {
       this._emit(patch2);
       this._syncName();
       this._syncDestLabel();
-      if (focused2) toPicked("destPicked");
+      if (focused2) this._el("dqClear").focus({ preventScroll: true });
       return;
     }
     const box = this._el("hits");
     const q = this._el("q");
-    const focused = inList(box);
+    const focused = inList(box) || inList(this._el("fav"));
     if (box) box.innerHTML = "";
-    if (q) q.value = stop.label || stop.name;
+    if (q) q.value = stop.name;
     this._keepAutoTitle();
     this._cache = {};
     this._dests = [];
@@ -15946,7 +16359,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     this._syncDestLabel();
     const dq = this._el("dq");
     if (dq) dq.value = "";
-    if (focused) toPicked("stopPicked");
+    if (dq && (focused || this._isEditing(q))) dq.focus({ preventScroll: true });
   }
 };
 
@@ -15957,8 +16370,8 @@ function runsOf(ids, hit) {
   const out = [];
   ids.forEach((id, i) => {
     if (!hit.has(id)) return;
-    const last = out[out.length - 1];
-    if (last && last[1] === i - 1) last[1] = i;
+    const last2 = out[out.length - 1];
+    if (last2 && last2[1] === i - 1) last2[1] = i;
     else out.push([i, i]);
   });
   return out;
@@ -16075,6 +16488,27 @@ var STILL = {
   zoomAnimation: false,
   attributionControl: true
 };
+var REST_CASE = { color: "#fff", weight: 7, opacity: 0.9, dashArray: null };
+var REST = { weight: 4, opacity: 0.65 };
+var RIDE_CASE = { color: "#fff", weight: 9, opacity: 1, dashArray: null };
+var RIDE = { weight: 5, opacity: 1 };
+var EDGE = { color: "#1a1a1a", dashArray: null };
+var REST_EDGE = { ...EDGE, weight: 5.5, opacity: 0.35 };
+var RIDE_EDGE = { ...EDGE, weight: 7, opacity: 0.55 };
+var LIGHT = 3;
+var REST_ROOM = 0.08;
+var ridePart = (shape, board, alight, via) => board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight, via) : shape;
+function routeLines(shape, part, color) {
+  const at = (pts, i) => String(pts[i < 0 ? pts.length + i : i]);
+  const goesOn = shape.length > 1 && (shape.length !== part.length || at(shape, 0) !== at(part, 0) || at(shape, -1) !== at(part, -1));
+  const hex = BkkLib.normMapHex(color);
+  const light = !!hex && contrastRatio(hex, "#ffffff") < LIGHT;
+  const line2 = (pts, under, edge, style) => [[pts, under], ...light ? [[pts, edge]] : [], [pts, { color, ...style }]];
+  return [
+    ...goesOn ? line2(shape, REST_CASE, REST_EDGE, REST) : [],
+    ...part.length > 1 ? line2(part, RIDE_CASE, RIDE_EDGE, RIDE) : []
+  ];
+}
 var TicketMap = class {
   constructor(card, el) {
     this.card = card;
@@ -16209,7 +16643,7 @@ var TicketMap = class {
     const board = geo.board || BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon) || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
     let alight = geo.alight || null;
     if (alight && board && BkkLib.haversineMeters(board, alight) < 30) alight = null;
-    const part = board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight) : shape;
+    const part = ridePart(shape, board, alight, geo.via);
     const view = part.length > 1 ? part : [board, alight].filter(Boolean);
     if (view.length < 2) return null;
     return {
@@ -16249,16 +16683,12 @@ var TicketMap = class {
     this.marker = null;
     const color = card._rowTone(row);
     this.tone = color;
-    const line = (pts, style) => L.polyline(pts, Object.assign({
+    const line2 = (pts, style) => L.polyline(pts, Object.assign({
       lineJoin: "round",
       lineCap: "round",
       interactive: false
     }, ride.approx ? { dashArray: "8 8" } : {}, style)).addTo(this.layer);
-    if (ride.shape.length > 1) line(ride.shape, { color, weight: 3, opacity: 0.4 });
-    if (ride.part.length > 1) {
-      line(ride.part, { color: "#fff", weight: 9, opacity: 1, dashArray: null });
-      line(ride.part, { color, weight: 5, opacity: 1 });
-    }
+    routeLines(ride.shape, ride.part, color).forEach(([pts, style]) => line2(pts, style));
     const pins = [
       ride.board && { kind: "board", pt: ride.board, name: ride.boardName, color },
       ride.alight && { kind: "alight", pt: ride.alight, name: ride.alightName, color }
@@ -16294,7 +16724,7 @@ var TicketMap = class {
       this.marker = null;
       return;
     }
-    const icon = L.divIcon({
+    const icon2 = L.divIcon({
       className: "",
       html: this.card._dotIcon(row, at.live, this.card._lang()),
       iconSize: [32, 32],
@@ -16302,9 +16732,9 @@ var TicketMap = class {
     });
     if (this.marker) {
       this.marker.setLatLng(at.pt);
-      this.marker.setIcon(icon);
+      this.marker.setIcon(icon2);
     } else {
-      this.marker = L.marker(at.pt, { icon, interactive: false, keyboard: false, zIndexOffset: 600 }).addTo(this.layer);
+      this.marker = L.marker(at.pt, { icon: icon2, interactive: false, keyboard: false, zIndexOffset: 600 }).addTo(this.layer);
     }
     if (!map.getBounds().contains(at.pt)) this.fit();
   }
@@ -16316,6 +16746,10 @@ var TicketMap = class {
       const size = map.getSize();
       if (!size.x || !size.y) return;
       const bounds = L.latLngBounds(ride.view);
+      const ends = [ride.board, ride.alight].filter(Boolean);
+      ride.shape.forEach((pt) => {
+        if (ends.some((end) => BkkLib.haversineMeters(end, pt) <= ride.length * REST_ROOM)) bounds.extend(pt);
+      });
       if (this.marker) bounds.extend(this.marker.getLatLng());
       map.fitBounds(bounds, { padding: [Math.min(40, size.x / 8), 24], maxZoom: 16, animate: false });
     } catch (_e) {
@@ -16330,11 +16764,12 @@ var TINY_ROWS_PX = 235;
 var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
 var MAP_AT_STOP_M = 50;
+var TINY_RIDE = 0.08;
 var VEHICLE_STATUS = { STOPPED_AT: "mapAtStop", INCOMING_AT: "mapArriving", IN_TRANSIT_TO: "mapBetweenStops" };
 var ALERT_ICON = "M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z";
 var MAP_ICON = "M12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5M12,2A7,7 0 0,1 19,9C19,14.25 12,22 12,22C12,22 5,14.25 5,9A7,7 0 0,1 12,2M12,4A5,5 0 0,0 7,9C7,10 7,12 12,18.71C17,12 17,10 17,9A5,5 0 0,0 12,4Z";
 var OPEN_ICON = "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z";
-var vehicleMarker = (icon) => ({ icon, zIndexOffset: 600, keyboard: false });
+var vehicleMarker = (icon2) => ({ icon: icon2, zIndexOffset: 600, keyboard: false });
 var LATE_MARK_MIN = 5;
 function shownDelayMin(r) {
   const dep = Number(r.depTs);
@@ -16380,7 +16815,6 @@ var BKKHopCard = class extends HTMLElement {
     this._mapMarker = null;
     this._mapBoardMarker = null;
     this._mapAlightMarker = null;
-    this._mapRoute = null;
     this._openMapKey = null;
     this._onMapKey = null;
     this._mapClicksBound = false;
@@ -16399,6 +16833,9 @@ var BKKHopCard = class extends HTMLElement {
     this._boardState = { viaFutarUntil: 0 };
     this._ticketMap = null;
     this._gpsSilent = false;
+    this._inEditor = null;
+    this._sample = null;
+    this._sampleCity = "";
   }
   static async getConfigElement() {
     if (!customElements.get(BKK_HOP_EDITOR)) await customElements.whenDefined(BKK_HOP_EDITOR);
@@ -16453,6 +16890,7 @@ var BKKHopCard = class extends HTMLElement {
     this._rows = [];
     this._rawRows = [];
     this._pollRun = null;
+    if (this._inEditor) this._startSample();
     try {
       this._render();
     } catch (err) {
@@ -16592,11 +17030,81 @@ var BKKHopCard = class extends HTMLElement {
     this._holdGate();
     this._bindVisibility();
     if (!this._painted) return;
+    if (this._inEditor === null) {
+      this._inEditor = inCardEditor(this);
+      if (this._inEditor) this._previewed();
+    }
     this._startTick();
     this._bindMapClicks();
     this._syncTicketMap();
     if (this._poll || this._reloadActive) return;
     if (this._accessArrived || this._shouldReloadOnConnect()) this._reloadSafe();
+  }
+  /* ---- In the card editor (preview.js) ---- */
+  /* A choice in the form made this card: it goes on from the one it
+     replaces, or shows the sample. */
+  _previewed() {
+    const before = previewBefore(this);
+    if (before) this._takeOver(before);
+    this._startSample();
+    this._render();
+  }
+  _takeOver(before) {
+    const same = before._configDataKey === this._configDataKey;
+    if (same) {
+      this._config = withDataOf(this._config, before._config);
+      this._sample = before._sample;
+    } else if (!sameBoard(before._config, this._config)) return;
+    this._borrowedKey = this._borrowedKey || before._borrowedKey;
+    const { destName, stopId, destStopId, minutesAfter } = this._config;
+    const until = Date.now() / 1e3 + clampMinutesAfter(minutesAfter) * 60;
+    this._rawRows = (before._rawRows || []).filter((r) => same || r.dep <= until);
+    this._rows = this._rawRows.map((r) => BkkLib.asRow(r, destName, this._lang(), { stopId, destStopId: destStopId || "" }));
+    this._rowsFilled = before._rowsFilled;
+    this._boardState = before._boardState;
+    this._boardAt = before._boardAt;
+    this._gpsSilent = before._gpsSilent;
+  }
+  /* No pair to list yet: a sample one, so that every setting has something
+     to change. */
+  _startSample() {
+    const cfg = this._config || {};
+    if (this._sampling() || cfg.stopId && cfg.destKey || BkkLib.hasNamedStops(cfg)) return;
+    this._sample = samplePair(this._departMode());
+    this._config = Object.assign({}, cfg, this._sample, cfg.stopName ? { stopName: cfg.stopName } : {});
+    this._loadSample();
+    this._nameSampleCity(cfg.city);
+  }
+  _loadSample() {
+    const cfg = this._config;
+    this._rawRows = sampleRows(this._departMode(), clampMinutesAfter(cfg.minutesAfter));
+    this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), {}));
+  }
+  /* The sample's pair is the card's: not once another is picked on it. */
+  _sampling() {
+    const { stopId, destKey } = this._config || {};
+    return !!this._sample && stopId === this._sample.stopId && destKey === this._sample.destKey;
+  }
+  /* The sample is one town's: the note over it says which one was picked. */
+  async _nameSampleCity(city) {
+    this._sampleCity = "";
+    if (!city || this._departMode() !== "helyi") return;
+    try {
+      const { ops } = await this._ctx.indexes().city();
+      const op = (ops || []).find((o) => o.id === city);
+      this._sampleCity = op && op.name || "";
+      this._paintNote();
+    } catch (_e) {
+    }
+  }
+  _noteText() {
+    return t(this._lang(), "previewSample", this._sampleCity);
+  }
+  _paintNote() {
+    const on = this._sampling();
+    this.toggleAttribute("sample", on);
+    this._elNote.hidden = !on;
+    this._elNote.textContent = on ? this._noteText() : "";
   }
   _pageHidden() {
     return typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -16677,6 +17185,7 @@ var BKKHopCard = class extends HTMLElement {
     return true;
   }
   disconnectedCallback() {
+    if (this._inEditor) previewGone(this);
     this._unbindVisibility();
     if (this._gateHeld) {
       this._gateHeld = false;
@@ -16774,6 +17283,9 @@ var BKKHopCard = class extends HTMLElement {
       ha-card { overflow: visible; pointer-events: auto; }
       :host([fit-rows]) { position: relative; height: 100%; }
       :host([fit-rows]) ha-card { height: 100%; box-sizing: border-box; overflow: hidden auto; }
+      .note { padding: 0 4px 8px; font-size: 12px; line-height: 1.4; color: var(--secondary-text-color); }
+      :host([fit-rows][sample]) { display: flex; flex-direction: column; }
+      :host([fit-rows][sample]) ha-card { flex: 1 1 0; min-height: 0; height: auto; }
       .wrap { padding: 10px 12px 11px; }
       .head { font-weight: 700; margin-bottom: 7px; overflow-wrap: break-word; }
       .head.with-badges { display: flex; align-items: center; gap: 8px; }
@@ -17048,7 +17560,11 @@ var BKKHopCard = class extends HTMLElement {
       this._elBody.addEventListener(type, () => this._placeTip());
     });
     card.addEventListener("scroll", () => this._placeTip(), { passive: true });
+    this._elNote = document.createElement("div");
+    this._elNote.className = "note";
+    this._elNote.hidden = true;
     root.appendChild(style);
+    root.appendChild(this._elNote);
     root.appendChild(card);
     root.appendChild(this._elTip);
     this._painted = true;
@@ -17167,6 +17683,7 @@ var BKKHopCard = class extends HTMLElement {
     if (!this._painted || !this._elBody) return;
     const lang2 = this._lang();
     const cfg = this._config || {};
+    this._paintNote();
     this._paintHead();
     const errMsg = this._errMessage(lang2);
     if (this._elErr.textContent !== errMsg) this._elErr.textContent = errMsg;
@@ -17261,11 +17778,11 @@ var BKKHopCard = class extends HTMLElement {
       head.textContent = title;
       return;
     }
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const lines = Array.from(seen.values());
-    const shown = lines.slice(0, HEAD_BADGES_MAX).map((r) => `<span class="badge" style="${esc3(this._badgeStyle(r))}">${esc3(r.label)}</span>`).join("");
+    const shown = lines.slice(0, HEAD_BADGES_MAX).map((r) => `<span class="badge" style="${esc4(this._badgeStyle(r))}">${esc4(r.label)}</span>`).join("");
     const more = lines.length > HEAD_BADGES_MAX ? `<span class="badge more">+${lines.length - HEAD_BADGES_MAX}</span>` : "";
-    head.innerHTML = `<span class="ttl">${esc3(title)}</span><span class="hb">${shown}${more}</span>`;
+    head.innerHTML = `<span class="ttl">${esc4(title)}</span><span class="hb">${shown}${more}</span>`;
   }
   _emptyBodyMessage(lang2, cfg) {
     if (BkkLib.hasNamedStops(cfg)) {
@@ -17286,8 +17803,8 @@ var BKKHopCard = class extends HTMLElement {
   _trainNum(train, lang2) {
     const num = String(train.trainNumber || "");
     if (!num || String(train.label || "").split(/\s+/).includes(num)) return "";
-    const esc3 = BkkLib.esc;
-    return `<span class="num" title="${esc3(t(lang2, "tipTrain", num))}">${esc3(num)}</span>`;
+    const esc4 = BkkLib.esc;
+    return `<span class="num" title="${esc4(t(lang2, "tipTrain", num))}">${esc4(num)}</span>`;
   }
   _badgeStyle(row) {
     const hex = (v, fallback) => {
@@ -17305,54 +17822,54 @@ var BKKHopCard = class extends HTMLElement {
      icon tells it). One line: an icon, the first header and how many
      more; a tap opens every one with its description and link. */
   _alertsHtml(rows, lang2) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const all = BkkLib.rowsAlerts(rows).filter((a) => !a.trip);
     if (!all.length) return "";
-    const label = esc3(t(lang2, "alertsLabel"));
-    const icon = `<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
+    const label = esc4(t(lang2, "alertsLabel"));
+    const icon2 = `<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
     const first = BkkLib.alertText(all[0], lang2);
     const firstDesc = BkkLib.alertText(all[0], lang2, "desc");
     const hasMore = all.length > 1 || firstDesc && firstDesc !== first || all[0].url || all[0].map;
     if (!hasMore) {
-      return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}<span class="alert-head">${esc3(first)}</span></div></div>`;
+      return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon2}<span class="alert-head">${esc4(first)}</span></div></div>`;
     }
     const items = all.map((a) => {
       const head = BkkLib.alertText(a, lang2);
       const desc = BkkLib.alertText(a, lang2, "desc");
-      const more = desc && desc !== head ? `<div class="alert-desc">${esc3(desc)}</div>` : "";
-      const link = a.url ? ` <a href="${esc3(a.url)}" target="_blank" rel="noopener noreferrer">${esc3(t(lang2, "alertsLink"))}</a>` : "";
-      return `<li><div class="alert-title">${esc3(head)}${link}</div>${more}${this._alertPlace(a, lang2)}</li>`;
+      const more = desc && desc !== head ? `<div class="alert-desc">${esc4(desc)}</div>` : "";
+      const link = a.url ? ` <a href="${esc4(a.url)}" target="_blank" rel="noopener noreferrer">${esc4(t(lang2, "alertsLink"))}</a>` : "";
+      return `<li><div class="alert-title">${esc4(head)}${link}</div>${more}${this._alertPlace(a, lang2)}</li>`;
     });
-    const count2 = all.length > 1 ? `<span class="alert-count" title="${esc3(t(lang2, "alertsMore", all.length - 1))}">+${all.length - 1}</span>` : "";
+    const count2 = all.length > 1 ? `<span class="alert-count" title="${esc4(t(lang2, "alertsMore", all.length - 1))}">+${all.length - 1}</span>` : "";
     const chevron = `<svg class="alert-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${CHEVRON_ICON}"/></svg>`;
-    return `<details class="alerts" aria-label="${label}"${this._alertsOpen ? " open" : ""}><summary>${icon}<span class="alert-head">${esc3(first)}</span><span class="alert-all">${label} (${all.length})</span>${count2}${chevron}</summary><ul>${items.join("")}</ul></details>`;
+    return `<details class="alerts" aria-label="${label}"${this._alertsOpen ? " open" : ""}><summary>${icon2}<span class="alert-head">${esc4(first)}</span><span class="alert-all">${label} (${all.length})</span>${count2}${chevron}</summary><ul>${items.join("")}</ul></details>`;
   }
   /* The lines an alert hits, each with what BKK says of it, and the button
      of its map; '' for an alert that names no place (alerts.js `map`). */
   _alertPlace(alert, lang2) {
     if (!alert.map) return "";
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const lines = this._alertLines(alert.map.routes, lang2);
-    return `${lines ? `<div class="alert-lines">${lines}</div>` : ""}<button type="button" class="alert-map" data-alert="${esc3(alert.id)}" title="${esc3(t(lang2, "alertMapTip"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MAP_ICON}"/></svg>${esc3(t(lang2, "alertMapOpen"))}</button>`;
+    return `${lines ? `<div class="alert-lines">${lines}</div>` : ""}<button type="button" class="alert-map" data-alert="${esc4(alert.id)}" title="${esc4(t(lang2, "alertMapTip"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MAP_ICON}"/></svg>${esc4(t(lang2, "alertMapOpen"))}</button>`;
   }
   /* Line badges with the alert's words after the lines they are said of:
      "33A 10 nem közlekedik". */
   _alertLines(routes, lang2) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const groups = /* @__PURE__ */ new Map();
     (routes || []).forEach((r) => {
       if (!r.label) return;
       const note = BkkLib.alertText({ header: r.note }, lang2);
-      groups.set(note, (groups.get(note) || "") + `<span class="badge" style="${esc3(this._badgeStyle({ color: r.color, textcolor: r.text }))}">${esc3(r.label)}</span>`);
+      groups.set(note, (groups.get(note) || "") + `<span class="badge" style="${esc4(this._badgeStyle({ color: r.color, textcolor: r.text }))}">${esc4(r.label)}</span>`);
     });
-    return Array.from(groups).map(([note, badges]) => badges + (note ? `<span>${esc3(note)}</span>` : "")).join("");
+    return Array.from(groups).map(([note, badges]) => badges + (note ? `<span>${esc4(note)}</span>` : "")).join("");
   }
   /* An alert pictogram: the same icon as the banner's, its headers as the
      tooltip. A button of the map of the first alert that has one. */
   _alertPicto(tip, mapped) {
-    const esc3 = BkkLib.esc;
-    const icon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg>`;
-    return mapped ? `<button type="button" class="picto alert" data-alert="${esc3(mapped.id)}" aria-label="${esc3(tip)}" data-tip="${esc3(tip)}">${icon}</button>` : `<span class="picto alert" tabindex="0" role="img" aria-label="${esc3(tip)}" data-tip="${esc3(tip)}">${icon}</span>`;
+    const esc4 = BkkLib.esc;
+    const icon2 = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg>`;
+    return mapped ? `<button type="button" class="picto alert" data-alert="${esc4(mapped.id)}" aria-label="${esc4(tip)}" data-tip="${esc4(tip)}">${icon2}</button>` : `<span class="picto alert" tabindex="0" role="img" aria-label="${esc4(tip)}" data-tip="${esc4(tip)}">${icon2}</span>`;
   }
   _picto(glyph, tip, cls, path) {
     const extra = cls ? ` ${cls}` : "";
@@ -17366,7 +17883,7 @@ var BKKHopCard = class extends HTMLElement {
   /* What a row says, as the pieces of markup the table and the ticket lay
      out each in its own way. */
   _rowParts(r, lang2) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const ticket = this._isTicket();
     const delayMin = shownDelayMin(r);
     let atClass = "at";
@@ -17406,15 +17923,15 @@ var BKKHopCard = class extends HTMLElement {
       if (r.nationalPass) pictos.push(this._picto("OB", t(lang2, "tipNationalPass"), "pass"));
     }
     const rail = BkkLib.isTrainRow(r);
-    const plat = r.platform ? `<span class="plat${rail ? ticket ? " track" : "" : " stand"}" title="${esc3(t(lang2, rail ? "tipPlatform" : "tipStand", r.platform))}">${esc3(ticket && rail ? t(lang2, "ticketTrack", r.platform) : r.platform)}</span>` : "";
-    const travel = r.travelMin ? `<span class="travel" title="${esc3(t(lang2, "tipTravel", r.travelMin))}">${esc3(t(lang2, "minutes", r.travelMin))}</span>` : "";
+    const plat = r.platform ? `<span class="plat${rail ? ticket ? " track" : "" : " stand"}" title="${esc4(t(lang2, rail ? "tipPlatform" : "tipStand", r.platform))}">${esc4(ticket && rail ? t(lang2, "ticketTrack", r.platform) : r.platform)}</span>` : "";
+    const travel = r.travelMin ? `<span class="travel" title="${esc4(t(lang2, "tipTravel", r.travelMin))}">${esc4(t(lang2, "minutes", r.travelMin))}</span>` : "";
     const num = this._trainNum(r, lang2);
-    const tip = esc3(t(lang2, "mapOpenTip"));
+    const tip = esc4(t(lang2, "mapOpenTip"));
     const time = canceled || skipped ? r.attime || r.predicted_attime || "" : r.predicted_attime || r.attime || "";
-    const mapName = esc3(t(lang2, "mapOpenRow", [r.label, r.headsign, time].filter(Boolean).join(", ")));
+    const mapName = esc4(t(lang2, "mapOpenRow", [r.label, r.headsign, time].filter(Boolean).join(", ")));
     const rowClass = "row-clickable" + (canceled ? " canceled" : skipped ? " skipped" : delayMin >= LATE_MARK_MIN ? " very-late" : "");
-    const rtTag = canceled || skipped ? `<span class="rt-tag" title="${esc3(atTip)}">${esc3(t(lang2, canceled ? "rowCanceled" : "rowSkipped"))}</span>` : "";
-    const late = delayMin >= 1 && !canceled && !skipped ? `<span class="delay" title="${esc3(atTip)}">+${esc3(t(lang2, "minutes", delayMin))}</span>` : "";
+    const rtTag = canceled || skipped ? `<span class="rt-tag" title="${esc4(atTip)}">${esc4(t(lang2, canceled ? "rowCanceled" : "rowSkipped"))}</span>` : "";
+    const late = delayMin >= 1 && !canceled && !skipped ? `<span class="delay" title="${esc4(atTip)}">+${esc4(t(lang2, "minutes", delayMin))}</span>` : "";
     return {
       atClass,
       atTip,
@@ -17428,21 +17945,21 @@ var BKKHopCard = class extends HTMLElement {
       late,
       time,
       pictos: pictos.length ? `<span class="pictos">${pictos.join("")}</span>` : "",
-      badge: `<span class="badge${String(r.label || "").length > 4 ? " long" : ""}" style="${esc3(this._badgeStyle(r))}">${esc3(r.label || "?")}</span>`,
+      badge: `<span class="badge${String(r.label || "").length > 4 ? " long" : ""}" style="${esc4(this._badgeStyle(r))}">${esc4(r.label || "?")}</span>`,
       mapBtn: `<button type="button" class="map-open" aria-label="${mapName}" title="${tip}"><ha-icon icon="mdi:map-marker-outline"></ha-icon></button>`
     };
   }
   _rowHtml(r, lang2, idx) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const p = this._rowParts(r, lang2);
     return `<tr class="${p.rowClass}" data-row-index="${idx}" title="${p.tip}">
-      <td class="icon"><ha-icon icon="${esc3(r.icon || "mdi:bus")}"></ha-icon></td>
+      <td class="icon"><ha-icon icon="${esc4(r.icon || "mdi:bus")}"></ha-icon></td>
       <td class="route">${p.badge}</td>
-      <td class="dest" title="${esc3(r.headsign || "")}">${esc3(r.headsign || "")}${p.num}</td>
+      <td class="dest" title="${esc4(r.headsign || "")}">${esc4(r.headsign || "")}${p.num}</td>
       <td class="flags">${p.plat}${p.pictos}</td>
       <td class="mapbtn">${p.mapBtn}</td>
-      <td class="when"><span class="${p.atClass}" title="${esc3(p.atTip)}">${esc3(p.time)}</span>${p.sched ? `<span class="sched">${esc3(p.sched)}</span>` : ""}${p.late}</td>
-      <td class="in">${p.rtTag || `<span class="cd">${esc3(this._countdown(r.depTs, lang2))}</span>${p.travel}`}</td>
+      <td class="when"><span class="${p.atClass}" title="${esc4(p.atTip)}">${esc4(p.time)}</span>${p.sched ? `<span class="sched">${esc4(p.sched)}</span>` : ""}${p.late}</td>
+      <td class="in">${p.rtTag || `<span class="cd">${esc4(this._countdown(r.depTs, lang2))}</span>${p.travel}`}</td>
     </tr>`;
   }
   /* `design: ticket`: the next departure large, the change notices under
@@ -17459,18 +17976,18 @@ var BKKHopCard = class extends HTMLElement {
     return `<span class="cd${count2.unit ? "" : " word"}">${BkkLib.esc(count2.n)}</span><small class="cdu">${BkkLib.esc(count2.unit)}</small>`;
   }
   _ticketHeroHtml(r, lang2, idx) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const p = this._rowParts(r, lang2);
     const rides = Number(r.travelMin) > 0 && Number(r.depTs) > 0 && !p.rtTag;
-    const rail = rides ? `<span class="tk-rail"></span><span class="tk-arr">${esc3(BkkLib.hm(Number(r.depTs) + Number(r.travelMin) * 60))}</span>` : "";
-    const note = `<span>${p.sched ? `<span class="sched">${esc3(p.sched)}</span>` : ""}${p.late}</span>`;
-    const ride = rides ? `<span title="${esc3(t(lang2, "tipTravel", r.travelMin))}">${esc3(t(lang2, "ticketRide", r.travelMin))}</span>` : "";
-    return `<div class="tk-hero ${p.rowClass}" data-row-index="${idx}" title="${p.tip}"><div class="tk-ride"><div class="tk-l1">${p.badge}<span class="tk-name">${esc3(r.headsign || "")}${p.num}</span>${p.plat}${p.pictos}</div><div class="tk-l2" style="--c:${esc3(this._rowTone(r))}"><span class="${p.atClass}" title="${esc3(p.atTip)}">${esc3(p.time)}</span><ha-icon icon="${esc3(r.icon || "mdi:bus")}"></ha-icon>${rail}</div>${p.sched || p.late || ride ? `<div class="tk-l3">${note}${ride}</div>` : ""}</div><div class="tk-count">${this._ticketCount(r, p, lang2)}</div>${p.mapBtn}</div>`;
+    const rail = rides ? `<span class="tk-rail"></span><span class="tk-arr">${esc4(BkkLib.hm(Number(r.depTs) + Number(r.travelMin) * 60))}</span>` : "";
+    const note = `<span>${p.sched ? `<span class="sched">${esc4(p.sched)}</span>` : ""}${p.late}</span>`;
+    const ride = rides ? `<span title="${esc4(t(lang2, "tipTravel", r.travelMin))}">${esc4(t(lang2, "ticketRide", r.travelMin))}</span>` : "";
+    return `<div class="tk-hero ${p.rowClass}" data-row-index="${idx}" title="${p.tip}"><div class="tk-ride"><div class="tk-l1">${p.badge}<span class="tk-name">${esc4(r.headsign || "")}${p.num}</span>${p.plat}${p.pictos}</div><div class="tk-l2" style="--c:${esc4(this._rowTone(r))}"><span class="${p.atClass}" title="${esc4(p.atTip)}">${esc4(p.time)}</span><ha-icon icon="${esc4(r.icon || "mdi:bus")}"></ha-icon>${rail}</div>${p.sched || p.late || ride ? `<div class="tk-l3">${note}${ride}</div>` : ""}</div><div class="tk-count">${this._ticketCount(r, p, lang2)}</div>${p.mapBtn}</div>`;
   }
   _ticketRowHtml(r, lang2, idx) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const p = this._rowParts(r, lang2);
-    return `<div role="listitem" class="tk-row ${p.rowClass}" data-row-index="${idx}" title="${p.tip}">${p.badge}<span class="tk-dest"><span class="tk-name">${esc3(r.headsign || "")}${p.num}</span>${p.plat}${p.pictos}</span><span class="tk-when">${p.sched ? `<span class="sched">${esc3(p.sched)}</span> ` : ""}<span class="${p.atClass}" title="${esc3(p.atTip)}">${esc3(p.time)}</span></span><span class="tk-in">${this._ticketCount(r, p, lang2)}</span>${p.mapBtn}</div>`;
+    return `<div role="listitem" class="tk-row ${p.rowClass}" data-row-index="${idx}" title="${p.tip}">${p.badge}<span class="tk-dest"><span class="tk-name">${esc4(r.headsign || "")}${p.num}</span>${p.plat}${p.pictos}</span><span class="tk-when">${p.sched ? `<span class="sched">${esc4(p.sched)}</span> ` : ""}<span class="${p.atClass}" title="${esc4(p.atTip)}">${esc4(p.time)}</span></span><span class="tk-in">${this._ticketCount(r, p, lang2)}</span>${p.mapBtn}</div>`;
   }
   _bindMapClicks() {
     if (this._mapClicksBound) return;
@@ -17595,20 +18112,6 @@ var BKKHopCard = class extends HTMLElement {
       document.removeEventListener("keydown", this._onMapKey);
       this._onMapKey = null;
     }
-    if (this._mapRoute && this._map) {
-      try {
-        this._map.removeLayer(this._mapRoute);
-      } catch (_e) {
-      }
-      this._mapRoute = null;
-    }
-    if (this._mapRouteOutline && this._map) {
-      try {
-        this._map.removeLayer(this._mapRouteOutline);
-      } catch (_e) {
-      }
-      this._mapRouteOutline = null;
-    }
     [this._mapBoardMarker, this._mapAlightMarker].forEach((marker) => {
       if (!marker || !this._map) return;
       try {
@@ -17728,7 +18231,7 @@ var BKKHopCard = class extends HTMLElement {
      alighting a ring, a transfer a neutral ring; the journey's start is a
      blue dot and its end a target. */
   _stopPinIcon(L, pin, lang2, withLabel) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const word = {
       board: "mapBoardStop",
       alight: "mapAlightStop",
@@ -17737,13 +18240,13 @@ var BKKHopCard = class extends HTMLElement {
       end: "mapEndPoint"
     }[pin.kind] || "mapBoardStop";
     const tip = t(lang2, word) + (pin.name ? ": " + pin.name : "");
-    const line = BkkLib.normMapHex(pin.color) || "#1a1a1a";
-    const ink = BkkLib.lineInk(line, pin.text);
-    const badge = pin.label && pin.kind !== "alight" ? `<b class="ht-stop-line">${esc3(pin.label)}</b>` : "";
-    const label = withLabel && pin.name ? `<span class="ht-stop-lbl${pin.left ? " ht-lbl-left" : ""}">${badge}<span class="ht-stop-name">${esc3(pin.name)}</span></span>` : "";
+    const line2 = BkkLib.normMapHex(pin.color) || "#1a1a1a";
+    const ink = BkkLib.lineInk(line2, pin.text);
+    const badge = pin.label && pin.kind !== "alight" ? `<b class="ht-stop-line">${esc4(pin.label)}</b>` : "";
+    const label = withLabel && pin.name ? `<span class="ht-stop-lbl${pin.left ? " ht-lbl-left" : ""}">${badge}<span class="ht-stop-name">${esc4(pin.name)}</span></span>` : "";
     return L.divIcon({
       className: "ht-stop-pin-wrap",
-      html: `<div class="ht-stop-pin ht-stop-${esc3(pin.kind)}" style="--line:${esc3(line)};--ink:${esc3(ink)}" title="${esc3(tip)}"><span class="ht-stop-mark"></span>${label}</div>`,
+      html: `<div class="ht-stop-pin ht-stop-${esc4(pin.kind)}" style="--line:${esc4(line2)};--ink:${esc4(ink)}" title="${esc4(tip)}"><span class="ht-stop-mark"></span>${label}</div>`,
       iconSize: [20, 20],
       iconAnchor: [10, 10]
     });
@@ -17768,13 +18271,13 @@ var BKKHopCard = class extends HTMLElement {
   /* The vehicle: a larger disc with its type icon (bus, tram, …), so it is
      not mistaken for the boarding stop's dot in the same colour. */
   _dotIcon(row, live, lang2, colorHex) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const color = BkkLib.normMapHex(colorHex || row && row.color) || "#2E5EA8";
     const ink = BkkLib.lineInk(color, row && row.textcolor);
     const pulse = live ? "ht-veh-dot-live" : "ht-veh-dot-est";
     const tip = live ? t(lang2, "mapLiveDot") : t(lang2, "mapEstDot");
-    const icon = String(row && row.icon || "mdi:bus");
-    return `<div class="ht-veh-dot ${pulse}" style="--bg:${esc3(color)};--ink:${esc3(ink)}" title="${esc3(tip)}"><span class="ht-veh-dot-core"><ha-icon icon="${esc3(icon)}"></ha-icon></span></div>`;
+    const icon2 = String(row && row.icon || "mdi:bus");
+    return `<div class="ht-veh-dot ${pulse}" style="--bg:${esc4(color)};--ink:${esc4(ink)}" title="${esc4(tip)}"><span class="ht-veh-dot-core"><ha-icon icon="${esc4(icon2)}"></ha-icon></span></div>`;
   }
   /* Its look, in the map window and on the ticket's own map. */
   _vehicleCss() {
@@ -17950,6 +18453,7 @@ ${this._stopPinCss()}
   /* The ride map's geometry (lib/ride-map.js) from this card's stop pair,
      context and sensor vehicle; the card only draws it. */
   async _loadRowMapShape(row) {
+    if (this._sampling()) return sampleRide(this._departMode());
     return BkkLib.rideMap({
       row,
       cfg: this._config || {},
@@ -18075,13 +18579,13 @@ ${this._stopPinCss()}
           } catch (_e) {
           }
         }
-        const icon = L.divIcon({
+        const icon2 = L.divIcon({
           className: "",
           html: this._dotIcon(row, hasGps && !positionEstimated, lang2),
           iconSize: [32, 32],
           iconAnchor: [16, 16]
         });
-        this._mapMarker = L.marker(here, vehicleMarker(icon)).addTo(map);
+        this._mapMarker = L.marker(here, vehicleMarker(icon2)).addTo(map);
       };
       if (hasGps) {
         drawMarker();
@@ -18089,6 +18593,7 @@ ${this._stopPinCss()}
       }
       let board = BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon) || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
       let alight = null;
+      let via;
       let approx = false;
       let boardName = "";
       let alightName = "";
@@ -18099,6 +18604,7 @@ ${this._stopPinCss()}
         approx = hasShape && !!got.approx;
         if (got.board) board = got.board;
         alight = got.alight || null;
+        via = got.via;
         boardName = String(got.boardName || "");
         alightName = String(got.alightName || "");
       } catch (_e) {
@@ -18146,6 +18652,8 @@ ${this._stopPinCss()}
         noClip: true,
         pane: "overlayPane"
       };
+      const part = approx ? shape : ridePart(shape, board, alight, via);
+      const tiny = hasShape && part.length > 1 && BkkLib.shapeSpanMeters(part) < BkkLib.shapeSpanMeters(shape) * TINY_RIDE;
       const applyView = () => {
         try {
           map.invalidateSize();
@@ -18155,9 +18663,9 @@ ${this._stopPinCss()}
         const pad = { paddingTopLeft: [36, 36], paddingBottomRight: [36, 36 + this._mapFloatHeight()] };
         const points = [board, alight, hasPosition ? [lat, lon] : null].filter(Boolean);
         if (hasShape) {
-          const bounds = L.latLngBounds(shape);
+          const bounds = tiny ? L.latLngBounds(part).pad(1) : L.latLngBounds(shape);
           points.forEach((pt) => bounds.extend(pt));
-          map.fitBounds(bounds, { ...pad, maxZoom: 12, animate: false });
+          map.fitBounds(bounds, { ...pad, maxZoom: tiny ? 16 : 12, animate: false });
         } else if (points.length >= 2) {
           map.fitBounds(L.latLngBounds(points), { ...pad, maxZoom: 12, animate: false });
         } else if (points.length) {
@@ -18174,28 +18682,17 @@ ${this._stopPinCss()}
       };
       if (hasShape) {
         const dash = approx ? { dashArray: "10 10" } : {};
-        const outline = L.polyline(shape, Object.assign({
-          color: "#1a1a1a",
-          weight: 7,
-          opacity: 0.45,
-          interactive: false
-        }, lineBase, dash)).addTo(map);
-        const line2 = L.polyline(shape, Object.assign({
-          color: routeColor,
-          weight: 5,
-          opacity: 0.98
-        }, lineBase, dash)).addTo(map);
-        this._mapRouteLayers.push(outline, line2);
-        this._mapRouteOutline = outline;
-        this._mapRoute = line2;
+        routeLines(shape, part, routeColor).forEach(([pts, style]) => {
+          this._mapRouteLayers.push(L.polyline(pts, Object.assign({ interactive: false }, lineBase, dash, style)).addTo(map));
+        });
       }
       const stopPin = (pin) => L.marker(pin.pt, {
         icon: this._stopPinIcon(L, pin, lang2, true),
         zIndexOffset: 500,
         keyboard: false
       }).addTo(map);
-      const line = { color: routeColor, label: row.label || "", text: row.textcolor || "" };
-      const boardPin = board && Object.assign({ kind: "board", pt: board, name: boardName || cfg.stopName || "" }, line);
+      const line2 = { color: routeColor, label: row.label || "", text: row.textcolor || "" };
+      const boardPin = board && Object.assign({ kind: "board", pt: board, name: boardName || cfg.stopName || "" }, line2);
       const alightPin = alight && { kind: "alight", pt: alight, name: alightName || cfg.destName || "", color: routeColor, left: true };
       this._pinSides([boardPin, alightPin].filter(Boolean), hasShape ? shape : []);
       if (alightPin) this._mapAlightMarker = stopPin(alightPin);
@@ -18229,7 +18726,7 @@ ${this._stopPinCss()}
      line does not stop. */
   async _openAlertMap(alert, row) {
     const lang2 = this._lang();
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const key = `alert|${alert.id}`;
     if (this._openingMap === key || this._mapOverlay && this._openMapKey === key) return;
     const back = this._focusTarget() || this._mapReturnFocus;
@@ -18243,24 +18740,24 @@ ${this._stopPinCss()}
     try {
       const title = BkkLib.alertText(alert, lang2);
       const desc = BkkLib.alertText(alert, lang2, "desc");
-      const text2 = desc && desc !== title ? `<div class="ht-alert-desc" role="region" aria-label="${esc3(t(lang2, "alertMapDesc"))}">${esc3(desc)}</div>` : "";
-      const more = alert.url ? `<a class="ht-alert-more" href="${esc3(alert.url)}" target="_blank" rel="noopener noreferrer">${esc3(t(lang2, "alertsLink"))}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${OPEN_ICON}"/></svg></a>` : "";
+      const text2 = desc && desc !== title ? `<div class="ht-alert-desc" role="region" aria-label="${esc4(t(lang2, "alertMapDesc"))}">${esc4(desc)}</div>` : "";
+      const more = alert.url ? `<a class="ht-alert-more" href="${esc4(alert.url)}" target="_blank" rel="noopener noreferrer">${esc4(t(lang2, "alertsLink"))}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${OPEN_ICON}"/></svg></a>` : "";
       const overlay = document.createElement("div");
       overlay.className = "ht-map-overlay";
       overlay.innerHTML = `
         <style>${this._mapChromeCss()}</style>
-        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${esc3(title)}">
+        <div class="ht-map-panel" role="dialog" aria-modal="true" aria-label="${esc4(title)}">
           <div class="ht-map-head">
             <span class="ht-alert-sign"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>
             <div class="meta">
-              <div>${esc3(title)}</div>
-              <div class="sub">${esc3(this._alertPeriod(alert, lang2))}</div>
+              <div>${esc4(title)}</div>
+              <div class="sub">${esc4(this._alertPeriod(alert, lang2))}</div>
             </div>
-            <button type="button" class="ht-map-close" aria-label="${esc3(t(lang2, "mapClose"))}">×</button>
+            <button type="button" class="ht-map-close" aria-label="${esc4(t(lang2, "mapClose"))}">×</button>
           </div>
-          <div class="ht-alert-lines" role="region" aria-label="${esc3(t(lang2, "alertMapLines"))}">${this._alertLines(alert.map.routes, lang2)}</div>
+          <div class="ht-alert-lines" role="region" aria-label="${esc4(t(lang2, "alertMapLines"))}">${this._alertLines(alert.map.routes, lang2)}</div>
           <div class="ht-alert-view"><div class="ht-map-canvas"></div>
-            <div class="ht-alert-key" aria-live="polite"><span>${esc3(t(lang2, "alertMapLoading"))}</span></div></div>
+            <div class="ht-alert-key" aria-live="polite"><span>${esc4(t(lang2, "alertMapLoading"))}</span></div></div>
           ${text2 || more ? `<div class="ht-map-foot ht-alert-foot">${text2}${more}</div>` : ""}
         </div>
       `;
@@ -18297,12 +18794,12 @@ ${this._stopPinCss()}
     }
   }
   _drawAlertMap(L, overlay, geo, lang2) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const keyLine = overlay.querySelector(".ht-alert-key");
     const canvas = overlay.querySelector(".ht-map-canvas");
     const points = geo.stops.map((s) => s.pt);
-    geo.lines.forEach((line) => {
-      if (line.hit || !geo.stops.length) points.push(...line.shape);
+    geo.lines.forEach((line2) => {
+      if (line2.hit || !geo.stops.length) points.push(...line2.shape);
     });
     if (!points.length) {
       const note = document.createElement("div");
@@ -18318,30 +18815,30 @@ ${this._stopPinCss()}
     this._mapRouteLayers = [];
     const touched = this._mapUserTouched(canvas);
     const base = { lineJoin: "round", lineCap: "round", noClip: true, pane: "overlayPane", interactive: false };
-    geo.lines.forEach((line) => {
-      const color = BkkLib.normMapHex(line.color) || "#2E5EA8";
-      if (line.hit) {
-        this._mapRouteLayers.push(L.polyline(line.shape, Object.assign({ color: "#fff", weight: 9, opacity: 0.9 }, base)).addTo(map));
+    geo.lines.forEach((line2) => {
+      const color = BkkLib.normMapHex(line2.color) || "#2E5EA8";
+      if (line2.hit) {
+        this._mapRouteLayers.push(L.polyline(line2.shape, Object.assign({ color: "#fff", weight: 9, opacity: 0.9 }, base)).addTo(map));
       }
-      this._mapRouteLayers.push(L.polyline(line.shape, Object.assign({
+      this._mapRouteLayers.push(L.polyline(line2.shape, Object.assign({
         color,
-        weight: line.hit ? 6 : 4,
-        opacity: line.hit ? 1 : 0.4
+        weight: line2.hit ? 6 : 4,
+        opacity: line2.hit ? 1 : 0.4
       }, base)).addTo(map));
     });
     const sign = (closed) => `<span class="ht-alert-stop${closed ? " ht-alert-closed" : ""}">${closed ? "×" : "!"}</span>`;
-    const item = (closed, words2) => `<span>${sign(closed)}${esc3(words2)}</span>`;
+    const item = (closed, words2) => `<span>${sign(closed)}${esc4(words2)}</span>`;
     const pins = this._pinSides(geo.stops.map((s) => Object.assign({ kind: "alert" }, s)), points);
     const named = pins.length <= ALERT_NAMED_STOPS;
     canvas.classList.toggle("ht-alert-many", pins.length >= ALERT_MANY_STOPS);
-    const partial = geo.partial ? `<span>${esc3(t(lang2, "alertMapPartial"))}</span>` : "";
+    const partial = geo.partial ? `<span>${esc4(t(lang2, "alertMapPartial"))}</span>` : "";
     pins.forEach((s) => {
       const word = t(lang2, s.closed ? "alertMapClosed" : "alertMapChanged").toLowerCase();
-      const label = named && s.name ? `<span class="ht-stop-lbl${s.left ? " ht-lbl-left" : ""}"><span class="ht-stop-name">${esc3(s.name)}</span></span>` : "";
+      const label = named && s.name ? `<span class="ht-stop-lbl${s.left ? " ht-lbl-left" : ""}"><span class="ht-stop-name">${esc4(s.name)}</span></span>` : "";
       const marker = L.marker(s.pt, {
         icon: L.divIcon({
           className: "ht-stop-pin-wrap",
-          html: `<div class="ht-stop-pin" title="${esc3(`${s.name} – ${word}`)}">${sign(s.closed)}${label}</div>`,
+          html: `<div class="ht-stop-pin" title="${esc4(`${s.name} – ${word}`)}">${sign(s.closed)}${label}</div>`,
           iconSize: [20, 20],
           iconAnchor: [10, 10]
         }),
@@ -18407,7 +18904,7 @@ ${this._stopPinCss()}
      row carries them in its index geometry; a FUTÁR trip (the row's own id,
      or the sensor vehicle's for an ELVIRA train) has trip-details. */
   async _rowTimedStops(row) {
-    if (!row) return [];
+    if (!row || this._sampling()) return [];
     if (row.gtfs) return BkkLib.gtfsTimedStops(row.gtfs);
     if (!this._hasFutar()) return [];
     let tripId = BkkLib.isFutarTripId(row.tripId) ? String(row.tripId) : "";
@@ -18477,8 +18974,8 @@ ${this._stopPinCss()}
       const L = this._mapL || (typeof window !== "undefined" ? window.L : null);
       if (!L || typeof L.divIcon !== "function" || typeof L.marker !== "function") return;
       try {
-        const icon = L.divIcon({ className: "", html: this._dotIcon(row, false, lang2), iconSize: [32, 32], iconAnchor: [16, 16] });
-        this._mapMarker = L.marker(got.pt, vehicleMarker(icon)).addTo(this._map);
+        const icon2 = L.divIcon({ className: "", html: this._dotIcon(row, false, lang2), iconSize: [32, 32], iconAnchor: [16, 16] });
+        this._mapMarker = L.marker(got.pt, vehicleMarker(icon2)).addTo(this._map);
       } catch (_e) {
         return;
       }
@@ -18537,13 +19034,13 @@ ${this._stopPinCss()}
     const el = this._mapOverlay && this._mapOverlay.querySelector(".ht-float-body");
     const row = this._mapRow;
     if (!el || !row) return;
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const lang2 = this._lang();
     const p = this._rowParts(row, lang2);
     const [from, to] = this._mapStops || [];
     const at = Math.round(rideProgress(row.depTs, row.travelMin, Date.now() / 1e3) * 100);
-    const line = from && to ? `<div class="ht-float-line" style="--line:${esc3(this._rowTone(row))}"><i class="at" style="left:${at}%"></i><i></i></div><div class="ht-float-stops"><span>${esc3(from)}</span><span>${esc3(to)}</span></div>` : "";
-    const html = `<div class="ht-float-ride">${p.badge}<b>${esc3(row.headsign || "")}${p.num}</b><span><strong class="${p.atClass}">${esc3(p.time)}</strong>${p.rtTag || esc3(this._countdown(row.depTs, lang2))}</span></div>${line}`;
+    const line2 = from && to ? `<div class="ht-float-line" style="--line:${esc4(this._rowTone(row))}"><i class="at" style="left:${at}%"></i><i></i></div><div class="ht-float-stops"><span>${esc4(from)}</span><span>${esc4(to)}</span></div>` : "";
+    const html = `<div class="ht-float-ride">${p.badge}<b>${esc4(row.headsign || "")}${p.num}</b><span><strong class="${p.atClass}">${esc4(p.time)}</strong>${p.rtTag || esc4(this._countdown(row.depTs, lang2))}</span></div>${line2}`;
     if (el.innerHTML !== html) el.innerHTML = html;
     this._mapOverlay.querySelector(".ht-map-canvas").style.setProperty("--float", `${this._mapFloatHeight()}px`);
   }
@@ -18596,7 +19093,7 @@ ${this._stopPinCss()}
     this._mapEstimate = null;
     const lang2 = this._lang();
     const L = this._mapL || (typeof window !== "undefined" ? window.L : null);
-    const icon = L && typeof L.divIcon === "function" ? L.divIcon({
+    const icon2 = L && typeof L.divIcon === "function" ? L.divIcon({
       className: "",
       html: this._dotIcon(row, true, lang2),
       iconSize: [32, 32],
@@ -18604,10 +19101,10 @@ ${this._stopPinCss()}
     }) : null;
     if (this._mapMarker) {
       this._mapMarker.setLatLng(gps);
-      if (icon) this._mapMarker.setIcon(icon);
-    } else if (icon && typeof L.marker === "function") {
+      if (icon2) this._mapMarker.setIcon(icon2);
+    } else if (icon2 && typeof L.marker === "function") {
       try {
-        this._mapMarker = L.marker(gps, vehicleMarker(icon)).addTo(this._map);
+        this._mapMarker = L.marker(gps, vehicleMarker(icon2)).addTo(this._map);
       } catch (_e) {
         return;
       }
@@ -18659,6 +19156,14 @@ ${this._stopPinCss()}
       this._poll = null;
     }
     this._pollRun = null;
+    if (this._sampling()) {
+      this._loadSample();
+      this._err = "";
+      this._loading = false;
+      this._paint();
+      this._reloadActive = false;
+      return;
+    }
     const mode = this._departMode();
     this._missingStop = "";
     if (BkkLib.hasNamedStops(this._config) && !await this._nameStops(mode, gen)) return;
@@ -18767,8 +19272,8 @@ function changeText(journey, ride, lang2) {
   return { text: parts.join(", ") || t(lang2, "plannerChangeNow") };
 }
 var walkEnd = (journey, lang2) => {
-  const last = (journey.legs || []).slice(-1)[0];
-  return last && last.walk && ridesOf(journey).length ? t(lang2, "plannerWalkToEnd", last.minutes) : "";
+  const last2 = (journey.legs || []).slice(-1)[0];
+  return last2 && last2.walk && ridesOf(journey).length ? t(lang2, "plannerWalkToEnd", last2.minutes) : "";
 };
 var tear = (text2, bad) => `<div class="tq-tear${bad ? " bad" : ""}">${text2 ? `<span>${esc2(text2)}</span>` : ""}</div>`;
 var aside = ({ text: text2, bad }) => text2 ? `<div class="tq-aside${bad ? " bad" : ""}">${esc2(text2)}</div>` : "";
@@ -18813,6 +19318,19 @@ function othersHtml(list, open, view) {
     return `<button type="button" class="tq-row" data-i="${i}"><span class="tq-span">${time.start}<i>–</i>${time.end}</span><span class="tq-lines">${linesHtml(j, view)}</span><span class="tq-dur">${esc2(t(lang2, "plannerDuration", j.durationMin))}</span></button>`;
   }).join("");
 }
+function endsHtml(view, start, end) {
+  const { lang: lang2 } = view;
+  const edit = esc2(t(lang2, "plannerEdit"));
+  const swap = esc2(t(lang2, "plannerSwap"));
+  const time = (mode, key, html) => `<button type="button" class="tq-set" data-set="${mode}" aria-haspopup="dialog" aria-expanded="false">${html ? `<span class="say">${esc2(t(lang2, key))} </span><span class="tq-v">${html}</span>` : `<span class="tq-v none">${esc2(t(lang2, key))}</span>`}</button>`;
+  return `<div class="tq-ends" tabindex="-1"><b>${esc2(view.from)}</b><button type="button" class="tq-ic" data-act="edit" aria-label="${edit}" title="${edit}">${view.icons.edit}</button>${time("depart", "plannerDepartAt", start)}<b>${esc2(view.to)}</b><button type="button" class="tq-ic" data-act="swap" aria-label="${swap}" title="${swap}"${view.canSwap ? "" : " disabled"}>${view.icons.swap}</button>${time("arrive", "plannerArriveBy", end)}</div>`;
+}
+var setHtml = (view) => view.set ? `<button type="button" class="tq-clear" data-act="now" title="${esc2(t(view.lang, "plannerBackToNow"))}" aria-label="${esc2(`${view.set}, ${t(view.lang, "plannerBackToNow")}`)}">${esc2(view.set)}${view.icons.clear}</button>` : "";
+function couponStubHtml(view, msg) {
+  const { start, end } = view.asked;
+  const below = (msg ? `<span class="j-msg">${esc2(msg)}</span>` : "") + setHtml(view);
+  return `<div class="tq"><div class="tq-pc">${endsHtml(view, start, end)}${below ? `<div class="tq-meta">${below}</div>` : ""}</div></div>`;
+}
 function couponsHtml(list, open, view) {
   const { lang: lang2 } = view;
   const journey = list[open];
@@ -18820,7 +19338,7 @@ function couponsHtml(list, open, view) {
   const others = othersHtml(list, open, view);
   const end = walkEnd(journey, lang2);
   const length = `${t(lang2, "plannerDurationLong", journey.durationMin)}, ${t(lang2, "plannerTransfers", journey.transfers)}`;
-  return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc2(t(lang2, "plannerShowMap"))}" title="${esc2(t(lang2, "plannerShowMap"))}"><span>${esc2(t(lang2, "plannerShowMap"))}</span></button></div><div class="tq-pc"><div class="tq-ends" tabindex="-1"><b>${esc2(view.from)}</b><span>${time.start}</span><b>${esc2(view.to)}</b><span>${time.end}</span></div><div class="tq-meta"><span>${esc2(length)}</span>${leaveHtml(journey, view, journey.walkMin ? t(lang2, "plannerWalkTotal", journey.walkMin) : "")}</div></div>` + ridesOf(journey).map((leg) => {
+  return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc2(t(lang2, "plannerShowMap"))}" title="${esc2(t(lang2, "plannerShowMap"))}"><span>${esc2(t(lang2, "plannerShowMap"))}</span></button></div><div class="tq-pc">${endsHtml(view, time.start, time.end)}<div class="tq-meta"><span>${esc2(length)}</span>${setHtml(view) || leaveHtml(journey, view, journey.walkMin ? t(lang2, "plannerWalkTotal", journey.walkMin) : "")}</div></div>` + ridesOf(journey).map((leg) => {
     const change = changeText(journey, leg, lang2);
     return `${tear(change.text, change.bad)}<div class="tq-pc">${rideHtml(leg, view)}</div>`;
   }).join("") + (others ? `${tear(end)}<div class="tq-pc tq-others">${others}</div>` : end ? `<div class="tq-pc tq-last">${aside({ text: end })}</div>` : "");
@@ -18948,10 +19466,35 @@ var QUIET_CSS = `
   .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: ${INK};
     font-size: 14px; font-weight: 500; }
   .tq-map.failed:has(.j-map[hidden]) #pmap span { display: inline; }
-  .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 13px 0 7px;
-    font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
-  .tq-ends b { font-weight: 700; overflow-wrap: anywhere; }
-  .tq-ends span { text-align: right; white-space: nowrap; }
+  .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; align-items: start; padding: 10px 0 5px;
+    font-size: 20px; font-weight: 700; line-height: 27px; letter-spacing: -0.01em; }
+  .tq-ends b { font-weight: 700; line-height: 1.25; padding-top: calc((27px - 1.25em) / 2); overflow-wrap: anywhere; }
+  .tq .tq-ends button { position: relative; height: 27px; }
+  /* A finger gets the gaps around it too. */
+  .tq-ends button::after { content: ''; position: absolute; inset: -2px -4px; }
+  .tq .tq-ic { display: grid; place-items: center; width: 30px; color: ${SUB}; }
+  .tq-ic svg { width: 18px; height: 18px; fill: currentColor; }
+  .tq .tq-ic:disabled { opacity: 0.4; cursor: default; }
+  .tq .tq-set { margin-right: -4px; padding: 0 9px; border-radius: 7px; background: rgba(127, 127, 127, 0.16); text-align: right; white-space: nowrap; }
+  .tq .tq-set[aria-expanded="true"] { background: color-mix(in srgb, var(--ht-ac) 16%, transparent); color: var(--ht-ac); }
+  .tq-v.none { font-size: 15px; font-weight: 500; letter-spacing: 0; }
+  @media (hover: hover) {
+    .tq .tq-set:not([aria-expanded="true"]):hover { background: rgba(127, 127, 127, 0.28); }
+    .tq .tq-ic:not(:disabled):hover { color: ${INK}; }
+  }
+  .tq .tq-clear { position: relative; display: inline-flex; align-items: center; gap: 4px; color: ${INK}; font-weight: 500; }
+  .tq-clear::after { content: ''; position: absolute; inset: -4px 0; }
+  .tq-clear svg { width: 15px; height: 15px; fill: currentColor; opacity: 0.65; }
+  .journey-plan .tq-meta .j-msg { padding: 0; }
+
+  /* The coupon names the route and sets the time, so the card's own head
+     and the time's row are only there while the stops are being changed. */
+  ha-card.tk-cp .head.own:not(.editing), ha-card.tk-cp .head.own :is(.rt-when, [data-act="swap"]) { display: none; }
+  ha-card.tk-cp .head.own .rt { display: flex; flex: 1 1 0; }
+  ha-card.tk-cp .head.own.editing ~ .pjourney .tq-ic[data-act="edit"] { visibility: hidden; }
+  ha-card.tk-cp .plan :is(#pwhen, #pat) { display: none; }
+  ha-card.tk-cp .plan .horizon .label:not([hidden]) { position: static; width: auto; height: auto; margin: 0; clip: auto; text-transform: none; letter-spacing: 0;
+    font-size: 13px; font-weight: 500; }
   .tq-map + .tq-pc .tq-meta { padding-bottom: 8px; }
 
   /* Two times. */
@@ -19014,7 +19557,10 @@ var QUIET_CSS = `
     .tq-tear { gap: 8px; padding-left: 15px; padding-right: 15px; }
   }
   @container ht-plan (max-width: 250px) {
-    .tq-ends { font-size: 16px; }
+    .tq-ends { font-size: 16px; column-gap: 4px; }
+    .tq-ends button::after { inset: -2px; }
+    .tq .tq-set { padding: 0 6px; }
+    .tq .tq-ic { width: 24px; }
     .tq-big span { font-size: 22px; }
     .tq-big b { font-size: 13px; }
     .tq-ride { grid-template-columns: 36px 12px minmax(0, 1fr); column-gap: 7px; }
@@ -19028,6 +19574,236 @@ var QUIET_CSS = `
   }
 `;
 
+// src/planner-blank.js
+var esc3 = (s) => BkkLib.esc(s);
+var fold = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function stopOwner(stop, lang2) {
+  const own = { mav: "MÁV", volan: "Volán", bkk: "BKK", city: t(lang2, "helyiLabel") };
+  return own[BkkLib.stopIdFamily(stop)] || "";
+}
+function markHtml(name, q) {
+  const text2 = String(name || "").normalize("NFC");
+  const want = fold(String(q || "").trim());
+  const at = want && [...text2].every((ch) => fold(ch).length === ch.length) ? fold(text2).indexOf(want) : -1;
+  if (at < 0) return esc3(text2);
+  return `${esc3(text2.slice(0, at))}<mark>${esc3(text2.slice(at, at + want.length))}</mark>${esc3(text2.slice(at + want.length))}`;
+}
+function hitHtml(stop, q, lang2, more) {
+  const kind = stop.kind === "address" ? t(lang2, "plannerAddress") : stop.kind === "place" ? t(lang2, "plannerPlace") : stopOwner(stop, lang2);
+  const tail = [more, kind].filter(Boolean).join(", ");
+  return `<span>${markHtml(stop.label || stop.name, q)}</span>${tail ? `<small>${esc3(tail)}</small>` : ""}`;
+}
+var FIELD = "ha-card.tk-cp .plan .place";
+var BLANK_CSS = `
+  ha-card.tk-cp .plan .route { grid-template-columns: 12px minmax(0, 1fr); column-gap: 10px; padding: 0; }
+  ha-card.tk-cp #pswap { display: none; }
+  ha-card.tk-cp .rail { padding: 15px 0 16px; }
+  ha-card.tk-cp .rail .dot { width: 11px; height: 11px; border: 2px solid ${SUB}; background: none; }
+  ha-card.tk-cp .rail .line { border-left: 3px solid var(--divider-color); opacity: 1; margin: 0; }
+  ha-card.tk-cp .route:has(#pstop.show) .dot.from, ha-card.tk-cp .route:has(#pdest.show) .dot.to { border-color: ${INK}; }
+  ha-card.tk-cp .places { gap: 6px; }
+  ${FIELD} { position: relative; }
+  /* An empty field asks in its own text; once in use, which one it is stands
+     above what is typed or picked. */
+  ${FIELD} .label { position: absolute; z-index: 1; left: 13px; top: 4px; margin: 0; color: ${SUB}; font-size: 11px; font-weight: 500; line-height: 14px;
+    letter-spacing: 0; text-transform: none; pointer-events: none; }
+  ${FIELD}:has(> input:placeholder-shown:not(:focus, .compact-hide)) .label { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  ${FIELD} :is(input:is(:focus, :not(:placeholder-shown)), .picked) { padding-top: 15px; }
+  ${FIELD} :is(input, .picked) { height: 42px; border: 0; border-radius: 8px; background: rgba(127, 127, 127, 0.16); color: ${INK};
+    font-size: 19px; letter-spacing: -0.01em; text-overflow: ellipsis; }
+  ${FIELD} .picked { font-weight: 700; padding-right: 44px; }
+  ${FIELD} input:not(.compact-hide) ~ :is(.picked, .pclr) { display: none; }
+  ${FIELD} :is(input:focus, .picked:focus-visible), .plan.blank .place.on :is(input, .picked) {
+    outline: 2px solid transparent; box-shadow: inset 0 0 0 2px var(--ht-ac); }
+  .pclr { display: none; }
+  ha-card.tk-cp .plan .picked.show ~ .pclr { position: absolute; right: 5px; top: 5px; width: 32px; height: 32px; display: grid; place-items: center;
+    padding: 0; border: 0; border-radius: 6px; background: none; color: ${SUB}; cursor: pointer; }
+  .pclr svg { width: 18px; height: 18px; fill: currentColor; }
+  .pclr:focus-visible { outline: 2px solid var(--ht-ac); }
+  @media (hover: hover) { ha-card.tk-cp .plan .pclr:hover { color: ${INK}; } }
+
+  .plan .stub { display: none; }
+  .plan.blank { gap: 0; }
+  .plan.blank:not(.more) .when { display: none; }
+  .plan.blank .when { margin-top: 10px; }
+  ha-card.tk-cp .plan.blank:not(.more) { margin-bottom: 0; }
+  ha-card.tk-cp .plan.blank .route { padding: 14px 16px; background: var(--tk-bg); border: ${BORDER} solid var(--tk-line); border-radius: var(--tk-r); }
+  ha-card.tk-cp .plan.blank .route:has(+ .stub:not([hidden])) { padding-bottom: 8px; border-bottom: 0; border-radius: var(--tk-r) var(--tk-r) 0 0; }
+  .plan.blank .stub:not([hidden]) { display: block; }
+  .plan.blank .stub > .tq-pc { padding: 4px 16px 14px; border-bottom-width: ${BORDER}; border-radius: 0 0 var(--tk-r) var(--tk-r); }
+  .plan.blank .stub [hidden] { display: none; }
+  .plan.blank .suggest { margin: 0; }
+  .plan.blank .suggest-stop { align-items: baseline; gap: 6px; height: 34px; padding: 0 11px; border: 0; border-radius: 8px;
+    background: rgba(127, 127, 127, 0.16); color: ${INK}; font-size: 15px; font-weight: 500; line-height: 34px; text-align: left; }
+  .plan.blank .suggest-near { align-items: center; }
+  .plan.blank .suggest-near ha-icon { --mdc-icon-size: 16px; }
+  .plan.blank .suggest-stop:focus-visible, .plan.blank .hit:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; }
+  @media (hover: hover) { .plan.blank .suggest-stop:hover { background: rgba(127, 127, 127, 0.28); } }
+  .plan.blank :is(.suggest-stop, .hit) small { font-size: 12px; font-weight: 400; color: ${SUB}; }
+  .plan.blank .list { max-height: 234px; margin: 0; }
+  .plan.blank .list .hit { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; padding: 9px 0; border-radius: 0;
+    background: none; color: ${INK}; font-size: 15px; font-weight: 500; line-height: 1.3; }
+  .plan.blank .list .hit + .hit { border-top: 1px solid var(--divider-color); }
+  .plan.blank .hit span { min-width: 0; overflow-wrap: anywhere; }
+  .plan.blank .hit small { flex: none; }
+  .plan.blank .hit mark { background: none; color: inherit; font-weight: 700; text-decoration: underline 2px var(--ht-ac); text-underline-offset: 3px; }
+  @media (hover: hover) { .plan.blank .hit:hover span { text-decoration: underline; text-underline-offset: 3px; } }
+  .plan.blank .hint { padding: 4px 0; }
+`;
+
+// src/planner-when.js
+var ROW = 36;
+var WHEEL_H = 150;
+var TYPED_MS = 900;
+var STEP = 5;
+var nextMark = (ms) => Math.ceil(ms / (STEP * 6e4)) * STEP * 6e4;
+var listHtml = (key, name, options) => `<div class="wp-c" data-c="${key}" role="listbox" tabindex="0" aria-label="${BkkLib.esc(name)}">${options.map((o, i) => `<span role="option" id="wp-${key}-${i}" aria-selected="false">${BkkLib.esc(o.label)}</span>`).join("")}</div>`;
+var WhenWheels = class {
+  /* `days` are { value, label }, `start` is { ymd, min }; `on` has change(),
+     done(), now() and close(toButton). */
+  constructor(host, { lang: lang2, title, days, start, on }) {
+    this._on = on;
+    this._typed = { text: "", at: 0 };
+    const hours = Array.from({ length: 24 }, (_x, h) => ({ value: h, label: pad2(h) }));
+    const minutes = Array.from({ length: 60 / STEP }, (_x, i) => ({ value: i * STEP, label: pad2(i * STEP) }));
+    const el = document.createElement("div");
+    el.className = "wp";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", title);
+    el.innerHTML = `<div class="wp-w">${listHtml("day", t(lang2, "plannerDay"), days)}${listHtml("hour", t(lang2, "plannerHour"), hours)}${listHtml("minute", t(lang2, "plannerMinute"), minutes)}</div><div class="wp-b"><button type="button" class="wp-now">${BkkLib.esc(t(lang2, "plannerNow"))}</button><button type="button" class="wp-ok">${BkkLib.esc(t(lang2, "plannerEditDone"))}</button></div>`;
+    host.appendChild(el);
+    this.el = el;
+    const first = {
+      day: Math.max(0, days.findIndex((d) => d.value === start.ymd)),
+      hour: Math.floor(start.min / 60),
+      minute: Math.floor(start.min % 60 / STEP)
+    };
+    this._cols = {};
+    [["day", days], ["hour", hours], ["minute", minutes]].forEach(([key, options]) => this._bind(key, options, first[key]));
+    el.querySelector(".wp-now").addEventListener("click", () => on.now());
+    el.querySelector(".wp-ok").addEventListener("click", () => on.done());
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape") return;
+      ev.stopPropagation();
+      on.close(true);
+    });
+    const own = (x) => x === el || x.hasAttribute && x.hasAttribute("data-set") && x.getRootNode() === el.getRootNode();
+    this._away = (ev) => {
+      if (!ev.composedPath().some(own)) on.close(false);
+    };
+    document.addEventListener("pointerdown", this._away, true);
+    el.addEventListener("focusout", (ev) => {
+      if (ev.relatedTarget && !el.contains(ev.relatedTarget) && !own(ev.relatedTarget)) on.close(false);
+    });
+  }
+  _bind(key, options, index) {
+    const list = this.el.querySelector(`[data-c="${key}"]`);
+    const col = { list, options, index: -1 };
+    this._cols[key] = col;
+    this._pick(col, index, true);
+    list.addEventListener("scroll", () => this._pick(col, Math.round(list.scrollTop / ROW), false), { passive: true });
+    list.addEventListener("click", (ev) => {
+      const i = [...list.children].indexOf(ev.target);
+      if (i >= 0) this._pick(col, i, true);
+    });
+    let turned = 0;
+    list.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      turned += ev.deltaMode ? ev.deltaY * ROW : ev.deltaY;
+      if (Math.abs(turned) < ROW) return;
+      this._pick(col, col.index + Math.sign(turned), true);
+      turned = 0;
+    }, { passive: false });
+    list.addEventListener("keydown", (ev) => this._onKey(col, ev));
+  }
+  _onKey(col, ev) {
+    const to = {
+      ArrowDown: col.index + 1,
+      ArrowUp: col.index - 1,
+      PageDown: col.index + 3,
+      PageUp: col.index - 3,
+      Home: 0,
+      End: col.options.length - 1
+    }[ev.key];
+    if (to !== void 0) {
+      ev.preventDefault();
+      this._pick(col, to, true);
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      this._on.done();
+    } else if (ev.key.length === 1 && ev.key !== " " && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const now = Date.now();
+      const typed = this._typed;
+      typed.text = typed.col === col && now - typed.at < TYPED_MS ? typed.text + ev.key.toLowerCase() : ev.key.toLowerCase();
+      typed.at = now;
+      typed.col = col;
+      const find = (text2) => col.options.findIndex((o) => o.label.toLowerCase().startsWith(text2));
+      let i = find(typed.text);
+      if (i < 0) i = find(`0${typed.text}`);
+      if (i >= 0) this._pick(col, i, true);
+    }
+  }
+  _pick(col, to, scroll) {
+    const index = Math.min(col.options.length - 1, Math.max(0, to));
+    if (scroll) col.list.scrollTop = index * ROW;
+    if (index === col.index) return;
+    const old = col.list.children[col.index];
+    if (old) old.setAttribute("aria-selected", "false");
+    col.index = index;
+    col.list.children[index].setAttribute("aria-selected", "true");
+    col.list.setAttribute("aria-activedescendant", col.list.children[index].id);
+    if (this._cols.minute && this._cols.minute.index >= 0) this._on.change();
+  }
+  get value() {
+    const at = (key) => this._cols[key].options[this._cols[key].index].value;
+    return { ymd: at("day"), min: at("hour") * 60 + at("minute") };
+  }
+  focus() {
+    this._cols.hour.list.focus({ preventScroll: true });
+  }
+  /* Under its time, their right edges in line, and inside the card. */
+  place(button) {
+    const at = button.getBoundingClientRect();
+    const box = this.el.offsetParent ? this.el.offsetParent.getBoundingClientRect() : at;
+    this.el.style.top = `${Math.round(at.bottom - box.top + 6)}px`;
+    const room = box.width - this.el.getBoundingClientRect().width;
+    this.el.style.right = `${Math.max(0, Math.round(Math.min(box.right - at.right, room)))}px`;
+  }
+  remove() {
+    document.removeEventListener("pointerdown", this._away, true);
+    this.el.remove();
+  }
+};
+var INK2 = "var(--primary-text-color)";
+var SUB2 = "var(--secondary-text-color)";
+var WHEN_CSS = `
+  /* Over the cards that follow this one, under Home Assistant's header. */
+  :host(.when-open) { position: relative; z-index: 1; }
+  ha-card.is-planner.tk-cp .wrap { position: relative; }
+  .wp { position: absolute; z-index: 950; box-sizing: border-box; width: 232px; max-width: 100%; padding: 0 10px; border-radius: 14px; color: ${INK2};
+    background: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    font-variant-numeric: tabular-nums; }
+  ha-card.tk-dark .wp { background: linear-gradient(rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.075)), var(--primary-background-color, #111); }
+  .wp-w { position: relative; display: grid; grid-template-columns: 1.5fr 1fr 1fr; }
+  .wp-w::before { content: ''; position: absolute; left: 0; right: 0; top: ${(WHEEL_H - ROW) / 2}px; height: ${ROW}px; border-radius: 8px;
+    background: rgba(127, 127, 127, 0.18); }
+  .wp-c { position: relative; box-sizing: border-box; height: ${WHEEL_H}px; padding: ${(WHEEL_H - ROW) / 2}px 0; overflow-y: auto; overscroll-behavior: contain;
+    scroll-snap-type: y mandatory; scrollbar-width: none; text-align: center; cursor: pointer; border-radius: 8px;
+    -webkit-mask: linear-gradient(transparent, #000 32%, #000 68%, transparent); mask: linear-gradient(transparent, #000 32%, #000 68%, transparent); }
+  .wp-c::-webkit-scrollbar { display: none; }
+  .wp-c:focus { outline: none; }
+  .wp-c span { display: block; height: ${ROW}px; line-height: ${ROW}px; scroll-snap-align: center; font-size: 17px; color: ${SUB2}; white-space: nowrap;
+    user-select: none; -webkit-user-select: none; }
+  .wp-c[data-c="day"] span { font-size: 15px; }
+  .wp-c span[aria-selected="true"] { color: ${INK2}; font-weight: 700; }
+  .wp-c:focus-visible span[aria-selected="true"] { border-radius: 8px; outline: 2px solid var(--ht-ac); outline-offset: -2px; }
+  .wp-b { display: flex; justify-content: space-between; border-top: 1px solid var(--divider-color); }
+  .wp-b button { height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; font: inherit; font-size: 15px;
+    font-weight: 500; }
+  .wp-b .wp-ok { font-weight: 700; color: var(--ht-ac); }
+  .wp-b button:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -4px; }
+`;
+
 // src/planner-card.js
 var HISTORY_RETRY_MS = 60 * 1e3;
 var PICK_DEBOUNCE_MS = 300;
@@ -19039,15 +19815,19 @@ var DEST_RETRIES2 = 6;
 var HEAD_SEC_PCT = 50;
 var SWAP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9,3L5,7H8V14H10V7H13M16,17V10H14V17H11L15,21L19,17H16Z"/></svg>';
 var EDIT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/></svg>';
-var DONE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg>';
+var DONE_SVG2 = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg>';
+var CLEAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg>';
 var CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg>';
 var CHEVRON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>';
+var DIRECT_PLAN_WAIT_MS = 1e3;
 var BKKPlannerCard = class extends BKKHopCard {
   constructor() {
     super();
     this._searchTimer = null;
     this._destTimer = null;
     this._pickTimer = null;
+    this._fill = "";
+    this._nearOpen = false;
     this._whenPaintedFor = "";
     this._journeyPaintedFor = "";
     this._searchErr = "";
@@ -19064,15 +19844,21 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._destsFailedAt = 0;
     this._destsFailures = 0;
     this._pickersMounted = false;
-    this._planner = BkkLib.journeyPlanSources(this._ctx);
+    const sources = BkkLib.journeyPlanSources(this._ctx);
+    this._planner = { ...sources, now: async (pair) => this._sampling() ? sampleJourney() : sources.now(pair) };
     this._plan = BkkLib.journeyPlan({
       planner: this._planner,
       now: () => this._ctx.now(),
       changed: (part) => part === "journey" ? this._paintJourney() : this._paint()
     });
+    this._boardWait = null;
+    this._waitCut = false;
     this._openingJourney = null;
     this._editRoute = false;
     this._editWhen = false;
+    this._wheels = null;
+    this._wheelsFor = "";
+    this._wheelsOn = null;
   }
   static async getConfigElement() {
     if (!customElements.get(BKK_PLANNER_EDITOR)) {
@@ -19151,9 +19937,101 @@ var BKKPlannerCard = class extends BKKHopCard {
     const { design } = this._config || {};
     return design === DESIGN_COUPONS || design === DESIGN_TIMES;
   }
+  /* The coupons carry what the head otherwise does (the route, the time,
+     swap and edit) once there is a pair to plan. */
+  _isCoupons() {
+    return (this._config || {}).design === DESIGN_COUPONS;
+  }
+  _headOnCoupon() {
+    return this._isCoupons() && this._pickersMounted && this._routePicked() && !!this._config.stopId;
+  }
+  /* The coupons with a stop still missing, or its stops being changed: a
+     ticket to fill in. */
+  _isBlank() {
+    return this._isCoupons() && this._pickersMounted && (this._editRoute || !this._routePicked());
+  }
+  /* The framed field, which a tap on a stop fills: the one used last, else
+     the first empty one. */
+  _fillTo() {
+    return this._fill || ((this._config || {}).stopName ? "to" : "from");
+  }
+  /* The blank ticket's parts: the suggestions and both fields' hits share
+     the place under the tear, where the field in use has its own. In the
+     other layouts each stands under its field. */
+  _syncBlank() {
+    const plan = this._planEl("pplan");
+    if (!plan) return;
+    const on = this._isBlank();
+    const fav = this._planEl("pfav");
+    const boxes = { from: this._planEl("phits"), to: this._planEl("pdhits") };
+    const stub = this._planEl("pstub");
+    const home = on ? stub.lastElementChild : null;
+    plan.classList.toggle("blank", on);
+    plan.classList.toggle("tq", on);
+    plan.classList.toggle("more", on && this._routePicked());
+    if (fav.parentNode === stub.lastElementChild !== on) {
+      if (on) home.append(fav, boxes.from, boxes.to);
+      else {
+        this._planEl("pstop").parentNode.append(fav, boxes.from);
+        this._planEl("pdest").parentNode.append(boxes.to);
+      }
+    }
+    const to = this._fillTo();
+    ["pq", "pdq"].forEach((id) => {
+      const input = this._planEl(id);
+      input.closest(".place").classList.toggle("on", on && id === "pq" === (to === "from"));
+    });
+    if (!on) {
+      fav.hidden = false;
+      Object.values(boxes).forEach((box2) => {
+        box2.hidden = false;
+      });
+      return;
+    }
+    this._paintFav();
+    const lang2 = this._lang();
+    const box = boxes[to];
+    const typed = (this._planEl(to === "from" ? "pq" : "pdq").value || "").trim().length > 1;
+    const near = to === "from" && this._nearOpen;
+    const list = !!box.childNodes.length && (typed || near || !fav.childNodes.length);
+    fav.classList.remove("hidden");
+    fav.hidden = list;
+    Object.values(boxes).forEach((b) => {
+      b.hidden = !(list && b === box);
+    });
+    stub.hidden = !list && !fav.childNodes.length;
+    const title = !list ? "plannerOften" : typed ? "plannerFound" : near ? "plannerNearby" : box.querySelector(".hit") ? "plannerReach" : "";
+    const text2 = title ? t(lang2, title) : "";
+    const tear2 = stub.firstElementChild;
+    if (tear2.textContent !== text2) tear2.innerHTML = text2 ? `<span>${BkkLib.esc(text2)}</span>` : "";
+  }
+  /* One end of the route taken off the ticket; the other stays. */
+  _clearEnd(end, ev) {
+    const byKey = this._pickedByKey(ev);
+    const gone = end === "from" ? { stopId: "", stopName: "", stopLat: void 0, stopLon: void 0, stopKind: "" } : { destKey: "", destName: "", destStopId: "", destLat: void 0, destLon: void 0, destKind: "" };
+    this._config = Object.assign({}, this._config, gone, { routeIds: [] });
+    this._fill = end;
+    this._invalidatePlan();
+    if (end === "from") this._dropDests();
+    this._clearPickerInputs();
+    this._paint();
+    if (byKey) this._planEl(end === "from" ? "pq" : "pdq").focus({ preventScroll: true });
+    if (end === "to") this._ensureDests();
+  }
+  /* The destinations of an origin that is no longer there; a load still
+     running belongs to it too. */
+  _dropDests() {
+    this._dests = [];
+    this._destRoutes = {};
+    this._destsFor = "";
+    this._destLoad.bump();
+    this._destsLoading = false;
+  }
   _applyTheme() {
     super._applyTheme();
-    if (this._elCard) this._elCard.classList.toggle("tk-q", this._isQuiet());
+    if (!this._elCard) return;
+    this._elCard.classList.toggle("tk-q", this._isQuiet());
+    this._elCard.classList.toggle("tk-cp", this._isCoupons());
   }
   /* The rows, and the positions on them, may be minutes old by now. */
   async _openVehicleMap(row) {
@@ -19206,6 +20084,37 @@ var BKKPlannerCard = class extends BKKHopCard {
     super.setConfig(config);
     this._plan.relang(this._planPair());
   }
+  /* In the card editor: the plan goes over to the next card too. */
+  _takeOver(before) {
+    super._takeOver(before);
+    if (before._configDataKey !== this._configDataKey) return;
+    this._editRoute = before._editRoute;
+    this._editWhen = before._editWhen;
+    this._legsOpen = before._legsOpen;
+    this._plan.restore(before._plan.save());
+    this._plan.relang(this._planPair());
+    if (this._plan.shown && !before._accessArrived) this._accessArrived = false;
+  }
+  /* Itineraries are the planner's sample, no board of rides. */
+  _loadSample() {
+    this._rawRows = [];
+    this._rows = [];
+  }
+  _noteText() {
+    return t(this._lang(), "previewSamplePlanner");
+  }
+  /* A planner's own title gives way to the route: over the sample both are
+     there, as the form sets it. */
+  _paintNote() {
+    super._paintNote();
+    if (!this._elTitle) {
+      this._elTitle = document.createElement("div");
+      this._elTitle.className = "head";
+    }
+    if (this._sampling() && this._pickersMounted) this._elHead.before(this._elTitle);
+    else this._elTitle.remove();
+    this._elTitle.textContent = this._header();
+  }
   /* A new origin, destination or a swap: whatever the running reload or
      journey lookup still fetches belongs to the old pair and must not paint. */
   _invalidatePlan() {
@@ -19248,8 +20157,9 @@ var BKKPlannerCard = class extends BKKHopCard {
   }
   /* A chosen time plans itineraries for that moment. The live departure
      board stays for "now": FUTÁR, the GTFS indexes and ELVIRA all answer
-     for the present, and the plan for now starts once its rows are in
-     (_boardSettled). */
+     for the present. The plan for now is asked beside the board, not after
+     it: the board waits for its slowest source (ELVIRA, FUTÁR's name
+     searches, a Transitous fill), which the plan needs nothing of. */
   /* Its stops are picked on the card, never only named. */
   async _nameStops() {
     return true;
@@ -19257,7 +20167,8 @@ var BKKPlannerCard = class extends BKKHopCard {
   async _reload() {
     this._plan.begin();
     this._liveAt = Date.now();
-    if (!this._plan.timed) return super._reload();
+    this._endBoardWait();
+    if (!this._plan.timed) return this._reloadNow();
     const gen = this._runs.bump();
     this._reloadActive = true;
     if (this._poll) {
@@ -19272,9 +20183,37 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._considerJourney();
     if (!this._runs.stale(gen)) this._reloadActive = false;
   }
+  async _reloadNow() {
+    const cfg = this._config || {};
+    if (cfg.stopId && cfg.destKey) {
+      if (!this._plan.shown && !this._visibleRows().length) {
+        this._boardWait = setTimeout(() => this._boardArrived(), DIRECT_PLAN_WAIT_MS);
+      }
+      this._considerJourney();
+    }
+    const run = super._reload();
+    const gen = this._runs.token();
+    try {
+      await run;
+    } finally {
+      if (!this._runs.stale(gen)) this._boardArrived();
+    }
+  }
   _boardSettled() {
     if (this._pollRun && this._pollRun.busy) return;
     this._considerJourney();
+    this._boardArrived();
+  }
+  /* The board has its rows, or has none, or takes too long: a direct plan
+     that waited shows. */
+  _boardArrived() {
+    if (this._endBoardWait() && this._plan.shown) this._paint();
+  }
+  _endBoardWait() {
+    const waited = this._boardWait !== null;
+    clearTimeout(this._boardWait);
+    this._boardWait = null;
+    return waited;
   }
   /* The stop pair as the journey plan takes it. */
   _planPair() {
@@ -19296,6 +20235,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (this._historyDue(hass && hass.connection || null) || near !== !!this._nearShown) {
       this._nearShown = near;
       this._paintFav();
+      this._syncBlank();
     }
     this._ensureDests();
   }
@@ -19324,7 +20264,10 @@ var BKKPlannerCard = class extends BKKHopCard {
      that field. With the focus elsewhere it takes back its own last message,
      never the other field's. */
   _sayAt(box, text2) {
-    const here = box.closest(".place").contains(this.shadowRoot.activeElement);
+    Promise.resolve().then(() => this._syncBlank());
+    const active = this.shadowRoot.activeElement;
+    const field = this._planEl(box.id === "phits" ? "pq" : "pdq").closest(".place");
+    const here = field.contains(active) || box.contains(active);
     if (here) this._sayBox = box;
     if (this._sayBox === box) this._say("psay", here ? text2 : "");
   }
@@ -19345,7 +20288,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (this._plan.timed) return "";
     if (!cfg.stopId || !cfg.destKey) return "";
     const journey = this._plan.shown;
-    if (journey && journey.legs && journey.legs.length) return "";
+    if (journey && journey.legs && journey.legs.length && !this._journeyWaits(journey)) return "";
     if (this._plan.loading) return t(lang2, "cardLoading");
     if (this._plan.failed && !this._loading && !this._err) return t(lang2, "plannerSearchFailed");
     return super._emptyBodyMessage(lang2, cfg);
@@ -19363,6 +20306,8 @@ var BKKPlannerCard = class extends BKKHopCard {
       clearTimeout(this._pickTimer);
       this._pickTimer = null;
     }
+    this._closeWheels();
+    this._waitCut = this._endBoardWait();
     this._teardownPlannerInlineMap();
     super.disconnectedCallback();
   }
@@ -19371,9 +20316,11 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (!this._painted) return;
     this._rollWhenPickers();
     this._ensureDests();
-    if (this._plannerMap) return;
     const host = this._journeyHost && this._journeyHost.querySelector(".journey-plan");
-    if (host && host.querySelector("#pjmap")) this._mountPlannerInlineMap(host);
+    const cut = this._waitCut;
+    this._waitCut = false;
+    if (cut && !host && this._plan.shown) this._paint();
+    else if (!this._plannerMap && host && host.querySelector("#pjmap")) this._mountPlannerInlineMap(host);
   }
   /* A destination list held back while the tab was in the background
      (_ensureDests) loads once it is in front again. */
@@ -19498,17 +20445,17 @@ var BKKPlannerCard = class extends BKKHopCard {
   /* Departure → arrival as a vertical timeline in the line colours. */
   _legTimeline(journey) {
     const lang2 = this._lang();
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const legs = journey.legs || [];
     const items = [];
     legs.forEach((leg) => {
       if (leg.walk) {
         const walkKey = leg.stationWalk ? "plannerStationWalk" : "plannerWalk";
-        items.push(`<li class="tl-walk"><span class="tl-t">${esc3(this._fmtClock(leg.startMs))}</span><div class="tl-b"><ha-icon icon="mdi:walk"></ha-icon>${esc3(t(lang2, walkKey, [leg.minutes, leg.meters]))}</div></li>`);
+        items.push(`<li class="tl-walk"><span class="tl-t">${esc4(this._fmtClock(leg.startMs))}</span><div class="tl-b"><ha-icon icon="mdi:walk"></ha-icon>${esc4(t(lang2, walkKey, [leg.minutes, leg.meters]))}</div></li>`);
         return;
       }
       if (leg.waitMin >= 1) {
-        items.push(`<li class="tl-wait"><span class="tl-t"></span><div class="tl-b">${esc3(t(lang2, "plannerWait", leg.waitMin))}</div></li>`);
+        items.push(`<li class="tl-wait"><span class="tl-t"></span><div class="tl-b">${esc4(t(lang2, "plannerWait", leg.waitMin))}</div></li>`);
       }
       const hex = String(leg.color || "").replace("#", "");
       const tone = /^[0-9a-fA-F]{6}$/.test(hex) ? BkkLib.rideMapColor(leg) : "var(--ht-ac)";
@@ -19521,21 +20468,21 @@ var BKKPlannerCard = class extends BKKHopCard {
       const dep = liveAt(leg.delay, "tipEarly");
       const arr = liveAt(leg.arrDelay, "plannerEarlyArr");
       const mark = this._legMark(leg);
-      const word = (x) => x.tip && !mark ? ` <span class="tl-dly${x.cls}">${esc3(x.tip)}</span>` : "";
-      const markTag = mark ? `<span class="rt-tag" title="${esc3(mark.tip)}">${esc3(mark.text)}</span>` : "";
-      const tipAttr = (x) => x.tip ? ` title="${esc3(x.tip)}"` : "";
-      items.push(`<li class="tl-ride${mark ? mark.cls : ""}" style="--c:${esc3(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc3(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-from"><span class="tl-stop">${esc3(leg.from || "")}</span>${word(dep)}</div><div class="tl-line">${this._legBadge(leg)}<span class="tl-head">${esc3(leg.headsign || leg.to || "")}</span>${markTag}<span class="tl-min">${esc3(t(lang2, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc3(this._fmtClock(leg.endMs))}</span> ${esc3(leg.to || "")}${word(arr)}</div>${this._legAlertsHtml(leg, lang2)}</div></li>`);
+      const word = (x) => x.tip && !mark ? ` <span class="tl-dly${x.cls}">${esc4(x.tip)}</span>` : "";
+      const markTag = mark ? `<span class="rt-tag" title="${esc4(mark.tip)}">${esc4(mark.text)}</span>` : "";
+      const tipAttr = (x) => x.tip ? ` title="${esc4(x.tip)}"` : "";
+      items.push(`<li class="tl-ride${mark ? mark.cls : ""}" style="--c:${esc4(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc4(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-from"><span class="tl-stop">${esc4(leg.from || "")}</span>${word(dep)}</div><div class="tl-line">${this._legBadge(leg)}<span class="tl-head">${esc4(leg.headsign || leg.to || "")}</span>${markTag}<span class="tl-min">${esc4(t(lang2, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc4(this._fmtClock(leg.endMs))}</span> ${esc4(leg.to || "")}${word(arr)}</div>${this._legAlertsHtml(leg, lang2)}</div></li>`);
     });
-    const last = legs[legs.length - 1];
-    if (last) {
-      items.push(`<li class="tl-end"><span class="tl-t">${esc3(this._fmtClock(journey.endMs || last.endMs))}</span><div class="tl-b"><div class="tl-stop">${esc3(last.to || "")}</div></div></li>`);
+    const last2 = legs[legs.length - 1];
+    if (last2) {
+      items.push(`<li class="tl-end"><span class="tl-t">${esc4(this._fmtClock(journey.endMs || last2.endMs))}</span><div class="tl-b"><div class="tl-stop">${esc4(last2.to || "")}</div></div></li>`);
     }
     return `<ol class="tl">${items.join("")}</ol>`;
   }
   /* A ride's disruptions (alerts.js, from Transitous): each header, its
      description as the tooltip, linked where the source gives a link. */
   _legAlertsHtml(leg, lang2) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const now = Date.now() / 1e3;
     const from = Math.max(now, (Number(leg && leg.startMs) || 0) / 1e3);
     const until = (Number(leg && leg.endMs) || 0) / 1e3;
@@ -19548,11 +20495,11 @@ var BKKPlannerCard = class extends BKKHopCard {
     const items = alerts.map((a) => {
       const head = BkkLib.alertText(a, lang2);
       const desc = BkkLib.alertText(a, lang2, "desc");
-      const tip = desc && desc !== head ? ` title="${esc3(desc)}"` : "";
-      const text2 = a.url ? `<a href="${esc3(a.url)}" target="_blank" rel="noopener noreferrer">${esc3(head)}</a>` : esc3(head);
+      const tip = desc && desc !== head ? ` title="${esc4(desc)}"` : "";
+      const text2 = a.url ? `<a href="${esc4(a.url)}" target="_blank" rel="noopener noreferrer">${esc4(head)}</a>` : esc4(head);
       return `<li${tip}><svg class="tl-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z"/></svg><span>${text2}</span></li>`;
     }).join("");
-    return `<ul class="tl-alerts" aria-label="${esc3(t(lang2, "legAlerts", alerts.length))}">${items}</ul>`;
+    return `<ul class="tl-alerts" aria-label="${esc4(t(lang2, "legAlerts", alerts.length))}">${items}</ul>`;
   }
   /* What the live data says against a timetable ride: cancelled, passing
      its stop by, or gone before the ride ahead of it arrives. */
@@ -19566,18 +20513,18 @@ var BKKPlannerCard = class extends BKKHopCard {
   /* The rides of a journey as badges for its table row (one that cannot be
      taken struck through); a walk-only trip shows its walk. */
   _rideChips(journey) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const legs = journey.legs || [];
     const rides = legs.filter((leg) => !leg.walk);
     if (!rides.length) {
       const min = legs.reduce((n, leg) => n + (Number(leg.minutes) || 0), 0);
-      return `<span class="chip-walk"><ha-icon icon="mdi:walk"></ha-icon>${esc3(min)}</span>`;
+      return `<span class="chip-walk"><ha-icon icon="mdi:walk"></ha-icon>${esc4(min)}</span>`;
     }
     return rides.map((leg) => this._legBadge(leg, this._legMark(leg))).join('<span class="chip-sep">›</span>');
   }
   /* An itinerary's departure and arrival as markup. */
   _itineraryTimes(journey) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     let start = "";
     let end = "";
     if (journey.startMs && journey.endMs) {
@@ -19588,13 +20535,13 @@ var BKKPlannerCard = class extends BKKHopCard {
       };
       const clock = this._fmtClock(journey.startMs);
       if (day(journey.startMs) === day(ref)) {
-        start = esc3(clock);
+        start = esc4(clock);
       } else {
         const label = this._whenText(journey.startMs);
-        start = `<small>${esc3(label.slice(0, label.length - clock.length).trim())}</small>${esc3(clock)}`;
+        start = `<small>${esc4(label.slice(0, label.length - clock.length).trim())}</small>${esc4(clock)}`;
       }
       const plus = day(journey.endMs) - day(journey.startMs);
-      end = `${esc3(this._fmtClock(journey.endMs))}${plus > 0 ? `<sup>+${plus}</sup>` : ""}`;
+      end = `${esc4(this._fmtClock(journey.endMs))}${plus > 0 ? `<sup>+${plus}</sup>` : ""}`;
     }
     return { start, end };
   }
@@ -19611,25 +20558,31 @@ var BKKPlannerCard = class extends BKKHopCard {
      timeline and full-map button. */
   _itineraryHtml(journey, idx, open) {
     const lang2 = this._lang();
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const { start, end } = this._itineraryTimes(journey);
     const meta = [t(lang2, "plannerTransfers", journey.transfers)];
     if (journey.walkMin) meta.push(t(lang2, "plannerWalkTotal", journey.walkMin));
     if (journey.waitMin) meta.push(t(lang2, "plannerWait", journey.waitMin));
-    const mapBtn = `<button type="button" id="pmap">${esc3(t(lang2, "plannerShowMap"))}</button>`;
-    const body = open ? `<div class="itin-body${this._isTicket() && !this._legsShown(journey) ? " brief" : ""}">${this._isTicket() ? this._legBar(journey) : ""}<div class="itin-meta">${esc3(meta.join(" · "))}</div><div id="pjmap" class="j-map" hidden></div>${this._legTimeline(journey)}${this._isTicket() ? `<div class="itin-acts">${mapBtn}<button type="button" id="plegs" aria-expanded="${this._legsShown(journey)}">${esc3(t(lang2, "ticketDetails"))}</button></div>` : mapBtn}</div>` : "";
-    return `<div class="itin${open ? " open" : ""}"><button type="button" class="itin-head" data-i="${idx}" aria-expanded="${open ? "true" : "false"}"><span class="itin-time">${start}</span><span class="itin-legs">${this._rideChips(journey)}</span><span class="itin-x">${esc3(Number(journey.transfers) || 0)}</span><span class="itin-end">${end}</span><span class="itin-dur">${this._durationHtml(journey)}</span></button>${body}</div>`;
+    const mapBtn = `<button type="button" id="pmap">${esc4(t(lang2, "plannerShowMap"))}</button>`;
+    const body = open ? `<div class="itin-body${this._isTicket() && !this._legsShown(journey) ? " brief" : ""}">${this._isTicket() ? this._legBar(journey) : ""}<div class="itin-meta">${esc4(meta.join(" · "))}</div><div id="pjmap" class="j-map" hidden></div>${this._legTimeline(journey)}${this._isTicket() ? `<div class="itin-acts">${mapBtn}<button type="button" id="plegs" aria-expanded="${this._legsShown(journey)}">${esc4(t(lang2, "ticketDetails"))}</button></div>` : mapBtn}</div>` : "";
+    return `<div class="itin${open ? " open" : ""}"><button type="button" class="itin-head" data-i="${idx}" aria-expanded="${open ? "true" : "false"}"><span class="itin-time">${start}</span><span class="itin-legs">${this._rideChips(journey)}</span><span class="itin-x">${esc4(Number(journey.transfers) || 0)}</span><span class="itin-end">${end}</span><span class="itin-dur">${this._durationHtml(journey)}</span></button>${body}</div>`;
   }
   /* Column heads over the itinerary rows. */
   _itineraryCols() {
     const lang2 = this._lang();
-    const esc3 = BkkLib.esc;
-    return `<div class="itin-cols"><span>${esc3(t(lang2, "plannerColDepart"))}</span><span>${esc3(t(lang2, "plannerColLines"))}</span><span>${esc3(t(lang2, "plannerColTransfers"))}</span><span>${esc3(t(lang2, "plannerColArrive"))}</span><span>${esc3(t(lang2, "plannerColTime"))}</span></div>`;
+    const esc4 = BkkLib.esc;
+    return `<div class="itin-cols"><span>${esc4(t(lang2, "plannerColDepart"))}</span><span>${esc4(t(lang2, "plannerColLines"))}</span><span>${esc4(t(lang2, "plannerColTransfers"))}</span><span>${esc4(t(lang2, "plannerColArrive"))}</span><span>${esc4(t(lang2, "plannerColTime"))}</span></div>`;
   }
   /* Whether the plan for now has an itinerary to show over the board. */
   _journeyLeads(visible) {
     const journey = this._plan.shown;
-    return !!(journey && journey.legs && journey.legs.length && (!visible.length || BkkLib.journeyBeatsBoard(journey, visible)));
+    return !!(journey && journey.legs && journey.legs.length && (visible.length ? BkkLib.journeyBeatsBoard(journey, visible) : !this._journeyWaits(journey)));
+  }
+  /* A plan without a change is a ride the first board most likely lists
+     itself: shown before it, the box would give way to the rows a moment
+     later. One with a change is no row of the board and shows at once. */
+  _journeyWaits(journey) {
+    return this._boardWait !== null && journey.legs.filter((leg) => !leg.walk).length < 2;
   }
   /* One map on the card: an itinerary brings its own. */
   _ticketMapRow() {
@@ -19662,10 +20615,10 @@ var BKKPlannerCard = class extends BKKHopCard {
   /* An itinerary's length: in the ticket its number stands out. */
   _durationHtml(journey) {
     const lang2 = this._lang();
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const min = Number(journey.durationMin) || 0;
-    if (!this._isTicket() || !min) return esc3(t(lang2, "plannerDuration", journey.durationMin));
-    return min < 100 ? `<b>${min}</b> ${esc3(t(lang2, "ticketMin"))}` : `<b>${Math.floor(min / 60)}:${pad2(min % 60)}</b> ${esc3(t(lang2, "ticketHour"))}`;
+    if (!this._isTicket() || !min) return esc4(t(lang2, "plannerDuration", journey.durationMin));
+    return min < 100 ? `<b>${min}</b> ${esc4(t(lang2, "ticketMin"))}` : `<b>${Math.floor(min / 60)}:${pad2(min % 60)}</b> ${esc4(t(lang2, "ticketHour"))}`;
   }
   /* What the quiet designs (planner-quiet.js) ask the card for. */
   _quietView(journey) {
@@ -19682,8 +20635,38 @@ var BKKPlannerCard = class extends BKKHopCard {
       badge: (leg) => this._legBadge(leg),
       mark: (leg) => this._legMark(leg),
       alerts: (leg) => this._legAlertsHtml(leg, lang2),
-      tone: (leg) => BkkLib.normMapHex(leg.color) ? BkkLib.rideMapColor(leg) : "var(--ht-ac)"
+      tone: (leg) => BkkLib.normMapHex(leg.color) ? BkkLib.rideMapColor(leg) : "var(--ht-ac)",
+      ...this._endsView()
     };
+  }
+  /* What the coupon's two ends need: the time set ("" for now), what the
+     times say with no itinerary, and the buttons. */
+  _endsView() {
+    const cfg = this._config || {};
+    const lang2 = this._lang();
+    const { when, timed } = this._plan;
+    const arrive = when.mode === "arrive";
+    const clock = timed ? BkkLib.esc(this._fmtClock(when.at)) : "";
+    let set = "";
+    if (timed) {
+      const today = `${t(lang2, "plannerToday")} `;
+      const at = this._whenText(when.at);
+      set = t(lang2, arrive ? "plannerWhenBy" : "plannerWhenFrom", at.startsWith(today) ? at.slice(today.length) : at);
+      set = set.charAt(0).toLowerCase() + set.slice(1);
+    }
+    return {
+      lang: lang2,
+      from: cfg.stopName || "",
+      to: cfg.destName || "",
+      set,
+      asked: { start: timed ? arrive ? "" : clock : BkkLib.esc(t(lang2, "plannerNow")), end: arrive ? clock : "" },
+      canSwap: this._canSwap(),
+      icons: { edit: EDIT_SVG, swap: SWAP_SVG, clear: CLEAR_SVG }
+    };
+  }
+  /* The coupon without an itinerary. */
+  _couponStub(msg) {
+    return { className: "journey-plan", html: couponStubHtml(this._endsView(), msg), useBoard: false, named: true, empty: !msg };
   }
   _quietBox(list, open) {
     return {
@@ -19709,15 +20692,18 @@ var BKKPlannerCard = class extends BKKHopCard {
     const cfg = this._config || {};
     if (!cfg.stopId || !cfg.destName) return null;
     const lang2 = this._lang();
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const plan = this._plan;
     if (plan.timed) {
       let inner = "";
       const list = plan.list;
+      if (this._headOnCoupon() && (plan.loading || !list.length)) {
+        return this._couponStub(t(lang2, plan.loading ? "plannerSearching" : plan.failed ? "plannerSearchFailed" : "plannerNoJourneys"));
+      }
       if (plan.loading) {
-        inner += `<div class="j-msg">${esc3(t(lang2, "plannerSearching"))}</div>`;
+        inner += `<div class="j-msg">${esc4(t(lang2, "plannerSearching"))}</div>`;
       } else if (!list.length) {
-        inner += `<div class="j-msg">${esc3(t(lang2, plan.failed ? "plannerSearchFailed" : "plannerNoJourneys"))}</div>`;
+        inner += `<div class="j-msg">${esc4(t(lang2, plan.failed ? "plannerSearchFailed" : "plannerNoJourneys"))}</div>`;
       } else if (this._isQuiet()) {
         return this._quietBox(list, Math.max(0, plan.openIndex));
       } else {
@@ -19728,10 +20714,11 @@ var BKKPlannerCard = class extends BKKHopCard {
     const visible = this._visibleRows();
     const journey = plan.shown;
     const showJourney = this._journeyLeads(visible);
+    if (!showJourney && this._headOnCoupon()) return this._couponStub("");
     if (visible.length && !showJourney) {
       return {
         className: "journey-plan j-map-only",
-        html: `<button type="button" id="pmap">${esc3(t(lang2, "plannerShowMap"))}</button>`,
+        html: `<button type="button" id="pmap">${esc4(t(lang2, "plannerShowMap"))}</button>`,
         useBoard: true
       };
     }
@@ -19741,7 +20728,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     const titleKey = rides > 1 ? "plannerJourneyTitle" : rides === 1 ? "plannerJourneyDirect" : "plannerJourneyWalk";
     return {
       className: "journey-plan",
-      html: `<div class="j-title">${esc3(t(lang2, titleKey))}</div>` + this._itineraryCols() + `<div class="itins">${this._itineraryHtml(journey, 0, true)}</div>`,
+      html: `<div class="j-title">${esc4(t(lang2, titleKey))}</div>` + this._itineraryCols() + `<div class="itins">${this._itineraryHtml(journey, 0, true)}</div>`,
       useBoard: false
     };
   }
@@ -19771,7 +20758,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._journeySigOf = shown;
     this._teardownPlannerInlineMap();
     const active = this.shadowRoot.activeElement;
-    const focus = !active || !host.contains(active) ? "" : active.id === "pmap" || active.id === "plegs" ? `#${active.id}` : active.hasAttribute("data-i") ? `[data-i="${active.getAttribute("data-i")}"]` : "";
+    const focus = !active || !host.contains(active) ? "" : active.id === "pmap" || active.id === "plegs" ? `#${active.id}` : ["data-i", "data-act", "data-set", "tabindex"].filter((a) => active.hasAttribute(a)).map((a) => `[${a}="${active.getAttribute(a)}"]`)[0] || "";
     host.innerHTML = "";
     if (!view) {
       this._say("pjsay", "");
@@ -19784,12 +20771,94 @@ var BKKPlannerCard = class extends BKKHopCard {
     const msg = box.querySelector(".j-msg");
     const said = this._planEl("pjsay");
     const found = this._plan.timed ? this._plan.list.length : 1;
-    this._say("pjsay", msg ? msg.textContent : said && said.textContent ? t(this._lang(), "plannerRoutesSay", found) : "");
+    this._say("pjsay", msg ? msg.textContent : said && said.textContent && !view.empty ? t(this._lang(), "plannerRoutesSay", found) : "");
     this._bindJourneyBox(box, view.useBoard);
     this._paintLeave();
+    this._showWheelTime();
     const again = focus && box.querySelector(focus);
     if (again) again.focus({ preventScroll: true });
     else if (focus && view.named) box.querySelector('[tabindex="-1"]').focus();
+  }
+  /* ---- The coupons' time wheels ---- */
+  _whenButton(mode) {
+    return this._journeyHost && this._journeyHost.querySelector(`[data-set="${mode}"]`);
+  }
+  /* They start from the time set before, or from the one on the ticket, at
+     the next five-minute mark. */
+  _openWheels(mode) {
+    const again = this._wheelsFor === mode;
+    this._closeWheels();
+    const button = this._whenButton(mode);
+    const wrap = this.shadowRoot.querySelector(".wrap");
+    if (again || !button || !wrap) return;
+    const lang2 = this._lang();
+    const { when, shown } = this._plan;
+    const ticket = shown ? mode === "arrive" ? shown.endMs : shown.startMs : 0;
+    const from = when.mode === mode ? when.at : ticket;
+    const start = this._whenParts(nextMark(from > Date.now() - 36e5 ? from : Date.now()));
+    this._wheelsFor = mode;
+    this._wheelsDay = this._whenParts(Date.now()).ymd;
+    this._wheels = new WhenWheels(wrap, {
+      lang: lang2,
+      title: t(lang2, mode === "arrive" ? "plannerArriveBy" : "plannerDepartAt"),
+      days: this._whenDays(start.ymd).map(({ ymd, label }) => ({ value: ymd, label })),
+      start,
+      on: {
+        change: () => this._showWheelTime(),
+        done: () => this._useWheels(),
+        now: () => {
+          this._closeWheels(true);
+          if (this._plan.timed) this._setWhen("now");
+        },
+        close: (back) => this._closeWheels(back)
+      }
+    });
+    this.classList.add("when-open");
+    this._showWheelTime();
+    this._wheels.focus();
+    if (this._wheels.el.scrollIntoView) this._wheels.el.scrollIntoView({ block: "nearest" });
+  }
+  /* The time on the wheels shows on its button too, also on one that a
+     repaint has just drawn. */
+  _showWheelTime() {
+    const wheels = this._wheels;
+    const button = wheels && this._whenButton(this._wheelsFor);
+    if (!button) {
+      if (wheels) this._closeWheels();
+      return;
+    }
+    if (!this._wheelsOn || this._wheelsOn.button !== button) this._wheelsOn = { button, html: button.innerHTML };
+    button.setAttribute("aria-expanded", "true");
+    const { min } = wheels.value;
+    const time = button.querySelector(".tq-v");
+    time.classList.remove("none");
+    time.textContent = `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+    wheels.place(button);
+  }
+  _closeWheels(back) {
+    const wheels = this._wheels;
+    if (!wheels) return;
+    const { button, html } = this._wheelsOn || {};
+    this._wheels = null;
+    this._wheelsFor = "";
+    this._wheelsOn = null;
+    this.classList.remove("when-open");
+    if (button) {
+      button.innerHTML = html;
+      button.setAttribute("aria-expanded", "false");
+      if (back) button.focus({ preventScroll: true });
+    }
+    wheels.remove();
+  }
+  _useWheels() {
+    const mode = this._wheelsFor;
+    const { ymd, min } = this._wheels.value;
+    this._closeWheels(true);
+    const { when } = this._plan;
+    const cur = this._whenParts(when.at || 0);
+    if (when.mode === mode && cur.ymd === ymd && cur.min === min) return;
+    const at = this._whenFromParts(ymd, min);
+    if (at) this._applyWhen({ mode, at });
   }
   _bindJourneyBox(box, useBoard) {
     const btn = box.querySelector("#pmap");
@@ -19825,6 +20894,17 @@ var BKKPlannerCard = class extends BKKHopCard {
         if (!Number.isInteger(i) || !plan.list[i]) return;
         plan.openItinerary(plan.openIndex === i ? -1 : i);
         this._paintJourney();
+      });
+    });
+    box.querySelectorAll(".tq-ends [data-act], .tq-clear").forEach((el) => {
+      el.addEventListener("click", (ev) => this._onHeadClick(ev));
+    });
+    box.querySelectorAll(".tq-set").forEach((el) => {
+      el.addEventListener("click", () => this._openWheels(el.getAttribute("data-set")));
+      el.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Escape" || !this._wheels) return;
+        ev.stopPropagation();
+        this._closeWheels(true);
       });
     });
     if (box.querySelector("#pjmap")) this._mountPlannerInlineMap(box);
@@ -20073,6 +21153,10 @@ var BKKPlannerCard = class extends BKKHopCard {
       plan.classList.toggle("folded", picked && !this._editRoute);
       plan.classList.toggle("when-folded", quiet && !this._editRoute && !this._editWhen);
     }
+    const blank = !picked && this._isBlank();
+    head.classList.toggle("own", blank ? !(this._config || {}).name : picked && this._headOnCoupon());
+    head.classList.toggle("editing", this._editRoute);
+    this._syncBlank();
     if (!picked) {
       head.classList.remove("route-head");
       super._paintHead();
@@ -20106,17 +21190,22 @@ var BKKPlannerCard = class extends BKKHopCard {
     const editName = t(lang2, this._editRoute ? "plannerEditDone" : "plannerEdit");
     edit.setAttribute("aria-label", editName);
     edit.setAttribute("title", editName);
-    const icon = this._editRoute ? "done" : "edit";
-    if (edit.getAttribute("data-icon") !== icon) {
-      edit.setAttribute("data-icon", icon);
-      edit.innerHTML = this._editRoute ? DONE_SVG : EDIT_SVG;
+    const icon2 = this._editRoute ? "done" : "edit";
+    if (edit.getAttribute("data-icon") !== icon2) {
+      edit.setAttribute("data-icon", icon2);
+      edit.innerHTML = this._editRoute ? DONE_SVG2 : EDIT_SVG;
     }
   }
   _onHeadClick(ev) {
     const btn = ev.target && ev.target.closest ? ev.target.closest("[data-act]") : null;
     if (!btn) return;
+    this._closeWheels();
     if (btn.getAttribute("data-act") === "swap") {
       this._swapPlan();
+      return;
+    }
+    if (btn.getAttribute("data-act") === "now") {
+      this._setWhen("now");
       return;
     }
     if (btn.getAttribute("data-act") === "when") {
@@ -20127,7 +21216,12 @@ var BKKPlannerCard = class extends BKKHopCard {
     }
     this._editRoute = !this._editRoute;
     this._paintHead();
+    if (this._headOnCoupon()) this._editButton().focus({ preventScroll: !this._editRoute });
     this._ensureDests();
+  }
+  _editButton() {
+    const coupon = this._headOnCoupon() && !this._editRoute && this._journeyHost.querySelector('[data-act="edit"]');
+    return coupon || this._elHead.querySelector('[data-act="edit"]');
   }
   /* The planner spans every operator: `operator` keeps Home Assistant's look. */
   _themeMode() {
@@ -20147,9 +21241,9 @@ var BKKPlannerCard = class extends BKKHopCard {
   }
   /* A ride's badge, a train's with its number beside it as on a departure. */
   _legBadge(leg, mark) {
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const num = leg.rail ? this._trainNum(leg, this._lang()) : "";
-    return `<span class="j-badge${mark ? " off" : ""}"${mark ? ` title="${esc3(mark.text)}"` : ""} style="${esc3(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc3(leg.label || "?")}</span>${num}`;
+    return `<span class="j-badge${mark ? " off" : ""}"${mark ? ` title="${esc4(mark.text)}"` : ""} style="${esc4(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc4(leg.label || "?")}</span>${num}`;
   }
   _render() {
     const first = !this._painted;
@@ -20559,10 +21653,10 @@ ${this._stopPinCss()}
       @media (max-width: 600px), (pointer: coarse) {
         .plan input, .plan select, .plan .horizon select { font-size: 16px; }
       }
-    ` + QUIET_CSS;
+    ` + QUIET_CSS + BLANK_CSS + WHEN_CSS;
     this.shadowRoot.appendChild(style);
     const lang2 = this._lang();
-    const esc3 = BkkLib.esc;
+    const esc4 = BkkLib.esc;
     const plan = document.createElement("div");
     plan.className = "plan";
     plan.id = "pplan";
@@ -20571,37 +21665,40 @@ ${this._stopPinCss()}
         <div class="rail spine"><span class="dot from"></span><span class="line"></span><span class="dot to"></span></div>
         <div class="places">
           <div class="place">
-            <label class="label" id="plab1" for="pq">${esc3(t(lang2, "plannerStep1"))}</label>
-            <input id="pq" type="search" placeholder="${esc3(t(lang2, "plannerSearchPlaceholder"))}">
+            <label class="label" id="plab1" for="pq">${esc4(t(lang2, "plannerStep1"))}</label>
+            <input id="pq" type="search" placeholder="${esc4(t(lang2, "plannerSearchPlaceholder"))}">
             <button type="button" class="picked" id="pstop" aria-labelledby="plab1 pstop"></button>
+            <button type="button" class="pclr" id="pstopx">${CLEAR_SVG}</button>
             <div class="suggest" id="pfav"></div>
             <div class="list" id="phits"></div>
           </div>
           <div class="place">
-            <label class="label" id="plab2" for="pdq">${esc3(t(lang2, "plannerStep2"))}</label>
-            <input id="pdq" type="search" placeholder="${esc3(t(lang2, "plannerDestPlaceholder"))}">
+            <label class="label" id="plab2" for="pdq">${esc4(t(lang2, "plannerStep2"))}</label>
+            <input id="pdq" type="search" placeholder="${esc4(t(lang2, "plannerDestPlaceholder"))}">
             <button type="button" class="picked" id="pdest" aria-labelledby="plab2 pdest"></button>
+            <button type="button" class="pclr" id="pdestx">${CLEAR_SVG}</button>
             <div class="list" id="pdhits"></div>
           </div>
         </div>
-        <button id="pswap" type="button" aria-label="${esc3(t(lang2, "plannerSwap"))}" title="${esc3(t(lang2, "plannerSwap"))}">
+        <button id="pswap" type="button" aria-label="${esc4(t(lang2, "plannerSwap"))}" title="${esc4(t(lang2, "plannerSwap"))}">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9,3L5,7H8V14H10V7H13M16,17V10H14V17H11L15,21L19,17H16Z"/></svg>
         </button>
       </div>
+      <div class="stub" id="pstub"><div class="tq-tear"></div><div class="tq-pc"></div></div>
       <div class="when">
-        <div class="seg" role="radiogroup" id="pwhen" aria-label="${esc3(t(lang2, "plannerWhen"))}">
+        <div class="seg" role="radiogroup" id="pwhen" aria-label="${esc4(t(lang2, "plannerWhen"))}">
           <button type="button" role="radio" data-when="now"></button>
           <button type="button" role="radio" data-when="depart"></button>
           <button type="button" role="radio" data-when="arrive"></button>
         </div>
         <div class="horizon">
-          <div class="label" id="plab3">${esc3(t(lang2, "plannerStep3"))}</div>
-          <select id="pmin" aria-label="${esc3(t(lang2, "plannerStep3"))}"></select>
+          <div class="label" id="plab3">${esc4(t(lang2, "plannerStep3"))}</div>
+          <select id="pmin" aria-label="${esc4(t(lang2, "plannerStep3"))}"></select>
           <span id="pat" class="at-pick" hidden>
-            <select id="pday" aria-label="${esc3(t(lang2, "plannerDay"))}"></select>
-            <select id="ptime" aria-label="${esc3(t(lang2, "plannerTime"))}"></select>
+            <select id="pday" aria-label="${esc4(t(lang2, "plannerDay"))}"></select>
+            <select id="ptime" aria-label="${esc4(t(lang2, "plannerTime"))}"></select>
           </span>
-          <button id="preset" type="button">${esc3(t(lang2, "plannerReset"))}</button>
+          <button id="preset" type="button">${esc4(t(lang2, "plannerReset"))}</button>
         </div>
       </div>
       <div class="say" id="psay" role="status"></div>
@@ -20623,8 +21720,10 @@ ${this._stopPinCss()}
         clearTimeout(this._searchTimer);
         this._searchTimer = setTimeout(() => this._searchOrigin(q.value.trim()), 280);
       });
+      q.addEventListener("focus", () => this._fieldUsed("from"));
       q.addEventListener("blur", () => {
         if ((this._config || {}).stopName && !q.value.trim()) q.classList.add("compact-hide");
+        this._syncAsk();
       });
     }
     if (dq) {
@@ -20632,11 +21731,16 @@ ${this._stopPinCss()}
         clearTimeout(this._destTimer);
         this._destTimer = setTimeout(() => this._searchDest(dq.value.trim()), 280);
       });
-      dq.addEventListener("focus", () => this._searchDest(dq.value.trim()));
+      dq.addEventListener("focus", () => {
+        this._fieldUsed("to");
+        this._searchDest(dq.value.trim());
+      });
       dq.addEventListener("blur", () => {
         if ((this._config || {}).destName && !dq.value.trim()) dq.classList.add("compact-hide");
+        this._syncAsk();
       });
     }
+    [q, dq].forEach((input) => input && input.addEventListener("keydown", (ev) => this._toStub(ev, input)));
     const stop = this._planEl("pstop");
     const dest = this._planEl("pdest");
     if (stop && q) {
@@ -20651,6 +21755,8 @@ ${this._stopPinCss()}
         dq.focus();
       });
     }
+    this._planEl("pstopx").addEventListener("click", (ev) => this._clearEnd("from", ev));
+    this._planEl("pdestx").addEventListener("click", (ev) => this._clearEnd("to", ev));
     if (reset) reset.addEventListener("click", () => this._resetPlan());
     if (swap) swap.addEventListener("click", () => this._swapPlan());
     const seg = this._planEl("pwhen");
@@ -20680,6 +21786,37 @@ ${this._stopPinCss()}
       time.addEventListener("change", onPick);
     }
     this._paintMinutesAfter();
+  }
+  /* A field gets the focus: the next stop goes there, and an empty one
+     shows the suggestions again, not the stops nearby. */
+  _fieldUsed(end) {
+    this._fill = end;
+    if (end === "to" || !this._planEl("pq").value.trim()) this._nearOpen = false;
+    this._syncAsk();
+    this._syncBlank();
+  }
+  /* The blank ticket's list stands under both fields: the down arrow steps
+     into it, and so does Tab from the origin's hits, which going on to the
+     destination would close. */
+  _toStub(ev, input) {
+    if (!this._isBlank()) return;
+    const hits = this._planEl("phits");
+    const tab = ev.key === "Tab" && !ev.shiftKey && input.id === "pq" && !hits.hidden;
+    if (ev.key !== "ArrowDown" && !tab) return;
+    const first = [...this._planEl("pstub").querySelectorAll("button")].find((b) => !b.closest("[hidden]"));
+    if (!first) return;
+    ev.preventDefault();
+    first.focus();
+  }
+  /* The blank ticket's fields ask; the one typed in says what it takes. */
+  _syncAsk() {
+    const lang2 = this._lang();
+    const ask = this._isCoupons();
+    const active = this.shadowRoot.activeElement;
+    [["pq", "plannerAskFrom", "plannerSearchPlaceholder"], ["pdq", "plannerAskTo", "plannerDestPlaceholder"]].forEach(([id, question, takes]) => {
+      const input = this._planEl(id);
+      if (input) input.placeholder = t(lang2, ask && active !== input ? question : takes);
+    });
   }
   /* Most: live board. Indulás / Érkezés: itineraries for the picked time,
      starting from the next five-minute mark. */
@@ -20717,6 +21854,24 @@ ${this._stopPinCss()}
     if (!/^\d{8}$/.test(String(ymd || "")) || !Number.isInteger(m) || m < 0 || m >= 1440) return 0;
     return tzEpochSec(String(ymd), m) * 1e3;
   }
+  /* The days to pick from, and the picked one when it lies outside them. */
+  _whenDays(picked) {
+    const lang2 = this._lang();
+    const today = this._whenParts(Date.now()).ymd;
+    const fmt = new Intl.DateTimeFormat(lang2 === "hu" ? "hu-HU" : "en-GB", {
+      timeZone: "Europe/Budapest",
+      weekday: "short",
+      month: "short",
+      day: "numeric"
+    });
+    const days = [];
+    for (let k = 0; k < 7; k += 1) days.push(tzShiftYmd(today, k));
+    if (!days.includes(picked)) days.push(picked);
+    return days.sort().map((ymd) => ({
+      ymd,
+      label: ymd === today ? t(lang2, "plannerToday") : ymd === tzShiftYmd(today, 1) ? t(lang2, "plannerTomorrow") : fmt.format(new Date(tzEpochSec(ymd, 720) * 1e3))
+    }));
+  }
   /* Today and the six days after it ("ma", "holnap", "h 11. 3."), plus the
      picked day when it lies outside them; every five minutes of the day,
      plus the picked minute when it is off the grid. The picked time is
@@ -20729,23 +21884,7 @@ ${this._stopPinCss()}
     const cur = this._whenParts(at || this._plan.when.at || Date.now());
     const today = this._whenParts(Date.now()).ymd;
     this._whenPaintedFor = today;
-    const fmt = new Intl.DateTimeFormat(lang2 === "hu" ? "hu-HU" : "en-GB", {
-      timeZone: "Europe/Budapest",
-      weekday: "short",
-      month: "short",
-      day: "numeric"
-    });
-    const days = [];
-    for (let k = 0; k < 7; k += 1) days.push(tzShiftYmd(today, k));
-    if (!days.includes(cur.ymd)) days.push(cur.ymd);
-    days.sort();
-    day.innerHTML = days.map((ymd) => {
-      let label;
-      if (ymd === today) label = t(lang2, "plannerToday");
-      else if (ymd === tzShiftYmd(today, 1)) label = t(lang2, "plannerTomorrow");
-      else label = fmt.format(new Date(tzEpochSec(ymd, 720) * 1e3));
-      return `<option value="${ymd}">${BkkLib.esc(label)}</option>`;
-    }).join("");
+    day.innerHTML = this._whenDays(cur.ymd).map(({ ymd, label }) => `<option value="${ymd}">${BkkLib.esc(label)}</option>`).join("");
     day.value = cur.ymd;
     const mins = [];
     for (let m = 0; m < 1440; m += 5) mins.push(m);
@@ -20772,6 +21911,7 @@ ${this._stopPinCss()}
      plan up to five minutes later. */
   _rollWhenPickers() {
     const today = this._whenParts(Date.now()).ymd;
+    if (this._wheels && this._wheelsDay !== today) this._closeWheels();
     if (!this._plan.timed) {
       if (this._journeyPaintedFor && this._journeyPaintedFor !== today) {
         this._paintHead();
@@ -20853,13 +21993,18 @@ ${this._stopPinCss()}
         if (this._historyFor !== conn) return;
         this._historyList = list2;
         this._paintFav();
+        this._syncBlank();
         if (!BkkLib.stopHistoryKept(hass)) retry();
       }).catch(retry);
     }
     const shortName = (name) => String(name || "").replace(/^Budapest,\s*/, "").replace(/^Budapest-/, "").replace(/\s+aut\u00f3busz-p\u00e1lyaudvar$/, "").replace(/\s+vas\u00fat\u00e1llom\u00e1s$/, "").replace(/\s+p\u00e1lyaudvar$/, "");
-    const list = BkkLib.frequentStops(this._historyList || [], { excludeId: cfg.stopId, limit: 6 });
-    const here = this._nearPlace();
-    const shown = JSON.stringify([this._lang(), here ? here.name : null, list]);
+    const blank = this._isBlank();
+    const list = BkkLib.frequentStops(
+      (this._historyList || []).filter((e) => !blank || !e || e.id !== cfg.destStopId),
+      { excludeId: cfg.stopId, limit: 6 }
+    );
+    const here = blank && this._fillTo() === "to" ? null : this._nearPlace();
+    const shown = JSON.stringify([this._lang(), blank, here ? here.name : null, list]);
     if (box.dataset.shown === shown) return;
     box.dataset.shown = shown;
     box.innerHTML = "";
@@ -20876,7 +22021,10 @@ ${this._stopPinCss()}
       near.title = t(this._lang(), "plannerNearTip", here.name);
       near.innerHTML = '<ha-icon icon="mdi:crosshairs-gps"></ha-icon>';
       near.appendChild(document.createTextNode(t(this._lang(), "plannerNearMe")));
-      near.addEventListener("click", () => this._showNearStops());
+      near.addEventListener("click", () => {
+        this._nearOpen = true;
+        this._showNearStops();
+      });
       stops.appendChild(near);
     }
     list.forEach((fav) => {
@@ -20885,14 +22033,23 @@ ${this._stopPinCss()}
       button.type = "button";
       button.className = "suggest-stop";
       button.title = fav.label || fav.name;
-      if (mark) {
+      if (mark && !blank) {
         const feed = document.createElement("span");
         feed.className = "suggest-feed";
         feed.textContent = mark;
         button.appendChild(feed);
       }
       button.appendChild(document.createTextNode(shortName(fav.name)));
-      button.addEventListener("click", (ev) => this._pickOrigin(fav, ev));
+      const owner = blank && stopOwner(fav, this._lang());
+      if (owner) {
+        const own = document.createElement("small");
+        own.textContent = owner;
+        button.appendChild(own);
+      }
+      button.addEventListener("click", (ev) => {
+        if (this._isBlank() && this._fillTo() === "to") this._pickDest(Object.assign({ key: BkkLib.stationKey(fav.name) }, fav), ev);
+        else this._pickOrigin(fav, ev);
+      });
       stops.appendChild(button);
     });
     row.appendChild(stops);
@@ -20944,7 +22101,7 @@ ${this._stopPinCss()}
       }
       const lang2 = this._lang();
       this._sayHits(box, hits.length);
-      box.innerHTML = hits.map((st) => `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(st, lang2))} <span class="hit-dist">${BkkLib.esc(t(lang2, "plannerNearDistance", st.distance))}</span></button>`).join("");
+      box.innerHTML = hits.map((st) => `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${this._isBlank() ? hitHtml(st, "", lang2, t(lang2, "plannerNearDistance", st.distance)) : `${BkkLib.esc(BkkLib.plannerHitLabel(st, lang2))} <span class="hit-dist">${BkkLib.esc(t(lang2, "plannerNearDistance", st.distance))}</span>`}</button>`).join("");
       box.querySelectorAll(".hit").forEach((btn) => {
         btn.addEventListener("click", (ev) => {
           const st = hits.find((h) => h.id === btn.getAttribute("data-id"));
@@ -20978,16 +22135,22 @@ ${this._stopPinCss()}
       dest.classList.toggle("show", !!cfg.destName);
     }
     if (q) {
-      q.placeholder = t(lang2, "plannerSearchPlaceholder");
       const editing = this.shadowRoot.activeElement === q || !!(q.value || "").trim();
       q.classList.toggle("compact-hide", !!cfg.stopName && !editing);
     }
     if (dq) {
-      dq.placeholder = t(lang2, "plannerDestPlaceholder");
       const editing = this.shadowRoot.activeElement === dq || !!(dq.value || "").trim();
       dq.classList.toggle("compact-hide", !!cfg.destName && !editing);
     }
+    this._syncAsk();
+    [["pstopx", cfg.stopName], ["pdestx", cfg.destName]].forEach(([id, name]) => {
+      const btn = this._planEl(id);
+      if (!btn) return;
+      btn.setAttribute("aria-label", t(lang2, "plannerClearStop", name || ""));
+      btn.setAttribute("title", t(lang2, "plannerClearStop", name || ""));
+    });
     this._paintFav();
+    this._syncBlank();
     const lab1 = this._planEl("plab1");
     const lab2 = this._planEl("plab2");
     if (lab1) lab1.textContent = t(lang2, "plannerStep1");
@@ -21003,7 +22166,7 @@ ${this._stopPinCss()}
       swap.setAttribute("title", t(lang2, "plannerSwap"));
       this._syncSwapState(swap);
     }
-    if (reset) reset.textContent = t(lang2, "plannerReset");
+    if (reset) reset.textContent = t(lang2, this._headOnCoupon() ? "plannerResetRoute" : "plannerReset");
     this._paintMinutesAfter();
     this._syncWhen();
     this._repaintHints();
@@ -21079,6 +22242,8 @@ ${this._stopPinCss()}
     this._reloadSafe();
   }
   _resetPlan() {
+    this._fill = "";
+    this._nearOpen = false;
     if (this._pickTimer) {
       clearTimeout(this._pickTimer);
       this._pickTimer = null;
@@ -21115,11 +22280,15 @@ ${this._stopPinCss()}
     if (hits) hits.innerHTML = "";
     this._syncPickerLabels();
   }
+  _hitHtml(stop, q) {
+    return this._isBlank() ? hitHtml(stop, q, this._lang()) : BkkLib.esc(BkkLib.plannerHitLabel(stop, this._lang()));
+  }
   async _searchOrigin(q) {
     const box = this._planEl("phits");
     if (!box) return;
     const seq = this._originSearch.bump();
     this._sayAt(box, "");
+    this._nearOpen = false;
     if (!q || q.length < 2) {
       box.innerHTML = "";
       return;
@@ -21135,7 +22304,7 @@ ${this._stopPinCss()}
         return;
       }
       this._sayHits(box, hits.length);
-      box.innerHTML = hits.map((s) => `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`).join("");
+      box.innerHTML = hits.map((s) => `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${this._hitHtml(s, q)}</button>`).join("");
       box.querySelectorAll(".hit").forEach((btn) => {
         btn.addEventListener("click", (ev) => {
           const id = btn.getAttribute("data-id");
@@ -21169,25 +22338,35 @@ ${this._stopPinCss()}
   async _pickOrigin(stop, ev) {
     const byKey = this._pickedByKey(ev);
     this._rememberStop(stop);
+    const keep = this._isBlank() && !!(this._config || {}).destName;
     this._config = Object.assign({}, this._config, {
       stopId: stop.id,
       stopName: stop.name,
       stopLat: stop.lat,
       stopLon: stop.lon,
       stopKind: stop.kind || "",
+      routeIds: []
+    }, keep ? {} : {
       destKey: "",
       destName: "",
       destStopId: "",
       destLat: void 0,
       destLon: void 0,
-      destKind: "",
-      routeIds: []
+      destKind: ""
     });
+    this._nearOpen = false;
+    this._fill = "";
     this._invalidatePlan();
-    this._dests = [];
-    this._destRoutes = {};
+    this._dropDests();
     this._clearPickerInputs();
     this._paint();
+    if (keep) {
+      this._editRoute = false;
+      this._paintHead();
+      this._reloadSafe();
+      if (byKey) this._editButton().focus({ preventScroll: true });
+      return;
+    }
     const next = byKey && this._planEl("pdq");
     if (next) next.focus({ preventScroll: true });
     await this._loadDests();
@@ -21261,7 +22440,7 @@ ${this._stopPinCss()}
     const box = this._planEl("pdhits");
     if (!box) return;
     const cfg = this._config || {};
-    if (!cfg.stopId) {
+    if (!cfg.stopId && !this._isCoupons()) {
       this._hint(box, "plannerPickAll");
       return;
     }
@@ -21300,7 +22479,7 @@ ${this._stopPinCss()}
     }
     const shown = this._destHits.slice(0, 20);
     this._sayHits(box, shown.length);
-    box.innerHTML = shown.map((d, i) => `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || "")}">${BkkLib.esc(BkkLib.plannerHitLabel(d, this._lang()))}</button>`).join("");
+    box.innerHTML = shown.map((d, i) => `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || "")}">${this._hitHtml(d, (this._planEl("pdq").value || "").trim())}</button>`).join("");
     box.querySelectorAll(".hit").forEach((btn) => {
       btn.addEventListener("click", (ev) => {
         const d = shown[Number(btn.getAttribute("data-ix"))];
@@ -21313,7 +22492,10 @@ ${this._stopPinCss()}
     if (!box) return;
     const cfg = this._config || {};
     if (!cfg.stopId) {
-      this._hint(box, "plannerPickAll");
+      if (this._isCoupons()) {
+        this._sayAt(box, "");
+        box.innerHTML = "";
+      } else this._hint(box, "plannerPickAll");
       return;
     }
     if (this._destsLoading && !this._dests.length) {
@@ -21347,9 +22529,15 @@ ${this._stopPinCss()}
     if (dq) dq.value = "";
     if (hits) hits.innerHTML = "";
     this._editRoute = false;
+    this._fill = "";
     this._syncPickerLabels();
+    if (!this._routePicked()) {
+      this._paint();
+      if (byKey) this._planEl("pq").focus({ preventScroll: true });
+      return;
+    }
     this._reloadSafe();
-    const edit = byKey && this._elHead.querySelector('[data-act="edit"]');
+    const edit = byKey && this._editButton();
     if (edit) edit.focus({ preventScroll: true });
   }
 };
@@ -21373,8 +22561,9 @@ var BKKPlannerCardEditor = class extends BKKHopCardEditor {
   _designIds() {
     return [DESIGN_TICKET, DESIGN_COUPONS, DESIGN_TIMES, DESIGN_TABLE];
   }
-  _designHint() {
-    return "designHintPlanner";
+  /* The ticket and the table show itineraries here, not departures. */
+  _designHint(design) {
+    return { [DESIGN_TICKET]: "designTicketPlan", [DESIGN_TABLE]: "designTablePlan" }[design] || super._designHint(design);
   }
   /* The planner's table draws the open itinerary's map too. */
   _designHasMap(design) {
@@ -21383,27 +22572,18 @@ var BKKPlannerCardEditor = class extends BKKHopCardEditor {
   /* Nor are its stops the editor's to look up. */
   async _adoptNamedStops() {
   }
-  setConfig(config) {
-    super.setConfig(config);
-    this._hideModeControls();
-  }
-  _hideModeControls() {
-    const row = this._el("modeSwitches");
-    if (row) row.style.display = "none";
-    const city = this._el("cityWrap");
-    if (city) city.style.display = "none";
-    const hb = this._el("headerBadges");
-    const hbRow = hb && hb.closest("label");
-    if (hbRow) hbRow.style.display = "none";
-    ["modeSwitches", "q", "dq", "minutesAfterChips", "walkMinutesChips"].forEach((id) => {
-      const el = this._el(id);
-      const field = el && el.closest(".f");
-      if (field) field.style.display = "none";
+  /* Origin, destination and look-ahead are picked on the planner card itself
+     (its fields and its "3 h" select), so the editor does not offer them. A
+     YAML stopId/destName/minutesAfter still sets the pair and look-ahead the
+     card opens with. The walk is the departure card's: an itinerary has its
+     own. And a picked pair is the planner's title, with no room for badges.
+     What is left is the looks: open from the start. */
+  _build() {
+    super._build();
+    ["modeSwitches", "cityWrap", "pair", "hits", "destHits", "fav", "whenRow", "badgesWrap"].forEach((id) => {
+      this._el(id).classList.add("off");
     });
-  }
-  _syncMode() {
-    super._syncMode();
-    this._hideModeControls();
+    this._el("looks").open = true;
   }
 };
 
@@ -21472,7 +22652,7 @@ if (!window.customCards.some((c) => c.type === BUBI_CARD_TAG)) {
   window.customCards.push({
     type: BUBI_CARD_TAG,
     name: "Bike share stations map",
-    description: "Every station of MOL Bubi or a GBFS system added by URL on a map, with its bikes and free docks; add a station sensor from its popup",
+    description: "Every station of MOL Bubi or a GBFS system added by URL on a map, with its bikes and free docks; add a station sensor from its panel",
     preview: false
   });
 }

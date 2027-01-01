@@ -1,4 +1,4 @@
-import { ASSET_BASE, DEFAULT_MINUTES_AFTER, configDataKey, departureReachable, departureStillDue, maxDepartureRows, normalizeCardConfig, refreshSeconds } from './config.js';
+import { ASSET_BASE, DEFAULT_MINUTES_AFTER, clampMinutesAfter, configDataKey, departureReachable, departureStillDue, maxDepartureRows, normalizeCardConfig, refreshSeconds, sameBoard, withDataOf } from './config.js';
 import { codedError, errText, resolveLang, t } from './i18n.js';
 import { cardContext } from './lib/context.js';
 import './lib/alert-map.js';
@@ -7,9 +7,10 @@ import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { createMap } from './lib/map-view.js';
+import { inCardEditor, previewBefore, previewGone, samplePair, sampleRide, sampleRows } from './preview.js';
 import { BKK_HOP_EDITOR } from './tags.js';
 import { BIKE_ICON, DESIGN_TICKET, GRAY_MAP_CSS, TICKET_CSS, TICKET_MAP_CSS, WHEELCHAIR_ICON, leafletPaneCss, rideProgress, splitCount } from './ticket.js';
-import { TicketMap } from './ticket-map.js';
+import { ridePart, routeLines, TicketMap } from './ticket-map.js';
 import { THEME_CSS, THEME_VAR_KEYS, inkVars, resolveTheme, themeVars } from './themes.js';
 
 let leafletPromise = null;
@@ -30,6 +31,9 @@ const KEY_RETRY_MAX_MS = 15 * 60 * 1000;
 /* A vehicle this close (along the route) to the boarding stop is there:
    the map footer gives no distance. */
 const MAP_AT_STOP_M = 50;
+/* A ride shorter than this much of its line (a stop or two of a long one)
+   could not be seen on the whole of it: the map window opens on the ride. */
+const TINY_RIDE = 0.08;
 /* FUTÁR's vehicle states, as the map footer words them; another is left out. */
 const VEHICLE_STATUS = { STOPPED_AT: 'mapAtStop', INCOMING_AT: 'mapArriving', IN_TRANSIT_TO: 'mapBetweenStops' };
 /* mdi:alert-outline and mdi:chevron-down. */
@@ -103,7 +107,6 @@ export class BKKHopCard extends HTMLElement {
     this._mapMarker = null;
     this._mapBoardMarker = null;
     this._mapAlightMarker = null;
-    this._mapRoute = null;
     this._openMapKey = null;
     this._onMapKey = null;
     this._mapClicksBound = false;
@@ -134,6 +137,11 @@ export class BKKHopCard extends HTMLElement {
     this._ticketMap = null;
     /* The last poll failed: the rows, and the GPS on them, are older. */
     this._gpsSilent = false;
+    /* In the card editor (preview.js; null until the card is on a page), and
+       the stop pair of the sample it shows there. */
+    this._inEditor = null;
+    this._sample = null;
+    this._sampleCity = '';
   }
 
   static async getConfigElement() {
@@ -199,6 +207,7 @@ export class BKKHopCard extends HTMLElement {
     this._rows = [];
     this._rawRows = [];
     this._pollRun = null;
+    if (this._inEditor) this._startSample();
     try {
       this._render();
     } catch (err) {
@@ -363,11 +372,89 @@ export class BKKHopCard extends HTMLElement {
     this._holdGate();
     this._bindVisibility();
     if (!this._painted) return;
+    if (this._inEditor === null) {
+      this._inEditor = inCardEditor(this);
+      if (this._inEditor) this._previewed();
+    }
     this._startTick();
     this._bindMapClicks();
     this._syncTicketMap();
     if (this._poll || this._reloadActive) return;
     if (this._accessArrived || this._shouldReloadOnConnect()) this._reloadSafe();
+  }
+
+  /* ---- In the card editor (preview.js) ---- */
+
+  /* A choice in the form made this card: it goes on from the one it
+     replaces, or shows the sample. */
+  _previewed() {
+    const before = previewBefore(this);
+    if (before) this._takeOver(before);
+    this._startSample();
+    this._render();
+  }
+
+  _takeOver(before) {
+    const same = before._configDataKey === this._configDataKey;
+    if (same) {
+      this._config = withDataOf(this._config, before._config);
+      this._sample = before._sample;
+    } else if (!sameBoard(before._config, this._config)) return;
+    this._borrowedKey = this._borrowedKey || before._borrowedKey;
+    const { destName, stopId, destStopId, minutesAfter } = this._config;
+    const until = Date.now() / 1000 + clampMinutesAfter(minutesAfter) * 60;
+    this._rawRows = (before._rawRows || []).filter((r) => same || r.dep <= until);
+    this._rows = this._rawRows.map((r) => BkkLib.asRow(r, destName, this._lang(), { stopId, destStopId: destStopId || '' }));
+    this._rowsFilled = before._rowsFilled;
+    this._boardState = before._boardState;
+    this._boardAt = before._boardAt;
+    this._gpsSilent = before._gpsSilent;
+  }
+
+  /* No pair to list yet: a sample one, so that every setting has something
+     to change. */
+  _startSample() {
+    const cfg = this._config || {};
+    if (this._sampling() || (cfg.stopId && cfg.destKey) || BkkLib.hasNamedStops(cfg)) return;
+    this._sample = samplePair(this._departMode());
+    this._config = Object.assign({}, cfg, this._sample, cfg.stopName ? { stopName: cfg.stopName } : {});
+    this._loadSample();
+    this._nameSampleCity(cfg.city);
+  }
+
+  _loadSample() {
+    const cfg = this._config;
+    this._rawRows = sampleRows(this._departMode(), clampMinutesAfter(cfg.minutesAfter));
+    this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), {}));
+  }
+
+  /* The sample's pair is the card's: not once another is picked on it. */
+  _sampling() {
+    const { stopId, destKey } = this._config || {};
+    return !!this._sample && stopId === this._sample.stopId && destKey === this._sample.destKey;
+  }
+
+  /* The sample is one town's: the note over it says which one was picked. */
+  async _nameSampleCity(city) {
+    this._sampleCity = '';
+    if (!city || this._departMode() !== 'helyi') return;
+    try {
+      const { ops } = await this._ctx.indexes().city();
+      const op = (ops || []).find((o) => o.id === city);
+      this._sampleCity = (op && op.name) || '';
+      this._paintNote();
+    } catch (_e) { /* the note goes without it */ }
+  }
+
+  _noteText() {
+    return t(this._lang(), 'previewSample', this._sampleCity);
+  }
+
+  _paintNote() {
+    const on = this._sampling();
+    this.toggleAttribute('sample', on);
+    this._elNote.hidden = !on;
+    this._elNote.textContent = on ? this._noteText() : '';
   }
 
   _pageHidden() {
@@ -447,6 +534,7 @@ export class BKKHopCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._inEditor) previewGone(this);
     this._unbindVisibility();
     if (this._gateHeld) {
       this._gateHeld = false;
@@ -548,6 +636,9 @@ export class BKKHopCard extends HTMLElement {
       ha-card { overflow: visible; pointer-events: auto; }
       :host([fit-rows]) { position: relative; height: 100%; }
       :host([fit-rows]) ha-card { height: 100%; box-sizing: border-box; overflow: hidden auto; }
+      .note { padding: 0 4px 8px; font-size: 12px; line-height: 1.4; color: var(--secondary-text-color); }
+      :host([fit-rows][sample]) { display: flex; flex-direction: column; }
+      :host([fit-rows][sample]) ha-card { flex: 1 1 0; min-height: 0; height: auto; }
       .wrap { padding: 10px 12px 11px; }
       .head { font-weight: 700; margin-bottom: 7px; overflow-wrap: break-word; }
       .head.with-badges { display: flex; align-items: center; gap: 8px; }
@@ -824,7 +915,11 @@ export class BKKHopCard extends HTMLElement {
       this._elBody.addEventListener(type, () => this._placeTip());
     });
     card.addEventListener('scroll', () => this._placeTip(), { passive: true });
+    this._elNote = document.createElement('div');
+    this._elNote.className = 'note';
+    this._elNote.hidden = true;
     root.appendChild(style);
+    root.appendChild(this._elNote);
     root.appendChild(card);
     root.appendChild(this._elTip);
     this._painted = true;
@@ -944,6 +1039,7 @@ export class BKKHopCard extends HTMLElement {
     if (!this._painted || !this._elBody) return;
     const lang = this._lang();
     const cfg = this._config || {};
+    this._paintNote();
     this._paintHead();
     const errMsg = this._errMessage(lang);
     if (this._elErr.textContent !== errMsg) this._elErr.textContent = errMsg;
@@ -1462,14 +1558,6 @@ export class BKKHopCard extends HTMLElement {
       document.removeEventListener('keydown', this._onMapKey);
       this._onMapKey = null;
     }
-    if (this._mapRoute && this._map) {
-      try { this._map.removeLayer(this._mapRoute); } catch (_e) { /* ignore */ }
-      this._mapRoute = null;
-    }
-    if (this._mapRouteOutline && this._map) {
-      try { this._map.removeLayer(this._mapRouteOutline); } catch (_e) { /* ignore */ }
-      this._mapRouteOutline = null;
-    }
     [this._mapBoardMarker, this._mapAlightMarker].forEach((marker) => {
       if (!marker || !this._map) return;
       try { this._map.removeLayer(marker); } catch (_e) { /* ignore */ }
@@ -1812,6 +1900,7 @@ ${this._stopPinCss()}
   /* The ride map's geometry (lib/ride-map.js) from this card's stop pair,
      context and sensor vehicle; the card only draws it. */
   async _loadRowMapShape(row) {
+    if (this._sampling()) return sampleRide(this._departMode());
     return BkkLib.rideMap({
       row,
       cfg: this._config || {},
@@ -1942,6 +2031,7 @@ ${this._stopPinCss()}
       let board = BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon)
         || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
       let alight = null;
+      let via;
       let approx = false;
       /* The trip's own stops where it stops elsewhere than the card's
          (a coach at the Volán stop beside a city stop). */
@@ -1954,6 +2044,7 @@ ${this._stopPinCss()}
         approx = hasShape && !!got.approx;
         if (got.board) board = got.board;
         alight = got.alight || null;
+        via = got.via;
         boardName = String(got.boardName || '');
         alightName = String(got.alightName || '');
       } catch (_e) { /* timetable row still shows the live dot */ }
@@ -2004,15 +2095,18 @@ ${this._stopPinCss()}
       const lineBase = {
         lineJoin: 'round', lineCap: 'round', noClip: true, pane: 'overlayPane',
       };
+      const part = approx ? shape : ridePart(shape, board, alight, via);
+      const tiny = hasShape && part.length > 1
+        && BkkLib.shapeSpanMeters(part) < BkkLib.shapeSpanMeters(shape) * TINY_RIDE;
       const applyView = () => {
         try { map.invalidateSize(); } catch (_e) { /* ignore */ }
         if (touched()) return;
         const pad = { paddingTopLeft: [36, 36], paddingBottomRight: [36, 36 + this._mapFloatHeight()] };
         const points = [board, alight, hasPosition ? [lat, lon] : null].filter(Boolean);
         if (hasShape) {
-          const bounds = L.latLngBounds(shape);
+          const bounds = tiny ? L.latLngBounds(part).pad(1) : L.latLngBounds(shape);
           points.forEach((pt) => bounds.extend(pt));
-          map.fitBounds(bounds, { ...pad, maxZoom: 12, animate: false });
+          map.fitBounds(bounds, { ...pad, maxZoom: tiny ? 16 : 12, animate: false });
         } else if (points.length >= 2) {
           map.fitBounds(L.latLngBounds(points), { ...pad, maxZoom: 12, animate: false });
         } else if (points.length) {
@@ -2026,15 +2120,9 @@ ${this._stopPinCss()}
       };
       if (hasShape) {
         const dash = approx ? { dashArray: '10 10' } : {};
-        const outline = L.polyline(shape, Object.assign({
-          color: '#1a1a1a', weight: 7, opacity: 0.45, interactive: false,
-        }, lineBase, dash)).addTo(map);
-        const line = L.polyline(shape, Object.assign({
-          color: routeColor, weight: 5, opacity: 0.98,
-        }, lineBase, dash)).addTo(map);
-        this._mapRouteLayers.push(outline, line);
-        this._mapRouteOutline = outline;
-        this._mapRoute = line;
+        routeLines(shape, part, routeColor).forEach(([pts, style]) => {
+          this._mapRouteLayers.push(L.polyline(pts, Object.assign({ interactive: false }, lineBase, dash, style)).addTo(map));
+        });
       }
       const stopPin = (pin) => L.marker(pin.pt, {
         icon: this._stopPinIcon(L, pin, lang, true), zIndexOffset: 500, keyboard: false,
@@ -2237,7 +2325,7 @@ ${this._stopPinCss()}
      row carries them in its index geometry; a FUTÁR trip (the row's own id,
      or the sensor vehicle's for an ELVIRA train) has trip-details. */
   async _rowTimedStops(row) {
-    if (!row) return [];
+    if (!row || this._sampling()) return [];
     if (row.gtfs) return BkkLib.gtfsTimedStops(row.gtfs);
     if (!this._hasFutar()) return [];
     let tripId = BkkLib.isFutarTripId(row.tripId) ? String(row.tripId) : '';
@@ -2497,6 +2585,14 @@ ${this._stopPinCss()}
     this._reloadActive = true;
     if (this._poll) { clearInterval(this._poll); this._poll = null; }
     this._pollRun = null;
+    if (this._sampling()) {
+      this._loadSample();
+      this._err = '';
+      this._loading = false;
+      this._paint();
+      this._reloadActive = false;
+      return;
+    }
     const mode = this._departMode();
     this._missingStop = '';
     if (BkkLib.hasNamedStops(this._config) && !(await this._nameStops(mode, gen))) return;

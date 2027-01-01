@@ -335,7 +335,7 @@ warning that nothing was compared.
 The integration reads `mav-index.json` about 10 to 20 minutes after Home
 Assistant starts (and after the options are saved, which reloads the
 integration, so a changed option takes effect the same day), then once a
-day at the **Daily check time** of its options (06:00 local time unless
+day at the **Time of the check** of its options (06:00 local time unless
 changed, plus up to 5 minutes), and installs the index only when all of
 these hold:
 
@@ -740,7 +740,7 @@ into a site of the new one.
 **Installing them.** The integration checks `timetables.json` in the same
 round as the daily MÁV index, right after it: about 10 to 20 minutes after
 Home Assistant starts (or the options are saved) and then once a day at the
-*Daily check time*. A failed check is tried again a few times that day. A
+*Time of the check*. A failed check is tried again a few times that day. A
 manifest whose `format` or `schema` this version does not read is skipped
 (one line in the log; nothing installed). Otherwise each index is installed
 when it is missing from `www/` or its feed on the site is newer than the
@@ -820,20 +820,19 @@ until then. Retired folders are looked at in every check that gets as far as
 an index and decides about it (not one whose manifest or signature failed or
 is of a format this version does not read, nor an index that fails its
 checks, fails to download or is looked at again later) and at every start
-of the integration, also with *Weekly Volán and city timetables from
-GitHub* off. The timetable sensors update at once, and the install is
-recorded, so a later release that ships the same feeds or older ones does
-not announce them as new timetables.
+of the integration, also with *Buses and town lines, every week* off. The
+timetable sensors update at once, and the install is recorded, so a later
+release that ships the same feeds or older ones does not announce them as new
+timetables.
 
 #### Options, privacy and notifications
 
 **Opting out.** Settings → Devices & services → Hungarian transport →
-Configure: *Daily MÁV route index from GitHub* for the MÁV index, *Weekly
-Volán and city timetables from GitHub* for the other two and BKK's; both are on by
-default. Off, Home Assistant makes no request to GitHub Pages for those
-indexes and uses the ones it has: the release's, one installed from Pages
-before (until an update of the integration replaces it), or the ones it
-builds from your feeds.
+Configure: *Trains, every day* for the MÁV index, *Buses and town lines, every
+week* for the other two and BKK's; both are on by default. Off, Home Assistant
+makes no request to GitHub Pages for those indexes and uses the ones it has:
+the release's, one installed from Pages before (until an update of the
+integration replaces it), or the ones it builds from your feeds.
 
 **Privacy.** With the MÁV option on, Home Assistant contacts
 `bator.github.io` (GitHub Pages) once a day for `mav-index.json` and its
@@ -851,23 +850,30 @@ GTFS zips), no cookies, nothing beyond what any HTTP request carries (your
 IP address, and Home Assistant's user agent with its version). Nothing
 about your configuration is sent.
 
-**Notifications.** With *Notify about timetable updates* on in the same
+**Notifications.** With *Notify me about new timetables* on in the same
 options, the integration creates a persistent notification (one per kind; a
 new one replaces the old) when:
 
-- the daily MÁV index was installed (the feed's date, trains and lines).
+- the daily MÁV index was installed (its trains and lines, and the last day
+  it runs).
   MÁV publishes almost daily, so this one calls the service below only with
-  *Also notify about daily MÁV index installs* on. Not when the round only
+  *Send the daily train timetable there too* on. Not when the round only
   installs again the index it installed last (a HACS update put the
   release's older one back in the meantime);
-- the Volán or city index from GitHub Pages was installed, naming which
-  and the day of their feeds (the Volán feed's date; for the city index,
-  the newest of its operators' feed dates), in the style of the one about
-  shipped timetables below;
+- the Volán, city or BKK index from GitHub Pages was installed: a table of
+  the timetables that changed and until which day each runs, the first to end
+  on top. That is the last day with at least a quarter of the trips of its
+  fullest day around today (`timetable_ends.py`, the rule of `ends` above),
+  read from the installed index. The city index has a row per operator whose
+  feed changed; the towns Volán runs are one row that opens to their names.
+  Under the table,
+  the operators that are no longer in the index: run out (their timetable
+  ended and the publisher has no new one yet; they come back with it) or
+  left out for another reason;
   not when the round only installs again the index it installed last (a
   HACS update put the release's older one back in the meantime);
 - after an update of the integration, the indexes it ships (Volán, city,
-  MÁV) are of other feeds than the ones it saw before, naming which. The
+  MÁV) are of other feeds than the ones it saw before, in the same table. The
   first run only records them; changes the integration makes itself (the
   daily MÁV index, the Volán and city indexes from Pages, a local build)
   are not news, nor a shipped index whose feeds the integration already
@@ -886,9 +892,10 @@ Pages) comes at most once a local day: Home Assistant restarting after
 several updates in a day, or a Pages round after an update, notifies
 once; the rest is only logged, with no service call.
 
-*Also call this service* (`domain.service`, for example `script.ertesit` or
+*Send it here too* (`domain.service`, for example `script.ertesit` or
 `notify.mobile_app_iphone`) is called with `title` and `message` along with
-each notification (a daily install only with the option above). The call
+each notification, the message as plain text: the names of what changed,
+without the table (a daily install only with the option above). The call
 waits until Home Assistant has started: at the first start after an update
 scripts and `notify.mobile_app_*` are not registered yet when the
 integration sets up. The options form lists the scripts (by their name,
@@ -921,11 +928,11 @@ seat-reservation marker is provided by this integration's
 without the optional position services.
 
 Tapping a Volán or city departure opens a map with the trip's route. With
-the integration's *Ask mavplusz.hu* option on (the default) it is asked of
-mavplusz.hu first (`hungarian_transport.planner_trip`,
-[realtime.md](realtime.md#privacy)) and drawn when the trip there calls at
-the card's stops in that order. When it does not answer within two seconds,
-has no such trip, or the option is off, the route is the feed's own
+the integration's *Live data from MÁV's planner* option on (the default) it is
+asked of mavplusz.hu first (`hungarian_transport.planner_trip`,
+[realtime.md](realtime.md#privacy)) and drawn when the trip there calls at the
+card's stops in that order. When it does not answer within two seconds, has no
+such trip, or the option is off, the route is the feed's own
 `shapes.txt`. The shapes are simplified (10 m) and shipped next to
 the indexes in `volan-shapes-<hash>/` and `city-shapes-<hash>/`, split into 64
 small files, so a map downloads one file of at most ~140 kB, from Home
@@ -1168,8 +1175,9 @@ take turns), `not_published` (the
 manifest has no entry for this index), `failed` (the manifest, its signature or the download did not check out;
 the index stays as it was), `unsupported` (a manifest format or index
 schema this version does not read, or a signature by a key it does not
-know on more than 3 days in a row), or `disabled` with the *Weekly Volán and city timetables from GitHub*
-option off. `pages_reason` says why an index was not installed:
+know on more than 3 days in a row), or `disabled` with the *Buses and town
+lines, every week* option off. `pages_reason` says why an index was not
+installed:
 `served_newer` or `release_newer` (`superseded`, above), `bad_signature`
 (the signature is missing, malformed or does not verify), `unknown_key`
 (signed by a key this version does not know: a newer key, another deploy's

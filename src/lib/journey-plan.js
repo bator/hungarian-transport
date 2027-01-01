@@ -41,6 +41,8 @@ export function journeyPlan(deps) {
   let done = false;
   let failed = false;
   let loadedAt = 0;
+  /* The card this one replaced was still planning (restore): plan here. */
+  let cut = false;
   /* The language the plan of `key` was asked in. */
   let lang = '';
   const timed = () => when.mode !== 'now' && when.at > 0;
@@ -78,6 +80,7 @@ export function journeyPlan(deps) {
     deps.planner.now(pair).then(async (journey) => {
       if (runs.stale(token)) return;
       loading = false;
+      done = true;
       failed = false;
       held = null;
       own = journey;
@@ -92,6 +95,8 @@ export function journeyPlan(deps) {
     }).catch(() => {
       if (runs.stale(token)) return;
       loading = false;
+      /* Asked again by the next reload (begin), not by this one's board. */
+      done = true;
       /* The held plan is the one this replaced: a stale one is no answer. */
       held = null;
       failed = true;
@@ -152,6 +157,7 @@ export function journeyPlan(deps) {
        the plan on screen is held over until this run's lands. */
     begin() {
       loadedAt = deps.now();
+      cut = false;
       runs.bump();
       key = '';
       failed = false;
@@ -164,13 +170,14 @@ export function journeyPlan(deps) {
       loading = false;
     },
 
-    /* Plan for the pair, unless that plan is running or already here. */
+    /* Plan for the pair, unless that plan is running or has answered: a
+       reload asks for it twice, as it starts and once its board is in. */
     consider(pair) {
       const isTimed = timed();
       const at = isTimed ? `${when.mode}@${when.at}` : 'now';
       const next = [pair.origin.id, pair.dest.id || '', pair.dest.name, pair.horizon, at].join('|');
       if (!pair.origin.id || !pair.dest.name) return;
-      if (key === next && (loading || own || (isTimed && done))) return;
+      if (key === next && (loading || own || done)) return;
       key = next;
       lang = pair.lang || '';
       loading = true;
@@ -203,18 +210,30 @@ export function journeyPlan(deps) {
       if (held) held = journey;
     },
 
+    /* The plan as it stands, for the card that takes this one's place in
+       the card editor (preview.js). A search still running answers only
+       the card that asked: `cut` has the next one ask again. */
+    save() {
+      return { when, own: shown(), list, open, key: loading ? '' : key, done, failed, loadedAt, lang, cut: cut || loading };
+    },
+    restore(saved) {
+      ({ when, own, list, open, key, done, failed, loadedAt, lang, cut } = saved);
+      held = null;
+      loading = false;
+    },
+
     /* The stop pair a task started on; samePair(token) is false once a new
        pair came (reset). */
     pairToken() { return pairs.token(); },
     samePair(token) { return !pairs.stale(token); },
 
-    /* Back on the view: plan again when nothing is on screen or "now" is
-       stale. A chosen time does not go stale, nor do its itineraries when
+    /* Back on the view: plan again when nothing is on screen, "now" is
+       stale or a search was cut off. A chosen time does not go stale, nor do its itineraries when
        all are folded or none was found. */
     wantsReload(boardHasRows) {
       const planned = timed() && (list.length || done);
       const idle = !(planned || shown() || loading || boardHasRows);
-      return idle || this.stale;
+      return idle || cut || this.stale;
     },
   };
 }

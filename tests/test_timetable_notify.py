@@ -150,10 +150,13 @@ async def test_installed_daily_index_notifies_with_the_extra_service(
     assert (card_assets / mav.INDEX_NAME).read_bytes() == raw
     assert created == [{
         "id": timetable_notify.NOTIFICATION_MAV_DAILY,
-        "title": "Hungarian transport: new MÁV timetable",
-        "message": "The daily MÁV route index of the 2026-11-01 timetable is installed: 812 trains, 97 lines.",
+        "title": "New MÁV timetable",
+        "message": "The newest timetable is in use: **812 trains** on 97 lines.",
     }]
-    assert script_calls == ([{"title": created[0]["title"], "message": created[0]["message"]}] if daily else [])
+    assert script_calls == ([{
+        "title": "Hungarian transport: New MÁV timetable",
+        "message": "The newest timetable is in use: 812 trains on 97 lines.",
+    }] if daily else [])
 
 
 async def test_the_daily_index_installed_again_is_no_news(
@@ -192,8 +195,8 @@ async def test_installed_daily_index_in_hungarian(
     created, _ = notes
     assert [(n["id"], n["title"], n["message"]) for n in created] == [(
         timetable_notify.NOTIFICATION_MAV_DAILY,
-        "Hungarian transport: új MÁV menetrend",
-        "Telepítve a napi MÁV útvonal-index (2026-11-01 menetrend): 812 vonat, 97 vonal.",
+        "Friss MÁV menetrend",
+        "Használatban a legújabb menetrend: **812 vonat** 97 vonalon.",
     )]
 
 
@@ -265,7 +268,7 @@ async def test_notify_service_gets_title_and_message(hass: HomeAssistant, notes)
     notifier = timetable_notify.UpdateNotifier(hass, {**ON, CONF_NOTIFY_SERVICE: "notify.mobile_app_iphone"})
     await notifier.async_notify("x_id", "Title", "Message")
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert calls == [("notify", "mobile_app_iphone", {"title": "Title", "message": "Message"})]
+    assert calls == [("notify", "mobile_app_iphone", {"title": "Hungarian transport: Title", "message": "Message"})]
 
 
 # ---- the shipped indexes -----------------------------------------------------
@@ -289,11 +292,13 @@ async def test_changed_shipped_indexes_notify_once(
     created, _ = notes
     assert created == [{
         "id": timetable_notify.NOTIFICATION_SHIPPED,
-        "title": "Hungarian transport: timetables updated",
-        "message": "This version of Hungarian transport ships new timetables: "
-                   "Volán buses, MÁV trains (2026-10-25 timetable).",
+        "title": "New timetables",
+        "message": "The new version of Hungarian transport brought these:\n\n"
+                   "| Timetable | Valid until |\n|:--|:--|\n| MÁV trains | – |\n| Volán buses | – |",
     }]
-    assert script_calls == [{"title": created[0]["title"], "message": created[0]["message"]}]
+    assert script_calls == [{
+        "title": "Hungarian transport: New timetables", "message": "New: MÁV trains, Volán buses.",
+    }]
 
     # The same version again (a reload, a restart): recorded, no news.
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -353,7 +358,8 @@ async def test_a_shipped_mav_index_older_than_the_one_seen_is_no_news(
     created, _ = notes
     assert [(n["id"], n["message"]) for n in created] == [(
         timetable_notify.NOTIFICATION_SHIPPED,
-        "A Hungarian transport új verziója friss menetrendeket hozott: városi járatok.",
+        "A Hungarian transport új verziója ezeket hozta:\n\n"
+        "| Menetrend | Érvényes |\n|:--|:--|\n| miskolc | – |\n| veszprem | – |",
     )]
 
 
@@ -484,9 +490,9 @@ async def test_repeated_daily_failure_notifies_once_and_clears(
         await _at(hass, freezer, f"2026-11-{day} 06:05:01+01:00")
     assert created == [{
         "id": timetable_notify.NOTIFICATION_DAILY_FAILED,
-        "title": "Hungarian transport: daily MÁV index not updating",
-        "message": "The daily MÁV route index could not be updated on 3 days in a row "
-                   "(last error: mav-index.json: HTTP 404). The current index stays in use.",
+        "title": "The MÁV timetable is not updating",
+        "message": "The daily update failed on **3 days in a row**; the current timetable stays in use."
+                   "\n\nLast error: mav-index.json: HTTP 404",
     }]
     record = hass_storage[timetable_notify.STORAGE_KEY]["data"]["daily_failures"]
     assert record == {"days": 3, "last": "2026-11-04", "notified": True, "error": "mav-index.json: HTTP 404"}
@@ -552,7 +558,7 @@ async def test_failure_days_must_be_consecutive(hass: HomeAssistant, freezer, bu
         freezer.move_to(f"{day} 06:00:00+01:00")
         await notifier.async_daily_result(mav_daily.DailyRound(mav_daily.FAILED))
     assert _ids(notes[0]) == [timetable_notify.NOTIFICATION_DAILY_FAILED]
-    assert "on 3 days in a row" in notes[0][0]["message"]
+    assert "on **3 days in a row**" in notes[0][0]["message"]
 
 
 async def test_busy_days_bridge_a_streak(hass: HomeAssistant, freezer, budapest, notes) -> None:
@@ -611,9 +617,9 @@ async def test_an_open_streak_notification_comes_back_after_a_restart(
     created, _ = notes
     assert created == [{
         "id": timetable_notify.NOTIFICATION_DAILY_FAILED,
-        "title": "Hungarian transport: daily MÁV index not updating",
-        "message": "The daily MÁV route index could not be updated on 4 days in a row "
-                   "(last error: HTTP 404). The current index stays in use.",
+        "title": "The MÁV timetable is not updating",
+        "message": "The daily update failed on **4 days in a row**; the current timetable stays in use."
+                   "\n\nLast error: HTTP 404",
     }]
     assert script_calls == []
 
@@ -661,7 +667,7 @@ async def test_the_shipped_notification_calls_the_service_once_started(
     _set_state(hass, CoreState.running)
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert calls == [{"title": created[0]["title"], "message": created[0]["message"]}]
+    assert calls == [{"title": "Hungarian transport: New timetables", "message": "New: Volán buses."}]
     assert "Notification service script.ertesit is not available" not in caplog.text
 
 
@@ -679,15 +685,6 @@ async def test_a_waiting_service_call_is_dropped_when_the_entry_unloads(
     assert script_calls == []
 
 
-def test_the_city_index_is_named_by_its_newest_feed_in_both_languages() -> None:
-    feed = "bkk:20261110;miskolc:1.3;szeged:20261020"
-    for lang, want in (
-        ("en", "city lines (newest feed: 2026-11-10)"),
-        ("hu", "városi járatok (legfrissebb feed: 2026-11-10)"),
-    ):
-        assert timetable_notify._pages_name("city", feed, timetable_notify.TEXT[lang]) == want
-
-
 def test_a_release_with_a_new_bkk_timetable_is_news() -> None:
     """Not on the first version that looks at BKK's: the one in www/ may be
     the weekly one it had."""
@@ -700,5 +697,3 @@ def test_a_release_with_a_new_bkk_timetable_is_news() -> None:
     assert changed({"bkk": None}) == ["bkk"]
     assert changed({"bkk": new}) == [] and changed({"bkk": "bkk:2935.20261124"}) == []
     assert changed({"volan": VOLAN}) == []
-    for text in timetable_notify.TEXT.values():
-        assert "2026-11-17" in text["bkk"].format(date=timetable_notify._feed_day(new, text))
