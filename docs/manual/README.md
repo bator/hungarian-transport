@@ -696,7 +696,7 @@ route itself ("Budapest-Keleti → Szeged"), with a small line under it saying
 what the card shows: the live board or the itineraries for a time. The swap
 button (⇅) beside the title exchanges origin and destination. The pencil (✎)
 opens the fields again; the tick (✓), a new destination or a swap folds them
-back. **Reset** clears both.
+back. **Clear** clears both.
 
 ### 7.3 Your own suggestions
 
@@ -971,7 +971,7 @@ Every attribute is listed in
 | *The BKK API key is invalid (401/403).* | BKK rejects the key. | Get a new key and enter it in the **BKK key rejected** prompt or under **Configure**. |
 | *No upcoming departures.* | Nothing runs in the look-ahead window (often at night). | Raise **Look-ahead**, or check the stops. |
 | *No direct service to that destination. Reachable destinations: …* | The destination has no direct service from the origin. | Pick one of the listed destinations, or use the planner. |
-| *Could not download the timetable index (timeout or network error).* | The browser could not load the Volán or city timetable. | Reload the page. If it persists, reinstall the release (HACS → Redownload) and restart Home Assistant. |
+| *Could not download the timetable index (timeout or network error). The card tries again on the next refresh.* | The browser could not load the Volán or city timetable. | Reload the page. If it persists, reinstall the release (HACS → Redownload) and restart Home Assistant. |
 | *The timetable index is newer (vN) than this card understands.* | The browser still runs an old card. | Reload the page with the cache cleared, or update the integration. |
 | *MÁV ELVIRA did not answer (…). The card tries again on the next refresh.* | MÁV's server was slow or down, the integration held back a request, or Home Assistant was restarting, and MÁV's journey planner (mavplusz.hu) had no answer either. | Nothing to do: the trains still due stay on the card, and the line goes with the next good answer. |
 | *Győr: no MÁV station code. Pick the station in the card editor.* | A card written in YAML names a station without its id, and with no BKK key the card cannot look it up. | Pick the station in the card editor, or add its id (`destStopId: BKK_005…`). |

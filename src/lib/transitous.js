@@ -1,5 +1,5 @@
 import { TRANSITOUS, clampMinutesAfter, departureStillDue, maxDepartureRows } from '../config.js';
-import { t } from '../i18n.js';
+import { codedError, t } from '../i18n.js';
 import { needIndexes } from '../lib/context.js';
 import './alerts.js';
 import { BkkLib, register } from '../lib/core.js';
@@ -299,6 +299,7 @@ register({
   async searchPlannerStops(ix, apiKey, q) {
     needIndexes(ix);
     const byId = new Map();
+    let down = false;
     try {
       const motis = await BkkLib.searchStopsTransitous(q, { type: 'all' });
       motis.forEach((s) => {
@@ -309,13 +310,16 @@ register({
         byId.set(row.id, row);
       });
       await BkkLib.addTransitousVolanStops(ix, byId, q, motis);
-    } catch (_e) { /* GTFS / BKK still fill the list */ }
+    } catch (_e) { down = true; /* GTFS / BKK still fill the list */ }
+    const how = { skipTransitousVolan: true };
     try {
-      (await BkkLib.searchStops(ix, apiKey, q, 'all', '', { skipTransitousVolan: true })).forEach((s) => {
+      (await BkkLib.searchStops(ix, apiKey, q, 'all', '', how)).forEach((s) => {
         if (!s || !s.id || byId.has(s.id)) return;
         byId.set(s.id, s);
       });
-    } catch (_e) { /* Transitous hits are enough when the index is missing */ }
+    } catch (err) { how.indexError = err; /* Transitous hits are enough when the index is missing */ }
+    /* Nothing could be asked: that is no "no such stop". */
+    if (!byId.size && down && how.indexError) throw codedError('errStopSearch');
     /* City and Volán index hits get their coordinates first: the collapse
        tells two towns' same-named stops apart by them, and a picked stop
        is planned from where it is. */

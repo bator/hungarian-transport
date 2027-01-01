@@ -727,7 +727,7 @@ maga az útvonal lesz („Budapest-Keleti → Szeged”). Alatta kis betűvel á
 hogy mit mutat a kártya: az élő indulásokat vagy egy választott időpont
 útvonalait. A cím melletti csere gomb (⇅) felcseréli a forrást és a célt. A
 ceruza (✎) újra kinyitja a mezőket; a pipa (✓), egy új cél vagy egy csere
-ismét összecsukja őket. Az **Új** mindkettőt törli.
+ismét összecsukja őket. A **Törlés** mindkettőt törli.
 
 ### 7.3 A saját javaslataid
 
@@ -1015,7 +1015,7 @@ Az összes attribútum leírása:
 | *A BKK API kulcs érvénytelen (401/403).* | A BKK elutasítja a kulcsot. | Kérj új kulcsot, és add meg **A BKK kulcsot elutasították** ablakban vagy a **Konfigurálás** alatt. |
 | *Nincs közelgő indulás.* | Az előretekintési időben nem indul semmi (gyakran éjjel). | Növeld az **Előretekintés** értékét, vagy ellenőrizd a megállókat. |
 | *Nincs közvetlen járat erre a célra. Elérhető célok: …* | A célba nem megy közvetlen járat a forrásból. | Válassz a felsorolt célok közül, vagy használd a tervezőt. |
-| *A menetrend-index nem töltődött le (időtúllépés vagy hálózati hiba).* | A böngésző nem tudta letölteni a Volán vagy a helyi menetrendet. | Töltsd újra az oldalt. Ha marad, telepítsd újra a kiadást (HACS → Újraletöltés), és indítsd újra a Home Assistantot. |
+| *A menetrend-index nem töltődött le (időtúllépés vagy hálózati hiba). A kártya a következő frissítésnél újra próbálja.* | A böngésző nem tudta letölteni a Volán vagy a helyi menetrendet. | Töltsd újra az oldalt. Ha marad, telepítsd újra a kiadást (HACS → Újraletöltés), és indítsd újra a Home Assistantot. |
 | *A menetrend-index újabb (vN), mint amit ez a kártya ismer. Frissítsd a kártyát.* | A böngésző még a régi kártyát futtatja. | Töltsd újra az oldalt üres gyorsítótárral, vagy frissítsd az integrációt. |
 | *A MÁV ELVIRA most nem válaszolt (…). A kártya a következő frissítésnél újra próbálja.* | A MÁV szervere lassú volt vagy nem érhető el, az integráció visszatartott egy kérést, vagy a Home Assistant éppen újraindult, és a MÁV útvonaltervezője (mavplusz.hu) sem adott vonatot. | Nincs teendő: a még el nem ment vonatok a kártyán maradnak, a sor a következő jó válasszal eltűnik. |
 | *Győr: nincs MÁV állomáskód. Válaszd ki az állomást a kártyaszerkesztőben.* | Egy YAML-ben írt kártya azonosító nélkül nevez meg egy állomást, és BKK kulcs nélkül a kártya nem tudja kikeresni. | Válaszd ki az állomást a kártyaszerkesztőben, vagy add meg az azonosítóját (`destStopId: BKK_005…`). |

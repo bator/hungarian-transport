@@ -23,4 +23,4 @@ entry to stay silent about a different bug in the same place.
 - **PR-Agent on fork pull requests** (`.github/workflows/pr-agent.yml`): a collaborator's `/` command
   runs there on purpose. The pull request's code is never checked out, only the diff goes to the model.
 - **`BkkLib.rowsAlerts`** (`src/lib/alerts.js`) merges the alerts of every given row by id, without a
-  limit. It is not the shortened list that the banner draws.
+  limit. The banner's list and its count have none either.

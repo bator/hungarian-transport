@@ -4,7 +4,7 @@ import { cardContext } from './lib/context.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { DESIGN_COUPONS, DESIGN_TABLE, DESIGN_TICKET, DESIGN_TIMES } from './ticket.js';
-import { THEMES, THEME_DEFAULT, THEME_IDS, THEME_OPERATOR, themeKey } from './themes.js';
+import { THEMES, THEME_DEFAULT, THEME_IDS, THEME_OPERATOR, inkVars, themeKey } from './themes.js';
 
 const DESIGN_NAMES = {
   [DESIGN_TICKET]: 'designTicket', [DESIGN_COUPONS]: 'designCoupons', [DESIGN_TIMES]: 'designTimes', [DESIGN_TABLE]: 'designTable',
@@ -275,7 +275,7 @@ export class BKKHopCardEditor extends HTMLElement {
   _build() {
     this._built = true;
     this.innerHTML = `
-      <style>
+      <style>${inkVars('.card-config')}
         .card-config { padding: 8px 0 4px; }
         .card-config .f { margin-bottom: 18px; }
         .card-config label, .card-config .lbl {
@@ -291,10 +291,13 @@ export class BKKHopCardEditor extends HTMLElement {
         }
         .card-config .hint { font-size: 12px; color: var(--secondary-text-color); margin: 6px 0 0; }
         .card-config .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .card-config .chip {
+          font: inherit; font-size: 14px; min-height: 32px; padding: 4px 12px; cursor: pointer;
+          background: transparent; color: var(--primary-text-color);
+          border: 1px solid var(--divider-color); border-radius: 999px;
+        }
         .card-config .chip.on {
-          color: var(--text-primary-color, #fff);
-          background: var(--primary-color);
-          border-color: var(--primary-color);
+          color: var(--ht-fill-ink); background: var(--ht-fill); border-color: var(--ht-fill);
         }
         .card-config .hit {
           display: block; width: 100%; text-align: left; font: inherit;
@@ -302,10 +305,12 @@ export class BKKHopCardEditor extends HTMLElement {
           border: 0; border-bottom: 1px solid var(--divider-color);
           padding: 10px 8px; cursor: pointer;
         }
-        .card-config .hit:hover { background: var(--secondary-background-color); }
+        @media (hover: hover) {
+          .card-config .hit:hover { background: var(--secondary-background-color); }
+        }
         .card-config .list { max-height: 280px; overflow: auto; }
         .card-config .picked { font-weight: 600; margin-top: 6px; }
-        .card-config .err { color: var(--error-color, #e66); font-size: 12px; margin-top: 8px; }
+        .card-config .err { color: var(--ht-late); font-size: 12px; margin-top: 8px; }
         .card-config .switch {
           display: flex; align-items: center; gap: 10px; font-weight: 500;
         }
@@ -317,10 +322,14 @@ export class BKKHopCardEditor extends HTMLElement {
         .card-config .keyrow input { flex: 1 1 auto; min-width: 0; }
         .card-config .reveal {
           flex: 0 0 auto; font: inherit; cursor: pointer; padding: 0 12px;
-          background: transparent; color: var(--primary-color);
+          background: transparent; color: var(--ht-ac);
           border: 1px solid var(--divider-color); border-radius: 4px;
         }
-        .card-config a { color: var(--primary-color); }
+        .card-config a { color: var(--ht-ac); }
+        /* iOS zooms the page in on a field with smaller text. */
+        @media (max-width: 600px), (pointer: coarse) {
+          .card-config input, .card-config select { font-size: 16px; }
+        }
       </style>
       <div class="card-config">
         <div class="f">
@@ -370,7 +379,7 @@ export class BKKHopCardEditor extends HTMLElement {
           <label class="switch hb-switch"><input id="headerBadges" type="checkbox"> <span id="lblHeaderBadges"></span></label>
         </div>
         <div class="f">
-          <div class="row" id="modeSwitches">
+          <div class="row" id="modeSwitches" role="group">
             <label class="switch"><input id="mav" type="checkbox"> M\u00c1V</label>
             <label class="switch"><input id="volan" type="checkbox"> Vol\u00e1n</label>
             <label class="switch"><input id="helyi" type="checkbox"> <span id="lblHelyi"></span></label>
@@ -404,7 +413,7 @@ export class BKKHopCardEditor extends HTMLElement {
           <div class="chips" id="walkMinutesChips" role="group" aria-labelledby="lblWalkMinutes"></div>
           <div class="hint" id="hintWalkMinutes"></div>
         </div>
-        <div class="err" id="err"></div>
+        <div class="err" id="err" role="status"></div>
       </div>
     `;
     this._el('headerBadges').addEventListener('change', (ev) => {
@@ -729,6 +738,8 @@ export class BKKHopCardEditor extends HTMLElement {
     set('apiKeyEdit', t(lang, 'apiKeyChange'));
     set('lblName', t(lang, 'nameLabel'));
     set('lblHelyi', t(lang, 'helyiLabel'));
+    const modes = this._el('modeSwitches');
+    if (modes) modes.setAttribute('aria-label', t(lang, 'editorModes'));
     set('lblCity', t(lang, 'cityLabel'));
     set('lblMinutesAfter', t(lang, 'minutesAfterLabel'));
     set('hintMinutesAfter', t(lang, 'minutesAfterHint', DEFAULT_MINUTES_AFTER));
@@ -866,7 +877,8 @@ export class BKKHopCardEditor extends HTMLElement {
 
   _syncErr() {
     const el = this._el('err');
-    if (el) el.textContent = this._lastErr ? errText(this._lang(), this._lastErr) : '';
+    const text = this._lastErr ? errText(this._lang(), this._lastErr) : '';
+    if (el && el.textContent !== text) el.textContent = text;
   }
 
   /* undefined in a patch removes the key, so a new pick leaves nothing of

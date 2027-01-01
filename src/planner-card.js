@@ -1,6 +1,7 @@
 import { DEFAULT_MINUTES_AFTER, MINUTES_AFTER_PRESETS, clampMinutesAfter, configDataKey, departureStillDue, destRouteIds, normalizeCardConfig, pad2, refreshSeconds, tzEpochSec, tzFields, tzShiftYmd } from './config.js';
 import { BKKHopCard, NARROW_ROWS_PX, TINY_ROWS_PX } from './hop-card.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
+import { createMap } from './lib/map-view.js';
 import { errText, t } from './i18n.js';
 import { MIX_SUPPORTS } from './themes.js';
 import './lib/alerts.js';
@@ -358,6 +359,15 @@ export class BKKPlannerCard extends BKKHopCard {
 
   _hint(box, key) {
     box.innerHTML = `<span class="hint" data-hint="${BkkLib.esc(key)}">${BkkLib.esc(this._hintText(key))}</span>`;
+    /* Not one painted while the reader is elsewhere on the page. */
+    if (this.shadowRoot.activeElement) this._say('psay', this._hintText(key));
+  }
+
+  /* Reads a message out: into a region that is always there, since one that
+     arrives with its text is often not announced. */
+  _say(id, text) {
+    const region = this._planEl(id);
+    if (region && region.textContent !== text) region.textContent = text;
   }
 
   _repaintHints() {
@@ -531,24 +541,26 @@ export class BKKPlannerCard extends BKKHopCard {
       const tone = /^[0-9a-fA-F]{6}$/.test(hex) ? BkkLib.rideMapColor(leg) : 'var(--ht-ac)';
       /* A timetable ride the realtime feeds answered: its live times, in
          the departure board's red (late) or green (early). */
-      const liveAt = (sec) => {
+      const liveAt = (sec, early) => {
         const min = Math.round(Number(sec || 0) / 60);
         if (min >= 1) return { cls: ' late', tip: t(lang, 'tipDelay', min) };
-        if (min <= -1) return { cls: ' early', tip: t(lang, 'tipEarly', Math.abs(min)) };
+        if (min <= -1) return { cls: ' early', tip: t(lang, early, Math.abs(min)) };
         return { cls: '', tip: '' };
       };
-      const dep = liveAt(leg.delay);
-      const arr = liveAt(leg.arrDelay);
+      const dep = liveAt(leg.delay, 'tipEarly');
+      const arr = liveAt(leg.arrDelay, 'plannerEarlyArr');
       const mark = this._legMark(leg);
+      /* In words too, but for a ride that cannot be taken. */
+      const word = (x) => (x.tip && !mark ? ` <span class="tl-dly${x.cls}">${esc(x.tip)}</span>` : '');
       const markTag = mark ? `<span class="rt-tag" title="${esc(mark.tip)}">${esc(mark.text)}</span>` : '';
       const tipAttr = (x) => (x.tip ? ` title="${esc(x.tip)}"` : '');
       items.push(`<li class="tl-ride${mark ? mark.cls : ''}" style="--c:${esc(tone)}">`
         + `<span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc(this._fmtClock(leg.startMs))}</span>`
-        + `<div class="tl-b"><div class="tl-stop">${esc(leg.from || '')}</div>`
+        + `<div class="tl-b"><div class="tl-from"><span class="tl-stop">${esc(leg.from || '')}</span>${word(dep)}</div>`
         + `<div class="tl-line">${this._legBadge(leg)}`
         + `<span class="tl-head">${esc(leg.headsign || leg.to || '')}</span>`
         + `${markTag}<span class="tl-min">${esc(t(lang, 'plannerRide', leg.minutes))}</span></div>`
-        + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}</div>`
+        + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}${word(arr)}</div>`
         + `${this._legAlertsHtml(leg, lang)}</div></li>`);
     });
     const last = legs[legs.length - 1];
@@ -857,11 +869,13 @@ export class BKKPlannerCard extends BKKHopCard {
       : active.id === 'pmap' || active.id === 'plegs' ? `#${active.id}`
         : active.hasAttribute('data-i') ? `[data-i="${active.getAttribute('data-i')}"]` : '';
     host.innerHTML = '';
-    if (!view) return;
+    if (!view) { this._say('pjsay', ''); return; }
     const box = document.createElement('div');
     box.className = view.className;
     box.innerHTML = view.html;
     host.appendChild(box);
+    const msg = box.querySelector('.j-msg');
+    this._say('pjsay', msg ? msg.textContent : '');
     this._bindJourneyBox(box, view.useBoard);
     this._paintLeave();
     const again = focus && box.querySelector(focus);
@@ -1115,7 +1129,7 @@ export class BKKPlannerCard extends BKKHopCard {
       const start = segs[0].shape[0];
       let map;
       try {
-        map = L.map(canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }).setView(start, 8);
+        map = createMap(L, canvas, { scrollWheelZoom: true, preferCanvas: false, renderer: overlayRouteRenderer(L) }, lang).setView(start, 8);
         addMapTiles(L, map, this._hass);
       } catch (_e) {
         this._openingMap = '';
@@ -1218,8 +1232,9 @@ export class BKKPlannerCard extends BKKHopCard {
     const edit = head.querySelector('[data-act="edit"]');
     edit.classList.toggle('on', this._editRoute);
     edit.setAttribute('aria-expanded', this._editRoute ? 'true' : 'false');
-    edit.setAttribute('aria-label', t(lang, 'plannerEdit'));
-    edit.setAttribute('title', t(lang, this._editRoute ? 'plannerEditDone' : 'plannerEdit'));
+    const editName = t(lang, this._editRoute ? 'plannerEditDone' : 'plannerEdit');
+    edit.setAttribute('aria-label', editName);
+    edit.setAttribute('title', editName);
     const icon = this._editRoute ? 'done' : 'edit';
     if (edit.getAttribute('data-icon') !== icon) {
       edit.setAttribute('data-icon', icon);
@@ -1322,6 +1337,11 @@ export class BKKPlannerCard extends BKKHopCard {
       this._journeyHost = document.createElement('div');
       this._journeyHost.className = 'pjourney';
       this._elBody.parentNode.insertBefore(this._journeyHost, this._elMap);
+      const say = document.createElement('div');
+      say.id = 'pjsay';
+      say.className = 'say';
+      say.setAttribute('role', 'status');
+      this._elBody.parentNode.insertBefore(say, this._journeyHost);
     }
     if (this.shadowRoot.getElementById('pdeps')) return;
     const cap = document.createElement('div');
@@ -1392,7 +1412,10 @@ export class BKKPlannerCard extends BKKHopCard {
       .head .rt-btn svg { width: 18px; height: 18px; fill: currentColor; }
       .head .rt-btn.on { background: var(--ht-fill); color: var(--ht-fill-ink); }
       .head .rt-btn:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 1px; }
-      .head .rt-btn[data-act="swap"]:active svg { transform: rotate(180deg); transition: transform .2s; }
+      @media (prefers-reduced-motion: no-preference) {
+        .head .rt-btn[data-act="swap"]:active svg { transform: rotate(180deg); transition: transform .2s; }
+        #pswap:active { transform: rotate(180deg); transition: transform .2s; }
+      }
       .plan.folded .route { display: none; }
       ha-card.is-planner .err { margin: 8px 2px 0; }
       ha-card.is-planner .deps-label, .journey-plan .j-title {
@@ -1412,8 +1435,10 @@ export class BKKPlannerCard extends BKKHopCard {
       /* The live board as the same striped table as the itineraries. */
       ha-card.is-planner tr + tr td { border-top: 0; }
       ha-card.is-planner tbody tr:nth-child(even) td { background: var(--ht-stripe); }
-      ha-card.is-planner tbody tr.row-clickable:hover td {
-        background: color-mix(in srgb, var(--ht-fill) 10%, transparent);
+      @media (hover: hover) {
+        ha-card.is-planner tbody tr.row-clickable:hover td {
+          background: color-mix(in srgb, var(--ht-fill) 10%, transparent);
+        }
       }
       ha-card.is-planner td:first-child { border-radius: 10px 0 0 10px; padding-left: 8px; }
       ha-card.is-planner td:last-child { border-radius: 0 10px 10px 0; padding-right: 8px; }
@@ -1422,11 +1447,13 @@ export class BKKPlannerCard extends BKKHopCard {
         ha-card.is-planner td { padding: 0; }
         ha-card.is-planner tr { padding: 9px 8px; border-radius: 10px; }
         ha-card.is-planner tr + tr { border-top: 0; }
-        ha-card.is-planner tbody tr:nth-child(even) td,
-        ha-card.is-planner tbody tr.row-clickable:hover td { background: transparent; }
+        ha-card.is-planner tbody tr:nth-child(even) td { background: transparent; }
         ha-card.is-planner tbody tr:nth-child(even) { background: var(--ht-stripe); }
-        ha-card.is-planner tbody tr.row-clickable:hover {
-          background: color-mix(in srgb, var(--ht-fill) 10%, transparent);
+        @media (hover: hover) {
+          ha-card.is-planner tbody tr.row-clickable:hover td { background: transparent; }
+          ha-card.is-planner tbody tr.row-clickable:hover {
+            background: color-mix(in srgb, var(--ht-fill) 10%, transparent);
+          }
         }
       }
       @container ht-deps (max-width: ${TINY_ROWS_PX}px) {
@@ -1454,7 +1481,7 @@ export class BKKPlannerCard extends BKKHopCard {
       }
       .places { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
       .plan .label {
-        font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+        display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
         color: var(--secondary-text-color); margin: 0 0 4px 2px;
       }
       .plan input, .plan select, .plan .picked {
@@ -1467,6 +1494,7 @@ export class BKKPlannerCard extends BKKHopCard {
       .seg button:focus-visible, #pswap:focus-visible, .itin-head:focus-visible {
         outline: 2px solid var(--ht-ac); outline-offset: 1px;
       }
+      .plan input::placeholder { color: var(--secondary-text-color); opacity: 1; }
       .plan input.compact-hide { display: none; }
       .plan .picked {
         display: none; text-align: left; font-weight: 600; cursor: pointer;
@@ -1482,7 +1510,6 @@ export class BKKPlannerCard extends BKKHopCard {
       }
       #pswap:disabled { opacity: .4; cursor: default; }
       #pswap svg { width: 22px; height: 22px; fill: currentColor; }
-      #pswap:active { transform: rotate(180deg); transition: transform .2s; }
 
       /* When: one row of pills (Most, Indulás, Érkezés, then the look-ahead
          or the time). */
@@ -1637,12 +1664,12 @@ ${this._stopPinCss()}
         text-align: right; padding-top: 1px;
       }
       .tl .tl-b { position: relative; padding: 0 0 12px 14px; min-width: 0; font-size: 14px; }
-      .tl .tl-t.late, .tl .tl-at.late { color: var(--error-color, #e66); }
-      .tl .tl-t.early, .tl .tl-at.early { color: var(--success-color, #2e9e4f); }
+      .tl .late { color: var(--ht-late); }
+      .tl .early { color: var(--ht-early); }
+      .tl .tl-dly { font-size: 12px; font-weight: 600; white-space: nowrap; }
       .tl .tl-ride.gone .tl-t, .tl .tl-ride.gone .tl-at, .tl .tl-ride.gone .tl-head,
       .j-badge.off { text-decoration: line-through; }
       .j-badge + .num { margin: 0 2px 0 0; }
-      .tl .tl-ride.gone .tl-line .j-badge, .tl .tl-ride.gone .tl-head, .j-badge.off { opacity: .55; }
       .tl .tl-b::before {
         content: ''; position: absolute; left: 0; top: 4px; bottom: -4px;
         border-left: 4px solid var(--c, var(--divider-color)); border-radius: 2px;
@@ -1666,10 +1693,15 @@ ${this._stopPinCss()}
         border-radius: 8px; }
       .tl-alerts li { display: flex; align-items: flex-start; gap: 6px; }
       .tl-alert-icon { flex: none; width: 14px; height: 14px; margin-top: 1px;
-        fill: var(--warning-color, #e6a100); }
+        fill: var(--ht-warn); }
       .tl-alerts a { color: inherit; }
       .tl .tl-min { font-weight: 700; font-size: 13px; }
       .tl .tl-off { font-size: 12px; color: var(--secondary-text-color); }
+      .say { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      /* iOS zooms the page in on a field with smaller text. */
+      @media (max-width: 600px), (pointer: coarse) {
+        .plan input, .plan select, .plan .horizon select { font-size: 16px; }
+      }
     ` + QUIET_CSS;
     this.shadowRoot.appendChild(style);
     const lang = this._lang();
@@ -1682,16 +1714,16 @@ ${this._stopPinCss()}
         <div class="rail spine"><span class="dot from"></span><span class="line"></span><span class="dot to"></span></div>
         <div class="places">
           <div class="place">
-            <div class="label" id="plab1">${esc(t(lang, 'plannerStep1'))}</div>
+            <label class="label" id="plab1" for="pq">${esc(t(lang, 'plannerStep1'))}</label>
             <input id="pq" type="search" placeholder="${esc(t(lang, 'plannerSearchPlaceholder'))}">
-            <button type="button" class="picked" id="pstop"></button>
+            <button type="button" class="picked" id="pstop" aria-labelledby="plab1 pstop"></button>
             <div class="suggest" id="pfav"></div>
             <div class="list" id="phits"></div>
           </div>
           <div class="place">
-            <div class="label" id="plab2">${esc(t(lang, 'plannerStep2'))}</div>
+            <label class="label" id="plab2" for="pdq">${esc(t(lang, 'plannerStep2'))}</label>
             <input id="pdq" type="search" placeholder="${esc(t(lang, 'plannerDestPlaceholder'))}">
-            <button type="button" class="picked" id="pdest"></button>
+            <button type="button" class="picked" id="pdest" aria-labelledby="plab2 pdest"></button>
             <div class="list" id="pdhits"></div>
           </div>
         </div>
@@ -1715,6 +1747,7 @@ ${this._stopPinCss()}
           <button id="preset" type="button">${esc(t(lang, 'plannerReset'))}</button>
         </div>
       </div>
+      <div class="say" id="psay" role="status"></div>
     `;
     wrap.insertBefore(plan, head.nextSibling);
     head.addEventListener('click', (ev) => this._onHeadClick(ev));
@@ -2077,6 +2110,7 @@ ${this._stopPinCss()}
         return;
       }
       const lang = this._lang();
+      this._say('psay', '');
       box.innerHTML = hits.map((st) => (
         `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${
           BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
@@ -2277,6 +2311,7 @@ ${this._stopPinCss()}
         this._hint(box, 'mode.empty');
         return;
       }
+      this._say('psay', '');
       box.innerHTML = hits.map((s) => (
         `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`
       )).join('');

@@ -163,7 +163,7 @@ export const TICKET_CSS = `
   .tk-when { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
     color: var(--secondary-text-color); }
   .tk-when .at { font-weight: 500; }
-  .tk-row.very-late .at { padding: 1px 6px; border-radius: 6px; color: #fff; background: var(--error-color, #d33); }
+  .tk-row.very-late .at { padding: 1px 6px; border-radius: 6px; color: #fff; background: var(--ht-alarm); }
   .tk-in { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .tk-in .cd { font-size: 18px; font-weight: 750; letter-spacing: -0.02em; }
   .tk-in .cd.word { font-size: 14px; letter-spacing: 0; }
@@ -175,10 +175,12 @@ export const TICKET_CSS = `
   .tk .picto.alert svg { width: 15px; height: 15px; }
   .tk .picto.booking { font-size: 12px; }
   .tk .canceled :is(.tk-name, .at, .tk-arr), .tk .skipped :is(.at, .tk-arr) { text-decoration: line-through; }
-  .tk .canceled :is(.badge, .tk-dest, .tk-ride, .tk-when) { opacity: 0.55; }
-  .tk .very-late .delay { color: #fff; background: var(--error-color, #d33); }
+  .tk .canceled :is(.tk-name, .at, .tk-arr) { color: var(--secondary-text-color); }
+  .tk .very-late .delay { color: #fff; background: var(--ht-alarm); }
   ${MIX_SUPPORTS} {
-    .tk-row:hover { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
+    @media (hover: hover) {
+      .tk-row:hover { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
+    }
   }
   /* The whole ride is a button of the mouse; the keyboard has this one, as
      large as the ride: only its focus ring shows, and covers nothing. */
@@ -296,8 +298,8 @@ export const TICKET_MAP_CSS = `
   .ht-float-ride span:last-child{flex:none;text-align:right;font-size:12px;color:var(--secondary-text-color,#727272)}
   .ht-float-ride strong{display:block;font-size:17px;color:var(--primary-text-color,#222)}
   .ht-float-ride .num{margin-left:6px;font-size:12px;font-weight:400;color:var(--secondary-text-color,#727272)}
-  .ht-float-ride .late{color:var(--error-color,#db4437)}
-  .ht-float-ride .early{color:var(--success-color,#2e9e4f)}
+  .ht-float-ride .late{color:var(--ht-late)}
+  .ht-float-ride .early{color:var(--ht-early)}
   .ht-float-line{position:relative;height:5px;border-radius:3px;margin:15px 7px 8px;background:var(--line)}
   .ht-float-line i{position:absolute;top:50%;width:14px;height:14px;box-sizing:border-box;border-radius:50%;transform:translate(-50%,-50%);border:3px solid var(--primary-text-color,#222);background:var(--card-background-color,#fff)}
   .ht-float-line i:last-child{left:100%}
