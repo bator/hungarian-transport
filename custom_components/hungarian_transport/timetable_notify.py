@@ -6,8 +6,8 @@ What notifies, only with the option on:
   almost every day, so this one calls the service only with
   CONF_NOTIFY_DAILY on; otherwise it is the persistent notification alone;
 - the weekly Volán or city index from GitHub Pages was installed
-  (weekly_timetables.py), naming what changed and the day of its feed
-  before and now (timetable_news.py; the city index operator by operator):
+  (weekly_timetables.py), naming what changed and until which day it
+  runs (timetable_news.py; the city index operator by operator):
   once per round that installed one or both, and
   not for an index that is the last install again (a HACS update put the
   release's older index back, and the round reinstalled the same one). The
@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import time, timedelta
 from pathlib import Path
 from typing import Any
@@ -65,7 +66,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from . import mav, mav_daily, served_index, storage, timetable_news, timetables, weekly_timetables
+from . import mav, mav_daily, served_index, storage, timetable_ends, timetable_news, timetables, weekly_timetables
 from .const import (
     CONF_DAILY_MAV,
     CONF_DAILY_TIME,
@@ -106,7 +107,9 @@ _NEUTRAL = (mav_daily.BUSY, mav_daily.UNSUPPORTED)
 TEXT = {
     "en": {
         "mav_daily_title": "New MÁV timetable",
-        "mav_daily_message": "The newest timetable ({date}) is in use: **{trains} trains** on {lines} lines.",
+        "mav_daily_message": "The newest timetable is in use: **{trains} trains** on {lines} lines.",
+        "mav_daily_until": "The newest timetable is in use, valid until {until}:"
+                           " **{trains} trains** on {lines} lines.",
         "news_title": "New timetables",
         "shipped_message": "The new version of Hungarian transport brought these:",
         "pages_message": "The weekly update brought these:",
@@ -118,7 +121,9 @@ TEXT = {
     },
     "hu": {
         "mav_daily_title": "Friss MÁV menetrend",
-        "mav_daily_message": "Használatban a legújabb menetrend ({date}): **{trains} vonat** {lines} vonalon.",
+        "mav_daily_message": "Használatban a legújabb menetrend: **{trains} vonat** {lines} vonalon.",
+        "mav_daily_until": "Használatban a legújabb menetrend, érvényes {until}:"
+                           " **{trains} vonat** {lines} vonalon.",
         "news_title": "Friss menetrendek",
         "shipped_message": "A Hungarian transport új verziója ezeket hozta:",
         "pages_message": "A heti frissítés ezeket hozta:",
@@ -230,8 +235,11 @@ _save = storage.async_save
 class UpdateNotifier:
     """Notifications for one setup of the entry, with its options."""
 
-    def __init__(self, hass: HomeAssistant, options: Mapping[str, Any]) -> None:
+    def __init__(self, hass: HomeAssistant, options: Mapping[str, Any], www: Path | None = None) -> None:
+        """www is the folder of the indexes, for the last day of each
+        timetable; without it the messages name none."""
         self._hass = hass
+        self._www = www
         self.enabled = bool(options.get(CONF_NOTIFY_UPDATES, DEFAULT_NOTIFY_UPDATES))
         self.service = str(options.get(CONF_NOTIFY_SERVICE) or "").strip()
         self.notify_daily = bool(options.get(CONF_NOTIFY_DAILY, DEFAULT_NOTIFY_DAILY))
@@ -314,22 +322,27 @@ class UpdateNotifier:
             state["shipped"] = new
             await _save(hass, state)
         if changed and self.enabled and await self._take_news_day(state, "shipped indexes"):
-            names = (
-                await hass.async_add_executor_job(timetables.city_operators, www / SHIPPED["city"])
-                if "city" in changed else {}
+            await self._notify_news(
+                NOTIFICATION_SHIPPED, "shipped_message",
+                [timetable_news.Change(key, seen["feeds"].get(key), feeds.get(key)) for key in changed],
             )
-            await self._notify_news(NOTIFICATION_SHIPPED, "shipped_message", [
-                timetable_news.Change(
-                    key, seen["feeds"].get(key), feeds.get(key), names if key == "city" else {}
-                )
-                for key in changed
-            ])
         return changed
 
     async def _notify_news(self, notification_id: str, intro: str, changes: list[timetable_news.Change]) -> None:
         text = _text(self._hass)
+        for n, change in enumerate(changes):
+            has = await self._installed(change.index)
+            changes[n] = replace(change, ends=has.ends, names=has.names)
         message, plain = timetable_news.render(changes, _lang(self._hass), dt_util.now().date())
         await self.async_notify(notification_id, text["news_title"], f"{text[intro]}\n\n{message}", plain=plain)
+
+    async def _installed(self, index: str) -> timetable_ends.Timetables:
+        """The timetables of the index www/ serves now."""
+        if self._www is None:
+            return timetable_ends.Timetables()
+        return await self._hass.async_add_executor_job(
+            timetable_ends.read, self._www / SHIPPED[index], index, dt_util.now().date()
+        )
 
     async def _take_news_day(self, state: dict[str, Any], what: str) -> bool:
         """Whether today may still have its timetable news (NEWS_DAY); if
@@ -361,7 +374,7 @@ class UpdateNotifier:
         if not self.enabled or not news or not await self._take_news_day(state, "timetables from GitHub Pages"):
             return
         await self._notify_news(NOTIFICATION_PAGES, "pages_message", [
-            timetable_news.Change(name, res.before, res.feed, res.operators, res.ends)
+            timetable_news.Change(name, res.before, res.feed, gone=res.gone)
             for name in news if (res := done.results[name])
         ])
 
@@ -409,12 +422,12 @@ class UpdateNotifier:
         text = _text(hass)
         result = done.result
         if result == mav_daily.INSTALLED and not done.again and self.enabled:
+            end = (await self._installed("mav")).ends.get("")
             await self.async_notify(
                 NOTIFICATION_MAV_DAILY,
                 text["mav_daily_title"],
-                text["mav_daily_message"].format(
-                    date=timetable_news.feed_day(done.feed, _lang(hass), dt_util.now().date())
-                    or done.feed or text["unknown"],
+                text["mav_daily_message" if end is None else "mav_daily_until"].format(
+                    until=end and timetable_news.until(end, _lang(hass), dt_util.now().date()),
                     trains=text["unknown"] if done.trains is None else done.trains,
                     lines=text["unknown"] if done.lines is None else done.lines,
                 ),

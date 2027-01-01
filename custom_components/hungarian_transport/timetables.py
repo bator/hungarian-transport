@@ -119,8 +119,8 @@ def read_mav(path: Path) -> dict[str, Any] | None:
 
 def scan_index(path: Path, *, operators: bool = False) -> dict[str, Any] | None:
     """A Volán or city index, streamed: its feed, trips, stops, build time
-    (served_index.built_at) and, with operators, the operator count and
-    their names by id from the "o" list; None when it does not read."""
+    (served_index.built_at) and, with operators, the operator count from
+    the "o" list; None when it does not read."""
     unzip = zlib.decompressobj(16 + zlib.MAX_WBITS)
     head = bytearray()
     head_done = False
@@ -172,19 +172,8 @@ def scan_index(path: Path, *, operators: bool = False) -> dict[str, Any] | None:
         "updated_at": _utc(built),
     }
     if operators:
-        rows = _operators(bytes(ops[:MAX_TAIL]))
-        info["operators"] = None if rows is None else len(rows)
-        info["operator_names"] = {
-            row[0]: row[1] for row in rows or ()
-            if isinstance(row, list) and len(row) > 1 and isinstance(row[0], str) and isinstance(row[1], str)
-        }
+        info["operators"] = _operators(bytes(ops[:MAX_TAIL]))
     return info
-
-
-def city_operators(path: Path) -> dict[str, str]:
-    """The names of a city index's operators by id ("debrecen": "Debrecen
-    — DKV"); {} when it does not read or has no operator list."""
-    return (scan_index(path, operators=True) or {}).get("operator_names") or {}
 
 
 def _stops(head: bytes) -> int | None:
@@ -198,15 +187,15 @@ def _stops(head: bytes) -> int | None:
     return len(table) if isinstance(table, list) else None
 
 
-def _operators(data: bytes) -> list[Any] | None:
-    """The "o" list data starts with (at OPERATORS_KEY)."""
+def _operators(data: bytes) -> int | None:
+    """The length of the "o" list data starts with (at OPERATORS_KEY)."""
     if not data.startswith(OPERATORS_KEY):
         return None
     try:
         ops, _ = json.JSONDecoder().raw_decode(data[len(OPERATORS_KEY) - 1:].decode("utf-8", "ignore"))
     except (UnicodeDecodeError, ValueError):
         return None
-    return ops if isinstance(ops, list) else None
+    return len(ops) if isinstance(ops, list) else None
 
 
 def city_feeds(feed: str | None) -> dict[str, str]:

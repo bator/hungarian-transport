@@ -381,7 +381,7 @@ async def test_a_bkk_only_round_names_it_in_the_notification(hass: HomeAssistant
         "volan": wt.IndexResult(wt.UP_TO_DATE, VOLAN_NEW), "bkk": wt.IndexResult(wt.INSTALLED, "bkk:2931.20261117", before="bkk:2928.20261110"),
     }))
     assert len(created) == 1
-    assert created[0][0].endswith("\n| BKK lines | 10\u00a0Nov | **17\u00a0Nov** |")
+    assert created[0][0].endswith("\n| BKK lines | – |")
     assert created[0][1] == "New: BKK lines."
 
 
@@ -925,12 +925,10 @@ async def test_an_install_notifies_once_and_counts_as_seen_for_the_next_release(
         timetable_notify.NOTIFICATION_PAGES,
         "New timetables",
         "The weekly update brought these:\n\n"
-        "| Timetable | Before | Now |\n|:--|:--|:--|\n"
-        "| Volán buses | 26\u00a0Oct | **2\u00a0Nov** |\n"
-        "| X | 3\u00a0Nov | **10\u00a0Nov** |",
+        "| Timetable | Valid until |\n|:--|:--|\n| bkk | – |\n| Volán buses | – |",
     )]
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert [c["message"] for c in calls] == ["New: Volán buses, X."]
+    assert [c["message"] for c in calls] == ["New: bkk, Volán buses."]
     # Nothing new the next day: no second notification.
     await _at(hass, freezer, "2026-11-16 06:05:01+00:00")
     assert len([c for c in created if c[0] == timetable_notify.NOTIFICATION_PAGES]) == 1

@@ -855,15 +855,19 @@ about your configuration is sent.
 options, the integration creates a persistent notification (one per kind; a
 new one replaces the old) when:
 
-- the daily MÁV index was installed (the feed's date, trains and lines).
+- the daily MÁV index was installed (its trains and lines, and the last day
+  it runs).
   MÁV publishes almost daily, so this one calls the service below only with
   *Also notify about daily MÁV index installs* on. Not when the round only
   installs again the index it installed last (a HACS update put the
   release's older one back in the meantime);
 - the Volán, city or BKK index from GitHub Pages was installed: a table of
-  the timetables that changed, with the day of the feed each had before and
-  has now. The city index has a row per operator whose feed changed; the
-  towns Volán runs are one row that opens to their names. Under the table,
+  the timetables that changed and until which day each runs, the first to end
+  on top. That is the last day with at least a quarter of the trips of its
+  fullest day around today (`timetable_ends.py`, the rule of `ends` above),
+  read from the installed index. The city index has a row per operator whose
+  feed changed; the towns Volán runs are one row that opens to their names.
+  Under the table,
   the operators that are no longer in the index: run out (their timetable
   ended and the publisher has no new one yet; they come back with it) or
   left out for another reason;

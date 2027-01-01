@@ -928,7 +928,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except Exception:  # noqa: BLE001 - the extra module still loads the cards
             _LOGGER.warning("Could not keep the cards as a Lovelace resource", exc_info=True)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
-    notifier = timetable_notify.UpdateNotifier(hass, entry.options)
+    notifier = timetable_notify.UpdateNotifier(hass, entry.options, WWW_PATH)
     entry.async_on_unload(notifier.stop)
     # The shipped indexes' feeds are recorded at every setup; a change that
     # came with an update of the integration notifies (when turned on). Its

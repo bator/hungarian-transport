@@ -151,11 +151,11 @@ async def test_installed_daily_index_notifies_with_the_extra_service(
     assert created == [{
         "id": timetable_notify.NOTIFICATION_MAV_DAILY,
         "title": "New MÁV timetable",
-        "message": "The newest timetable (1\u00a0Nov) is in use: **812 trains** on 97 lines.",
+        "message": "The newest timetable is in use: **812 trains** on 97 lines.",
     }]
     assert script_calls == ([{
         "title": "New MÁV timetable",
-        "message": "The newest timetable (1\u00a0Nov) is in use: 812 trains on 97 lines.",
+        "message": "The newest timetable is in use: 812 trains on 97 lines.",
     }] if daily else [])
 
 
@@ -196,7 +196,7 @@ async def test_installed_daily_index_in_hungarian(
     assert [(n["id"], n["title"], n["message"]) for n in created] == [(
         timetable_notify.NOTIFICATION_MAV_DAILY,
         "Friss MÁV menetrend",
-        "Használatban a legújabb menetrend (nov.\u00a01.): **812 vonat** 97 vonalon.",
+        "Használatban a legújabb menetrend: **812 vonat** 97 vonalon.",
     )]
 
 
@@ -294,11 +294,9 @@ async def test_changed_shipped_indexes_notify_once(
         "id": timetable_notify.NOTIFICATION_SHIPPED,
         "title": "New timetables",
         "message": "The new version of Hungarian transport brought these:\n\n"
-                   "| Timetable | Before | Now |\n|:--|:--|:--|\n"
-                   "| Volán buses | 14\u00a0Sep | **21\u00a0Sep** |\n"
-                   "| MÁV trains | 20\u00a0Oct | **25\u00a0Oct** |",
+                   "| Timetable | Valid until |\n|:--|:--|\n| MÁV trains | – |\n| Volán buses | – |",
     }]
-    assert script_calls == [{"title": "New timetables", "message": "New: Volán buses, MÁV trains."}]
+    assert script_calls == [{"title": "New timetables", "message": "New: MÁV trains, Volán buses."}]
 
     # The same version again (a reload, a restart): recorded, no news.
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -359,8 +357,7 @@ async def test_a_shipped_mav_index_older_than_the_one_seen_is_no_news(
     assert [(n["id"], n["message"]) for n in created] == [(
         timetable_notify.NOTIFICATION_SHIPPED,
         "A Hungarian transport új verziója ezeket hozta:\n\n"
-        "| Menetrend | Eddigi | Új |\n|:--|:--|:--|\n| miskolc | 1.2 | **1.3** |\n"
-        "| veszprem | – | **aug.\u00a031.** |",
+        "| Menetrend | Érvényes |\n|:--|:--|\n| miskolc | – |\n| veszprem | – |",
     )]
 
 
