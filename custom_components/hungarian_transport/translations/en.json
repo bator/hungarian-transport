@@ -772,6 +772,8 @@
         "unknown_feed": "Pick an operator from the list.",
         "bkk_stop_not_found": "FUTÁR has no BKK stop of this exact name.",
         "futar_cannot_connect": "Could not reach BKK FUTÁR. Try again later.",
+        "timetable_stop_not_found": "This network's timetable has no stop of this exact name.",
+        "timetable_unavailable": "This network's timetable on this Home Assistant has ended or cannot be read. The sensor can be added once a newer timetable has arrived; Home Assistant looks for one every week.",
         "no_futar_key": "BKK needs a BKK Open Data key: add it in the integration's options.",
         "mavplusz_off": "This operator needs the \"Ask mavplusz.hu (MÁV's journey planner)\" option, which is off.",
         "not_loaded": "Hungarian transport is starting or reloading. Try again shortly."

@@ -1268,7 +1268,11 @@ compared on the trips that still run (a trip counts while its own service
 has days left), on both sides, as long as they are at least a quarter of its
 trips and at least 50: a feed whose summer service ended is compared on its
 autumn trips alone. When only a handful still run, all its trips are the
-yardstick, so a feed that really shrank is refused then too. There is no
+yardstick, so a feed that really shrank is refused then too, unless at least
+a quarter of them still run and the new zip has more than half as many: a
+small town's old timetable, joined to its new one, has ended. A trip whose
+service has no running day in the zip (no weekday, no added date; a tenth of
+Szeged's) is left out of the index and never counts as running. There is no
 check on the index's total, so feeds whose calendars end together (several
 on 31 December) leave without holding back the rest. The Volán index is a
 single feed, compared the same way: it is refused with fewer than half the

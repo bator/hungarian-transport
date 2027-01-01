@@ -482,7 +482,9 @@ register({
   /* Look up the rows' trips and copy delays and positions onto them.
      Resolves to true when a row changed (the caller repaints). A feed with
      more trips than a call takes (a board of 80 rows, or one with a walk)
-     is asked in more calls: the rows on show may be its later ones. */
+     is asked in more calls: the rows on show may be its later ones.
+     ctx.overdue: rows past their timetable time. An approximate delay is
+     where the vehicle is now, which may be past the stop: no word on them. */
   async attachRealtime(hass, rows, ctx) {
     const list = Array.isArray(rows) ? rows : [];
     if (!list.length || !BkkLib.hasRealtime(hass)) return false;
@@ -512,6 +514,7 @@ register({
         if (answered) row.rtAnswered = true;
         row.rtPartial = answered && out.partial === true;
         const hit = out.trips[key];
+        if (hit && hit.approx && ctx && ctx.overdue) return;
         /* Answered with no word on the trip: its realtime alerts are gone
            too (the rest of the row stays as it was), unless a feed failed
            (rtPartial: they may be its). */

@@ -31,7 +31,8 @@ rows are the others' only, and the sensor keeps the ones it knew of those
 (departure.py; a row's "area"); with "stop_alerts", the disruptions of the
 stop itself, which are on its rows too when it has any; with "no_alerts",
 an area's board that mavplusz.hu gave in FUTÁR's place: it tells of none,
-which does not say there is none; with "incomplete", rows that end before
+which does not say there is none; with "all_alerts", the disruptions of
+every departure looked at, those past the limit too; with "incomplete", rows that end before
 the board does (above): there may be more, also when there are none. It never
 raises.
 """
@@ -478,6 +479,9 @@ class BkkDepartures:
             empty["no_alerts"] = True
         wanted = {_fold(route) for route in routes if _fold(route)}
         rows = [row for row in board_rows(answers, now, minutes) if not wanted or _fold(row["route"]) in wanted]
+        all_alerts = list(dict.fromkeys(text for row in rows for text in row.get("alerts") or ()))
+        if all_alerts:
+            empty["all_alerts"] = all_alerts
         if not dest:
             return {**empty, "departures": rows[:limit]}
         origin_ids = frozenset(ids)

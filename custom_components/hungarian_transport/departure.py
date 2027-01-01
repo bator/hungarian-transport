@@ -289,6 +289,9 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # BKK only: the alerts about the stop itself, which an empty board has
         # no row for (event.py).
         self.stop_alerts: list[str] = []
+        # And those of every departure of the last board that answered, the
+        # ones past LIMIT too: in force already at a start (event.py).
+        self.all_alerts: list[str] = []
         # Whether the last board that answered can tell of alerts: mavplusz.hu's,
         # standing in for FUTÁR's, has none, nor has the timetable of a start
         # without internet (event.py).
@@ -297,6 +300,9 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # failed, no trip was left to look at (bkk_departure). None before
         # the first one (event.py).
         self.whole: bool | None = None
+        # The last day (YYYY-MM-DD) of the timetable a network has here, for one
+        # that only the timetable has (timetable_departure); "" else.
+        self.timetable_until = ""
         # The timetable stood in at the last refresh.
         self._scheduled = False
 
@@ -321,7 +327,9 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         if not error:
             self._scheduled = False
             self.stop_alerts = list(answer.get("stop_alerts") or [])
+            self.all_alerts = list(answer.get("all_alerts") or [])
             self.alerts_known = not answer.get("no_alerts")
+            self.timetable_until = str(answer.get("until") or "")
             self.whole = not (answer.get("partial") or answer.get("incomplete"))
             rows = [{**row, "read": now} for row in answer.get("departures") or []]
             failed = answer.get("partial")
@@ -406,5 +414,7 @@ class NextDepartureSensor(CoordinatorEntity[DepartureCoordinator], SensorEntity)
             first = describe(rows[0])
             first.pop("departure", None)
             attrs.update(first)
+        if self.coordinator.timetable_until:
+            attrs["timetable_until"] = self.coordinator.timetable_until
         attrs["departures"] = [describe(row) for row in rows[:LISTED]]
         return attrs

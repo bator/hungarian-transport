@@ -295,6 +295,44 @@ async def test_flow_refuses_the_same_stop_and_the_option_off(hass, board) -> Non
     assert board["calls"] == []
 
 
+@needs_subentries
+async def test_flow_names_a_timetable_networks_own_trouble(hass, board) -> None:
+    """A network of the timetable alone: mavplusz.hu, which the general
+    messages name, has no part in its answer."""
+    empty = {"feed": "budaors", "departures": []}
+    board["answers"] = [
+        error_answer(empty, PLANNER_UNAVAILABLE, "the timetable ended on 20261231"),
+        error_answer(empty, PLANNER_NO_STOP, "the origin is not a stop"),
+    ]
+    entry = await _setup(hass)
+    result = await _pick_feed(hass, entry, "budaors")
+    user_input = {departure.CONF_ORIGIN: "Városi uszoda", departure.CONF_MINUTES_AFTER: 60}
+    for errors in (
+        {"base": "timetable_unavailable"}, {departure.CONF_ORIGIN: "timetable_stop_not_found"},
+    ):
+        result = await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
+        assert result["errors"] == errors
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**user_input, departure.CONF_ORIGIN: " "}
+    )
+    assert result["errors"] == {departure.CONF_ORIGIN: "timetable_stop_not_found"}
+
+
+@needs_subentries
+async def test_sensor_says_how_long_its_timetable_goes(hass, freezer, board) -> None:
+    freezer.move_to(NOW)
+    board["answers"] = [
+        {"feed": "budaors", "departures": [_row(4)], "until": "2027-01-06"},
+        {"feed": "budaors", "departures": [_row(4)]},
+    ]
+    await _setup(hass, [_subentry({**DATA, departure.CONF_FEED: "budaors"})])
+    assert hass.states.get(ENTITY_ID).attributes["timetable_until"] == "2027-01-06"
+    freezer.tick(departure.SCAN_INTERVAL.total_seconds() + 1)
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert "timetable_until" not in hass.states.get(ENTITY_ID).attributes
+
+
 def _subentry(data: dict = DATA) -> dict:
     return {
         "data": dict(data),
@@ -607,7 +645,10 @@ def test_departure_strings_are_translated(lang) -> None:
     for key in (departure.CONF_ORIGIN, departure.CONF_DESTINATION,
                 departure.CONF_MINUTES_AFTER, departure.CONF_ROUTES):
         assert sub["step"]["stops"]["data"][key]
-    assert {"stop_not_found", "same_stop", "cannot_connect", "unknown_feed"} <= set(sub["error"])
+    assert {
+        "stop_not_found", "same_stop", "cannot_connect", "unknown_feed",
+        "timetable_stop_not_found", "timetable_unavailable",
+    } <= set(sub["error"])
     assert {"not_loaded", "mavplusz_off", "already_configured"} <= set(sub["abort"])
     assert set(data["selector"]["departure_feed"]["options"]) == set(departure.FEED_OPTIONS)
     assert data["entity"]["sensor"]["next_departure"]["name"]

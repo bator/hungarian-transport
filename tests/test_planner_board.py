@@ -439,6 +439,39 @@ def test_an_international_trains_coach_groups_are_one_train() -> None:
     assert trains("3316 személyvonat", "3336 személyvonat", "79 railjet xpress", platform="7") == ["3316", "3336", "79"]
 
 
+def test_the_live_part_of_a_train_gives_it_its_times() -> None:
+    """RUTHENIA at Záhony: only the coach group 40749 had live data, and the
+    train was listed on time under 7. So with a twin of the very number."""
+    case = _case("mav")
+    one = case["board"]["data"]["o0"]["stoptimesWithoutPatterns"][0]
+    leaves, day = one["scheduledDeparture"], one["serviceDay"]
+
+    def row(*groups: tuple[str, int | None]) -> dict:
+        times, calls = [], []
+        for n, (name, late) in enumerate(groups):
+            st = copy.deepcopy(one)
+            st["trip"].update(gtfsId=f"1:{n}", tripShortName=name)
+            st["stop"]["gtfsId"] = "1:005514175_1"
+            st.update(realtime=late is not None, realtimeDeparture=leaves + (late or 0), realtimeState="SCHEDULED")
+            times.append(st)
+            calls.append({"scheduledArrival": leaves + 3600, "serviceDay": day, "trip": st["trip"]})
+        data = {"o0": {"stoptimesWithoutPatterns": times}, "d0": {"stoptimesWithoutPatterns": calls}}
+        (only,) = pb.parse_board({"data": data}, ("1:005514175",), ("1:005510017",)).rows
+        return only
+
+    for groups in (
+        (("7 RUTHENIA EuroCity", None), ("40749 RUTHENIA EuroCity", 1200)),
+        (("40749 RUTHENIA EuroCity", 1200), ("7 RUTHENIA EuroCity", None)),
+        (("7 RUTHENIA EuroCity", None), ("7 RUTHENIA EuroCity", 1200)),
+    ):
+        got = row(*groups)
+        assert got["train"].startswith("7 "), groups
+        assert (got["dep"] - got["sched"], got["delay"], got["realtime"]) == (1200, 1200, True)
+        assert (got["sched"], got["arrival"], got["travel"]) == (day + leaves, day + leaves + 3600, 60)
+    # Live data of its own is not replaced.
+    assert row(("7 RUTHENIA EuroCity", 60), ("40749 RUTHENIA EuroCity", 1200))["delay"] == 60
+
+
 def test_two_trains_of_one_name_without_a_platform() -> None:
     """Zalaszentiván 16:00 on 2026-12-27 and Szolnok 13:08 the day after:
     without a platform the planner's stop is the whole station, where the

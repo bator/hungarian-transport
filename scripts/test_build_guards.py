@@ -2491,6 +2491,74 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         bci.CITY_FEEDS = real_feeds
 
+# ---- a service with no running day --------------------------------------
+# Szeged's zip has a tenth of its trips on such services. They counted as
+# running for ever: once the zip's last day passed they were the "running"
+# trips the ended timetable was missed by, and no index was built any more.
+with tempfile.TemporaryDirectory() as tmp:
+    base = Path(tmp)
+    feed = city_feed(trips=60, end="20270106")
+    feed["trips.txt"] += "".join(f"R1,NEVER,N{i}\n" for i in range(30)) + "R1,ONCE,O0\nR1,GONE,G0\n"
+    feed["calendar.txt"] += "NEVER,0,0,0,0,0,0,0,20260901,20270106\nONCE,0,0,0,0,0,0,0,20260901,20270106\n"
+    # GONE has a removed day alone: no day it runs on either.
+    feed["calendar_dates.txt"] = "service_id,date,exception_type\nONCE,20270102,1\nGONE,20270102,2\n"
+    feed["stop_times.txt"] += "".join(
+        f"{tid},10:00:00,10:00:00,1,1\n{tid},11:00:00,11:00:00,2,2\n"
+        for tid in [f"N{i}" for i in range(30)] + ["O0", "G0"])
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        loaded = gc.load_parts(gtfs_zip(base / "f.zip", feed), lambda *_a: True, op_id="szeged", op_name="Szeged")
+    check("a trip that has no day it runs on is left out of the index",
+          [len(p["t"]) for p in loaded] == [61] and "31 trips" in said.getvalue(),
+          repr(([len(p["t"]) for p in loaded], said.getvalue())))
+    # The published index still has them: built before they were left out.
+    old = part("szeged", 60, "20270106")
+    old["c"].append(["0000000", "20260901", "20270106"])
+    old["a"].append([])
+    old["r"].append([])
+    old["t"] = old["t"] + [[1, "1", [0, 1], [600, 660], 3, -1]] * 70
+    out = base / "city-index.json.gz"
+    write_index([old, part("pecs", 80)], out, with_operators=True)
+    for day in ("20270106", "20270107", "20270301"):
+        check(f"trips that never run do not count as running on {day}",
+              gc.operator_running_trips_of(gc.read_index(out), day).get("szeged", 0) == (60 if day == "20270106" else 0),
+              repr(gc.operator_running_trips_of(gc.read_index(out), day)))
+    err = raises(lambda: bci.guard_feeds(out, [part("szeged", 60, "20270106"), part("pecs", 80)], set(), today="20270107"))
+    check("a zip whose last day has passed does not stop the build for its trips that never run", err is None, repr(err))
+
+    # Under 50 running trips all are compared: the ones left out are no loss.
+    few = part("urom", 20)
+    few["c"].append(["0000000", "20260901", FAR_END])
+    few["a"].append([])
+    few["r"].append([])
+    few["t"] = few["t"] + [[1, "1", [0, 1], [600, 660], 3, -1]] * 80
+    out.unlink()
+    write_index([few, part("pecs", 80)], out, with_operators=True)
+    err = raises(lambda: bci.guard_feeds(out, [part("urom", 20), part("pecs", 80)], set()))
+    check("a small feed without its trips that never run is not refused for them", err is None, repr(err))
+    lone = base / "volan-index.json.gz"
+    write_index([few], lone, with_operators=False)
+    err = raises(lambda: write_index([part("urom", 20)], lone, with_operators=False))
+    check("nor a whole index without them", err is None, repr(err))
+
+# ---- a small town's corrected zip ----------------------------------------
+# While two timetables were joined the index had both one's trips: under 50
+# running ones all trips were compared, and the next whole zip looked cut.
+with tempfile.TemporaryDirectory() as tmp:
+    out = Path(tmp) / "city-index.json.gz"
+    joined = part("urom", 30, "20270104")
+    joined["c"].append(["1111111", "20270105", "20271231"])
+    joined["a"].append([])
+    joined["r"].append([])
+    joined["t"] = joined["t"] + [[1, "1", [0, 1], [500, 510], 3, -1]] * 28
+    write_index([joined, part("pecs", 80)], out, with_operators=True)
+
+    def corrected(trips: int, today: str = "20270114") -> BaseException | None:
+        return raises(lambda: bci.guard_feeds(out, [part("urom", trips), part("pecs", 80)], set(), today=today))
+
+    check("a small town's new zip is taken when as many trips run as before", corrected(28) is None, repr(corrected(28)))
+    check("a small town's cut zip is still refused", isinstance(corrected(9), IndexGuardError), repr(corrected(9)))
+
 # build_city_index and pages_timetables import served_index from the
 # integration's package folder themselves: in a process that imported
 # gtfs_compact before and put sys.path back since (pytest's

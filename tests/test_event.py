@@ -87,6 +87,14 @@ def test_an_alert_is_told_once_though_an_answer_lacks_it() -> None:
     assert alerts.check([row], 120 + event.FORGET_ALERT + 1) == []
     alerts.check([], 3 * event.FORGET_ALERT)
     assert len(alerts.check([row], 3 * event.FORGET_ALERT)) == 1
+    # One a board still has, further down than its rows go, is not forgotten;
+    # one it only has there is not known by that.
+    late = 3 * event.FORGET_ALERT + 60
+    alerts.in_force(["Pótlóbusz", "Terelés"], late)
+    alerts.check([], late + event.FORGET_ALERT - 1)
+    assert [text for text, _row_ in alerts.check([_row(5, alerts=["Pótlóbusz", "Terelés"])], late + event.FORGET_ALERT - 1)] == [
+        "Terelés"
+    ]
 
 
 @needs_subentries
@@ -201,6 +209,25 @@ async def test_disruption_event_of_a_bkk_sensor(hass, freezer, board, monkeypatc
     assert state.attributes["alerts"] == ["Új", "Másik"]
     await _next_poll(hass, freezer)
     assert hass.states.get(DISRUPTION).state == state.state
+
+
+@needs_subentries
+async def test_an_alert_further_down_the_first_board_is_no_news(hass, freezer, board, monkeypatch) -> None:  # noqa: F811
+    """A busy stop's first board lists its next departures only: the alert of
+    a line further down was in force at the start."""
+    freezer.move_to(NOW)
+    monkeypatch.setattr(departure, "source", lambda *_args: (object(), None))
+    board["answers"] = [
+        {**_rows(_row(20)), "all_alerts": ["Régi"]},
+        {**_rows(_row(20, alerts=["Régi"])), "all_alerts": ["Régi", "Új"]},
+        {**_rows(_row(20, alerts=["Régi", "Új"])), "all_alerts": ["Régi", "Új"]},
+    ]
+    await _setup(hass, [_subentry(feed="bkk")])
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DISRUPTION).state == STATE_UNKNOWN
+    # One that came later is told once a listed departure has it.
+    await _next_poll(hass, freezer)
+    assert hass.states.get(DISRUPTION).attributes["alerts"] == ["Új"]
 
 
 @needs_subentries

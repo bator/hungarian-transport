@@ -775,7 +775,8 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
     rows: list[dict[str, Any]] = []
     known = False
     seen: set[tuple[str, int]] = set()
-    trains: set[tuple[str, int]] = set()
+    # A train's number and time -> its row.
+    trains: dict[tuple[str, int], int] = {}
     for i in range(len(origin)):
         node = data.get(f"o{i}")
         if node is None:
@@ -798,9 +799,12 @@ def parse_board(doc: Any, origin: Sequence[str], dest: Sequence[str]) -> Board:
             # the line's, which two trips may share in one minute.
             number = row["train"].split(" ", 1)[0] if row["trip_id"].startswith(MAV + ":") else ""
             if number.isdigit():
-                if (number, row["sched"]) in trains:
+                at = trains.setdefault((number, row["sched"]), len(rows))
+                if at < len(rows):
+                    # The copy with live data is the train.
+                    if row["realtime"] and not rows[at]["realtime"]:
+                        rows[at] = row
                     continue
-                trains.add((number, row["sched"]))
             rows.append(row)
     rows, unsure = _onward(sorted(_one_train(_one_run(rows)), key=_in_time))
     # Every row the answer holds (BOARD_MAX_BYTES bounds it): a route filter
@@ -873,7 +877,8 @@ def _one_train(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     with a number of its own (462 KÁLMÁN IMRE to Salzburg, 40462 to Zürich,
     50462 to Stuttgart; 146 TISZA - SZAMOS and 687 SZAMOS), leaving one
     platform in one minute with a name in common. The lowest number is the
-    train's, the one ELVIRA lists. Trains without a name are left alone.
+    train's, the one ELVIRA lists; without live data of its own it has the
+    times of a group that has them. Trains without a name are left alone.
     Where the planner gives no platform (most stations' next day) the stop
     is the whole station, and the two directions of a clock-face line share
     a name and often a minute (953 GÖCSEJ to Budapest-Déli, 964 to
@@ -886,18 +891,20 @@ def _one_train(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return int(first) if first.isdecimal() else 10**9
 
     out: list[dict[str, Any]] = []
-    listed: dict[tuple[str, int, str | int], list[tuple[set[str], set[str], int]]] = {}
+    listed: dict[tuple[str, int, str | int], list[tuple[set[str], set[str], int, int]]] = {}
     for row in sorted(rows, key=number):
         names = _train_names(row)
         if names:
             way = row["platform"] or row["arrival"] or ""
             trains = listed.setdefault((row["stop"], row["sched"], way), [])
-            for theirs, headsigns, first in trains:
+            for theirs, headsigns, first, at in trains:
                 if names & theirs and (way or row["headsign"] in headsigns or (number(row) - first) % 2 == 0):
                     headsigns.add(row["headsign"])
+                    if row["realtime"] and not out[at]["realtime"]:
+                        out[at] = {**out[at], **{key: row[key] for key in ("dep", "delay", "realtime")}}
                     break
             else:
-                trains.append((names, {row["headsign"]}, number(row)))
+                trains.append((names, {row["headsign"]}, number(row), len(out)))
                 out.append(row)
             continue
         out.append(row)

@@ -1218,6 +1218,10 @@ def _trip_calls(
     return pts, notes
 
 
+# The calendar of a service that calendar.txt does not have.
+NO_CALENDAR = ("0000000", "20200101", "20991231")
+
+
 def _load_parts(
     z: zipfile.ZipFile,
     include_route: RoutePred,
@@ -1437,14 +1441,21 @@ def _load_parts(
         used_p: set[str] = set()
         used_s: set[str] = set()
         chosen = []
+        never = 0
         for tid in trip_ids:
             pts = seqs.get(tid)
             if not pts:
+                continue
+            sid = trips_meta[tid][1]
+            if never_runs(cal.get(sid, NO_CALENDAR), ex_add.get(sid)):
+                never += 1
                 continue
             chosen.append(tid)
             used_s.add(trips_meta[tid][1])
             for p, _m in pts:
                 used_p.add(p)
+        if never:
+            print(f"warn {op}: {never} trips have no day they run on; left out", file=sys.stderr)
         pre = prefix
         parents = sorted(used_p, key=lambda p: (pname.get(p, ""), p))
         p_ix = {p: i for i, p in enumerate(parents)}
@@ -1497,7 +1508,7 @@ def _load_parts(
         add_rows = []
         rem_rows = []
         for sid in services:
-            days, start, end = cal.get(sid, ["0000000", "20200101", "20991231"])
+            days, start, end = cal.get(sid, NO_CALENDAR)
             cal_rows.append([days, start, end])
             add_rows.append(ex_add.get(sid, []))
             rem_rows.append(ex_rem.get(sid, []))
@@ -1552,11 +1563,34 @@ def _load_parts(
     return parts
 
 
+# running_trips' last day of a service that never runs: before any other.
+NEVER = "00000000"
+
+
+def never_runs(row: Iterable | None, added: Iterable | None) -> bool:
+    """Whether a service has no day at all: its calendar row (weekdays,
+    start, end) names no weekday and no date is added to it. Szeged's zip of
+    December 2026 has a fourteenth of its trips on such services."""
+    days = str((list(row or []) or [""])[0])
+    return bool(days) and set(days) == {"0"} and not any(added or [])
+
+
+def day_trips(idx: dict) -> list[list]:
+    """The trips of an index or part that have a day they run on: all of an
+    index built here, not of one from before those were left out (pack). A
+    rebuild has not lost the others."""
+    cal, added = idx.get("c") or [], idx.get("a") or []
+    idle = {i for i, row in enumerate(cal) if never_runs(row, added[i] if i < len(added) else [])}
+    trips = idx.get("t") or []
+    return [t for t in trips if t[0] not in idle] if idle else list(trips)
+
+
 def running_trips(idx: dict, today: str | None = None) -> list[list]:
     """The trips of an index or part whose own service still runs on or
     after today (calendar_end() of that one service; unknown counts as
-    running). A feed with a summer and an autumn service keeps the summer
-    trips after the summer ended: they are not trips a rebuild can lose."""
+    running, a service that never runs does not: never_runs). A feed with a
+    summer and an autumn service keeps the summer trips after the summer
+    ended: they are not trips a rebuild can lose."""
     today = today or date.today().strftime("%Y%m%d")
     cal = idx.get("c") or []
     added = idx.get("a") or []
@@ -1566,10 +1600,8 @@ def running_trips(idx: dict, today: str | None = None) -> list[list]:
         sv = t[0]
         if sv not in ends:
             ok = isinstance(sv, int) and 0 <= sv < len(cal)
-            ends[sv] = calendar_end({
-                "c": [cal[sv]] if ok else [],
-                "a": [added[sv]] if ok and sv < len(added) else [],
-            })
+            row, plus = cal[sv] if ok else None, added[sv] if ok and sv < len(added) else []
+            ends[sv] = NEVER if ok and never_runs(row, plus) else calendar_end({"c": [row] if ok else [], "a": [plus]})
         if not ends[sv] or ends[sv] >= today:
             out.append(t)
     return out
@@ -1606,13 +1638,13 @@ def guard_basis(running: int, total: int, ratio: float) -> tuple[bool, float]:
 
 
 def existing_trips(out: Path, today: str | None = None) -> tuple[int, int] | None:
-    """(trips whose service still runs, all trips) of an existing index;
-    None when there is no readable index."""
+    """(trips whose service still runs, all that have a day) of an existing
+    index; None when there is no readable index."""
     idx = _read_index(out)
     if idx is None:
         return None
     try:
-        return len(running_trips(idx, today)), len(idx.get("t") or [])
+        return len(running_trips(idx, today)), len(day_trips(idx))
     except (IndexError, TypeError):
         return None
 
@@ -1638,7 +1670,8 @@ def read_index(out: Path) -> dict | None:
 def operator_stats(out: Path) -> dict[str, tuple[int, str]] | None:
     """(trips, last service day YYYYMMDD or "") per operator id of an
     existing index with operators; None when there is no readable index. A
-    trip belongs to the operator of its first stop; the last service day
+    trip belongs to the operator of its first stop, one without a day it
+    runs on (day_trips) is not counted; the last service day
     follows calendar_end() over the services the operator's trips use."""
     idx = _read_index(out)
     return None if idx is None else operator_stats_of(idx)
@@ -1653,7 +1686,7 @@ def operator_stats_of(idx: dict) -> dict[str, tuple[int, str]] | None:
         added = idx.get("a") or []
         counts: dict[str, int] = defaultdict(int)
         services: dict[str, set[int]] = defaultdict(set)
-        for t in idx.get("t") or []:
+        for t in day_trips(idx):
             op = ops[stops[t[2][0]][3]][0]
             counts[op] += 1
             services[op].add(t[0])
@@ -2207,7 +2240,7 @@ def write_index(
             had, what = prev[0], "running trips"
             has = len(running_trips({"c": all_c, "a": all_a, "t": all_t}, today))
         else:
-            had, has, what = prev[1], len(all_t), "trips"
+            had, has, what = prev[1], len(day_trips({"c": all_c, "a": all_a, "t": all_t})), "trips"
         if had >= GUARD_MIN_TRIPS and has < had * keep:
             raise IndexGuardError(
                 f"refusing to replace {out.name}: {has} {what} vs previous {had}"

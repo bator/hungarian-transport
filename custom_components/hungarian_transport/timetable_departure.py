@@ -422,7 +422,8 @@ class TimetableDepartures(IndexBoards):
         routes: Sequence[str] = (),
         limited: bool = False,
     ) -> dict[str, Any]:
-        """limited: an action any user may call (get_departures), whose index
+        """The answer has "until" too, the timetable's last day (YYYY-MM-DD).
+        limited: an action any user may call (get_departures), whose index
         reads are counted (ReadLimit); a sensor's are not."""
         empty: dict[str, Any] = {"feed": feed, "departures": []}
         if feed not in FEEDS:
@@ -448,4 +449,4 @@ class TimetableDepartures(IndexBoards):
                 "error": PLANNER_UNAVAILABLE,
                 "detail": f"the timetable of {feed} on this Home Assistant ended on {board.last or 'an earlier day'}",
             }
-        return {**empty, "departures": rows}
+        return {**empty, "departures": rows, "until": f"{board.last[:4]}-{board.last[4:6]}-{board.last[6:]}"}

@@ -92,6 +92,24 @@ def _extract_dated(
     return _Dated(board, last_day(index, services)), None
 
 
+# The kinds a train named only by its number and name may be ("367 HARGITA"),
+# folded: a filter on one of them keeps such a train (_line).
+NAMED_KINDS = frozenset({"ic", "ir", "ec", "en", "ex", "gy", "rj", "rjx"})
+
+
+def _line(name: str, train: str) -> tuple[str, str]:
+    """(line, train) of a train by its route's name and its own. MÁV names
+    many routes by the train's number: "8140" is a stopping train, as
+    mavplusz.hu has it ("Sz"); of "367 HARGITA", or a short number alone, the
+    feed does not say the kind, so the line is "" and the name the train's."""
+    number, _, rest = name.partition(" ")
+    if not number.isdecimal() or number != train.split(" ", 1)[0]:
+        return planner_board.train_line(name), train
+    if rest:
+        return "", train if " " in train else name
+    return "Sz" if len(number) >= 4 else "", train
+
+
 class _RailTrip(NamedTuple):
     service: tuple[Any, int]
     route: list[Any]
@@ -109,6 +127,7 @@ class _RailBoard(NamedTuple):
     def rows(self, now: float, minutes: int, limit: int, routes: Sequence[str]) -> list[dict[str, Any]]:
         """The trains within minutes from now, as planner_board's rows."""
         wanted = planner_board.route_filter(routes)
+        unknown_too = not wanted.isdisjoint(NAMED_KINDS)
         today = datetime.fromtimestamp(now, TZ).date()
         rows: list[dict[str, Any]] = []
         seen: set[tuple[str, int]] = set()
@@ -118,8 +137,8 @@ class _RailBoard(NamedTuple):
             for trip in self.trips:
                 if not mav_timetable.runs(trip.service, day):
                     continue
-                route = planner_board.train_line(planner_board.route_name(trip.route[0]))
-                if wanted and planner_board.fold(route) not in wanted:
+                route, train = _line(planner_board.route_name(trip.route[0]), trip.train)
+                if wanted and not (planner_board.fold(route) in wanted if route else unknown_too):
                     continue
                 for stop, dep_min, arr_min in trip.calls:
                     dep = base + dep_min * 60
@@ -141,7 +160,7 @@ class _RailBoard(NamedTuple):
                             "text_color": trip.route[3],
                             "headsign": trip.headsign,
                             "trip_headsign": trip.headsign,
-                            "train": trip.train,
+                            "train": train,
                             "stop": f"{planner_board.MAV}:{stop}",
                             "platform": "",
                             "sched": dep,

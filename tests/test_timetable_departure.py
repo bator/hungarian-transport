@@ -141,6 +141,8 @@ async def test_a_timetable_that_ended_is_no_empty_board(tmp_path) -> None:
     # A day without a trip before the end is an empty board.
     quiet = await ask(2026, 12, 15)
     assert "error" not in quiet and quiet["departures"] == []
+    # The answer says how long the network's timetable goes.
+    assert quiet["until"] == "2026-12-31" and "until" not in over
 
 
 async def test_queries_waiting_together_share_one_read(tmp_path, monkeypatch) -> None:

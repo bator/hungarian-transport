@@ -772,6 +772,8 @@
         "unknown_feed": "Válassz szolgáltatót a listából.",
         "bkk_stop_not_found": "A FUTÁR-ban nincs pontosan ilyen nevű BKK-megálló.",
         "futar_cannot_connect": "A BKK FUTÁR nem érhető el. Próbáld később.",
+        "timetable_stop_not_found": "Ennek a hálózatnak a menetrendjében nincs pontosan ilyen nevű megálló.",
+        "timetable_unavailable": "Ennek a hálózatnak a menetrendje ezen a Home Assistanton lejárt vagy nem olvasható. A szenzor akkor adható hozzá, ha megjött az új menetrend; a Home Assistant hetente keresi.",
         "no_futar_key": "A BKK-hoz BKK Open Data kulcs kell: add meg az integráció beállításaiban.",
         "mavplusz_off": "Ehhez a szolgáltatóhoz a \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás kell, ami ki van kapcsolva.",
         "not_loaded": "A Hungarian transport most indul vagy töltődik újra. Próbáld kicsit később."
