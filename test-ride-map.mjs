@@ -614,3 +614,12 @@ test('the planner asks ELVIRA once for the trains it has no name for', async () 
   BkkLib.nameRows([row]);
   assert.equal(`${row.label} ${row.trainNumber} ${row.color}`, 'TÓPART 972 2E5EA8');
 });
+
+test('a planner train takes its number from the trip where the route has none', () => {
+  const at = (min) => new Date(Date.UTC(2027, 0, 4, 8, min)).toISOString();
+  const journey = BkkLib.motisJourney({ duration: 2400, startTime: at(0), endTime: at(40), legs: [
+    { mode: 'LONG_DISTANCE', routeShortName: 'IC', tripShortName: '914', duration: 2400, startTime: at(0), endTime: at(40),
+      from: { name: 'A', stopId: 'hu-mav_005501024' }, to: { name: 'B' } },
+  ] });
+  assert.deepEqual(BkkLib.journeyTrains([journey])[0].numbers, ['914']);
+});

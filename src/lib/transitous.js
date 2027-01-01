@@ -1201,6 +1201,7 @@ register({
         if (badge.text) row.text = String(badge.text).replace(/#/g, '');
         if (rail) {
           row.rail = true;
+          row.trainNumber = BkkLib.emmaTrainNumber(leg.tripShortName || row.label);
           row.fromId = String(from.stopId || '');
           row.toId = String(to.stopId || '');
         }

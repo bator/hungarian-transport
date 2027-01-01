@@ -8,6 +8,9 @@ import { vehicleInView } from './ticket.js';
 
 /* A ride whose map failed to load is tried again this much later. */
 const RETRY_MS = 60 * 1000;
+/* One drawn on an approximate line (the route sources did not answer) asks
+   for the real one this often: some rides have none. */
+const BETTER_MS = 5 * 60 * 1000;
 const STILL = {
   scrollWheelZoom: false, dragging: false, touchZoom: false, doubleClickZoom: false, boxZoom: false,
   keyboard: false, zoomSnap: 0.5, zoomControl: false, zoomAnimation: false, attributionControl: true,
@@ -39,6 +42,8 @@ export class TicketMap {
     this.marker = null;
     this.layer = null;
     this.failedAt = 0;
+    this.loadedAt = 0;
+    this.tone = '';
     this.el.hidden = true;
   }
 
@@ -52,30 +57,37 @@ export class TicketMap {
     if (same && !(this.failedAt && Date.now() - this.failedAt >= RETRY_MS)) {
       this.row = row;
       this.ref = this.card._mapRefOf(row);
-      this.place();
+      if (this.ride && this.ride.approx && Date.now() - this.loadedAt >= BETTER_MS) this.load(row, true);
+      /* A name learned later brings its line's colour. */
+      else if (this.ride && this.card._rowTone(row) !== this.tone) this.draw(this.L, this.ride);
+      else this.place();
       return;
     }
     this.load(row);
   }
 
-  async load(row) {
+  /* again: the same ride, whose map stands until a better one is in. */
+  async load(row, again) {
     const card = this.card;
     /* The old ride's map stays until this one is in. */
     const seq = this.loads.bump();
     this.row = row;
     this.ref = card._mapRefOf(row);
     this.failedAt = 0;
-    this.ride = null;
+    this.loadedAt = Date.now();
+    if (!again) this.ride = null;
     this.el.hidden = false;
     try {
       const [L, geo] = await Promise.all([card._ensureLeaflet(), card._loadRowMapShape(row)]);
       const timed = await card._rowTimedStops(row).catch(() => []);
       if (this.loads.stale(seq)) return;
       const ride = this.rideOf(row, geo || {}, timed);
+      if (again && (!ride || ride.approx)) { this.place(); return; }
       if (!ride) throw new Error('no geometry');
       this.draw(L, ride);
     } catch (_e) {
       if (this.loads.stale(seq)) return;
+      if (again) { this.place(); return; }
       this.drop();
       this.row = row;
       this.ref = card._mapRefOf(row);
@@ -122,6 +134,7 @@ export class TicketMap {
     this.ride = ride;
     this.marker = null;
     const color = card._rowTone(row);
+    this.tone = color;
     const line = (pts, style) => L.polyline(pts, Object.assign({
       lineJoin: 'round', lineCap: 'round', interactive: false,
     }, ride.approx ? { dashArray: '8 8' } : {}, style)).addTo(this.layer);

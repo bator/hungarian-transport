@@ -5423,6 +5423,38 @@ const waitForPoll = async (hop, ms) => {
   check('ticket: the countdown moves on in place, "most" without a unit',
     q('.tk-hero .cd').textContent === 'most' && q('.tk-hero .cdu').textContent === '' && q('.tk-hero .cd').classList.contains('word'),
     q('.tk-hero .tk-count').textContent);
+  /* The colour learned with a train's name, and the real line after an
+     approximate one, reach the map; the route is not asked for on each poll. */
+  {
+    const tkMap = tk._ticketMap;
+    const colours = () => tkMap.layer.getLayers().filter((l) => l.getLatLngs).map((l) => l.options.color);
+    tk._rows = rows();
+    tk._rows[1].color = 'AACD46';
+    const before = loads;
+    tk._paint();
+    await settle();
+    const recoloured = colours();
+    tkMap.ride.approx = true;
+    tk._paint();
+    const soon = loads;
+    tkMap.loadedAt -= 6 * 60000;
+    tk._loadRowMapShape = async () => { loads += 1; throw new Error('down'); };
+    tk._paint();
+    await settle();
+    const kept = !q('.tk-map').hidden && !!tkMap.ride;
+    tkMap.loadedAt -= 6 * 60000;
+    tk._loadRowMapShape = async () => { loads += 1; return { shape: board, board: board[1], alight: board[2] }; };
+    tk._paint();
+    await settle();
+    check('ticket: the map takes a new colour without a request, and a better route for an approximate one',
+      recoloured.includes('#aacd46') && soon === before && kept && loads === before + 2 && tkMap.ride.approx === false,
+      JSON.stringify({ recoloured, before, soon, kept, loads, approx: tkMap.ride && tkMap.ride.approx }));
+  }
+  tk._rows = rows().map((r) => ({ ...r, canceled: true }));
+  tk._paint();
+  await settle();
+  check('ticket: with no departure that runs, all are in the list, none large and no map',
+    !q('.tk-hero') && tk.shadowRoot.querySelectorAll('.tk-row.canceled').length === 3 && q('.tk-map').hidden, q('.body').innerHTML.slice(0, 300));
   tk._loadRowMapShape = async () => ({ shape: [], board: null, alight: null });
   tk._rows = [tkRow('7', 4)];
   tk._paint();
@@ -5476,7 +5508,19 @@ const waitForPoll = async (hop, ms) => {
   pq('#plegs').click();
   pc._paintJourney();
   const opened = { brief: brief(), aria: pq('#plegs').getAttribute('aria-expanded') };
-  pc._legsOpen = null;
+  /* Folded by hand: that holds for this itinerary until it has news. */
+  pq('#plegs').click();
+  pc._paintJourney();
+  const folded = brief();
+  ride.canceled = true;
+  pc._paintJourney();
+  const news = !brief();
+  delete ride.canceled;
+  pc._paintJourney();
+  check('planner ticket: a fold by hand does not hide a cancellation that came later', folded && news && brief(), JSON.stringify({ folded, news }));
+  const gone = [...pc.shadowRoot.querySelectorAll('style')].map((s) => s.textContent).join('')
+    .match(/\.tl \.tl-ride\.gone \.tl-t,[^{]*\{([^}]*)\}/);
+  check('a cancelled ride’s times are struck through', !!gone && /line-through/.test(gone[1]), String(gone && gone[1]));
   fake.openIndex = 1;
   fake.shown = late;
   pc._paintJourney();

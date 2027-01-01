@@ -944,15 +944,15 @@ export class BKKHopCard extends HTMLElement {
     this._placeTip();
   }
 
-  /* The departure the ticket opens with: the next one that runs. */
+  /* The departure the ticket opens with: the next one that runs, -1 for none. */
   _ticketIndex(rows) {
-    return Math.max(0, rows.findIndex((r) => !r.canceled && !r.skipped));
+    return rows.findIndex((r) => !r.canceled && !r.skipped);
   }
 
   /* The ride the ticket's map shows; null for a board without one. */
   _ticketMapRow() {
     const rows = this._shownRows || [];
-    return rows.length ? rows[this._ticketIndex(rows)] : null;
+    return rows[this._ticketIndex(rows)] || null;
   }
 
   _syncTicketMap() {
@@ -1234,6 +1234,8 @@ export class BKKHopCard extends HTMLElement {
   _ticketHtml(rows, lang) {
     const first = this._ticketIndex(rows);
     const rest = rows.map((r, i) => (i === first ? '' : this._ticketRowHtml(r, lang, i))).join('');
+    /* None runs: the list alone, without a large one or its map. */
+    if (first < 0) return `<div class="tk-top">${this._alertsHtml(rows, lang)}<div class="tk-list">${rest}</div></div>`;
     return `<div class="tk-top">${this._ticketHeroHtml(rows[first], lang, first)}${this._alertsHtml(rows, lang)}</div>`
       + (rest ? `<div class="tk-rest"><div class="tk-list">${rest}</div></div>` : '');
   }

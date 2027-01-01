@@ -3835,6 +3835,7 @@ register({
         if (badge.text) row.text = String(badge.text).replace(/#/g, "");
         if (rail) {
           row.rail = true;
+          row.trainNumber = BkkLib.emmaTrainNumber(leg.tripShortName || row.label);
           row.fromId = String(from.stopId || "");
           row.toId = String(to.stopId || "");
         }
@@ -15779,6 +15780,7 @@ register({
 
 // src/ticket-map.js
 var RETRY_MS = 60 * 1e3;
+var BETTER_MS = 5 * 60 * 1e3;
 var STILL = {
   scrollWheelZoom: false,
   dragging: false,
@@ -15818,6 +15820,8 @@ var TicketMap = class {
     this.marker = null;
     this.layer = null;
     this.failedAt = 0;
+    this.loadedAt = 0;
+    this.tone = "";
     this.el.hidden = true;
   }
   /* The ride to show; the one on the map already only moves its vehicle. */
@@ -15830,28 +15834,40 @@ var TicketMap = class {
     if (same && !(this.failedAt && Date.now() - this.failedAt >= RETRY_MS)) {
       this.row = row;
       this.ref = this.card._mapRefOf(row);
-      this.place();
+      if (this.ride && this.ride.approx && Date.now() - this.loadedAt >= BETTER_MS) this.load(row, true);
+      else if (this.ride && this.card._rowTone(row) !== this.tone) this.draw(this.L, this.ride);
+      else this.place();
       return;
     }
     this.load(row);
   }
-  async load(row) {
+  /* again: the same ride, whose map stands until a better one is in. */
+  async load(row, again) {
     const card = this.card;
     const seq = this.loads.bump();
     this.row = row;
     this.ref = card._mapRefOf(row);
     this.failedAt = 0;
-    this.ride = null;
+    this.loadedAt = Date.now();
+    if (!again) this.ride = null;
     this.el.hidden = false;
     try {
       const [L, geo] = await Promise.all([card._ensureLeaflet(), card._loadRowMapShape(row)]);
       const timed = await card._rowTimedStops(row).catch(() => []);
       if (this.loads.stale(seq)) return;
       const ride = this.rideOf(row, geo || {}, timed);
+      if (again && (!ride || ride.approx)) {
+        this.place();
+        return;
+      }
       if (!ride) throw new Error("no geometry");
       this.draw(L, ride);
     } catch (_e) {
       if (this.loads.stale(seq)) return;
+      if (again) {
+        this.place();
+        return;
+      }
       this.drop();
       this.row = row;
       this.ref = card._mapRefOf(row);
@@ -15901,6 +15917,7 @@ var TicketMap = class {
     this.ride = ride;
     this.marker = null;
     const color = card._rowTone(row);
+    this.tone = color;
     const line = (pts, style) => L.polyline(pts, Object.assign({
       lineJoin: "round",
       lineCap: "round",
@@ -16813,14 +16830,14 @@ var BKKHopCard = class extends HTMLElement {
     if (focused) this._refocusBody(focused);
     this._placeTip();
   }
-  /* The departure the ticket opens with: the next one that runs. */
+  /* The departure the ticket opens with: the next one that runs, -1 for none. */
   _ticketIndex(rows) {
-    return Math.max(0, rows.findIndex((r) => !r.canceled && !r.skipped));
+    return rows.findIndex((r) => !r.canceled && !r.skipped);
   }
   /* The ride the ticket's map shows; null for a board without one. */
   _ticketMapRow() {
     const rows = this._shownRows || [];
-    return rows.length ? rows[this._ticketIndex(rows)] : null;
+    return rows[this._ticketIndex(rows)] || null;
   }
   _syncTicketMap() {
     const map = this._ticketMap;
@@ -17052,6 +17069,7 @@ var BKKHopCard = class extends HTMLElement {
   _ticketHtml(rows, lang2) {
     const first = this._ticketIndex(rows);
     const rest = rows.map((r, i) => i === first ? "" : this._ticketRowHtml(r, lang2, i)).join("");
+    if (first < 0) return `<div class="tk-top">${this._alertsHtml(rows, lang2)}<div class="tk-list">${rest}</div></div>`;
     return `<div class="tk-top">${this._ticketHeroHtml(rows[first], lang2, first)}${this._alertsHtml(rows, lang2)}</div>` + (rest ? `<div class="tk-rest"><div class="tk-list">${rest}</div></div>` : "");
   }
   _ticketCount(r, p, lang2) {
@@ -18882,11 +18900,17 @@ var BKKPlannerCard = class extends BKKHopCard {
     }).join("")}</div>`;
   }
   /* The ticket folds the timeline away until asked for, but not one that has
-     something to say: a disruption, or a ride that cannot be taken. */
+     something to say: a disruption, or a ride that cannot be taken. The
+     reader's own choice holds for that itinerary with what it said then. */
   _legsShown(journey) {
-    if (this._legsOpen != null) return this._legsOpen;
+    const now = this._legsState(journey);
+    return this._legsOpen && this._legsOpen.of === now.of ? this._legsOpen.open : now.news;
+  }
+  _legsState(journey) {
     const lang2 = this._lang();
-    return (journey.legs || []).some((leg) => !leg.walk && (this._legMark(leg) || this._legAlertsHtml(leg, lang2)));
+    const rides = (journey.legs || []).filter((leg) => !leg.walk);
+    const said = rides.map((leg) => ((this._legMark(leg) || {}).text || "") + this._legAlertsHtml(leg, lang2));
+    return { news: said.some(Boolean), of: JSON.stringify([rides.map((leg) => leg.tripId || leg.label), said]) };
   }
   /* An itinerary's length: in the ticket its number stands out. */
   _durationHtml(journey) {
@@ -18980,9 +19004,11 @@ var BKKPlannerCard = class extends BKKHopCard {
     const legs = box.querySelector("#plegs");
     if (legs) {
       legs.addEventListener("click", () => {
-        this._legsOpen = legs.getAttribute("aria-expanded") !== "true";
-        legs.setAttribute("aria-expanded", String(this._legsOpen));
-        legs.closest(".itin-body").classList.toggle("brief", !this._legsOpen);
+        const open = legs.getAttribute("aria-expanded") !== "true";
+        const shown = this._plan.timed ? this._plan.list[this._plan.openIndex] : this._plan.shown;
+        this._legsOpen = { open, of: this._legsState(shown || {}).of };
+        legs.setAttribute("aria-expanded", String(open));
+        legs.closest(".itin-body").classList.toggle("brief", !open);
         const view = this._journeyView();
         this._journeySig = view ? view.className + "\n" + view.html : "";
       });
@@ -19652,8 +19678,8 @@ ${this._stopPinCss()}
       .tl .tl-t.late, .tl .tl-at.late { color: var(--error-color, #e66); }
       .tl .tl-t.early, .tl .tl-at.early { color: var(--success-color, #2e9e4f); }
       .tl .tl-ride.gone .tl-t, .tl .tl-ride.gone .tl-at, .tl .tl-ride.gone .tl-head,
-      .j-badge + .num { margin: 0 2px 0 0; }
       .j-badge.off { text-decoration: line-through; }
+      .j-badge + .num { margin: 0 2px 0 0; }
       .tl .tl-ride.gone .tl-line .j-badge, .tl .tl-ride.gone .tl-head, .j-badge.off { opacity: .55; }
       .tl .tl-b::before {
         content: ''; position: absolute; left: 0; top: 4px; bottom: -4px;

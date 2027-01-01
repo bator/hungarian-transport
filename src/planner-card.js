@@ -660,11 +660,18 @@ export class BKKPlannerCard extends BKKHopCard {
   }
 
   /* The ticket folds the timeline away until asked for, but not one that has
-     something to say: a disruption, or a ride that cannot be taken. */
+     something to say: a disruption, or a ride that cannot be taken. The
+     reader's own choice holds for that itinerary with what it said then. */
   _legsShown(journey) {
-    if (this._legsOpen != null) return this._legsOpen;
+    const now = this._legsState(journey);
+    return this._legsOpen && this._legsOpen.of === now.of ? this._legsOpen.open : now.news;
+  }
+
+  _legsState(journey) {
     const lang = this._lang();
-    return (journey.legs || []).some((leg) => !leg.walk && (this._legMark(leg) || this._legAlertsHtml(leg, lang)));
+    const rides = (journey.legs || []).filter((leg) => !leg.walk);
+    const said = rides.map((leg) => ((this._legMark(leg) || {}).text || '') + this._legAlertsHtml(leg, lang));
+    return { news: said.some(Boolean), of: JSON.stringify([rides.map((leg) => leg.tripId || leg.label), said]) };
   }
 
   /* An itinerary's length: in the ticket its number stands out. */
@@ -775,9 +782,11 @@ export class BKKPlannerCard extends BKKHopCard {
     const legs = box.querySelector('#plegs');
     if (legs) {
       legs.addEventListener('click', () => {
-        this._legsOpen = legs.getAttribute('aria-expanded') !== 'true';
-        legs.setAttribute('aria-expanded', String(this._legsOpen));
-        legs.closest('.itin-body').classList.toggle('brief', !this._legsOpen);
+        const open = legs.getAttribute('aria-expanded') !== 'true';
+        const shown = this._plan.timed ? this._plan.list[this._plan.openIndex] : this._plan.shown;
+        this._legsOpen = { open, of: this._legsState(shown || {}).of };
+        legs.setAttribute('aria-expanded', String(open));
+        legs.closest('.itin-body').classList.toggle('brief', !open);
         /* The box as it is now: the next paint has nothing to redraw. */
         const view = this._journeyView();
         this._journeySig = view ? view.className + '\n' + view.html : '';
@@ -1497,8 +1506,8 @@ ${this._stopPinCss()}
       .tl .tl-t.late, .tl .tl-at.late { color: var(--error-color, #e66); }
       .tl .tl-t.early, .tl .tl-at.early { color: var(--success-color, #2e9e4f); }
       .tl .tl-ride.gone .tl-t, .tl .tl-ride.gone .tl-at, .tl .tl-ride.gone .tl-head,
-      .j-badge + .num { margin: 0 2px 0 0; }
       .j-badge.off { text-decoration: line-through; }
+      .j-badge + .num { margin: 0 2px 0 0; }
       .tl .tl-ride.gone .tl-line .j-badge, .tl .tl-ride.gone .tl-head, .j-badge.off { opacity: .55; }
       .tl .tl-b::before {
         content: ''; position: absolute; left: 0; top: 4px; bottom: -4px;
