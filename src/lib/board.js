@@ -719,6 +719,7 @@ async function runBoard(poll, src, knownElvira) {
         return runBoard(poll, src, answer);
       }
       elviraRows = BkkLib.elviraBoardRows(answer.rows, nowSec());
+      if (!answer.error) BkkLib.rememberTrainLines(answer.rows);
       if (answer.error) {
         mavErr = elviraBanner(answer);
         elviraRows = keepMavRows(elviraRows);
@@ -789,6 +790,8 @@ async function runBoard(poll, src, knownElvira) {
       elviraPending = false;
       /* It only adds to this board: its failure is no banner. */
       elviraRows = answer.error ? keepAdded(answer.rows) : answer.rows;
+      /* The trains other sources list take its names (train-names.js). */
+      if (!answer.error) BkkLib.rememberTrainLines(answer.rows);
       /* ELVIRA answers again: the MÁV card goes back to its board. */
       if (!answer.error && mode === 'mav') poll.state.viaFutarUntil = 0;
       publish();

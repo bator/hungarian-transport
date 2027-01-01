@@ -89,6 +89,10 @@ const TEXT = {
     edScroll: 'Zoom with the mouse wheel',
     edLoading: 'Loading MOL Bubi’s stations…',
     edSystem: 'System',
+    edDesign: 'Layout',
+    edPanels: 'Full map with panels',
+    edClassic: 'Title, map and list',
+    nearSum: (n, d) => `${n} stations, the nearest ${d} away`,
   },
   hu: {
     title: 'MOL Bubi állomások',
@@ -119,6 +123,10 @@ const TEXT = {
     edScroll: 'Nagyítás egérgörgővel',
     edLoading: 'A MOL Bubi állomások betöltése…',
     edSystem: 'Rendszer',
+    edDesign: 'Megjelenés',
+    edPanels: 'Teljes térkép, panelekkel',
+    edClassic: 'Cím, térkép és lista',
+    nearSum: (n, d) => `${n} állomáson, a legközelebbi ${d}`,
   },
 };
 
@@ -200,6 +208,9 @@ export function normalizeBubiConfig(config) {
     : [];
   return {
     system: isBubiSystem(cfg.system) ? cfg.system : 'molbubi',
+    /* `panels`: the map fills the card, the sum and the nearest station
+       float over it. A card without a map has nothing to float over. */
+    panels: cfg.design === 'panels' && cfg.show_map !== false,
     title: typeof cfg.title === 'string' && cfg.title.trim() ? cfg.title : null,
     stations,
     show_others: cfg.show_others === true,
@@ -267,7 +278,7 @@ export class BubiMapCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { stations: [] };
+    return { design: 'panels', stations: [] };
   }
 
   static getConfigElement() {
@@ -352,6 +363,8 @@ export class BubiMapCard extends HTMLElement {
     }
     const css = new URL('leaflet/leaflet.css', ASSET_BASE).href;
     const map = this._config.show_map ? '<div class="bubi-map"></div>' : '';
+    const top = `<div class="bubi-head"><span class="bubi-title"></span><span class="bubi-sum"></span></div>
+        <div class="bubi-msg"></div>`;
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="${esc(css)}">
       <style>
@@ -394,13 +407,39 @@ export class BubiMapCard extends HTMLElement {
         .bubi-pop .bubi-warn{color:#c62828}
         .bubi-pop button{margin-top:6px;padding:4px 10px;border-radius:6px;border:0;background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff);cursor:pointer;font:inherit}
         .bubi-pop button[aria-disabled]{opacity:.6;cursor:default}
+        .bubi-view{position:relative;isolation:isolate}
+        .bubi-float{position:absolute;left:12px;z-index:1000;box-sizing:border-box;max-width:calc(100% - 24px);border:0;border-radius:14px;padding:9px 14px;background:linear-gradient(var(--card-background-color,#fff),var(--card-background-color,#fff)),var(--primary-background-color,#fff);color:var(--primary-text-color,#212121);box-shadow:0 2px 10px rgba(0,0,0,.25);font:inherit;text-align:start}
+        .bubi-float[hidden]{display:none}
+        .bubi-top{top:12px;max-width:calc(100% - 70px);display:flex;align-items:center;gap:12px;pointer-events:none}
+        .bubi-total{font-size:38px;line-height:1;font-weight:750;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+        .bubi-total:empty{display:none}
+        .bubi-top .bubi-head{display:block;padding:0}
+        .bubi-top :is(.bubi-title,.bubi-sum){display:block;line-height:1.3}
+        .bubi-top .bubi-title{font-size:15px}
+        .bubi-top :is(.bubi-sum,.bubi-msg){font-size:12.5px;padding:0}
+        .bubi-near{bottom:12px;right:12px;max-width:none;display:flex;align-items:center;gap:11px;cursor:pointer}
+        .bubi-near:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px}
+        .bubi-near .bubi-pin{flex:none;width:32px;height:32px;font-size:14px;box-shadow:none}
+        .bubi-near-text{flex:1;min-width:0}
+        .bubi-near-text b{display:block;font-size:15px;font-weight:650;overflow-wrap:break-word}
+        .bubi-near small{font-size:12.5px;color:var(--secondary-text-color,#727272)}
+        .bubi-near>small{flex:none}
+        .bubi-view .bubi-low{background:#a85f00}
+        .bubi-view .bubi-empty{background:#6f757b}
+        .bubi-view .bubi-map .bubi-empty:not(.bubi-picked){width:20px;height:20px;margin:4px;font-size:10px}
+        .bubi-view .leaflet-top.leaflet-left{left:auto;right:0;top:0;bottom:auto}
+        .bubi-view .leaflet-bottom{bottom:var(--near,0px)}
+        :host([fit-rows]) .bubi-view{flex:1 1 ${this._config.height}px;min-height:180px;display:flex;flex-direction:column}
       </style>
       <ha-card>
-        <div class="bubi-head"><span class="bubi-title"></span><span class="bubi-sum"></span></div>
-        <div class="bubi-msg"></div>
-        ${map}
+        ${this._config.panels ? `<div class="bubi-view">${map}
+          <div class="bubi-float bubi-top"><b class="bubi-total"></b><div>${top}</div></div>
+          <button type="button" class="bubi-float bubi-near" hidden></button></div>` : `${top}
+        ${map}`}
         <div class="bubi-list"></div>
       </ha-card>`;
+    const near = this.shadowRoot.querySelector('.bubi-near');
+    if (near) near.addEventListener('click', () => this._focus(near.getAttribute('data-id')));
     this.shadowRoot.querySelector('.bubi-list').addEventListener('click', (ev) => {
       const row = ev.target && ev.target.closest ? ev.target.closest('[data-id]') : null;
       if (row) this._focus(row.getAttribute('data-id'));
@@ -423,8 +462,58 @@ export class BubiMapCard extends HTMLElement {
     root.querySelector('.bubi-msg').textContent = msg;
     const shown = this._picked().length ? this._picked().map((id) => this._all.get(id)).filter(Boolean) : [...this._stations.values()];
     const bikes = shown.reduce((n, st) => n + bikesOf(st), 0);
-    root.querySelector('.bubi-sum').textContent = shown.length && this._hass ? this._t('summary')(shown.length, bikes) : '';
+    const sum = shown.length && this._hass ? this._t('summary')(shown.length, bikes) : '';
+    if (this._config.panels) this._paintPanels(shown, bikes, sum);
+    else root.querySelector('.bubi-sum').textContent = sum;
     this._paintList();
+  }
+
+  /* Metres from home to a station; NaN without a home. */
+  _fromHome(st) {
+    const { latitude, longitude } = (this._hass && this._hass.config) || {};
+    const home = [numeric(latitude), numeric(longitude)];
+    return home.every(Number.isFinite) ? BkkLib.haversineMeters(home, [Number(st.lat), Number(st.lon)]) : NaN;
+  }
+
+  _distance(m) {
+    if (m < 1000) return `${Math.round(m)} m`;
+    const km = (m / 1000).toFixed(m < 10000 ? 1 : 0);
+    return `${lang(this._hass) === 'hu' ? km.replace('.', ',') : km} km`;
+  }
+
+  /* The panels over the map: the bikes of the stations shown, and the
+     station nearest home (the first picked one without a home). */
+  _paintPanels(shown, bikes, sum) {
+    const root = this.shadowRoot;
+    const near = root.querySelector('.bubi-near');
+    const picked = this._picked().map((id) => this._all.get(id)).filter(Boolean);
+    const first = shown.reduce((a, st) => (a && !(this._fromHome(st) < this._fromHome(a)) ? a : st), null);
+    const far = first ? this._fromHome(first) : NaN;
+    const st = Number.isFinite(far) ? first : picked[0];
+    root.querySelector('.bubi-total').textContent = shown.length ? bikes : '';
+    root.querySelector('.bubi-sum').textContent = sum && Number.isFinite(far) && shown.length > 1
+      ? this._t('nearSum')(shown.length, this._distance(far)) : sum;
+    near.hidden = !st;
+    if (st) {
+      const nums = [`${count(st.bikes)} ${this._t('bikes')}`, st.ebikes != null ? `${count(st.ebikes)} ${this._t('ebikes')}` : '',
+        st.renting === false ? this._t('closed') : (st.stale ? this._t('stale') : `${count(st.docks)} ${this._t('docks')}`)];
+      const html = `${this._pinHtml(st, false)}<span class="bubi-near-text"><b>${esc(st.name || st.id)}</b>`
+        + `<small>${esc(nums.filter(Boolean).join(', '))}</small></span>`
+        + (Number.isFinite(far) ? `<small>${esc(this._distance(far))}</small>` : '');
+      if (near.innerHTML !== html) near.innerHTML = html;
+      near.setAttribute('data-id', String(st.id));
+    }
+    /* The credit line stays in sight above the panel. */
+    root.querySelector('.bubi-view').style.setProperty('--near', `${this._panelRoom().bottom}px`);
+  }
+
+  /* What the panels cover of the map, at its top and its foot. */
+  _panelRoom() {
+    const high = (name) => {
+      const el = this._config.panels && this.shadowRoot.querySelector(name);
+      return el && !el.hidden ? el.offsetHeight + 12 : 0;
+    };
+    return { top: high('.bubi-top'), bottom: high('.bubi-near') };
   }
 
   _paintList() {
@@ -439,7 +528,10 @@ export class BubiMapCard extends HTMLElement {
     const focusedId = at && el.contains(at) ? at.getAttribute('data-id') : null;
     /* A row opens its station on the map: no button without one. */
     const tag = this._config.show_map ? 'button' : 'div';
-    el.innerHTML = this._picked().map((id) => {
+    /* The panel over the map has the nearest station already. */
+    const near = this.shadowRoot.querySelector('.bubi-near:not([hidden])');
+    const above = near ? near.getAttribute('data-id') : null;
+    el.innerHTML = this._picked().filter((id) => id !== above).map((id) => {
       const st = this._all.get(id);
       if (!st) return '';
       const nums = [`🚲 ${count(st.bikes)}`, st.ebikes != null ? `⚡ ${count(st.ebikes)}` : '', `🅿️ ${count(st.docks)}`];
@@ -660,7 +752,12 @@ export class BubiMapCard extends HTMLElement {
        (68 px with the tip): in a low map its text scrolls. */
     const size = this._map.getSize();
     const width = Math.max(100, Math.min(300, size.x - 60));
-    popup = L.popup({ offset: [0, -12], maxWidth: width, minWidth: Math.min(170, width), maxHeight: Math.max(50, size.y - 68) }).setLatLng(ll).setContent(this._popupHtml(st));
+    const room = this._panelRoom();
+    popup = L.popup({
+      offset: [0, -12], maxWidth: width, minWidth: Math.min(170, width),
+      maxHeight: Math.max(50, size.y - 68 - room.top - room.bottom),
+      autoPanPaddingTopLeft: [5, 5 + room.top], autoPanPaddingBottomRight: [5, 5 + room.bottom],
+    }).setLatLng(ll).setContent(this._popupHtml(st));
     popup.openOn(this._map);
     this._open = { id: String(id), popup };
     this._wirePopup(popup, String(id));
@@ -716,7 +813,10 @@ export class BubiMapCard extends HTMLElement {
       const own = this._picked().map((id) => this._all.get(id)).filter(Boolean);
       const pts = (own.length ? own : rows).map((st) => [Number(st.lat), Number(st.lon)]);
       this._fitted = true;
-      map.fitBounds(L.latLngBounds(pts), { padding: [24, 24], maxZoom: 16 });
+      const room = this._panelRoom();
+      map.fitBounds(L.latLngBounds(pts), {
+        paddingTopLeft: [24, 24 + room.top], paddingBottomRight: [24, 24 + room.bottom], maxZoom: 16,
+      });
     }
     const focused = this._focused();
     const keys = new Set();
@@ -844,6 +944,9 @@ export class BubiMapCardEditor extends HTMLElement {
     return [
       { name: 'system', selector: { select: { mode: 'dropdown', options: systems } } },
       { name: 'title', selector: { text: {} } },
+      { name: 'design', selector: { select: { mode: 'dropdown', options: [
+        { value: 'panels', label: this._t('edPanels') }, { value: 'classic', label: this._t('edClassic') },
+      ] } } },
       { name: 'stations', selector: { select: { multiple: true, mode: 'dropdown', options, sort: false } } },
       {
         type: 'grid',
@@ -879,6 +982,7 @@ export class BubiMapCardEditor extends HTMLElement {
       this._form.computeLabel = (s) => ({
         system: this._t('edSystem'),
         title: this._t('edTitle'),
+        design: this._t('edDesign'),
         stations: this._t('edStations'),
         show_others: this._t('edOthers'),
         show_map: this._t('edMap'),
@@ -895,6 +999,7 @@ export class BubiMapCardEditor extends HTMLElement {
         }
         if (Array.isArray(value.stations) && !value.stations.length) delete value.stations;
         if (value.system === 'molbubi') delete value.system;
+        if (value.design !== 'panels') delete value.design;
         if ((value.system || 'molbubi') !== (this._config.system || 'molbubi')) {
           // Another system's station ids mean nothing here.
           delete value.stations;
@@ -912,6 +1017,7 @@ export class BubiMapCardEditor extends HTMLElement {
     this._form.data = {
       system: cfg.system,
       title: this._config.title || '',
+      design: this._config.design === 'panels' ? 'panels' : 'classic',
       stations: cfg.stations,
       show_others: cfg.show_others,
       show_map: cfg.show_map,

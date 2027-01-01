@@ -118,6 +118,9 @@ register({
         headsign: String(leg.headsign || ''),
         color: String(leg.routeColor || '').replace(/#/g, ''),
         text: String(leg.routeTextColor || '').replace(/#/g, ''),
+        rail: /RAIL/i.test(String(leg.mode || '')) || undefined,
+        fromId: String(from.stopId || ''),
+        toId: String(to.stopId || ''),
         from: String(from.name || ''),
         to: String(to.name || ''),
         waitMin,
@@ -1584,6 +1587,8 @@ register({
           });
           train = {
             walk: false,
+            rail: true,
+            trainNumber: String(next.trainNumber || ''),
             minutes: rideMin || 1,
             meters: 0,
             label: String(next.label || next.trainNumber || ''),

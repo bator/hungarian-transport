@@ -461,6 +461,7 @@ A szerkesztő mezői fentről lefelé:
 | --- | --- |
 | **Nyelv** | Az *Automatikus* a Home Assistant nyelvét követi. Rögzítheted a magyart vagy az angolt. |
 | **Téma** | A *Home Assistant téma* változatlanul hagyja a kártyát. A *Szolgáltató szerint* a forrás utasoldalának színeit adja a fejlécnek (BKK, MÁV, Volán, városi szolgáltató); vagy választhatsz egy szolgáltatót. |
+| **Megjelenés** | *Jegy, térképpel* vagy *Táblázat* ([8.2](#82-jegy-vagy-táblázat)). |
 | BKK API kulcs sor | Megmutatja, honnan jön a kulcs. A *Módosítás* megnyitja a kulcsmezőt. |
 | **Név (opcionális)** | A kártya címe. Üresen „forrás → cél”. A szerkesztő kitölti a megállók kiválasztásakor, de a magad írta címet megtartja. |
 | **Járatjelvények a cím mellett** | Kapcsoló a Név alatt: a kártya címe mellé kiteszi a táblán szereplő járatok jelvényeit. Alapból kikapcsolva. |
@@ -579,6 +580,9 @@ például Sopron vagy Eger.
 
 ## 5. Egy indulási sor részei
 
+Ez a fejezet a **Táblázat** megjelenést mutatja; a jegyen ugyanezek az
+adatok más elrendezésben látszanak ([8.2](#82-jegy-vagy-táblázat)).
+
 ![Egy MÁV sor közelről, a helyjegy magyarázatával](images/hu/card-mav-tooltip.webp)
 
 Balról jobbra:
@@ -587,7 +591,7 @@ Balról jobbra:
 | --- | --- |
 | Járműikon | Busz, villamos, troli, metró, vonat, hajó vagy kötélpálya (a Libegő; a Sikló villamosként látszik). |
 | Vonaljelzés | A vonal a saját színeiben (az S, G és Z vonatoknál a budapesti elővárosi színekkel). |
-| Célállomás | Merre megy a jármű. MÁV soroknál szürkével a vonatszám is. |
+| Célállomás | Merre megy a jármű. Vonatoknál szürkével a vonatszám is, ha a vonaljelzés nem azt mutatja. |
 | Kék doboz | A vágány (MÁV: a mavplusz.hu-ról, egyébként az ELVIRA-ból). |
 | Keretes kód | Villamos-, busz- vagy metrósornál a megállóhely jele a FUTÁR-ból (pl. B1). |
 | ♿ | Akadálymentes, alacsonypadlós jármű. |
@@ -616,7 +620,9 @@ magyarázata, mint fent a **H**-nál.
 ## 6. Az útvonaltérkép
 
 Kattints egy sorra vagy a térképgombjára. Megnyílik a térkép a jármű
-útvonalával.
+útvonalával. A képeken egy **Táblázat** megjelenésű kártya térképe látszik;
+jegyről nyitva ([8.2](#82-jegy-vagy-táblázat)) a térkép kitölti az ablakot,
+az út adatai pedig egy rajta lévő panelen vannak.
 
 ![A 49-es villamos térképe élő pozícióval, fel- és leszállási megállóval](images/hu/map-bkk.webp)
 
@@ -688,7 +694,7 @@ megtalálja név szerint.
 ### 7.1 A tervező hozzáadása
 
 Add hozzá a **Hungarian transit stop planner** kártyát. A szerkesztőjében
-csak a nyelv, a téma és a név állítható (a **Téma** listájában nincs
+csak a nyelv, a téma, a megjelenés és a név állítható (a **Téma** listájában nincs
 *Szolgáltató szerint*). Az indulást, a célt és az előretekintést magán a
 kártyán választod ki. YAML-ben a `stopId`, `destKey`, `destName` és
 `minutesAfter` továbbra is megadja, mivel nyíljon meg a kártya. A `destKey`
@@ -749,6 +755,10 @@ szerint), az a szakasz alatt sárga dobozban látszik, hivatkozással, ha a
 szolgáltató ad ilyet.
 
 ### 7.4 Most: élő indulások
+
+A 7.4 és a 7.5 a **Táblázat** megjelenést mutatja
+([8.2](#82-jegy-vagy-táblázat)). A jegyen a **Térkép** gomb helyett a felül
+lévő térképre koppints, az idővonalat pedig a **Részletek** nyitja ki.
 
 A cím alatti tablettasor választja ki, mit mutat a tervező: **Most**,
 **Indulás** vagy **Érkezés**, mellette az előretekintés vagy az időpont.
@@ -836,19 +846,46 @@ külön sort kap.
 átméretezés nem tölti újra az adatokat. Ha kevesebb sort kap, mint amennyi
 az indulásoknak vagy a tervezőnek kell, a kártya belül görgethető.
 
-### 8.2 Nyelv
+### 8.2 Jegy vagy táblázat
+
+A kártya szerkesztőjében a **Megjelenés** két értéket vehet fel, az
+indulási kártyán és a tervezőn is:
+
+- **Jegy, térképpel**: a következő járat nagyban látszik, kis térképen az
+  úttal (és a járművel, ha már közel van), alatta a többi indulás. A
+  tervezőben a nyitott útvonal a jegy; az idővonalát a **Részletek** nyitja
+  ki, és magától kinyílik, ha egy járat elmarad vagy forgalmi változás van
+  rajta. Az új kártyák így indulnak, az is, amelyet a Home Assistant egy
+  indulás szenzorhoz kínál fel.
+- **Táblázat**: minden indulásnak egy sor. A korábban készült kártyák
+  táblázatok maradnak, amíg át nem állítod őket.
+
+![Indulási kártyák jegyként](images/hu/card-ticket.webp)
+
+A térképre vagy egy indulásra koppintva a nagy térkép nyílik meg, mint a
+táblázatban. Törölt járat, vagy amelyik nem áll meg a megállódban, sosem
+kerül a kiemelt helyre; ha egyik sem jár, csak a lista látszik. A MOL Bubi
+térképkártyának saját **Megjelenés** beállítása van: a térkép kitölti a
+kártyát, rajta panelekkel, vagy egymás alatt a cím, a térkép és a lista.
+
+A vonatok minden kártyán a MÁV menetrendje szerinti nevet és színt kapják: a
+vonaluk jelét (G43, Z30) vagy a saját nevüket (TÓPART), mellettük a
+vonatszámmal. A nevek a MÁV-tól jönnek, az integráción át. Amelyik vonathoz
+nincs név, az a vonatnemével (Sz, Gy, IC) látszik.
+
+### 8.3 Nyelv
 
 A kártyák és a szerkesztők magyarul és angolul beszélnek. **Automatikus**
 beállítással a Home Assistant felhasználó nyelvét követik. A hibaüzenetek
 is.
 
-### 8.3 Sötét téma
+### 8.4 Sötét téma
 
 A kártyák a Home Assistant témád színeit használják:
 
 ![A BKK kártya sötét témával](images/hu/card-dark.webp)
 
-### 8.4 Szolgáltatói színek
+### 8.5 Szolgáltatói színek
 
 A **Téma** mező a kártya fejlécsávját egy szolgáltató utasoldalának színével
 árnyalja: halvány árnyalat a kártya hátterén, a cím a témád szövegszínében,
@@ -983,6 +1020,7 @@ refresh: 45               # másodperc, legalább 20
 | Kulcs | Alapérték | Leírás |
 | --- | --- | --- |
 | `language` | `auto` | `auto`, `hu` vagy `en`. |
+| `design` | `table` | `ticket`: a következő járat nagyban, térképpel, alatta a többi. A MOL Bubi térképkártyán itt `panels` adható meg. |
 | `headerBadges` | `false` | A cím mellett a táblán szereplő járatok jelvényei, a saját színükben (négy, utána „+N”). |
 | `theme` | `ha` | Fejlécszínek: `ha`, `operator` vagy `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`, `kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`, `bkv`, `dunakomp`. |
 | `name` | forrás → cél | A kártya címe. |
@@ -1006,8 +1044,8 @@ language: auto
 minutesAfter: 180
 ```
 
-A tervező ugyanazokat a `language`, `theme`, `name`, `apiKey` és `minutesAfter`
-kulcsokat fogadja. A `nearEntity` (egy `person.`, `device_tracker.` vagy
+A tervező ugyanazokat a `language`, `design`, `theme`, `name`, `apiKey` és
+`minutesAfter` kulcsokat fogadja. A `nearEntity` (egy `person.`, `device_tracker.` vagy
 `zone.` entitás) az, ahonnan a **Közelben** keres; nélküle a dashboardot
 néző felhasználó személye. A forrást és a célt magán a kártyán választod ki,
 nem a szerkesztőben; YAML-ben a `stopId`, a `destKey` és a `destName` adja meg

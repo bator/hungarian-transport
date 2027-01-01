@@ -10,12 +10,17 @@ import './src/lib/futar.js';
 import './src/lib/transitous.js';
 import './src/lib/geo.js';
 import './src/lib/gtfs.js';
+import './src/lib/journey.js';
+import './src/lib/train-names.js';
+import './src/lib/board.js';
+import './src/lib/elvira-rows.js';
 import './src/lib/services.js';
 import './src/lib/departures.js';
 import './src/lib/vehicles.js';
 import './src/lib/rows.js';
 import './src/lib/context.js';
 import { rideGeometry } from './src/lib/ride-map.js';
+import { rideProgress, splitCount, vehicleInView } from './src/ticket.js';
 
 const M_PER_DEG = 6371000 * Math.PI / 180;
 const LON = 19.0;
@@ -495,4 +500,127 @@ test('BkkLib.shapeMetersTo: along the route to a stop ahead, none for a passed o
   assert.equal(BkkLib.shapeMetersTo(loop, [47.5, 19.009], stop), null);
   /* Off the route. */
   assert.equal(BkkLib.shapeMetersTo(loop, [47.55, 19.05], stop), null);
+});
+
+test('a white line is drawn in the colour of its text, any other in its own', () => {
+  assert.equal(BkkLib.rideMapColor({ color: 'fefefe', text: 'c82227' }), '#c82227');
+  assert.equal(BkkLib.rideMapColor({ color: 'ffd800', text: '000000' }), '#ffd800');
+  assert.equal(BkkLib.lineTone('#ffffff', 'ffffff'), '#0F6FC6');
+  assert.equal(BkkLib.lineTone('', 'c82227'), '');
+});
+
+test('the ticket: countdown in two parts, ride progress, and a vehicle too far to show', () => {
+  assert.deepEqual(splitCount('12 perc'), { n: '12', unit: 'perc' });
+  assert.deepEqual(splitCount('most'), { n: 'most', unit: '' });
+  assert.equal(rideProgress(1000, 10, 900), 0);
+  assert.equal(rideProgress(1000, 10, 1300), 0.5);
+  assert.equal(rideProgress(1000, 10, 5000), 1);
+  assert.equal(rideProgress(1000, null, 1300), 0);
+  assert.equal(vehicleInView(1400, 300), true);
+  assert.equal(vehicleInView(9000, 300), false);
+  assert.equal(vehicleInView(9000, 50000), true);
+  assert.equal(vehicleInView(NaN, 300), false);
+});
+
+test("the planner's trains wear the MÁV board's colours", () => {
+  const look = (label, color, text) => {
+    const b = BkkLib.mavBadge(label, color, text);
+    return b && `${b.color}/${b.text}`;
+  };
+  assert.equal(look('InterCity 852', 'fefefe', '22579a'), '2E5EA8/FFFFFF');
+  assert.equal(look('IR 18494', 'fefefe', '227d55'), '2E5EA8/FFFFFF');
+  assert.equal(look('Gyors 842', 'fefefe', 'c82227'), 'C82227/FFFFFF');
+  assert.equal(look('SV 9704', 'fefefe', '227d55'), '29803C/FFFFFF');
+  /* The stopping trains in the shade of their line: G43 and Z30. */
+  assert.equal(look('SZ 3542', '000000', 'b0cb1f'), 'AACD46/FFFFFF');
+  assert.equal(look('SZ 4542', 'fecc00', '000000'), 'FFCD28/3C3C3C');
+  assert.equal(look('SZ 2611', 'ffffff', '000000'), '5C6B7A/FFFFFF');
+  assert.equal(look('G43', '', ''), 'AACD46/FFFFFF');
+  /* A second pass changes nothing; a HÉV keeps its own. */
+  assert.equal(look('SZ 3542', 'AACD46', 'FFFFFF'), 'AACD46/FFFFFF');
+  assert.equal(look('H5', '821066', 'ffffff'), null);
+  const plan = (mode) => BkkLib.futarJourney({ startTime: 1, duration: 60, legs: [
+    { mode, routeShortName: 'SZ 3542', routeColor: '000000', routeTextColor: 'b0cb1f', duration: 600000, startTime: 1, endTime: 600001 },
+  ] });
+  const color = (j) => { BkkLib.nameJourneys([j]); return j.legs[0].color; };
+  assert.equal(color(plan('RAIL')), 'AACD46');
+  assert.equal(color(plan('BUS')), '000000');
+});
+
+test('a train has the MÁV timetable\'s name on every card', async () => {
+  const seen = (label, number, color = '000000', text = 'b0cb1f') => {
+    const m = BkkLib.mavTrain(label, number, color, text);
+    return `${m.label} ${m.number} ${m.color}`;
+  };
+  /* Not named yet: the kind, and the number beside it. */
+  assert.equal(seen('SZ 93522', ''), 'Sz 93522 AACD46');
+  assert.equal(seen('személyvonat 93522', ''), 'Sz 93522 AACD46');
+  assert.equal(seen('gyorsvonat 9842', '', 'fefefe', 'c82227'), 'Gy 9842 C82227');
+  assert.equal(seen('93522', '93522', '4477aa', 'ffffff'), '93522 93522 4477aa');
+  BkkLib.rememberTrainLines([
+    { trainNumber: '93522', label: 'G43' }, { trainNumber: '9852', label: 'TÓPART' }, { trainNumber: '9842', label: '9842' },
+  ]);
+  assert.equal(seen('SZ 93522', ''), 'G43 93522 AACD46');
+  assert.equal(seen('InterCity 9852', '', 'fefefe', '22579a'), 'TÓPART 9852 2E5EA8');
+  /* One the timetable names no line for keeps its kind. */
+  assert.equal(seen('gyorsvonat 9842', '', 'fefefe', 'c82227'), 'Gy 9842 C82227');
+  /* A line, a HÉV and a bus are as their source says. */
+  assert.equal(seen('H5', '', '821066', 'ffffff'), 'H5  821066');
+  const bus = { type: 'BUS', label: 'S 93522', color: '009EE3', textcolor: 'FFFFFF' };
+  BkkLib.nameRows([bus]);
+  assert.equal(bus.label, 'S 93522');
+  /* Named again from the source's own words, so a second pass is the same. */
+  const row = { type: 'RAIL', label: 'SZ 93522', color: '000000', textcolor: 'b0cb1f', tripId: 'motis:x', source: 'motis' };
+  BkkLib.nameRows([row]);
+  BkkLib.nameRows([row]);
+  assert.equal(`${row.label} ${row.trainNumber} ${row.color}`, 'G43 93522 AACD46');
+  /* A number read off a FUTÁR trip id may be another, stopping train's. */
+  const loose = { type: 'RAIL', label: 'IC', trainNumber: '93522', tripId: 'BKK_93522_67', source: 'futar', color: '', textcolor: '' };
+  BkkLib.nameRows([loose]);
+  assert.equal(loose.label, 'IC');
+});
+
+test('the planner asks ELVIRA once for the trains it has no name for', async () => {
+  const start = Date.now() + 7200000;
+  const leg = (label, min) => ({ rail: true, label, color: '000000', text: 'b0cb1f', from: 'Budapest-Kelenföld', to: 'Székesfehérvár',
+    fromId: 'hu-mav_005501024', toId: 'hu-mav_005503269', startMs: start + min * 60000 });
+  const journeys = [{ legs: [{ walk: true }, leg('SZ 97001', 0)] }, { legs: [leg('SZ 97002', 40)] }];
+  const calls = [];
+  const hass = {
+    services: { hungarian_transport: { elvira_between: {} } },
+    connection: { sendMessagePromise: async (msg) => {
+      calls.push(msg.service_data);
+      return { response: { departures: [{ trainNumber: '97001', label: 'G43' }, { trainNumber: '97002', label: '97002' }] } };
+    } },
+  };
+  const ix = BkkLib.indexResolver();
+  BkkLib.nameJourneys(journeys);
+  assert.equal(await BkkLib.askTrainNames(ix, {}, BkkLib.journeyTrains(journeys)), false);
+  assert.equal(await BkkLib.askTrainNames(ix, hass, BkkLib.journeyTrains(journeys)), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].origin_code, '005501024');
+  assert.equal(calls[0].at, Math.floor(start / 1000 - 300));
+  assert.equal(calls[0].minutes_after, 180);
+  BkkLib.nameJourneys(journeys);
+  assert.deepEqual(journeys.map((j) => j.legs[j.legs.length - 1].label), ['G43', 'Sz']);
+  assert.equal(await BkkLib.askTrainNames(ix, hass, BkkLib.journeyTrains(journeys)), false);
+  assert.equal(calls.length, 1);
+  /* A BKK board's long-distance train: of the two numbers its FUTÁR trip id
+     can mean, the one MÁV lists. */
+  const row = { type: 'RAIL', label: 'IC', trainNumber: '9724', tripId: 'BKK_9724_67', source: 'futar', headsign: 'Székesfehérvár',
+    color: '', textcolor: '', depTs: start / 1000 };
+  const ends = [{ id: 'BKK_005501024', name: 'Kelenföld' }, { id: 'BKK_005503269', name: 'Székesfehérvár' }];
+  hass.connection.sendMessagePromise = async () => ({ response: { departures: [{ trainNumber: '972', label: 'TÓPART', end: 'Székesfehérvár' }] } });
+  assert.equal(await BkkLib.askTrainNames(ix, hass, BkkLib.rowTrains([row], ...ends)), true);
+  BkkLib.nameRows([row]);
+  assert.equal(`${row.label} ${row.trainNumber} ${row.color}`, 'TÓPART 972 2E5EA8');
+});
+
+test('a planner train takes its number from the trip where the route has none', () => {
+  const at = (min) => new Date(Date.UTC(2027, 0, 4, 8, min)).toISOString();
+  const journey = BkkLib.motisJourney({ duration: 2400, startTime: at(0), endTime: at(40), legs: [
+    { mode: 'LONG_DISTANCE', routeShortName: 'IC', tripShortName: '914', duration: 2400, startTime: at(0), endTime: at(40),
+      from: { name: 'A', stopId: 'hu-mav_005501024' }, to: { name: 'B' } },
+  ] });
+  assert.deepEqual(BkkLib.journeyTrains([journey])[0].numbers, ['914']);
 });

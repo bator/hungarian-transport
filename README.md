@@ -60,7 +60,9 @@ every screen, step by step, with screenshots.
   every station), whether the others stay on the map, the map, the list of
   the picked stations, grouping of nearby stations, height and refresh
   (YAML: `stations`, `show_others`, `show_map`, `show_list`, `cluster`, `scroll_zoom`,
-  `height`, `refresh`, `title`). Pins show the free bikes (green, amber
+  `height`, `refresh`, `title`). `design: panels` (new cards start with it) lets the
+  map fill the card, with the sum and the station nearest home floating over it;
+  without the key the title is above the map. Pins show the free bikes (green, amber
   under 3, red when empty, grey when closed or not known); an admin can also add a
   station sensor from a pin's popup. A row count set in a sections view's
   Layout tab goes before `height`: the map fills the card.
@@ -122,6 +124,7 @@ destName: Székesfehérvár
 minutesAfter: 180          # look-ahead, 15–480 minutes
 theme: operator            # optional title colours, see below
 headerBadges: true         # optional: the board's line badges beside the title
+design: ticket             # optional: next departure large with its map; leave out for the table
 ```
 
 ```yaml
