@@ -270,6 +270,9 @@ that mavplusz.hu carries), then type the stops as mavplusz.hu names them:
 the town can be left out (`Árkád`). The destination, the look-ahead
 (15–480 minutes, 180 by default) and the lines (comma-separated) are
 optional. The stops are checked with mavplusz.hu before the sensor is saved.
+To change the stops, the look-ahead or the lines later, click the cog beside
+the sensor there: its entities, their history and your automations stay. For
+another operator add a new sensor.
 
 Each sensor is a device of its own with one timestamp sensor: its state is
 the next departure (live when the planner has the delay), and its attributes
@@ -335,7 +338,8 @@ The event's attributes are the departure's, as on the sensor; `departures`
 lists every departure that got late at once, `alerts` the new texts. A
 disruption of the stop itself is sent with no departure on the board too, then
 with the texts alone. What is late already when Home Assistant starts, or the
-integration reloads, is not sent again. Only delays of 10 minutes or more:
+integration reloads, is not sent again; nor is a service change known in the
+last eight days, of a line that runs on weekdays only for one. Only delays of 10 minutes or more:
 
 ```yaml
 triggers:
@@ -672,7 +676,8 @@ a street with house number, a town or a place.
 ![A new, empty planner](images/en/planner-new.webp)
 
 The hits show the town, and mark addresses and places, so stops with the
-same name in different towns stay apart. City stops and map hits have the
+same name in different towns stay apart. Type the town as well to get its
+stops first ("Pécs Kossuth tér"). City stops and map hits have the
 town in brackets ("Kossuth tér (Pécs)"); Volán stops keep their own name,
 which starts with the town ("Abony, Kossuth tér"):
 

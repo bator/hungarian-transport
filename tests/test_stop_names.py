@@ -73,6 +73,13 @@ async def test_the_city_index_is_read_once_and_row_by_row(tmp_path: Path, monkey
     assert await names.names("city1") == []
 
 
+async def test_a_damaged_index_gives_no_list(tmp_path: Path) -> None:
+    """Bytes changed inside the compressed data: zlib.error, no OSError."""
+    path = tmp_path / stop_names.VOLAN_INDEX
+    path.write_bytes(gzip.compress(b"{}")[:10] + b"\xff" * 64)
+    assert await stop_names.StopNames(tmp_path, _run).names("volan") == []
+
+
 async def test_no_index_no_list(tmp_path: Path) -> None:
     names = stop_names.StopNames(tmp_path, _run)
     assert await names.names("volan") == []

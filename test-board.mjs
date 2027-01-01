@@ -1872,6 +1872,61 @@ test('the stop search finds a town’s railway station by its name and by a word
   }
 });
 
+/* The planner's search over a city index and the Volán's, nothing online. */
+const plannerSearch = async (run) => {
+  const row = (id, name, lat, lon, op) => ({ stop: [id, name, id.split(/[:_]/).pop()].concat(op == null ? [] : [op]), at: [Math.round(lat * 1e5), Math.round(lon * 1e5)] });
+  const raw = (rows, rest) => Object.assign({ v: 29, s: rows.map((r) => r.stop), g: rows.flatMap((r) => r.at), c: [], a: [], r: [], t: [] }, rest);
+  const coaches = raw([
+    row('hkir_1', 'Kecskemét, Széchenyi tér', 46.9075, 19.6915), row('hkir_2', 'Debrecen, Sámsoni út', 47.5600, 21.6600),
+    row('hkir_3', 'Kecskemét, autóbusz-állomás', 46.9115, 19.6995),
+  ]);
+  const cities = raw([
+    row('kecskemet:1', 'Széchenyi tér', 46.9070, 19.6910, 0), row('kecskemet:2', 'Autóbusz-állomás', 46.9113, 19.6990, 0),
+    row('debrecen:1', 'Sámsoni út', 47.5460, 21.6560, 1), row('debrecen:2', 'Nagymacs', 47.6000, 21.5400, 1),
+    row('debrecen:3', 'Nagymacsi út', 47.5700, 21.5700, 1), row('debrecen:4', 'Nagymacs, Kastélykert utca', 47.6010, 21.5450, 1),
+    row('pecs:1', 'Széchenyi tér', 46.0760, 18.2280, 2),
+  ], { o: [['kecskemet', 'Kecskemét — KeKo'], ['debrecen', 'Debrecen — DKV'], ['pecs', 'Pécs — Tüke Busz']] });
+  const keep = BkkLib.addTransitousVolanStops;
+  BkkLib.addTransitousVolanStops = async () => {};
+  try {
+    await kaposvarBoard(coaches, async (volan) => {
+      await kaposvarBoard(cities, async (_idx, ix) => {
+        BkkLib.transitousGeocode = async () => [];
+        const all = Object.assign({}, ix, { volan: async () => volan });
+        await run(async (q) => (await BkkLib.searchPlannerStops(all, '', q)).map((s) => [s.id, s.label || s.name]));
+      });
+    });
+  } finally {
+    BkkLib.addTransitousVolanStops = keep;
+  }
+};
+
+test('the planner’s search offers a city’s stop, not the coaches’ of its name', async () => {
+  await plannerSearch(async (search) => {
+    /* 90 m apart: one stop, the one the city's lines are at. */
+    const square = await search('Széchenyi tér');
+    assert.deepEqual(square.map(([id]) => id).sort(), ['kecskemet:1', 'pecs:1']);
+    assert.ok((await search('autóbusz-állomás')).some(([id]) => id === 'kecskemet:2'));
+    /* 1.6 km apart: two stops. */
+    assert.deepEqual((await search('Sámsoni út')).map(([id]) => id).sort(), ['debrecen:1', 'hkir_2']);
+  });
+});
+
+test('the planner’s search finds a city’s stop typed with its town', async () => {
+  await plannerSearch(async (search) => {
+    for (const q of ['Kecskemét Széchenyi tér', 'Kecskemét, Széchenyi tér', 'széchenyi tér kecskemét']) {
+      assert.equal((await search(q))[0][0], 'kecskemet:1', q);
+    }
+    assert.deepEqual(await search('Pécs Széchenyi tér'), [['pecs:1', 'Széchenyi tér (Pécs)']]);
+  });
+});
+
+test('the planner’s search lists every stop of a city a text finds', async () => {
+  await plannerSearch(async (search) => {
+    assert.deepEqual((await search('Nagymacs')).map(([id]) => id), ['debrecen:2', 'debrecen:4', 'debrecen:3']);
+  });
+});
+
 /* A card of every operator: the coaches of its stop, by the stop's place. */
 const coachIndexes = async (run) => {
   const at = Math.max(0, BkkLib.volanDay(0).mins + 10);

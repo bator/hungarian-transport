@@ -204,7 +204,7 @@ def test_cancelled_departures_other_feeds_and_special_routes() -> None:
     calls[2]["trip"]["route"].update(mode="RAIL", type=109)
     calls[2]["stop"] = {"gtfsId": "BKK:F00941", "name": "Budapest, Pole", "platformCode": "B",
                         "parentStation": {"gtfsId": "BKK:CSF00940"}}
-    board = mb.parse_board(doc, STOP, WALL)
+    board = mb.parse_board(doc, "BKK_CSF00940", WALL)
     out = mb.render_board(board, "60", WALL)
     times = out["data"]["entry"]["stopTimes"]
     assert [st["tripId"] for st in times][:1] == ["BKK_D25280611"]
@@ -214,6 +214,35 @@ def test_cancelled_departures_other_feeds_and_special_routes() -> None:
     assert out["data"]["references"]["stops"]["BKK_F00941"] == {
         "id": "BKK_F00941", "name": "Pole", "platformCode": "B", "parentStationId": "BKK_CSF00940",
     }
+
+
+def test_a_poles_board_leaves_out_its_stations_other_poles() -> None:
+    """The planner answers a pole that has a parent station (BKK_F00955, a
+    metro platform) with the whole station's departures."""
+    doc = copy.deepcopy(BOARD_DOC)
+    node = doc["data"]["stop"]
+    calls = node["stoptimesWithoutPatterns"]
+    every = len(calls)
+    for call, line in ((calls[0], "BKK:5100"), (calls[3], "BKK:5200")):
+        call["stop"] = {"gtfsId": "BKK:F00941", "name": "Budapest, Pole"}
+        call["trip"]["route"]["gtfsId"] = line
+    node["routes"] = [{"gtfsId": "BKK:5100"}, {"gtfsId": "BKK:5200"}, {"gtfsId": "BKK:0090"}]
+    # A call that names no stop is the one asked for's.
+    calls[1]["stop"] = None
+    out = mb.render_board(mb.parse_board(doc, STOP, WALL), "480", WALL)["data"]
+    own = {st["tripId"] for st in out["entry"]["stopTimes"]}
+    assert {st["stopId"] for st in out["entry"]["stopTimes"]} == {STOP}
+    assert mb.futar_id(calls[1]["trip"]["gtfsId"]) in own and len(own) == every - 2
+    assert not {"BKK_5100", "BKK_5200"} & {*out["entry"]["routeIds"], *out["references"]["routes"]}
+    assert "BKK_F00941" not in out["references"]["stops"]
+    # A station's own board has them all, and so does one merged from its
+    # poles: each pole's calls once, though every pole's answer has them.
+    station = mb.parse_board(doc, "BKK_CS00940", WALL)
+    assert len(station.stop_times) == every
+    sibling = {**node, "gtfsId": "BKK:F00941"}
+    calls[1]["stop"] = {"gtfsId": "BKK:F00940", "name": "Budapest, Pole"}
+    merged = mb.parse_board({"data": {"s0": {**node, "gtfsId": "BKK:F00940"}, "s1": sibling}}, "BKK_CSF00939", WALL, children=2)
+    assert sorted(row["tripId"] for row in merged.stop_times) == sorted(row["tripId"] for row in station.stop_times)
 
 
 def test_an_unknown_stop_is_none_and_an_error_is_a_value_error() -> None:

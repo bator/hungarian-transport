@@ -10,6 +10,9 @@ const DEST_NEAR_M = 1500;
 /* A coach stop farther than this from another source's stop is not in that
    stop's town (_coachStopTest). */
 const TOWN_FAR_M = 5000;
+/* How many stops the planner's search takes from the city index
+   (citySearchAll). */
+const CITY_HITS = 40;
 /* How long past its timetable time a departure is still asked about at the
    realtime feed (gtfsDepartures' overdue). */
 const OVERDUE_MIN = 30;
@@ -919,24 +922,51 @@ register({
     const idx = await ix.volan();
     return BkkLib.gtfsSearchStops(idx, q, null);
   },
+  /* The stops of every city that a text finds, each city's best first, then
+     each one's second and so on, CITY_HITS in all (every city's best always):
+     "Nagymacs" is three stops of Debrecen's. */
   citySearchAll(idx, q) {
     const f = BkkLib.fold(q);
     if (!f || !idx) return [];
-    const rank = BkkLib.nameSearch(q);
-    const best = new Map();
-    (idx.stops || []).forEach((s) => {
-      const fold = s.fold || BkkLib.fold(s.name);
-      const at = fold ? rank(s.name, fold, s.whole) : -1;
-      if (at < 0) return;
-      const op = (idx.ops || [])[s.op];
-      if (!op) return;
-      const prev = best.get(op.id);
-      const start = 2 * at + (fold.startsWith(f) ? 0 : 1);
-      if (!prev || start < prev.start || (start === prev.start && s.name.localeCompare(prev.stop.name, 'hu') < 0)) {
-        best.set(op.id, { stop: s, start: start });
-      }
+    const typed = { f, rank: BkkLib.nameSearch(q) };
+    /* Operator -> how its names are searched, and its hits by whole name. */
+    const ops = new Map();
+    (idx.ops || []).forEach((op, i) => {
+      const rest = BkkLib.withoutTown(q, BkkLib.gtfsOpTown(idx, i));
+      const local = rest && BkkLib.fold(rest) ? { f: BkkLib.fold(rest), rank: BkkLib.nameSearch(rest) } : null;
+      ops.set(i, { asked: local ? [typed, local] : [typed], hits: new Map() });
     });
-    return Array.from(best.values()).map((row) => row.stop);
+    (idx.stops || []).forEach((s) => {
+      const op = ops.get(s.op);
+      if (!op) return;
+      const fold = s.fold || BkkLib.fold(s.name);
+      let start = -1;
+      op.asked.forEach((ask) => {
+        const at = fold ? ask.rank(s.name, fold, s.whole) : -1;
+        if (at < 0) return;
+        const score = 3 * at + (fold === ask.f ? 0 : fold.startsWith(ask.f) ? 1 : 2);
+        if (start < 0 || score < start) start = score;
+      });
+      if (start < 0) return;
+      const whole = s.whole || BkkLib.wholeFold(s.name);
+      const prev = op.hits.get(whole);
+      if (!prev || start < prev.start) op.hits.set(whole, { stop: s, start });
+    });
+    const lists = Array.from(ops.values()).map((op) => {
+      const list = Array.from(op.hits.values())
+        .sort((a, b) => a.start - b.start || a.stop.name.localeCompare(b.stop.name, 'hu'));
+      /* "Eger, vasútállomás" found as written: not every stop of Eger too
+         (nameSearch). */
+      return list.length && list[0].start < 6 ? list.filter((row) => row.start < 6) : list;
+    });
+    const out = [];
+    const rounds = Math.max(0, ...lists.map((list) => list.length));
+    for (let n = 0; n < rounds; n++) {
+      lists.forEach((list) => {
+        if (n < list.length && (!n || out.length < CITY_HITS)) out.push(list[n].stop);
+      });
+    }
+    return out;
   },
   async citySearchStops(ix, q, city, limit) {
     needIndexes(ix);

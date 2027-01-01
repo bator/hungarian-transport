@@ -142,6 +142,19 @@ register({
       return written || (!!f && nf.indexOf(f) >= 0) ? 2 : -1;
     };
   },
+  /* The stop's name in a text that names the town too, before or after it
+     ("Kecskemét Széchenyi tér"): a city feed leaves the town out of its
+     names. '' when the text does not name `town`, or nothing else. */
+  withoutTown(q, town) {
+    const want = BkkLib.wholeFold(town);
+    const words = String(q || '').split(/[\s,]+/).filter(Boolean);
+    if (!want) return '';
+    for (let n = 1; n < words.length; n++) {
+      if (BkkLib.wholeFold(words.slice(0, n).join(' ')) === want) return words.slice(n).join(' ');
+      if (BkkLib.wholeFold(words.slice(-n).join(' ')) === want) return words.slice(0, -n).join(' ');
+    }
+    return '';
+  },
   foldTokens(s) {
     const stop = /^(a|az|es|palyaudvar|vasutallomas|allomas|pu|megallo|ter|utca|ut|varos|budapest)$/;
     return BkkLib.fold(s).split(' ').filter((tok) => tok.length >= 4 && !stop.test(tok));
@@ -280,8 +293,10 @@ register({
     if (/^BKK_/i.test(s) && s.split('_').length <= 2) return 2;
     if (/^BKK_/i.test(s)) return 4;
     if (/^hu-bkk_/i.test(s)) return 5;
-    if (/^(?:volan_|hkir_|AREA_CS)/i.test(s) || BkkLib.isTransitousVolanId(s)) return 6;
-    if (/^[a-z][a-z0-9-]*:/i.test(s) && s.indexOf('/') < 0) return 7;
+    /* A city's stop before the coach stop of its name beside it: the board
+       adds the coaches to a city's stop, not the local lines to a coach's. */
+    if (/^[a-z][a-z0-9-]*:/i.test(s) && s.indexOf('/') < 0) return 6;
+    if (/^(?:volan_|hkir_|AREA_CS)/i.test(s) || BkkLib.isTransitousVolanId(s)) return 7;
     if (/^hu-/i.test(s)) return 8;
     if (/^(?:geo:|node\/|way\/)/i.test(s)) return 10;
     if (/^(?:cz-|sk-|ua-|de-|al-|at-|eu-|pl-)/i.test(s)) return 12;
@@ -323,8 +338,32 @@ register({
     const qb = BkkLib.stopQualifier(b);
     return !!(qa && qb && qa !== qb);
   },
-  /* Same-named stops of one feed are one stop within 400 m. A stop and a
-     place, or two feeds' stops, are one place in the same town (a foreign
+  /* A stop's name without its town, folded whole: "Esztergom, Kertváros
+     vasútállomás" is "kertvaros vasutallomas". */
+  townlessFold(name) {
+    const split = BkkLib.splitCityPrefix(name);
+    const whole = BkkLib.wholeFold(name);
+    const town = split ? BkkLib.fold(split.city) + ' ' : '';
+    return town && whole.startsWith(town) ? whole.slice(town.length) : whole;
+  },
+  /* Whether two stops of the timetable indexes that share a place key are
+     two stops: over 400 m apart ("Sámsoni út" and the coaches' "Debrecen,
+     Sámsoni út" are 1.6 km), or named apart ("X" and "X vasútállomás"),
+     unless one feed has them at one spot. The board of either has its own
+     lines only, and finds the other feed's stop by its name. */
+  indexStopsApart(a, b) {
+    const feed = BkkLib.indexFeed(a && a.id);
+    const other = BkkLib.indexFeed(b && b.id);
+    if (!feed || !other) return false;
+    if (BkkLib.stopsTooFar(a, b)) return true;
+    if (feed === other && !BkkLib.stopsTooFar(a, b, SAME_SPOT_M)) return false;
+    return BkkLib.townlessFold(a.name) !== BkkLib.townlessFold(b.name)
+      /* A coach station is written in many ways. */
+      && !(/(?:^| )aut all$/.test(BkkLib.placeNameKey(a)) && BkkLib.stopQualifier(a) === BkkLib.stopQualifier(b));
+  },
+  /* Same-named stops of one feed are one stop within 400 m, and so are two
+     timetable indexes' (indexStopsApart). A stop and a place, or two other
+     feeds' stops, are one place in the same town (a foreign
      coach feed puts Kelenföld at Népliget), else within a kilometre: the
      town of Budapest's "Fő tér" is not Tatabánya's. */
   splitStopClusters(group) {
@@ -342,7 +381,8 @@ register({
       let joined = null;
       for (let i = 0; i < clusters.length; i++) {
         const cl = clusters[i];
-        if (cl.some((x) => BkkLib.citiesConflict(x, s) || townsConflict(x, s))) continue;
+        if (cl.some((x) => BkkLib.citiesConflict(x, s) || townsConflict(x, s)
+          || BkkLib.indexStopsApart(x, s))) continue;
         const mixPlace = cl.some((x) => BkkLib.isPlaceStop(x) !== BkkLib.isPlaceStop(s));
         const mixOp = cl.some((x) => BkkLib.stopIdFamily(x) !== BkkLib.stopIdFamily(s));
         const far = mixPlace || mixOp
@@ -380,7 +420,8 @@ register({
       }
       if (!win.kind && s.kind && s.kind !== 'place' && s.kind !== 'address') win.kind = s.kind;
     });
-    const named = list.find((s) => (
+    /* An index stop keeps its own name: the board finds it by both. */
+    const named = (BkkLib.indexFeed(win.id) && win.name && win) || list.find((s) => (
       s.name && !BkkLib.isPlaceStop(s) && !BkkLib.isMetroSuffixName(s.name)
     )) || list.find((s) => s.name && !BkkLib.isPlaceStop(s)) || win;
     if (named && named.name) win.name = named.name;

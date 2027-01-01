@@ -13,8 +13,9 @@
 
 One pair per subentry, on the sensor's own device and board (one
 DepartureCoordinator: nothing more is asked). What is late or disrupted when
-Home Assistant starts or the integration reloads is taken as known, so a
-restart sends nothing twice. The timetable that stands in for a source out
+Home Assistant starts or the integration reloads is taken as known, and the
+alerts known before are kept (_DisruptionStored: those of a line that does
+not run just then), so a restart sends nothing twice. The timetable that stands in for a source out
 of reach knows of neither.
 """
 from __future__ import annotations
@@ -28,6 +29,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import departure, timetable_departure
@@ -40,7 +42,11 @@ DELAY_STEP = 5
 # A departure is forgotten so long after it left, an alert so long after a
 # board last had it: FUTÁR drops one from some answers and brings it back.
 FORGET_DEPARTURE = 3600
-FORGET_ALERT = 24 * 3600
+# A week and a day for an alert: a line that runs on weekdays, or on Sundays
+# only, is off the board for days while its alert stays in force.
+FORGET_ALERT = 8 * 24 * 3600
+# The known alerts' key in the entity's stored data.
+STORED_ALERTS = "alerts_seen"
 # The first board is waited for so long to be a whole one (_can_start).
 START_WAIT = 10 * 60
 
@@ -102,6 +108,37 @@ class Alerts:
     def in_force(self, texts: Sequence[str], now: float) -> None:
         """Alerts a board has beyond its rows: the known ones are not forgotten."""
         self._seen.update({text: now for text in texts if text in self._seen})
+
+    def stored(self) -> dict[str, float]:
+        """What restore() takes: alert -> when a board last had it."""
+        return dict(self._seen)
+
+    def restore(self, stored: Any, now: float) -> None:
+        """The alerts known before a restart, anything else passed over."""
+        if not isinstance(stored, Mapping):
+            return
+        for text, at in stored.items():
+            if (
+                isinstance(text, str)
+                and isinstance(at, (int, float))
+                and not isinstance(at, bool)
+                and now - FORGET_ALERT < at
+                and text not in self._seen
+            ):
+                # A clock that was ahead must not keep one for longer.
+                self._seen[text] = min(at, now)
+
+
+class _DisruptionStored(ExtraStoredData):
+    """What Home Assistant keeps of a disruption event across restarts: the
+    event entity's own data, and the alerts known."""
+
+    def __init__(self, event: ExtraStoredData, alerts: Mapping[str, float]) -> None:
+        self._event = event
+        self._alerts = dict(alerts)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**self._event.as_dict(), STORED_ALERTS: self._alerts}
 
 
 async def async_setup_entry(
@@ -225,6 +262,17 @@ class DisruptionEvent(_DepartureEvent):
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
         self._alerts = Alerts()
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        return _DisruptionStored(super().extra_restore_state_data, self._alerts.stored())
+
+    async def async_added_to_hass(self) -> None:
+        # Before the first board is looked at: at a restart in the night the
+        # lines of the day are not on it, and their alerts are old ones.
+        if (stored := await self.async_get_last_extra_data()) is not None:
+            self._alerts.restore(stored.as_dict().get(STORED_ALERTS), time.time())
+        await super().async_added_to_hass()
 
     def _can_start(self, now: float) -> bool:
         # mavplusz.hu's board, in FUTÁR's place, has no alerts: after it every

@@ -76,20 +76,22 @@ register({
     if (mode === 'all') {
       try {
         const idx = await ix.city();
-        const seenFold = new Set();
+        /* Operator -> how many of its stops are listed already. */
+        const listed = new Map();
         BkkLib.citySearchAll(idx, q).forEach((s) => {
           const opId = BkkLib.cityOpId(idx, s);
           const op = (idx.ops || []).find((o) => o.id === opId);
           const city = op ? String(op.name).split(' — ')[0] : '';
-          const fold = BkkLib.fold(s.name) + '|' + opId;
-          if (!opId || seenFold.has(fold)) return;
-          seenFold.add(fold);
-          byId.set(s.id, {
-            id: s.id,
-            name: s.name,
-            label: city ? (s.name + ' (' + city + ')') : s.name,
+          if (!opId) return;
+          const nth = listed.get(opId) || 0;
+          listed.set(opId, nth + 1);
+          /* A Volán town's stops carry the town in their names. */
+          const named = !city || (BkkLib.fold(s.name) + ' ').startsWith(BkkLib.fold(city) + ' ');
+          byId.set(s.id, BkkLib.gtfsHit(idx, s, {
+            label: named ? s.name : (s.name + ' (' + city + ')'),
             city: true,
-          });
+            nth,
+          }));
         });
       } catch (_e) { /* city index optional */ }
     }
@@ -169,13 +171,20 @@ register({
     /* Before the cut: a "…, vasútállomás" typed in full comes first, and what
        only the geocoder or FUTÁR takes for the text comes last. */
     const rank = BkkLib.nameSearch(q);
-    const asTyped = (h) => { const r = rank(h.name); return r < 0 ? 3 : r; };
+    const asTyped = (h) => {
+      let r = rank(h.name);
+      const rest = r < 0 && h.city ? BkkLib.withoutTown(q, h.area) : '';
+      if (rest) r = BkkLib.nameSearch(rest)(h.name);
+      return r < 0 ? 3 : r;
+    };
     hits.sort((a, b) => {
       const as = (foldedQ.includes('arpad hid') && BkkLib.fold(a.name).includes('goncz arpad')) ? 0 : 1;
       const bs = (foldedQ.includes('arpad hid') && BkkLib.fold(b.name).includes('goncz arpad')) ? 0 : 1;
       if (as !== bs) return as - bs;
       const typed = asTyped(a) - asTyped(b);
       if (typed) return typed;
+      /* Every city's best hit before any city's second. */
+      if ((a.nth || 0) !== (b.nth || 0)) return (a.nth || 0) - (b.nth || 0);
       return (a.label || a.name).localeCompare(b.label || b.name, 'hu');
     });
     if (mode === 'all') hits = BkkLib.collapseSameNameStops(hits);

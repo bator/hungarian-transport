@@ -19,6 +19,7 @@ from gtfs_compact import (
     PLATFORM_SPLIT_M,
     IndexGuardError,
     allowed_missing,
+    bare_version,
     calendar_end,
     download_feed,
     early_start,
@@ -1302,7 +1303,7 @@ def _is_replaced(spec: dict, version: str, route_types: Iterable[int]) -> bool:
     trips) is the zip its "replaces" spec describes."""
     if not spec:
         return False
-    if spec.get("unversioned") and version:
+    if spec.get("unversioned") and bare_version(version):
         return False
     return bool(set(spec.get("dropped") or ()) & set(route_types))
 

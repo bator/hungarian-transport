@@ -653,6 +653,37 @@ def open_gtfs_zip(zpath: Path) -> zipfile.ZipFile:
     return z
 
 
+_MARK_RE = re.compile(r"\+[a-z]{6}$")
+
+
+def marked_version(z: zipfile.ZipFile) -> str:
+    """feed_version(z), with a mark of the feed's content when it names no
+    date: "1.3+qfkzbd", "+qfkzbd" for a feed without one. Such a publisher
+    (Miskolc "1.3", Pécs none) writes the same version into every new
+    timetable, and what installs an index (weekly_timetables.decide_why) goes
+    by these strings alone. The mark is the files' names and checksums, so it
+    is the same wherever and whenever the same zip is read, and has no digit,
+    so that it never reads as a date."""
+    # The date as the integration reads it (see build_city_index's import).
+    from served_index import feed_date
+
+    version = feed_version(z)
+    if feed_date(version) is not None:
+        return version
+    digest = hashlib.sha256()
+    for name in sorted(z.namelist()):
+        if not name.lower().endswith(".txt"):
+            continue
+        digest.update(f"{name.lower().rsplit('/', 1)[-1]}:{z.getinfo(name).CRC:08x}\n".encode())
+    n = int.from_bytes(digest.digest()[:8], "big")
+    return version + "+" + "".join(chr(97 + n // 26**k % 26) for k in range(6))
+
+
+def bare_version(version: str) -> str:
+    """The feed_version the publisher wrote, without marked_version's mark."""
+    return _MARK_RE.sub("", version)
+
+
 def open_gtfs(path: Path):
     """Open a GTFS zip or an unzipped directory."""
     path = Path(path)
@@ -1235,7 +1266,7 @@ def _load_parts(
     split_platforms_m: float | None = None,
     place_far_m: float | None = None,
 ) -> list[dict]:
-    version = feed_version(z)
+    version = marked_version(z)
 
     agencies: dict[str, str] = {}
     try:

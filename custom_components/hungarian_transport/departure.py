@@ -303,6 +303,8 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         # The last day (YYYY-MM-DD) of the timetable a network has here, for one
         # that only the timetable has (timetable_departure); "" else.
         self.timetable_until = ""
+        # When a board last had every stop area of it (time.time()).
+        self._areas_at: float | None = None
         # The timetable stood in at the last refresh.
         self._scheduled = False
 
@@ -334,6 +336,7 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             rows = [{**row, "read": now} for row in answer.get("departures") or []]
             failed = answer.get("partial")
             if not failed:
+                self._areas_at = now
                 return rows
             # Some of BKK's stop areas failed: the rows known of those stand
             # in. A trip that calls at two areas shows at its first call still
@@ -342,7 +345,13 @@ class DepartureCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             first: dict[Any, dict[str, Any]] = {}
             for row in _to_come([*kept, *rows], now):
                 first.setdefault(row.get("trip_id"), dict(row))
-            return list(first.values())
+            if first or (self._areas_at is not None and now - self._areas_at < STALE_FOR):
+                return list(first.values())
+            # Nothing at the areas that answered, and the failed ones not
+            # heard of lately: "no departures" is not known. Nor do the rows
+            # the last board had stand in, the answer does not have them.
+            error, known = FUTAR_UNAVAILABLE, []
+            answer = {"detail": "no answer for a part of the stop"}
         kept = [dict(row) for row in _to_come(known, now)]
         if self._scheduled:
             # Our own request limit in the middle of an outage (requests that

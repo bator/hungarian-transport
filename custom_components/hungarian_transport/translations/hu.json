@@ -141,7 +141,7 @@
     },
     "get_departures": {
       "name": "Következő indulások lekérése",
-      "description": "A két megálló közti következő indulások egyszeri lekérése, ahogy egy következő indulás szenzor mutatná őket: szkriptekhez, értesítésekhez és hangasszisztensekhez. A BKK-é a FUTÁR-ból (BKK kulcs kell), a mavplusz.hu-n nem szereplő városi hálózatoké a menetrendjükből, a többi a mavplusz.hu-ról (a „mavplusz.hu használata” beállítás kell), és amíg az nem érhető el, az ezen a Home Assistanton lévő menetrendekből (az ilyen indulásnál timetable_only). Minden indulásnál: departure, scheduled, delay (perc), realtime, line, headsign, platform, arrival, travel_time, BKK-nál alerts is (a FUTÁR forgalmi változásai). Ha nincs tábla, a válaszban nincs indulás, csak error: planner_off (a „mavplusz.hu használata” beállítás ki van kapcsolva), no_futar_key (BKK, de nincs BKK kulcs), planner_no_feed (a szolgáltatónak nincs táblája), planner_no_stop (az induló vagy a célmegálló nem ilyen nevű megálló), planner_rate_limited vagy futar_rate_limited (túl sok kérés, próbáld újra kicsit később), planner_unavailable vagy futar_unavailable (a forrás most nem érhető el, vagy a Hungarian transport indul), futar_auth (a BKK elutasítja a kulcsot) vagy futar_bad_request (a FUTÁR elutasította a kérést).",
+      "description": "A két megálló közti következő indulások egyszeri lekérése, ahogy egy következő indulás szenzor mutatná őket: szkriptekhez, értesítésekhez és hangasszisztensekhez. A BKK-é a FUTÁR-ból (BKK kulcs kell), a mavplusz.hu-n nem szereplő városi hálózatoké a menetrendjükből, a többi a mavplusz.hu-ról (a „mavplusz.hu használata” beállítás kell), és amíg az nem érhető el, az ezen a Home Assistanton lévő menetrendekből (az ilyen indulásnál timetable_only). Minden indulásnál: departure, scheduled, delay (perc), realtime, line, headsign, platform, arrival, travel_time, BKK-nál alerts is (a FUTÁR forgalmi változásai). A partial: true azt jelzi, hogy egy BKK-megálló egyik része nem válaszolt, így egy korábbi indulás hiányozhat. Ha nincs tábla, a válaszban nincs indulás, csak error: planner_off (a „mavplusz.hu használata” beállítás ki van kapcsolva), no_futar_key (BKK, de nincs BKK kulcs), planner_no_feed (a szolgáltatónak nincs táblája), planner_no_stop (az induló vagy a célmegálló nem ilyen nevű megálló), planner_rate_limited vagy futar_rate_limited (túl sok kérés, próbáld újra kicsit később), planner_unavailable vagy futar_unavailable (a forrás most nem érhető el, vagy a Hungarian transport indul), futar_auth (a BKK elutasítja a kulcsot) vagy futar_bad_request (a FUTÁR elutasította a kérést).",
       "fields": {
         "feed": {
           "name": "Szolgáltató",
@@ -734,7 +734,8 @@
   "config_subentries": {
     "departure": {
       "initiate_flow": {
-        "user": "Következő indulás szenzor hozzáadása"
+        "user": "Következő indulás szenzor hozzáadása",
+        "reconfigure": "Megállók módosítása"
       },
       "entry_type": "Következő indulás",
       "step": {
@@ -781,7 +782,9 @@
       "abort": {
         "not_loaded": "A Hungarian transport nincs betöltve. Előbb engedélyezd vagy töltsd újra.",
         "mavplusz_off": "A \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás ki van kapcsolva, és nincs BKK Open Data kulcs; a következő indulás szenzorokhoz az egyik kell.",
-        "already_configured": "Ezekre a megállókra és járatokra már van szenzor."
+        "already_configured": "Ezekre a megállókra és járatokra már van szenzor.",
+        "reconfigure_successful": "A szenzor módosítva.",
+        "no_futar_key": "Ehhez a BKK-szenzorhoz BKK Open Data kulcs kell: előbb add meg az integráció beállításaiban."
       }
     },
     "bubi_station": {

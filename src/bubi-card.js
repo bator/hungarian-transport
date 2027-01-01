@@ -823,6 +823,8 @@ export class BubiMapCardEditor extends HTMLElement {
         .map((st) => ({ value: String(st.id), label: String(st.name || st.id) }))
         .sort((a, b) => a.label.localeCompare(b.label, 'hu'));
     } catch (_e) {
+      /* The answer of a system picked before this one says nothing of it. */
+      if (normalizeBubiConfig(this._config).system !== system) return;
       this._options = [];
     }
     this._paint();

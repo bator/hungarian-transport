@@ -25,6 +25,7 @@ import threading
 import time
 from typing import Any
 from zoneinfo import ZoneInfo
+import zlib
 
 from .jsonsafe import loads_by_row
 from .planner_board import LOOP_GAP, fold
@@ -433,7 +434,7 @@ class TimetableDepartures(IndexBoards):
             return {**empty, "error": PLANNER_RATE_LIMITED, "detail": "too many new timetable boards at once"}
         try:
             board, missing = await self.board(key)
-        except (OSError, ValueError, EOFError) as err:
+        except (OSError, ValueError, EOFError, zlib.error) as err:
             _LOGGER.debug("City index not read: %s", err)
             return {**empty, "error": PLANNER_UNAVAILABLE, "detail": "the city timetable cannot be read"}
         if board is None:

@@ -145,6 +145,18 @@ async def test_a_timetable_that_ended_is_no_empty_board(tmp_path) -> None:
     assert quiet["until"] == "2026-12-31" and "until" not in over
 
 
+async def test_a_damaged_index_is_an_answer(tmp_path) -> None:
+    """Bytes changed inside the compressed data: zlib.error, no OSError."""
+    path = tmp_path / "city-index.json.gz"
+    path.write_bytes(gzip.compress(b"{}")[:10] + b"\xff" * 64)
+
+    async def run(func, *args):
+        return func(*args)
+
+    answer = await td.TimetableDepartures(tmp_path, run).query("budaors", "Városi uszoda", None, 180, limit=5)
+    assert answer["error"] == PLANNER_UNAVAILABLE
+
+
 async def test_queries_waiting_together_share_one_read(tmp_path, monkeypatch) -> None:
     """Every sensor asks at a start: one read of the index for all, decoded
     row by row (the decoder keeps the GIL). A broken index is asked again."""

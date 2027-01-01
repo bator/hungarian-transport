@@ -354,6 +354,51 @@ async def test_a_too_deep_answer_is_a_failed_read_and_held(hass, aioclient_mock,
     assert aioclient_mock.call_count == 2  # The discovery and the feed, once.
 
 
+@pytest.mark.parametrize("broken", ["info.json", "free.json", "gbfs.json"])
+async def test_a_broken_file_holds_only_the_sensors_it_is_for(monkeypatch, broken) -> None:
+    """A system that names both files: the sensors of its stations and of its
+    vehicles share the client, and one file's failure is not the other's. The
+    discovery file's is both's, asked once."""
+    base = "https://gbfs.example.test/"
+    answers = {
+        base + "gbfs.json": {"data": {"en": {"feeds": [
+            {"name": "station_information", "url": base + "info.json"},
+            {"name": "station_status", "url": base + "status.json"},
+            {"name": "free_bike_status", "url": base + "free.json"},
+        ]}}},
+        base + "info.json": {"data": {"stations": [{"station_id": "1", "name": "A", "lat": 47.5, "lon": 19.05}]}},
+        base + "status.json": {"data": {"stations": [{"station_id": "1", "num_bikes_available": 2}]}},
+        base + "free.json": {"data": {"bikes": [{"bike_id": "a", "lat": 47.5, "lon": 19.05}]}},
+    }
+    del answers[base + broken]
+    asked: list[str] = []
+    now = [1000.0]
+    client = bubi.GbfsClient(None, base + "gbfs.json", clock=lambda: now[0])  # type: ignore[arg-type]
+
+    async def get(url, _cap=0, read=None):
+        asked.append(url.removeprefix(base))
+        if url not in answers:
+            raise bubi.GbfsError("HTTP 500")
+        return read(answers[url]) if read else answers[url]
+
+    async def works(call) -> bool:
+        try:
+            return len(await call()) == 1
+        except bubi.GbfsError:
+            return False
+
+    monkeypatch.setattr(client, "_get", get)
+    # Each round the stations first, then the vehicles, right behind them.
+    for _ in range(3):
+        for _ in range(2):
+            assert await works(client.all) is (broken == "free.json")
+            assert await works(client.free_vehicles) is (broken == "info.json")
+        # The failed file is left alone for a while, not asked by each sensor.
+        assert asked.count(broken) == 1
+        asked.clear()
+        now[0] += bubi.STATUS_TTL
+
+
 KEYED = "https://gbfs.example.test/gbfs.json?api_key=s3cret"
 
 
