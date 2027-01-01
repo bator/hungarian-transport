@@ -14550,22 +14550,21 @@ var TICKET_CSS = `
   .tk .journey-plan.j-map-only { display: none; }
   .tk .itin-cols { display: none; }
   .tk .journey-plan .j-title { margin: 12px 4px 8px; }
-  .tk .itins .itin, .tk .itins .itin:nth-child(even) { background: var(--tk-bg); border-radius: 0;
+  /* The pieces of the ticket: the open itinerary and the runs of closed ones.
+     A piece paints the surface, its rows do not: at a screen's fractional
+     scale the edges of two painted rows leave a line. */
+  .tk .itins > * { background: var(--tk-bg); border-radius: 0;
     border: 0 solid var(--tk-line); border-width: 0 var(--ha-card-border-width, 1px); }
+  .tk .itin-run .itin, .tk .itin-run .itin:nth-child(even) { background: none; border-radius: 0; }
   .tk .itins .itin.open { background: var(--tk-bg); box-shadow: none; display: flex; flex-direction: column; overflow: hidden; }
-  .tk .itins .itin:first-child { border-top-width: var(--ha-card-border-width, 1px); border-radius: var(--tk-r) var(--tk-r) 0 0; }
-  .tk .itins .itin:last-child { border-bottom-width: var(--ha-card-border-width, 1px); padding-bottom: 5px;
+  .tk .itins > :first-child { border-top-width: var(--ha-card-border-width, 1px); border-radius: var(--tk-r) var(--tk-r) 0 0; }
+  .tk .itins > :last-child { border-bottom-width: var(--ha-card-border-width, 1px); padding-bottom: 5px;
     border-radius: 0 0 var(--tk-r) var(--tk-r); }
-  .tk .itins .itin:only-child { border-radius: var(--tk-r); }
-  .tk .itin.open + .itin, .tk .itin + .itin.open { position: relative; padding-top: 5px; }
-  .tk .itin.open + .itin::before, .tk .itin + .itin.open::before { content: ''; position: absolute; left: 14px; right: 14px;
+  .tk .itins > :only-child { border-radius: var(--tk-r); }
+  .tk .itins > * + * { position: relative; padding-top: 5px; }
+  .tk .itins > * + *::before { content: ''; position: absolute; left: 14px; right: 14px;
     top: -1px; border-top: 2px dashed var(--divider-color); }
-  /* On a screen of a fractional scale the edges of two rows leave a faint
-     line; on a whole one an overlap would show in a see-through surface. */
-  @media (min-resolution: 1.01dppx) and (max-resolution: 1.99dppx), (min-resolution: 2.01dppx) and (max-resolution: 2.99dppx) {
-    .tk .itin:not(.open) + .itin:not(.open) { margin-top: -1px; }
-  }
-  .tk .itin.open + .itin { -webkit-mask: ${notch("0")}; mask: ${notch("0")}; }
+  .tk .itin.open + .itin-run { -webkit-mask: ${notch("0")}; mask: ${notch("0")}; }
   .tk .itin.open:first-child:not(:last-child) { -webkit-mask: ${notch("100%")}; mask: ${notch("100%")}; }
   .tk .itin-head { display: flex; align-items: center; gap: 9px; padding: 5px 16px; border-radius: 0; }
   .tk .itin-head:focus-visible { outline-offset: -2px; }
@@ -18983,6 +18982,14 @@ var BKKPlannerCard = class extends BKKHopCard {
   /* One itinerary as a table row (departure, rides, transfers, arrival,
      duration); open, it unfolds in place into its summary, inline map,
      timeline and full-map button. */
+  /* On a ticket the closed rows before and after the open one are a piece each,
+     which paints their surface once. */
+  _itineraryRuns(rows, open) {
+    if (!this._isTicket()) return rows.join("");
+    const at = open >= 0 && open < rows.length ? open : rows.length;
+    const run = (part) => part.length ? `<div class="itin-run">${part.join("")}</div>` : "";
+    return run(rows.slice(0, at)) + (rows[at] || "") + run(rows.slice(at + 1));
+  }
   _itineraryHtml(journey, idx, open) {
     const lang2 = this._lang();
     const esc2 = BkkLib.esc;
@@ -19073,7 +19080,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       } else if (!list.length) {
         inner += `<div class="j-msg">${esc2(t(lang2, plan.failed ? "plannerSearchFailed" : "plannerNoJourneys"))}</div>`;
       } else {
-        inner += this._itineraryCols() + '<div class="itins">' + list.map((j, i) => this._itineraryHtml(j, i, i === plan.openIndex)).join("") + "</div>";
+        inner += this._itineraryCols() + '<div class="itins">' + this._itineraryRuns(list.map((j, i) => this._itineraryHtml(j, i, i === plan.openIndex)), plan.openIndex) + "</div>";
       }
       return { className: "journey-plan", html: inner, useBoard: false };
     }

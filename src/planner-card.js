@@ -587,6 +587,15 @@ export class BKKPlannerCard extends BKKHopCard {
   /* One itinerary as a table row (departure, rides, transfers, arrival,
      duration); open, it unfolds in place into its summary, inline map,
      timeline and full-map button. */
+  /* On a ticket the closed rows before and after the open one are a piece each,
+     which paints their surface once. */
+  _itineraryRuns(rows, open) {
+    if (!this._isTicket()) return rows.join('');
+    const at = open >= 0 && open < rows.length ? open : rows.length;
+    const run = (part) => (part.length ? `<div class="itin-run">${part.join('')}</div>` : '');
+    return run(rows.slice(0, at)) + (rows[at] || '') + run(rows.slice(at + 1));
+  }
+
   _itineraryHtml(journey, idx, open) {
     const lang = this._lang();
     const esc = BkkLib.esc;
@@ -706,7 +715,7 @@ export class BKKPlannerCard extends BKKHopCard {
         inner += `<div class="j-msg">${esc(t(lang, plan.failed ? 'plannerSearchFailed' : 'plannerNoJourneys'))}</div>`;
       } else {
         inner += this._itineraryCols() + '<div class="itins">'
-          + list.map((j, i) => this._itineraryHtml(j, i, i === plan.openIndex)).join('') + '</div>';
+          + this._itineraryRuns(list.map((j, i) => this._itineraryHtml(j, i, i === plan.openIndex)), plan.openIndex) + '</div>';
       }
       return { className: 'journey-plan', html: inner, useBoard: false };
     }

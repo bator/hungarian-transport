@@ -659,8 +659,13 @@ test('Map and Details share one row, in the text\'s own colour', () => {
   assert.doesNotMatch(TICKET_CSS, /#plegs \{[^}]*margin-(top|left): -?\d/);
 });
 
-test('closed itineraries overlap on a screen of a fractional scale only', () => {
-  const rule = /\.tk \.itin:not\(\.open\) \+ \.itin:not\(\.open\) \{ margin-top: -1px; \}/;
-  assert.match(TICKET_CSS, new RegExp(`@media \\(min-resolution: 1\\.01dppx\\)[^{]*\\{\\s*${rule.source}`));
-  assert.equal(TICKET_CSS.match(new RegExp(rule.source, 'g')).length, 1);
+test('closed itineraries share one surface, so no line shows between them', () => {
+  const list = ['1', '2', '3', '4'].map((n) => trip(leg(n)));
+  const shape = (openIndex) => {
+    const { card } = planner(list, null, { openIndex, shown: list[openIndex] || null });
+    return [...q(card, '.itins').children].map((el) => (el.matches('.itin.open') ? 'open' : el.children.length));
+  };
+  assert.deepEqual([shape(0), shape(1), shape(3), shape(-1)], [['open', 3], [1, 'open', 2], [3, 'open'], [4]]);
+  assert.match(TICKET_CSS, /\.tk \.itin-run \.itin, [^{]*\{ background: none;/);
+  assert.doesNotMatch(TICKET_CSS, /\.itin[^{}]*\{ margin-top: -1px/);
 });

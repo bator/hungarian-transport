@@ -209,22 +209,21 @@ export const TICKET_CSS = `
   .tk .journey-plan.j-map-only { display: none; }
   .tk .itin-cols { display: none; }
   .tk .journey-plan .j-title { margin: 12px 4px 8px; }
-  .tk .itins .itin, .tk .itins .itin:nth-child(even) { background: var(--tk-bg); border-radius: 0;
+  /* The pieces of the ticket: the open itinerary and the runs of closed ones.
+     A piece paints the surface, its rows do not: at a screen's fractional
+     scale the edges of two painted rows leave a line. */
+  .tk .itins > * { background: var(--tk-bg); border-radius: 0;
     border: 0 solid var(--tk-line); border-width: 0 var(--ha-card-border-width, 1px); }
+  .tk .itin-run .itin, .tk .itin-run .itin:nth-child(even) { background: none; border-radius: 0; }
   .tk .itins .itin.open { background: var(--tk-bg); box-shadow: none; display: flex; flex-direction: column; overflow: hidden; }
-  .tk .itins .itin:first-child { border-top-width: var(--ha-card-border-width, 1px); border-radius: var(--tk-r) var(--tk-r) 0 0; }
-  .tk .itins .itin:last-child { border-bottom-width: var(--ha-card-border-width, 1px); padding-bottom: 5px;
+  .tk .itins > :first-child { border-top-width: var(--ha-card-border-width, 1px); border-radius: var(--tk-r) var(--tk-r) 0 0; }
+  .tk .itins > :last-child { border-bottom-width: var(--ha-card-border-width, 1px); padding-bottom: 5px;
     border-radius: 0 0 var(--tk-r) var(--tk-r); }
-  .tk .itins .itin:only-child { border-radius: var(--tk-r); }
-  .tk .itin.open + .itin, .tk .itin + .itin.open { position: relative; padding-top: 5px; }
-  .tk .itin.open + .itin::before, .tk .itin + .itin.open::before { content: ''; position: absolute; left: 14px; right: 14px;
+  .tk .itins > :only-child { border-radius: var(--tk-r); }
+  .tk .itins > * + * { position: relative; padding-top: 5px; }
+  .tk .itins > * + *::before { content: ''; position: absolute; left: 14px; right: 14px;
     top: -1px; border-top: 2px dashed var(--divider-color); }
-  /* On a screen of a fractional scale the edges of two rows leave a faint
-     line; on a whole one an overlap would show in a see-through surface. */
-  @media (min-resolution: 1.01dppx) and (max-resolution: 1.99dppx), (min-resolution: 2.01dppx) and (max-resolution: 2.99dppx) {
-    .tk .itin:not(.open) + .itin:not(.open) { margin-top: -1px; }
-  }
-  .tk .itin.open + .itin { -webkit-mask: ${notch('0')}; mask: ${notch('0')}; }
+  .tk .itin.open + .itin-run { -webkit-mask: ${notch('0')}; mask: ${notch('0')}; }
   .tk .itin.open:first-child:not(:last-child) { -webkit-mask: ${notch('100%')}; mask: ${notch('100%')}; }
   .tk .itin-head { display: flex; align-items: center; gap: 9px; padding: 5px 16px; border-radius: 0; }
   .tk .itin-head:focus-visible { outline-offset: -2px; }
