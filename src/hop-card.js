@@ -31,6 +31,9 @@ const KEY_RETRY_MAX_MS = 15 * 60 * 1000;
 /* A vehicle this close (along the route) to the boarding stop is there:
    the map footer gives no distance. */
 const MAP_AT_STOP_M = 50;
+/* A ride shorter than this much of its line (a stop or two of a long one)
+   could not be seen on the whole of it: the map window opens on the ride. */
+const TINY_RIDE = 0.08;
 /* FUTÁR's vehicle states, as the map footer words them; another is left out. */
 const VEHICLE_STATUS = { STOPPED_AT: 'mapAtStop', INCOMING_AT: 'mapArriving', IN_TRANSIT_TO: 'mapBetweenStops' };
 /* mdi:alert-outline and mdi:chevron-down. */
@@ -2028,6 +2031,7 @@ ${this._stopPinCss()}
       let board = BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon)
         || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
       let alight = null;
+      let via;
       let approx = false;
       /* The trip's own stops where it stops elsewhere than the card's
          (a coach at the Volán stop beside a city stop). */
@@ -2040,6 +2044,7 @@ ${this._stopPinCss()}
         approx = hasShape && !!got.approx;
         if (got.board) board = got.board;
         alight = got.alight || null;
+        via = got.via;
         boardName = String(got.boardName || '');
         alightName = String(got.alightName || '');
       } catch (_e) { /* timetable row still shows the live dot */ }
@@ -2090,15 +2095,18 @@ ${this._stopPinCss()}
       const lineBase = {
         lineJoin: 'round', lineCap: 'round', noClip: true, pane: 'overlayPane',
       };
+      const part = approx ? shape : ridePart(shape, board, alight, via);
+      const tiny = hasShape && part.length > 1
+        && BkkLib.shapeSpanMeters(part) < BkkLib.shapeSpanMeters(shape) * TINY_RIDE;
       const applyView = () => {
         try { map.invalidateSize(); } catch (_e) { /* ignore */ }
         if (touched()) return;
         const pad = { paddingTopLeft: [36, 36], paddingBottomRight: [36, 36 + this._mapFloatHeight()] };
         const points = [board, alight, hasPosition ? [lat, lon] : null].filter(Boolean);
         if (hasShape) {
-          const bounds = L.latLngBounds(shape);
+          const bounds = tiny ? L.latLngBounds(part).pad(1) : L.latLngBounds(shape);
           points.forEach((pt) => bounds.extend(pt));
-          map.fitBounds(bounds, { ...pad, maxZoom: 12, animate: false });
+          map.fitBounds(bounds, { ...pad, maxZoom: tiny ? 16 : 12, animate: false });
         } else if (points.length >= 2) {
           map.fitBounds(L.latLngBounds(points), { ...pad, maxZoom: 12, animate: false });
         } else if (points.length) {
@@ -2112,7 +2120,6 @@ ${this._stopPinCss()}
       };
       if (hasShape) {
         const dash = approx ? { dashArray: '10 10' } : {};
-        const part = approx ? shape : ridePart(shape, board, alight);
         routeLines(shape, part, routeColor).forEach(([pts, style]) => {
           this._mapRouteLayers.push(L.polyline(pts, Object.assign({ interactive: false }, lineBase, dash, style)).addTo(map));
         });

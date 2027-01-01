@@ -21,7 +21,7 @@ import './src/lib/rows.js';
 import './src/lib/context.js';
 import { rideGeometry } from './src/lib/ride-map.js';
 import { rideProgress, splitCount, vehicleInView } from './src/ticket.js';
-import { TicketMap } from './src/ticket-map.js';
+import { ridePart, TicketMap } from './src/ticket-map.js';
 
 const M_PER_DEG = 6371000 * Math.PI / 180;
 const LON = 19.0;
@@ -635,6 +635,37 @@ test('a planner train takes its number from the trip where the route has none', 
 });
 
 /* 9 · The ticket's small map */
+
+/* A route that passes its stops twice, as Békéscsaba's 7F: east to A, B
+   (150 m on), round a triangle and back past A. */
+const pass = (x, y) => [47.5 + y / 110540, LON + x / (111320 * Math.cos(47.5 * Math.PI / 180))];
+const TWICE = [pass(-4000, 0), pass(0, 0), pass(150, 0), pass(3000, -1000), pass(3000, 2000), pass(0, 10), pass(-4000, 10)];
+const metres = (pts) => pts.reduce((m, p, i) => (i ? m + BkkLib.haversineMeters(pts[i - 1], p) : 0), 0);
+
+test('a ride of one short stop is that stop, not the whole line', () => {
+  const ridden = metres(ridePart(TWICE, pass(0, 0), pass(150, 0), []));
+  assert.ok(ridden > 140 && ridden < 160, String(ridden));
+  /* Without the trip's stops known too, when the two are not one place. */
+  assert.ok(metres(ridePart(TWICE, pass(0, 0), pass(150, 0))) < 160);
+  assert.equal(ridePart(TWICE, pass(0, 0), pass(60, 0)).length, TWICE.length);
+  /* Two stops the route does not pass, on one spot of it. */
+  assert.equal(ridePart(TWICE, pass(-2000, 900), pass(-1990, -900), []).length, TWICE.length);
+});
+
+test('a ride goes round the way its stops in between lie', async () => {
+  const stops = [pass(-4000, 0), pass(0, 0), pass(150, 0), pass(3000, -1000), pass(3000, 2000), pass(0, 10), pass(-4000, 10)];
+  const via = stops.slice(3, 5);
+  const f = sources({
+    gtfsRow: async () => ({ shape: TWICE, board: stops[2], dest: stops[5], stops, from: 2, to: 5, via, stopLine: [] }),
+  });
+  const got = await rideGeometry(ride(bus({ tripId: 'gtfs:1' })), f.src);
+  assert.deepEqual(got.via, via);
+  const ridden = metres(ridePart(got.shape, got.board, got.alight, got.via));
+  assert.ok(ridden > 9000 && ridden < 10000, String(ridden));
+  /* Unknown stops between leave the destination's own guess alone. */
+  const bare = sources({ gtfsRow: async () => ({ shape: TWICE, board: stops[2], dest: null, stops, via, stopLine: [] }) });
+  assert.equal((await rideGeometry(ride(bus({ tripId: 'gtfs:1' })), bare.src)).via, undefined);
+});
 
 test('the small map draws the rest of the line pale on white, and leaves it some room', () => {
   const lines = [];

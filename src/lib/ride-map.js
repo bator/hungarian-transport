@@ -80,7 +80,7 @@ function ownName(own, card) {
   return a && a !== BkkLib.fold(card || '') ? String(own) : '';
 }
 
-/* {shape, approx, board, alight} for one row (see BkkLib.rideMap).
+/* {shape, approx, board, alight, via} for one row (see BkkLib.rideMap).
    ride: {row, cfg, hasFutar, vehicle}; src: the adapters. */
 export async function rideGeometry(ride, src) {
   const row = ride.row;
@@ -111,6 +111,8 @@ export async function rideGeometry(ride, src) {
      route: no network beyond one shape shard, and no guessing. */
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
+  /* The trip's stops between its own two: which way round the ride goes. */
+  const rideVia = gtfsGeo && gtfsGeo.board && gtfsGeo.dest ? gtfsGeo.via : undefined;
   /* mavplusz.hu's route of the trip first (planner_trip): the planner's
      own trip, or the timetable trip by its id in the planner's feed
      (plannerTripOf), when it passes both of the card's stops, cut to the
@@ -153,13 +155,14 @@ export async function rideGeometry(ride, src) {
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
       if (board && near(board) && near(alight) && servesInOrder(planned, board, alight)) {
         const cut = !BkkLib.keepsFullLineShape(row) && alight
-          ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
+          ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight, rideVia) : null;
         const line = cut && cut.length >= 2 ? cut : planned.shape;
         return {
           shape: line,
           approx: false,
           board: BkkLib.snapPinToShape(board, line),
           alight: alight && BkkLib.snapPinToShape(alight, line),
+          via: rideVia,
           boardName: gtfsGeo ? ownName(gtfsGeo.boardName, cfg.stopName) : '',
           alightName: gtfsGeo && gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : '',
         };
@@ -174,6 +177,7 @@ export async function rideGeometry(ride, src) {
       approx: false,
       board: BkkLib.snapPinToShape(board, line),
       alight: alight && BkkLib.snapPinToShape(alight, line),
+      via: rideVia,
       /* The trip's own stops' names, where they are not the card's. */
       boardName: ownName(gtfsGeo.boardName, cfg.stopName),
       alightName: gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : '',
@@ -348,6 +352,7 @@ export async function rideGeometry(ride, src) {
     approx,
     board: onLine ? BkkLib.snapPinToShape(boardPin, shape) : boardPin,
     alight: onLine && alightPin ? BkkLib.snapPinToShape(alightPin, shape) : alightPin,
+    via: futarHop && futarHop.board && futarHop.alight ? futarHop.via : rideVia,
   };
 }
 
@@ -373,10 +378,11 @@ register({
       stopRef: (stop, bucket) => BkkLib.transitousStopRef(stop, bucket),
     };
   },
-  /* A departure row's ride map as {shape, approx, board, alight}: shape the
-     route ([lat, lon] points, maybe empty), approx true for the straight
+  /* A departure row's ride map as {shape, approx, board, alight, via}: shape
+     the route ([lat, lon] points, maybe empty), approx true for the straight
      stand-in line, board and alight the stop pins (alight null without a
-     destination). ride: row and cfg (the stop pair), hasFutar (a FUTÁR key
+     destination), via the trip's stops between them where both are the
+     trip's own (else undefined). ride: row and cfg (the stop pair), hasFutar (a FUTÁR key
      or the integration's), vehicle (the HA sensor vehicle matched to the
      row, or null), and sources, or ctx (the card's context) for the
      production ones. */

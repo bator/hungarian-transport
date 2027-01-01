@@ -6062,6 +6062,7 @@ var SHAPE_VIA_M = 60;
 var SHAPE_SKIP_RATIO = 4;
 var SHAPE_STOP_OFF_M = 1500;
 var SHAPE_VEHICLE_OFF_M = 300;
+var SHAPE_SAME_STOP_M = 100;
 var SHAPE_WAIT_AHEAD_S = 20 * 60;
 register({
   hm(ts) {
@@ -6822,16 +6823,22 @@ register({
     };
     return result(along(pick.pa.at + pick.span * f));
   },
-  clipShapeToBoardDest(shape, board, dest) {
+  /* The ride's part of a route. via: the trip's stops between the two
+     ([lat, lon] in order, maybe none), given when board and dest are the
+     trip's own stops: they say which way round a route goes that passes a
+     stop twice. Without them a dest that fell onto the board (a name placed
+     at the wrong stop) leaves the route whole. */
+  clipShapeToBoardDest(shape, board, dest, via) {
     const pts = BkkLib.validMapShape(shape);
     const a = Array.isArray(board) ? BkkLib.mapGpsLatLon(board[0], board[1]) : BkkLib.mapGpsLatLon(board && board.lat, board && board.lon);
     const b = Array.isArray(dest) ? BkkLib.mapGpsLatLon(dest[0], dest[1]) : BkkLib.mapGpsLatLon(dest && dest.lat, dest && dest.lon);
     if (pts.length < 2 || !a || !b) return pts;
-    const sliced = BkkLib.sliceShapeBetween(pts, a, b);
+    const sliced = BkkLib.sliceShapeBetween(pts, a, b, via);
     if (sliced.length < 2) return pts;
+    const gap = BkkLib.haversineMeters(a, b);
     const span = BkkLib.shapeSpanMeters(sliced);
-    const orig = BkkLib.shapeSpanMeters(pts);
-    if (span < 200 && orig > 2e3) return pts;
+    const collapsed = span < gap / 2 || !via && gap < SHAPE_SAME_STOP_M;
+    if (collapsed && span < 200 && BkkLib.shapeSpanMeters(pts) > 2e3) return pts;
     return sliced;
   },
   /* The card, its inline map and the full map all ask for the same
@@ -8240,6 +8247,7 @@ register({
     const pts = Array.isArray(geo.stops) ? geo.stops : [];
     const board = pts[geo.from] || null;
     const dest = pts[geo.to] || null;
+    const via = pts.slice(geo.from + 1, geo.to).filter(Boolean);
     let shape = [];
     try {
       shape = await BkkLib.gtfsShape(geo.shape);
@@ -8247,7 +8255,7 @@ register({
       shape = [];
     }
     if (shape.length >= 2 && !BkkLib.keepsFullLineShape(row) && board && dest) {
-      const hop = BkkLib.clipShapeToBoardDest(shape, board, dest);
+      const hop = BkkLib.clipShapeToBoardDest(shape, board, dest, via);
       if (hop.length >= 2) shape = hop;
     }
     return {
@@ -8258,6 +8266,7 @@ register({
       stops: pts,
       from: geo.from,
       to: geo.to,
+      via,
       boardName: board ? String(geo.fromName || "") : "",
       destName: dest ? String(geo.toName || "") : "",
       stopLine: BkkLib.validMapShape(pts.filter(Boolean))
@@ -10112,8 +10121,9 @@ register({
     const hit = BkkLib._cached(cache, "trip:" + tripId);
     return hit ? BkkLib.tripReaches(hit, origin, destKey) : void 0;
   },
-  /* The trip's own stops for the map: where the rider boards, and the first
-     later stop named like the card's destination. Exact, and on the route. */
+  /* The trip's own stops for the map: where the rider boards, the first
+     later stop named like the card's destination, and those between (via).
+     Exact, and on the route. */
   async tripHopStops(apiKey, cache, tripId, origin, destKey) {
     const { sts, stops } = await BkkLib.tripDetails(apiKey, cache, tripId);
     const oidx = BkkLib.originIndex(sts, stops, origin);
@@ -10123,8 +10133,9 @@ register({
       return BkkLib.mapGpsLatLon(stop.lat, stop.lon);
     };
     const isDest = BkkLib.nameMatcher(destKey);
-    const hit = destKey ? sts.slice(oidx + 1).find((s) => isDest((stops[s.stopId] || {}).name)) : null;
-    return { board: at(sts[oidx]), alight: hit ? at(hit) : null };
+    const didx = destKey ? sts.findIndex((s, i) => i > oidx && isDest((stops[s.stopId] || {}).name)) : -1;
+    if (didx < 0) return { board: at(sts[oidx]), alight: null };
+    return { board: at(sts[oidx]), alight: at(sts[didx]), via: sts.slice(oidx + 1, didx).map(at).filter(Boolean) };
   },
   /* The trip's stops with their (predicted, else scheduled) times, in
      running order, for the timetable position of a vehicle without GPS. */
@@ -12963,6 +12974,7 @@ async function rideGeometry(ride, src) {
   }
   const gtfsGeo = await src.gtfsRow(row);
   if (gtfsGeo && gtfsGeo.board) board = gtfsGeo.board;
+  const rideVia = gtfsGeo && gtfsGeo.board && gtfsGeo.dest ? gtfsGeo.via : void 0;
   const servesInOrder = (planned, from, to) => {
     const nearest = (pts, pt) => {
       let best = -1;
@@ -12996,13 +13008,14 @@ async function rideGeometry(ride, src) {
       const alight = await alightPoint(row, cfg, [gtfsGeo && gtfsGeo.dest], src);
       const near = (pt) => !pt || BkkLib.distanceToShapeMeters(pt, planned.shape) <= PLANNER_SHAPE_NEAR_M;
       if (board && near(board) && near(alight) && servesInOrder(planned, board, alight)) {
-        const cut = !BkkLib.keepsFullLineShape(row) && alight ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight) : null;
+        const cut = !BkkLib.keepsFullLineShape(row) && alight ? BkkLib.clipShapeToBoardDest(planned.shape, board, alight, rideVia) : null;
         const line2 = cut && cut.length >= 2 ? cut : planned.shape;
         return {
           shape: line2,
           approx: false,
           board: BkkLib.snapPinToShape(board, line2),
           alight: alight && BkkLib.snapPinToShape(alight, line2),
+          via: rideVia,
           boardName: gtfsGeo ? ownName(gtfsGeo.boardName, cfg.stopName) : "",
           alightName: gtfsGeo && gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : ""
         };
@@ -13017,6 +13030,7 @@ async function rideGeometry(ride, src) {
       approx: false,
       board: BkkLib.snapPinToShape(board, line2),
       alight: alight && BkkLib.snapPinToShape(alight, line2),
+      via: rideVia,
       /* The trip's own stops' names, where they are not the card's. */
       boardName: ownName(gtfsGeo.boardName, cfg.stopName),
       alightName: gtfsGeo.dest ? ownName(gtfsGeo.destName, cfg.destName) : ""
@@ -13171,7 +13185,8 @@ async function rideGeometry(ride, src) {
     shape,
     approx,
     board: onLine ? BkkLib.snapPinToShape(boardPin, shape) : boardPin,
-    alight: onLine && alightPin ? BkkLib.snapPinToShape(alightPin, shape) : alightPin
+    alight: onLine && alightPin ? BkkLib.snapPinToShape(alightPin, shape) : alightPin,
+    via: futarHop && futarHop.board && futarHop.alight ? futarHop.via : rideVia
   };
 }
 register({
@@ -13196,10 +13211,11 @@ register({
       stopRef: (stop, bucket) => BkkLib.transitousStopRef(stop, bucket)
     };
   },
-  /* A departure row's ride map as {shape, approx, board, alight}: shape the
-     route ([lat, lon] points, maybe empty), approx true for the straight
+  /* A departure row's ride map as {shape, approx, board, alight, via}: shape
+     the route ([lat, lon] points, maybe empty), approx true for the straight
      stand-in line, board and alight the stop pins (alight null without a
-     destination). ride: row and cfg (the stop pair), hasFutar (a FUTÁR key
+     destination), via the trip's stops between them where both are the
+     trip's own (else undefined). ride: row and cfg (the stop pair), hasFutar (a FUTÁR key
      or the integration's), vehicle (the HA sensor vehicle matched to the
      row, or null), and sources, or ctx (the card's context) for the
      production ones. */
@@ -16399,7 +16415,7 @@ var REST = { weight: 4, opacity: 0.65 };
 var RIDE_CASE = { color: "#fff", weight: 9, opacity: 1, dashArray: null };
 var RIDE = { weight: 5, opacity: 1 };
 var REST_ROOM = 0.08;
-var ridePart = (shape, board, alight) => board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight) : shape;
+var ridePart = (shape, board, alight, via) => board && alight ? BkkLib.clipShapeToBoardDest(shape, board, alight, via) : shape;
 function routeLines(shape, part, color) {
   const at = (pts, i) => String(pts[i < 0 ? pts.length + i : i]);
   const goesOn = shape.length > 1 && (shape.length !== part.length || at(shape, 0) !== at(part, 0) || at(shape, -1) !== at(part, -1));
@@ -16543,7 +16559,7 @@ var TicketMap = class {
     const board = geo.board || BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon) || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
     let alight = geo.alight || null;
     if (alight && board && BkkLib.haversineMeters(board, alight) < 30) alight = null;
-    const part = ridePart(shape, board, alight);
+    const part = ridePart(shape, board, alight, geo.via);
     const view = part.length > 1 ? part : [board, alight].filter(Boolean);
     if (view.length < 2) return null;
     return {
@@ -16664,6 +16680,7 @@ var TINY_ROWS_PX = 235;
 var KEY_RETRY_MS = 60 * 1e3;
 var KEY_RETRY_MAX_MS = 15 * 60 * 1e3;
 var MAP_AT_STOP_M = 50;
+var TINY_RIDE = 0.08;
 var VEHICLE_STATUS = { STOPPED_AT: "mapAtStop", INCOMING_AT: "mapArriving", IN_TRANSIT_TO: "mapBetweenStops" };
 var ALERT_ICON = "M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z";
 var MAP_ICON = "M12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5M12,2A7,7 0 0,1 19,9C19,14.25 12,22 12,22C12,22 5,14.25 5,9A7,7 0 0,1 12,2M12,4A5,5 0 0,0 7,9C7,10 7,12 12,18.71C17,12 17,10 17,9A5,5 0 0,0 12,4Z";
@@ -18492,6 +18509,7 @@ ${this._stopPinCss()}
       }
       let board = BkkLib.mapGpsLatLon(cfg.stopLat, cfg.stopLon) || BkkLib.knownStopCoords({ id: cfg.stopId, name: cfg.stopName });
       let alight = null;
+      let via;
       let approx = false;
       let boardName = "";
       let alightName = "";
@@ -18502,6 +18520,7 @@ ${this._stopPinCss()}
         approx = hasShape && !!got.approx;
         if (got.board) board = got.board;
         alight = got.alight || null;
+        via = got.via;
         boardName = String(got.boardName || "");
         alightName = String(got.alightName || "");
       } catch (_e) {
@@ -18549,6 +18568,8 @@ ${this._stopPinCss()}
         noClip: true,
         pane: "overlayPane"
       };
+      const part = approx ? shape : ridePart(shape, board, alight, via);
+      const tiny = hasShape && part.length > 1 && BkkLib.shapeSpanMeters(part) < BkkLib.shapeSpanMeters(shape) * TINY_RIDE;
       const applyView = () => {
         try {
           map.invalidateSize();
@@ -18558,9 +18579,9 @@ ${this._stopPinCss()}
         const pad = { paddingTopLeft: [36, 36], paddingBottomRight: [36, 36 + this._mapFloatHeight()] };
         const points = [board, alight, hasPosition ? [lat, lon] : null].filter(Boolean);
         if (hasShape) {
-          const bounds = L.latLngBounds(shape);
+          const bounds = tiny ? L.latLngBounds(part).pad(1) : L.latLngBounds(shape);
           points.forEach((pt) => bounds.extend(pt));
-          map.fitBounds(bounds, { ...pad, maxZoom: 12, animate: false });
+          map.fitBounds(bounds, { ...pad, maxZoom: tiny ? 16 : 12, animate: false });
         } else if (points.length >= 2) {
           map.fitBounds(L.latLngBounds(points), { ...pad, maxZoom: 12, animate: false });
         } else if (points.length) {
@@ -18577,7 +18598,6 @@ ${this._stopPinCss()}
       };
       if (hasShape) {
         const dash = approx ? { dashArray: "10 10" } : {};
-        const part = approx ? shape : ridePart(shape, board, alight);
         routeLines(shape, part, routeColor).forEach(([pts, style]) => {
           this._mapRouteLayers.push(L.polyline(pts, Object.assign({ interactive: false }, lineBase, dash, style)).addTo(map));
         });
