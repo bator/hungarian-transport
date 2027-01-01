@@ -5135,8 +5135,9 @@ const waitForPoll = async (hop, ms) => {
   check('the map’s zoom buttons are named in the card’s language',
     counted.shadowRoot.querySelector('.leaflet-control-zoom-in').getAttribute('aria-label') === 'Zoom in');
   counted._focus('1');
-  const pop = counted.shadowRoot.querySelector('.bubi-pop');
-  check('Bubi popup: unknown docks are a dash', !!pop && pop.textContent.includes('– free docks'), pop && pop.textContent);
+  const shownSt = counted.shadowRoot.querySelector('.bubi-st');
+  check('Bubi station: unknown docks are a dash, and no docks are drawn', !shownSt.hidden && shownSt.textContent.includes('– free docks')
+    && !shownSt.querySelector('.bubi-rack'), shownSt.textContent);
   counted.remove();
 
   calls = 0;
@@ -5188,21 +5189,42 @@ const waitForPoll = async (hop, ms) => {
   hass.user = { is_admin: true };
   const open = await bubiCard({});
   open._focus('1');
-  const popText = () => open.shadowRoot.querySelector('.bubi-pop').textContent;
-  const firstPop = open.shadowRoot.querySelector('.bubi-pop');
+  const stText = () => open.shadowRoot.querySelector('.bubi-st').textContent;
+  const firstSt = open.shadowRoot.querySelector('.bubi-st-head');
   await open._refresh();
-  check('an open Bubi popup is left alone while nothing changes', open.shadowRoot.querySelector('.bubi-pop') === firstPop);
+  check('an open Bubi station is left alone while nothing changes', open.shadowRoot.querySelector('.bubi-st-head') === firstSt);
   open._map.panBy([600, 600], { animate: false });
   const at = open._map.getCenter();
   Object.assign(stations[0], { bikes: 0, docks: 7 });
   await open._refresh();
-  check('an open Bubi popup follows the refresh', popText().includes('🚲 0 bikes') && popText().includes('7 free docks'), popText());
+  check('an open Bubi station follows the refresh', stText().includes('0 bikes') && stText().includes('7 free docks'), stText());
   await settle();
   check('and does not pull the map back to it', open._map.getCenter().equals(at), String(open._map.getCenter()));
   const added = [];
   open._add = (id) => added.push(id);
-  open.shadowRoot.querySelector('.bubi-pop button[data-add]').click();
+  open.shadowRoot.querySelector('.bubi-st button[data-add]').click();
   check('the Add button works after a refresh', added.join() === '1', added.join());
+  /* A mark for every dock: two bikes, one of them electric, one free, one out
+     of use. */
+  Object.assign(stations[0], { bikes: 2, ebikes: 1, docks: 1, capacity: 4 });
+  await open._refresh();
+  const marks = () => [...open.shadowRoot.querySelectorAll('.bubi-rack i')].map((el) => el.className).join();
+  const words = () => [...open.shadowRoot.querySelectorAll('.bubi-st-num, .bubi-st-e')].map((el) => el.textContent).join();
+  check('the docks of a Bubi station are drawn one by one', marks() === 'r-bike,r-ebike,r-free,r-none'
+    && open.shadowRoot.querySelector('.bubi-rack').title === 'capacity: 4', marks());
+  check('and one of a kind is not in the plural', words() === '1 e-bike,2 bikes,1 free dock', words());
+  Object.assign(stations[0], { bikes: 30, ebikes: 0, docks: 30, capacity: 60 });
+  await open._refresh();
+  check('a large station is one bar', marks() === 'r-bike,r-free' && words() === '30 bikes,30 free docks', `${marks()} ${words()}`);
+  /* Zoomed out it keeps its own pin; a tap on the map closes it. */
+  check('the pin of the open station is marked', open.shadowRoot.querySelectorAll('.bubi-open').length === 1);
+  open._map.fire('click');
+  check('a tap on the map closes the Bubi station',
+    open.shadowRoot.querySelector('.bubi-st').hidden && !open.shadowRoot.querySelector('.bubi-open') && open._open === null);
+  open._focus('1');
+  stations = [];
+  await open._refresh();
+  check('a station gone from the feed closes too', open.shadowRoot.querySelector('.bubi-st').hidden);
   open.remove();
 
   /* In a cell of a set height the list, in with the first answer, takes its
@@ -5241,7 +5263,7 @@ const waitForPoll = async (hop, ms) => {
   const act = () => keyed.shadowRoot.activeElement;
   const pinOf = (name) => [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].find((el) => el.title === name);
   const press = (el, key) => el.dispatchEvent(new dom.window.KeyboardEvent('keypress', { key, bubbles: true, cancelable: true }));
-  const pops = () => keyed.shadowRoot.querySelectorAll('.bubi-pop').length;
+  const shownNow = () => keyed.shadowRoot.querySelectorAll('.bubi-st:not([hidden])').length;
   const tabStops = () => [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].filter((el) => el.tabIndex === 0);
   keyed._map.setView([47.48, 19.04], 15, { animate: false });
   const stops = tabStops();
@@ -5259,23 +5281,21 @@ const waitForPoll = async (hop, ms) => {
   await keyed._refresh();
   check('a refresh keeps the focus on the Bubi pin, with its new count',
     !!held && act() === held && held.isConnected && held.textContent === '1' && held.title === 'S16', held && held.textContent);
-  const popsBefore = pops();
+  const shownBefore = shownNow();
   press(pinOf('S16'), 'Enter');
-  check('Enter opens the station of a Bubi pin', popsBefore === 0 && pops() === 1 && keyed._open.id === 's16', String(pops()));
+  check('Enter opens the station of a Bubi pin', shownBefore === 0 && shownNow() === 1 && keyed._open === 's16', String(shownNow()));
   check('and the focus stays on the pin', act() === pinOf('S16') && !!act());
-  const addBtn = () => keyed.shadowRoot.querySelector('.bubi-pop button[data-add]');
+  const addBtn = () => keyed.shadowRoot.querySelector('.bubi-st button[data-add]');
   if (addBtn()) addBtn().focus();
   stations[16].docks = 9;
   await keyed._refresh();
-  check('a refresh keeps the focus on the popup’s Add button', !!act() && act() === addBtn());
+  check('a refresh keeps the focus on the station’s Add button', !!act() && act() === addBtn());
   if (addBtn()) addBtn().click();
   await settle();
-  check('the Add button leaves its popup open, the focus on its close button',
-    pops() === 1 && !addBtn() && !!act() && act().className === 'leaflet-popup-close-button', JSON.stringify({ pops: pops(), at: act() && act().className }));
-  /* In a browser the closed popup fades out before it goes. */
-  keyed._map._fadeAnimated = true;
-  keyed._map.closePopup();
-  check('a closed Bubi popup gives the focus back to its pin', !!act() && act() === pinOf('S16'));
+  check('the Add button leaves the station open, the focus on its close button',
+    shownNow() === 1 && !addBtn() && !!act() && act().className === 'bubi-st-x', JSON.stringify({ shown: shownNow(), at: act() && act().className }));
+  act().dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  check('Escape closes the Bubi station and gives the focus back to its pin', shownNow() === 0 && !!act() && act() === pinOf('S16'));
   keyed._map.setZoom(11, { animate: false });
   const group = [...keyed.shadowRoot.querySelectorAll('.leaflet-marker-icon')].find((el) => el.querySelector('.bubi-group'));
   group.focus();
@@ -5289,17 +5309,13 @@ const waitForPoll = async (hop, ms) => {
   check('a Bubi list row is a button that keeps the focus over a refresh',
     row().tagName === 'BUTTON' && act() === row() && row().getAttribute('data-id') === 's1', row().tagName);
   row().click();
-  check('and opens its station', !!keyed._open && keyed._open.id === 's1');
+  check('and opens its station', keyed._open === 's1');
   keyed.remove();
   delete hass.user;
 
   /* Half a phone's width. */
   size.w = 162;
   const narrow = await bubiCard({ stations: ['s0', 's1'] });
-  narrow._focus('s0');
-  check('a Bubi popup is no wider than its map',
-    narrow._open.popup.options.maxWidth + 54 <= 162 && narrow._open.popup.options.minWidth <= narrow._open.popup.options.maxWidth,
-    JSON.stringify([narrow._open.popup.options.maxWidth, narrow._open.popup.options.minWidth]));
   const texts = [...narrow.shadowRoot.querySelectorAll('.bubi-row-text')];
   check('on a narrow Bubi card the counts go under the station’s name',
     texts.length === 2 && texts.every((el) => el.querySelector('.bubi-row-name') && el.querySelector('.bubi-row-num'))
@@ -5387,7 +5403,11 @@ const waitForPoll = async (hop, ms) => {
       && [...panels.shadowRoot.querySelectorAll('.bubi-row')].map((el) => el.getAttribute('data-id')).join() === '1',
     `${pq('.bubi-sum').textContent} | ${pq('.bubi-near').textContent}`);
   pq('.bubi-near').click();
-  check('Bubi card, panels: the nearest station opens on the map', !!pq('.bubi-pop') && pq('.bubi-pop b').textContent === 'B', '');
+  check('Bubi card, panels: the nearest station opens in the place of its panel',
+    !pq('.bubi-st').hidden && pq('.bubi-st-name').textContent === 'B' && pq('.bubi-st-sub').textContent === '56 m from home' && pq('.bubi-near').hidden
+      && panels.shadowRoot.querySelectorAll('.bubi-row').length === 1, pq('.bubi-st').textContent);
+  pq('.bubi-st-x').click();
+  check('and closed, the nearest one is back', pq('.bubi-st').hidden && !pq('.bubi-near').hidden);
   delete hass.config;
   const homeless = await bubiCard({ design: 'panels' });
   check('Bubi card, panels: no home and no picked station, no panel for one',
