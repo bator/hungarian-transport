@@ -141,6 +141,34 @@ function othersHtml(list, open, view) {
   }).join('');
 }
 
+/* The ticket's two ends. Each time is the button that sets it, on a ground
+   of its own so that it looks like one; without an itinerary it says what
+   it would be. */
+function endsHtml(view, start, end) {
+  const { lang } = view;
+  const edit = esc(t(lang, 'plannerEdit'));
+  const swap = esc(t(lang, 'plannerSwap'));
+  const time = (mode, key, html) => `<button type="button" class="tq-set" data-set="${mode}" aria-haspopup="dialog" aria-expanded="false">${
+    html ? `<span class="say">${esc(t(lang, key))} </span><span class="tq-v">${html}</span>` : `<span class="tq-v none">${esc(t(lang, key))}</span>`}</button>`;
+  return `<div class="tq-ends" tabindex="-1"><b>${esc(view.from)}</b>`
+    + `<button type="button" class="tq-ic" data-act="edit" aria-label="${edit}" title="${edit}">${view.icons.edit}</button>${time('depart', 'plannerDepartAt', start)}`
+    + `<b>${esc(view.to)}</b>`
+    + `<button type="button" class="tq-ic" data-act="swap" aria-label="${swap}" title="${swap}"${view.canSwap ? '' : ' disabled'}>${view.icons.swap}</button>${
+      time('arrive', 'plannerArriveBy', end)}</div>`;
+}
+
+/* The time that was set, with the way back to now. */
+const setHtml = (view) => (view.set
+  ? `<button type="button" class="tq-clear" data-act="now" title="${esc(t(view.lang, 'plannerBackToNow'))}">${esc(view.set)}${view.icons.clear}</button>` : '');
+
+/* The same piece while there is no itinerary to show: a search under way or
+   in vain, or direct departures, which the board below lists. */
+export function couponStubHtml(view, msg) {
+  const { start, end } = view.asked;
+  const below = (msg ? `<span class="j-msg">${esc(msg)}</span>` : '') + setHtml(view);
+  return `<div class="tq"><div class="tq-pc">${endsHtml(view, start, end)}${below ? `<div class="tq-meta">${below}</div>` : ''}</div></div>`;
+}
+
 /* Coupons: the map, the two ends, and a coupon for every ride with what
    lies before it on the tear. */
 function couponsHtml(list, open, view) {
@@ -151,9 +179,8 @@ function couponsHtml(list, open, view) {
   const end = walkEnd(journey, lang);
   const length = `${t(lang, 'plannerDurationLong', journey.durationMin)}, ${t(lang, 'plannerTransfers', journey.transfers)}`;
   return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc(t(lang, 'plannerShowMap'))}" title="${esc(t(lang, 'plannerShowMap'))}"><span>${esc(t(lang, 'plannerShowMap'))}</span></button></div>`
-    + `<div class="tq-pc"><div class="tq-ends" tabindex="-1"><b>${esc(view.from)}</b><span>${time.start}</span>`
-    + `<b>${esc(view.to)}</b><span>${time.end}</span></div>`
-    + `<div class="tq-meta"><span>${esc(length)}</span>${leaveHtml(journey, view, journey.walkMin ? t(lang, 'plannerWalkTotal', journey.walkMin) : '')}</div></div>`
+    + `<div class="tq-pc">${endsHtml(view, time.start, time.end)}`
+    + `<div class="tq-meta"><span>${esc(length)}</span>${setHtml(view) || leaveHtml(journey, view, journey.walkMin ? t(lang, 'plannerWalkTotal', journey.walkMin) : '')}</div></div>`
     + ridesOf(journey).map((leg) => {
       const change = changeText(journey, leg, lang);
       return `${tear(change.text, change.bad)}<div class="tq-pc">${rideHtml(leg, view)}</div>`;
@@ -300,10 +327,34 @@ export const QUIET_CSS = `
   .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: ${INK};
     font-size: 14px; font-weight: 500; }
   .tq-map.failed:has(.j-map[hidden]) #pmap span { display: inline; }
-  .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 13px 0 7px;
-    font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
-  .tq-ends b { font-weight: 700; overflow-wrap: anywhere; }
-  .tq-ends span { text-align: right; white-space: nowrap; }
+  .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; align-items: start; padding: 10px 0 5px;
+    font-size: 20px; font-weight: 700; line-height: 27px; letter-spacing: -0.01em; }
+  .tq-ends b { font-weight: 700; line-height: 1.25; padding-top: calc((27px - 1.25em) / 2); overflow-wrap: anywhere; }
+  .tq .tq-ends button { position: relative; height: 27px; }
+  /* A finger gets the gaps around it too. */
+  .tq-ends button::after { content: ''; position: absolute; inset: -2px -4px; }
+  .tq .tq-ic { display: grid; place-items: center; width: 30px; color: ${SUB}; }
+  .tq-ic svg { width: 18px; height: 18px; fill: currentColor; }
+  .tq .tq-ic:disabled { opacity: 0.4; cursor: default; }
+  .tq .tq-set { margin-right: -4px; padding: 0 9px; border-radius: 7px; background: rgba(127, 127, 127, 0.16); text-align: right; white-space: nowrap; }
+  .tq .tq-set[aria-expanded="true"] { background: color-mix(in srgb, var(--ht-ac) 20%, transparent); color: var(--ht-ac); }
+  .tq-v.none { font-size: 15px; font-weight: 500; letter-spacing: 0; }
+  @media (hover: hover) {
+    .tq .tq-set:not([aria-expanded="true"]):hover { background: rgba(127, 127, 127, 0.28); }
+    .tq .tq-ic:not(:disabled):hover { color: ${INK}; }
+  }
+  .tq .tq-clear { display: inline-flex; align-items: center; gap: 4px; color: ${INK}; font-weight: 500; }
+  .tq-clear svg { width: 15px; height: 15px; fill: currentColor; opacity: 0.65; }
+  .journey-plan .tq-meta .j-msg { padding: 0; }
+
+  /* The coupon names the route and sets the time, so the card's own head
+     and the time's row are only there while the stops are being changed. */
+  ha-card.tk-cp .head.own:not(.editing), ha-card.tk-cp .head.own :is(.rt-when, [data-act="swap"]) { display: none; }
+  ha-card.tk-cp .head.own .rt { display: flex; flex: 1 1 0; }
+  ha-card.tk-cp .head.own.editing ~ .pjourney .tq-ic[data-act="edit"] { visibility: hidden; }
+  ha-card.tk-cp .plan :is(#pwhen, #pat) { display: none; }
+  ha-card.tk-cp .plan .horizon .label:not([hidden]) { position: static; width: auto; height: auto; margin: 0; clip: auto; text-transform: none; letter-spacing: 0;
+    font-size: 13px; font-weight: 500; }
   .tq-map + .tq-pc .tq-meta { padding-bottom: 8px; }
 
   /* Two times. */
@@ -366,7 +417,9 @@ export const QUIET_CSS = `
     .tq-tear { gap: 8px; padding-left: 15px; padding-right: 15px; }
   }
   @container ht-plan (max-width: 250px) {
-    .tq-ends { font-size: 16px; }
+    .tq-ends { font-size: 16px; column-gap: 4px; }
+    .tq .tq-set { padding: 0 6px; }
+    .tq .tq-ic { width: 24px; }
     .tq-big span { font-size: 22px; }
     .tq-big b { font-size: 13px; }
     .tq-ride { grid-template-columns: 36px 12px minmax(0, 1fr); column-gap: 7px; }

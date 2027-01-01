@@ -27,6 +27,7 @@ globalThis.ResizeObserver = class {
 await import('./src/index.js');
 const { BkkLib } = await import('./src/lib/core.js');
 const { TICKET_CSS } = await import('./src/ticket.js');
+const { tzShiftYmd } = await import('./src/config.js');
 
 /* The clock can be moved on. */
 const realNow = Date.now;
@@ -940,6 +941,112 @@ test('the quiet head: the time in one line that opens its controls, the route wh
   card._paintJourney();
   assert.equal(named(), false);
   assert.equal(q(card, '.rt-from').textContent, 'A');
+});
+
+/* The coupons' times are the buttons that set them. */
+const couponTimes = (list, more) => {
+  const { card, fake } = planner(list, null, more, 'coupons');
+  const asked = [];
+  card._applyWhen = (when) => { asked.push(when); };
+  const time = (mode) => q(card, `.tq-set[data-set="${mode}"]`);
+  const wheel = (key) => q(card, `.wp [data-c="${key}"]`);
+  const key = (el, name) => el.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true }));
+  const shown = (mode) => time(mode).querySelector('.tq-v').textContent;
+  return { card, fake, asked, time, wheel, key, shown };
+};
+const clockOf = (card, ms) => card._fmtClock(ms);
+
+test('coupons: the ticket sets the time, and nothing changes until Done', () => {
+  const { card, asked, time, wheel, key, shown } = couponTimes([two(10)], { when: { mode: 'now', at: 0 }, timed: false });
+  const was = shown('arrive');
+  assert.equal(was, clockOf(card, at(42)));
+  assert.match(time('arrive').textContent, /^Érkezés /);
+  time('arrive').click();
+  assert.equal(time('arrive').getAttribute('aria-expanded'), 'true');
+  assert.equal(card.shadowRoot.activeElement, wheel('hour'));
+  key(wheel('day'), 'Home');
+  assert.equal(wheel('day').querySelector('[aria-selected="true"]').textContent, 'ma');
+  ['1', '8'].forEach((k) => key(wheel('hour'), k));
+  key(wheel('minute'), 'Home');
+  assert.equal(shown('arrive'), '18:00');
+  /* A repaint in the meantime draws the button anew, the wheels stay. */
+  card._journeySig = '';
+  card._paintJourney();
+  assert.equal(shown('arrive'), '18:00');
+  key(wheel('minute'), 'Escape');
+  assert.equal(count(card, '.wp'), 0);
+  assert.equal(shown('arrive'), was);
+  assert.equal(card.shadowRoot.activeElement, time('arrive'));
+  assert.deepEqual(asked, []);
+
+  time('arrive').click();
+  key(wheel('day'), 'Home');
+  key(wheel('day'), 'ArrowDown');
+  ['1', '8'].forEach((k) => key(wheel('hour'), k));
+  key(wheel('minute'), 'Home');
+  q(card, '.wp-ok').click();
+  const tomorrow = tzShiftYmd(card._whenParts(Date.now()).ymd, 1);
+  assert.deepEqual(asked, [{ mode: 'arrive', at: card._whenFromParts(tomorrow, 18 * 60) }]);
+  assert.equal(count(card, '.wp'), 0);
+});
+
+test('coupons: a tap elsewhere or on the same time closes the wheels, one on the other time moves them', () => {
+  const { card, asked, time } = couponTimes([two(10)]);
+  time('depart').click();
+  time('arrive').click();
+  assert.deepEqual(['depart', 'arrive'].map((m) => time(m).getAttribute('aria-expanded')), ['false', 'true']);
+  assert.equal(count(card, '.wp'), 1);
+  time('arrive').click();
+  assert.equal(count(card, '.wp'), 0);
+  time('depart').click();
+  document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true, composed: true }));
+  assert.equal(count(card, '.wp'), 0);
+  assert.deepEqual(asked, []);
+});
+
+test('coupons: the time that was set stands on the ticket with its way back to now', () => {
+  const { card, asked, shown } = couponTimes([two(10)], { when: { mode: 'arrive', at: at(60) } });
+  assert.equal(shown('arrive'), clockOf(card, at(42)));
+  assert.match(q(card, '.tq-clear').textContent, /^érkezés .*\d\d:\d\d-ig$/);
+  q(card, '.tq-clear').click();
+  assert.deepEqual(asked, [{ mode: 'now', at: 0 }]);
+  const now = couponTimes([two(10)], { when: { mode: 'now', at: 0 }, timed: false });
+  assert.equal(count(now.card, '.tq-clear'), 0);
+});
+
+test('coupons: without an itinerary the ticket still names the route and the time', () => {
+  const when = { mode: 'arrive', at: at(60) };
+  const empty = (more) => couponTimes([], { when, shown: null, openIndex: -1, ...more });
+  const none = empty();
+  assert.equal(q(none.card, '.tq-meta .j-msg').textContent, 'Erre az időpontra nem találtam útvonalat.');
+  assert.deepEqual([none.shown('depart'), none.shown('arrive')], ['Indulás', clockOf(none.card, when.at)]);
+  assert.equal(q(empty({ loading: true }).card, '.j-msg').textContent, 'Útvonalak keresése…');
+  assert.match(q(empty({ failed: true }).card, '.j-msg').textContent, /nem érhető el/);
+  /* Direct departures: the board lists them, the ticket is over it. */
+  const live = empty({ when: { mode: 'now', at: 0 }, timed: false });
+  live.card._rows = [busRow('1', 5)];
+  live.card._paint();
+  assert.deepEqual([live.shown('depart'), live.shown('arrive')], ['Most', 'Érkezés']);
+  assert.equal(count(live.card, '.j-msg'), 0);
+});
+
+test('coupons: the head is only there while the stops are changed', () => {
+  const { card } = couponTimes([two(10)]);
+  const head = () => ['own', 'editing'].map((c) => q(card, '.head').classList.contains(c));
+  const pencil = () => q(card, '.tq-ends [data-act="edit"]');
+  assert.deepEqual(head(), [true, false]);
+  assert.equal(q(card, '#preset').textContent, 'Útvonal törlése');
+  pencil().click();
+  assert.deepEqual(head(), [true, true]);
+  assert.equal(q(card, '#pplan').classList.contains('folded'), false);
+  assert.equal(card.shadowRoot.activeElement, q(card, '.head [data-act="edit"]'));
+  q(card, '.head [data-act="edit"]').click();
+  assert.deepEqual(head(), [true, false]);
+  assert.equal(card.shadowRoot.activeElement, pencil());
+  /* A pair without the destination's stop cannot be turned round. */
+  assert.equal(q(card, '.tq-ends [data-act="swap"]').disabled, true);
+  const times = planner([two(10)], null, {}, 'times').card;
+  assert.equal(q(times, '.head').classList.contains('own'), false);
 });
 
 test('a walk all the way has no rides to unfold', () => {

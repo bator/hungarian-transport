@@ -729,9 +729,12 @@ yellow box under the ride, linked where the operator gives a link.
 
 Sections 7.4 and 7.5 show the **Table** layout
 ([8.2](#82-ticket-or-table)). On a ticket, tap the map on top instead of
-**Map**, and **Details** unfolds the timeline. In the **Coupons** and
-**Departure and arrival** layouts the time is one line on top of the card
-("Leaving now"): a tap on it opens the pills.
+**Map**, and **Details** unfolds the timeline. In the **Departure and
+arrival** layout the time is one line on top of the card ("Leaving now"): a
+tap on it opens the pills. The **Coupons** have no pills: tap the departure
+or the arrival time on the ticket, scroll to the day, hour and minute, then
+**Done**. The × beside the time you set, or **Now** under the wheels, goes
+back to leaving now. The look-ahead and **Clear route** are under the pencil.
 
 The row of pills under the title picks what the planner shows: **Now**,
 **Depart** or **Arrive**, then the look-ahead or the time.

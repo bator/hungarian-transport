@@ -763,8 +763,12 @@ szolgáltató ad ilyet.
 A 7.4 és a 7.5 a **Táblázat** megjelenést mutatja
 ([8.2](#82-jegy-vagy-táblázat)). A jegyen a **Térkép** gomb helyett a felül
 lévő térképre koppints, az idővonalat pedig a **Részletek** nyitja ki.
-A **Szelvények** és a **Két időpont** megjelenésen az időpont egyetlen sor
-a kártya tetején („Indulás most”): rákoppintva nyílnak ki a tabletták.
+A **Két időpont** megjelenésen az időpont egyetlen sor a kártya tetején
+(„Indulás most”): rákoppintva nyílnak ki a tabletták. A **Szelvények**
+megjelenésen tabletták sincsenek: koppints a jegyen az indulás vagy az
+érkezés idejére, görgesd be a napot, az órát és a percet, majd **Kész**. Az
+× mellette, vagy a görgetők alatt a **Most**, visszavált a mostani
+indulásra. Az előretekintés és az **Útvonal törlése** a ceruza alatt van.
 
 A cím alatti tablettasor választja ki, mit mutat a tervező: **Most**,
 **Indulás** vagy **Érkezés**, mellette az előretekintés vagy az időpont.

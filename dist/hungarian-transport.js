@@ -2130,6 +2130,10 @@ var I18N = {
     plannerEdit: "Forrás és cél módosítása",
     plannerEditDone: "Kész",
     plannerDay: "Nap",
+    plannerHour: "Óra",
+    plannerMinute: "Perc",
+    plannerBackToNow: "Vissza a mostani indulásra",
+    plannerResetRoute: "Útvonal törlése",
     plannerTime: "Időpont",
     plannerColDepart: "Indul",
     plannerColLines: "Járatok",
@@ -2424,6 +2428,10 @@ var I18N = {
     plannerEdit: "Change origin and destination",
     plannerEditDone: "Done",
     plannerDay: "Day",
+    plannerHour: "Hour",
+    plannerMinute: "Minute",
+    plannerBackToNow: "Back to leaving now",
+    plannerResetRoute: "Clear route",
     plannerTime: "Time",
     plannerColDepart: "Dep.",
     plannerColLines: "Lines",
@@ -18840,6 +18848,19 @@ function othersHtml(list, open, view) {
     return `<button type="button" class="tq-row" data-i="${i}"><span class="tq-span">${time.start}<i>–</i>${time.end}</span><span class="tq-lines">${linesHtml(j, view)}</span><span class="tq-dur">${esc2(t(lang2, "plannerDuration", j.durationMin))}</span></button>`;
   }).join("");
 }
+function endsHtml(view, start, end) {
+  const { lang: lang2 } = view;
+  const edit = esc2(t(lang2, "plannerEdit"));
+  const swap = esc2(t(lang2, "plannerSwap"));
+  const time = (mode, key, html) => `<button type="button" class="tq-set" data-set="${mode}" aria-haspopup="dialog" aria-expanded="false">${html ? `<span class="say">${esc2(t(lang2, key))} </span><span class="tq-v">${html}</span>` : `<span class="tq-v none">${esc2(t(lang2, key))}</span>`}</button>`;
+  return `<div class="tq-ends" tabindex="-1"><b>${esc2(view.from)}</b><button type="button" class="tq-ic" data-act="edit" aria-label="${edit}" title="${edit}">${view.icons.edit}</button>${time("depart", "plannerDepartAt", start)}<b>${esc2(view.to)}</b><button type="button" class="tq-ic" data-act="swap" aria-label="${swap}" title="${swap}"${view.canSwap ? "" : " disabled"}>${view.icons.swap}</button>${time("arrive", "plannerArriveBy", end)}</div>`;
+}
+var setHtml = (view) => view.set ? `<button type="button" class="tq-clear" data-act="now" title="${esc2(t(view.lang, "plannerBackToNow"))}">${esc2(view.set)}${view.icons.clear}</button>` : "";
+function couponStubHtml(view, msg) {
+  const { start, end } = view.asked;
+  const below = (msg ? `<span class="j-msg">${esc2(msg)}</span>` : "") + setHtml(view);
+  return `<div class="tq"><div class="tq-pc">${endsHtml(view, start, end)}${below ? `<div class="tq-meta">${below}</div>` : ""}</div></div>`;
+}
 function couponsHtml(list, open, view) {
   const { lang: lang2 } = view;
   const journey = list[open];
@@ -18847,7 +18868,7 @@ function couponsHtml(list, open, view) {
   const others = othersHtml(list, open, view);
   const end = walkEnd(journey, lang2);
   const length = `${t(lang2, "plannerDurationLong", journey.durationMin)}, ${t(lang2, "plannerTransfers", journey.transfers)}`;
-  return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc2(t(lang2, "plannerShowMap"))}" title="${esc2(t(lang2, "plannerShowMap"))}"><span>${esc2(t(lang2, "plannerShowMap"))}</span></button></div><div class="tq-pc"><div class="tq-ends" tabindex="-1"><b>${esc2(view.from)}</b><span>${time.start}</span><b>${esc2(view.to)}</b><span>${time.end}</span></div><div class="tq-meta"><span>${esc2(length)}</span>${leaveHtml(journey, view, journey.walkMin ? t(lang2, "plannerWalkTotal", journey.walkMin) : "")}</div></div>` + ridesOf(journey).map((leg) => {
+  return `<div class="tq-map"><div id="pjmap" class="j-map" hidden></div><button type="button" id="pmap" aria-label="${esc2(t(lang2, "plannerShowMap"))}" title="${esc2(t(lang2, "plannerShowMap"))}"><span>${esc2(t(lang2, "plannerShowMap"))}</span></button></div><div class="tq-pc">${endsHtml(view, time.start, time.end)}<div class="tq-meta"><span>${esc2(length)}</span>${setHtml(view) || leaveHtml(journey, view, journey.walkMin ? t(lang2, "plannerWalkTotal", journey.walkMin) : "")}</div></div>` + ridesOf(journey).map((leg) => {
     const change = changeText(journey, leg, lang2);
     return `${tear(change.text, change.bad)}<div class="tq-pc">${rideHtml(leg, view)}</div>`;
   }).join("") + (others ? `${tear(end)}<div class="tq-pc tq-others">${others}</div>` : end ? `<div class="tq-pc tq-last">${aside({ text: end })}</div>` : "");
@@ -18975,10 +18996,34 @@ var QUIET_CSS = `
   .tk .tq .tq-map.failed:has(.j-map[hidden]) #pmap { position: static; width: auto; padding: 4px 6px 8px; border-radius: 4px; color: ${INK};
     font-size: 14px; font-weight: 500; }
   .tq-map.failed:has(.j-map[hidden]) #pmap span { display: inline; }
-  .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 13px 0 7px;
-    font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
-  .tq-ends b { font-weight: 700; overflow-wrap: anywhere; }
-  .tq-ends span { text-align: right; white-space: nowrap; }
+  .tq-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; align-items: start; padding: 10px 0 5px;
+    font-size: 20px; font-weight: 700; line-height: 27px; letter-spacing: -0.01em; }
+  .tq-ends b { font-weight: 700; line-height: 1.25; padding-top: calc((27px - 1.25em) / 2); overflow-wrap: anywhere; }
+  .tq .tq-ends button { position: relative; height: 27px; }
+  /* A finger gets the gaps around it too. */
+  .tq-ends button::after { content: ''; position: absolute; inset: -2px -4px; }
+  .tq .tq-ic { display: grid; place-items: center; width: 30px; color: ${SUB}; }
+  .tq-ic svg { width: 18px; height: 18px; fill: currentColor; }
+  .tq .tq-ic:disabled { opacity: 0.4; cursor: default; }
+  .tq .tq-set { margin-right: -4px; padding: 0 9px; border-radius: 7px; background: rgba(127, 127, 127, 0.16); text-align: right; white-space: nowrap; }
+  .tq .tq-set[aria-expanded="true"] { background: color-mix(in srgb, var(--ht-ac) 20%, transparent); color: var(--ht-ac); }
+  .tq-v.none { font-size: 15px; font-weight: 500; letter-spacing: 0; }
+  @media (hover: hover) {
+    .tq .tq-set:not([aria-expanded="true"]):hover { background: rgba(127, 127, 127, 0.28); }
+    .tq .tq-ic:not(:disabled):hover { color: ${INK}; }
+  }
+  .tq .tq-clear { display: inline-flex; align-items: center; gap: 4px; color: ${INK}; font-weight: 500; }
+  .tq-clear svg { width: 15px; height: 15px; fill: currentColor; opacity: 0.65; }
+  .journey-plan .tq-meta .j-msg { padding: 0; }
+
+  /* The coupon names the route and sets the time, so the card's own head
+     and the time's row are only there while the stops are being changed. */
+  ha-card.tk-cp .head.own:not(.editing), ha-card.tk-cp .head.own :is(.rt-when, [data-act="swap"]) { display: none; }
+  ha-card.tk-cp .head.own .rt { display: flex; flex: 1 1 0; }
+  ha-card.tk-cp .head.own.editing ~ .pjourney .tq-ic[data-act="edit"] { visibility: hidden; }
+  ha-card.tk-cp .plan :is(#pwhen, #pat) { display: none; }
+  ha-card.tk-cp .plan .horizon .label:not([hidden]) { position: static; width: auto; height: auto; margin: 0; clip: auto; text-transform: none; letter-spacing: 0;
+    font-size: 13px; font-weight: 500; }
   .tq-map + .tq-pc .tq-meta { padding-bottom: 8px; }
 
   /* Two times. */
@@ -19041,7 +19086,9 @@ var QUIET_CSS = `
     .tq-tear { gap: 8px; padding-left: 15px; padding-right: 15px; }
   }
   @container ht-plan (max-width: 250px) {
-    .tq-ends { font-size: 16px; }
+    .tq-ends { font-size: 16px; column-gap: 4px; }
+    .tq .tq-set { padding: 0 6px; }
+    .tq .tq-ic { width: 24px; }
     .tq-big span { font-size: 22px; }
     .tq-big b { font-size: 13px; }
     .tq-ride { grid-template-columns: 36px 12px minmax(0, 1fr); column-gap: 7px; }
@@ -19053,6 +19100,159 @@ var QUIET_CSS = `
     .tq .tl-alerts { grid-row: 5; }
     .tq-aside { padding-left: 62px; }
   }
+`;
+
+// src/planner-when.js
+var ROW = 36;
+var WHEEL_H = 150;
+var TYPED_MS = 900;
+var STEP = 5;
+var nextMark = (ms) => Math.ceil(ms / (STEP * 6e4)) * STEP * 6e4;
+var listHtml = (key, name, options) => `<div class="wp-c" data-c="${key}" role="listbox" tabindex="0" aria-label="${BkkLib.esc(name)}">${options.map((o, i) => `<span role="option" id="wp-${key}-${i}" aria-selected="false">${BkkLib.esc(o.label)}</span>`).join("")}</div>`;
+var WhenWheels = class {
+  /* `days` are { value, label }, `start` is { ymd, min }; `on` has change(),
+     done(), now() and close(toButton). */
+  constructor(host, { lang: lang2, title, days, start, on }) {
+    this._on = on;
+    this._typed = { text: "", at: 0 };
+    const hours = Array.from({ length: 24 }, (_x, h) => ({ value: h, label: pad2(h) }));
+    const minutes = Array.from({ length: 60 / STEP }, (_x, i) => ({ value: i * STEP, label: pad2(i * STEP) }));
+    const el = document.createElement("div");
+    el.className = "wp";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", title);
+    el.innerHTML = `<div class="wp-w">${listHtml("day", t(lang2, "plannerDay"), days)}${listHtml("hour", t(lang2, "plannerHour"), hours)}${listHtml("minute", t(lang2, "plannerMinute"), minutes)}</div><div class="wp-b"><button type="button" class="wp-now">${BkkLib.esc(t(lang2, "plannerNow"))}</button><button type="button" class="wp-ok">${BkkLib.esc(t(lang2, "plannerEditDone"))}</button></div>`;
+    host.appendChild(el);
+    this.el = el;
+    const first = {
+      day: Math.max(0, days.findIndex((d) => d.value === start.ymd)),
+      hour: Math.floor(start.min / 60),
+      minute: Math.floor(start.min % 60 / STEP)
+    };
+    this._cols = {};
+    [["day", days], ["hour", hours], ["minute", minutes]].forEach(([key, options]) => this._bind(key, options, first[key]));
+    el.querySelector(".wp-now").addEventListener("click", () => on.now());
+    el.querySelector(".wp-ok").addEventListener("click", () => on.done());
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape") return;
+      ev.stopPropagation();
+      on.close(true);
+    });
+    const own = (x) => x === el || x.hasAttribute && x.hasAttribute("data-set") && x.getRootNode() === el.getRootNode();
+    this._away = (ev) => {
+      if (!ev.composedPath().some(own)) on.close(false);
+    };
+    document.addEventListener("pointerdown", this._away, true);
+    el.addEventListener("focusout", (ev) => {
+      if (ev.relatedTarget && !el.contains(ev.relatedTarget) && !own(ev.relatedTarget)) on.close(false);
+    });
+  }
+  _bind(key, options, index) {
+    const list = this.el.querySelector(`[data-c="${key}"]`);
+    const col = { list, options, index: -1 };
+    this._cols[key] = col;
+    this._pick(col, index, true);
+    list.addEventListener("scroll", () => this._pick(col, Math.round(list.scrollTop / ROW), false), { passive: true });
+    list.addEventListener("click", (ev) => {
+      const i = [...list.children].indexOf(ev.target);
+      if (i >= 0) this._pick(col, i, true);
+    });
+    let turned = 0;
+    list.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      turned += ev.deltaMode ? ev.deltaY * ROW : ev.deltaY;
+      if (Math.abs(turned) < ROW) return;
+      this._pick(col, col.index + Math.sign(turned), true);
+      turned = 0;
+    }, { passive: false });
+    list.addEventListener("keydown", (ev) => this._onKey(col, ev));
+  }
+  _onKey(col, ev) {
+    const to = {
+      ArrowDown: col.index + 1,
+      ArrowUp: col.index - 1,
+      PageDown: col.index + 3,
+      PageUp: col.index - 3,
+      Home: 0,
+      End: col.options.length - 1
+    }[ev.key];
+    if (to !== void 0) {
+      ev.preventDefault();
+      this._pick(col, to, true);
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      this._on.done();
+    } else if (ev.key.length === 1 && ev.key !== " " && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const now = Date.now();
+      const typed = this._typed;
+      typed.text = typed.col === col && now - typed.at < TYPED_MS ? typed.text + ev.key.toLowerCase() : ev.key.toLowerCase();
+      typed.at = now;
+      typed.col = col;
+      const find = (text2) => col.options.findIndex((o) => o.label.toLowerCase().startsWith(text2));
+      let i = find(typed.text);
+      if (i < 0) i = find(`0${typed.text}`);
+      if (i >= 0) this._pick(col, i, true);
+    }
+  }
+  _pick(col, to, scroll) {
+    const index = Math.min(col.options.length - 1, Math.max(0, to));
+    if (scroll) col.list.scrollTop = index * ROW;
+    if (index === col.index) return;
+    const old = col.list.children[col.index];
+    if (old) old.setAttribute("aria-selected", "false");
+    col.index = index;
+    col.list.children[index].setAttribute("aria-selected", "true");
+    col.list.setAttribute("aria-activedescendant", col.list.children[index].id);
+    if (this._cols.minute && this._cols.minute.index >= 0) this._on.change();
+  }
+  get value() {
+    const at = (key) => this._cols[key].options[this._cols[key].index].value;
+    return { ymd: at("day"), min: at("hour") * 60 + at("minute") };
+  }
+  focus() {
+    this._cols.hour.list.focus({ preventScroll: true });
+  }
+  /* Under its time, their right edges in line, and inside the card. */
+  place(button) {
+    const at = button.getBoundingClientRect();
+    const box = this.el.offsetParent ? this.el.offsetParent.getBoundingClientRect() : at;
+    this.el.style.top = `${Math.round(at.bottom - box.top + 6)}px`;
+    const room = box.width - this.el.getBoundingClientRect().width;
+    this.el.style.right = `${Math.max(0, Math.round(Math.min(box.right - at.right, room)))}px`;
+  }
+  remove() {
+    document.removeEventListener("pointerdown", this._away, true);
+    this.el.remove();
+  }
+};
+var INK2 = "var(--primary-text-color)";
+var SUB2 = "var(--secondary-text-color)";
+var WHEN_CSS = `
+  /* Over the cards that follow this one, under Home Assistant's header. */
+  :host(.when-open) { position: relative; z-index: 1; }
+  ha-card.is-planner.tk-cp .wrap { position: relative; }
+  .wp { position: absolute; z-index: 950; box-sizing: border-box; width: 232px; max-width: 100%; padding: 0 10px; border-radius: 14px; color: ${INK2};
+    background: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    font-variant-numeric: tabular-nums; }
+  ha-card.tk-dark .wp { background: linear-gradient(rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.075)), var(--primary-background-color, #111); }
+  .wp-w { position: relative; display: grid; grid-template-columns: 1.5fr 1fr 1fr; }
+  .wp-w::before { content: ''; position: absolute; left: 0; right: 0; top: ${(WHEEL_H - ROW) / 2}px; height: ${ROW}px; border-radius: 8px;
+    background: rgba(127, 127, 127, 0.18); }
+  .wp-c { position: relative; box-sizing: border-box; height: ${WHEEL_H}px; padding: ${(WHEEL_H - ROW) / 2}px 0; overflow-y: auto; overscroll-behavior: contain;
+    scroll-snap-type: y mandatory; scrollbar-width: none; text-align: center; cursor: pointer; border-radius: 8px;
+    -webkit-mask: linear-gradient(transparent, #000 32%, #000 68%, transparent); mask: linear-gradient(transparent, #000 32%, #000 68%, transparent); }
+  .wp-c::-webkit-scrollbar { display: none; }
+  .wp-c:focus { outline: none; }
+  .wp-c span { display: block; height: ${ROW}px; line-height: ${ROW}px; scroll-snap-align: center; font-size: 17px; color: ${SUB2}; white-space: nowrap;
+    user-select: none; -webkit-user-select: none; }
+  .wp-c[data-c="day"] span { font-size: 15px; }
+  .wp-c span[aria-selected="true"] { color: ${INK2}; font-weight: 700; }
+  .wp-c:focus-visible span[aria-selected="true"] { border-radius: 8px; outline: 2px solid var(--ht-ac); outline-offset: -2px; }
+  .wp-b { display: flex; justify-content: space-between; border-top: 1px solid var(--divider-color); }
+  .wp-b button { height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; font: inherit; font-size: 15px;
+    font-weight: 500; }
+  .wp-b .wp-ok { font-weight: 700; color: var(--ht-ac); }
+  .wp-b button:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -4px; }
 `;
 
 // src/planner-card.js
@@ -19067,6 +19267,7 @@ var HEAD_SEC_PCT = 50;
 var SWAP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9,3L5,7H8V14H10V7H13M16,17V10H14V17H11L15,21L19,17H16Z"/></svg>';
 var EDIT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/></svg>';
 var DONE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg>';
+var CLEAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg>';
 var CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg>';
 var CHEVRON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>';
 var DIRECT_PLAN_WAIT_MS = 1e3;
@@ -19102,6 +19303,9 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._openingJourney = null;
     this._editRoute = false;
     this._editWhen = false;
+    this._wheels = null;
+    this._wheelsFor = "";
+    this._wheelsOn = null;
   }
   static async getConfigElement() {
     if (!customElements.get(BKK_PLANNER_EDITOR)) {
@@ -19180,9 +19384,19 @@ var BKKPlannerCard = class extends BKKHopCard {
     const { design } = this._config || {};
     return design === DESIGN_COUPONS || design === DESIGN_TIMES;
   }
+  /* The coupons carry what the head otherwise does (the route, the time,
+     swap and edit) once there is a pair to plan. */
+  _isCoupons() {
+    return (this._config || {}).design === DESIGN_COUPONS;
+  }
+  _headOnCoupon() {
+    return this._isCoupons() && this._pickersMounted && this._routePicked() && !!this._config.stopId;
+  }
   _applyTheme() {
     super._applyTheme();
-    if (this._elCard) this._elCard.classList.toggle("tk-q", this._isQuiet());
+    if (!this._elCard) return;
+    this._elCard.classList.toggle("tk-q", this._isQuiet());
+    this._elCard.classList.toggle("tk-cp", this._isCoupons());
   }
   /* The rows, and the positions on them, may be minutes old by now. */
   async _openVehicleMap(row) {
@@ -19422,6 +19636,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       clearTimeout(this._pickTimer);
       this._pickTimer = null;
     }
+    this._closeWheels();
     this._endBoardWait();
     this._teardownPlannerInlineMap();
     super.disconnectedCallback();
@@ -19748,8 +19963,38 @@ var BKKPlannerCard = class extends BKKHopCard {
       badge: (leg) => this._legBadge(leg),
       mark: (leg) => this._legMark(leg),
       alerts: (leg) => this._legAlertsHtml(leg, lang2),
-      tone: (leg) => BkkLib.normMapHex(leg.color) ? BkkLib.rideMapColor(leg) : "var(--ht-ac)"
+      tone: (leg) => BkkLib.normMapHex(leg.color) ? BkkLib.rideMapColor(leg) : "var(--ht-ac)",
+      ...this._endsView()
     };
+  }
+  /* What the coupon's two ends need: the time set ("" for now), what the
+     times say with no itinerary, and the buttons. */
+  _endsView() {
+    const cfg = this._config || {};
+    const lang2 = this._lang();
+    const { when, timed } = this._plan;
+    const arrive = when.mode === "arrive";
+    const clock = timed ? BkkLib.esc(this._fmtClock(when.at)) : "";
+    let set = "";
+    if (timed) {
+      const today = `${t(lang2, "plannerToday")} `;
+      const at = this._whenText(when.at);
+      set = t(lang2, arrive ? "plannerWhenBy" : "plannerWhenFrom", at.startsWith(today) ? at.slice(today.length) : at);
+      set = set.charAt(0).toLowerCase() + set.slice(1);
+    }
+    return {
+      lang: lang2,
+      from: cfg.stopName || "",
+      to: cfg.destName || "",
+      set,
+      asked: { start: timed ? arrive ? "" : clock : BkkLib.esc(t(lang2, "plannerNow")), end: arrive ? clock : "" },
+      canSwap: this._canSwap(),
+      icons: { edit: EDIT_SVG, swap: SWAP_SVG, clear: CLEAR_SVG }
+    };
+  }
+  /* The coupon without an itinerary. */
+  _couponStub(msg) {
+    return { className: "journey-plan", html: couponStubHtml(this._endsView(), msg), useBoard: false, named: true, empty: !msg };
   }
   _quietBox(list, open) {
     return {
@@ -19780,6 +20025,9 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (plan.timed) {
       let inner = "";
       const list = plan.list;
+      if (this._headOnCoupon() && (plan.loading || !list.length)) {
+        return this._couponStub(t(lang2, plan.loading ? "plannerSearching" : plan.failed ? "plannerSearchFailed" : "plannerNoJourneys"));
+      }
       if (plan.loading) {
         inner += `<div class="j-msg">${esc3(t(lang2, "plannerSearching"))}</div>`;
       } else if (!list.length) {
@@ -19794,6 +20042,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     const visible = this._visibleRows();
     const journey = plan.shown;
     const showJourney = this._journeyLeads(visible);
+    if (!showJourney && this._headOnCoupon()) return this._couponStub("");
     if (visible.length && !showJourney) {
       return {
         className: "journey-plan j-map-only",
@@ -19837,7 +20086,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._journeySigOf = shown;
     this._teardownPlannerInlineMap();
     const active = this.shadowRoot.activeElement;
-    const focus = !active || !host.contains(active) ? "" : active.id === "pmap" || active.id === "plegs" ? `#${active.id}` : active.hasAttribute("data-i") ? `[data-i="${active.getAttribute("data-i")}"]` : "";
+    const focus = !active || !host.contains(active) ? "" : active.id === "pmap" || active.id === "plegs" ? `#${active.id}` : ["data-i", "data-act", "data-set", "tabindex"].filter((a) => active.hasAttribute(a)).map((a) => `[${a}="${active.getAttribute(a)}"]`)[0] || "";
     host.innerHTML = "";
     if (!view) {
       this._say("pjsay", "");
@@ -19850,12 +20099,94 @@ var BKKPlannerCard = class extends BKKHopCard {
     const msg = box.querySelector(".j-msg");
     const said = this._planEl("pjsay");
     const found = this._plan.timed ? this._plan.list.length : 1;
-    this._say("pjsay", msg ? msg.textContent : said && said.textContent ? t(this._lang(), "plannerRoutesSay", found) : "");
+    this._say("pjsay", msg ? msg.textContent : said && said.textContent && !view.empty ? t(this._lang(), "plannerRoutesSay", found) : "");
     this._bindJourneyBox(box, view.useBoard);
     this._paintLeave();
+    this._showWheelTime();
     const again = focus && box.querySelector(focus);
     if (again) again.focus({ preventScroll: true });
     else if (focus && view.named) box.querySelector('[tabindex="-1"]').focus();
+  }
+  /* ---- The coupons' time wheels ---- */
+  _whenButton(mode) {
+    return this._journeyHost && this._journeyHost.querySelector(`[data-set="${mode}"]`);
+  }
+  /* They start from the time set before, or from the one on the ticket, at
+     the next five-minute mark. */
+  _openWheels(mode) {
+    const again = this._wheelsFor === mode;
+    this._closeWheels();
+    const button = this._whenButton(mode);
+    const wrap = this.shadowRoot.querySelector(".wrap");
+    if (again || !button || !wrap) return;
+    const lang2 = this._lang();
+    const { when, shown } = this._plan;
+    const ticket = shown ? mode === "arrive" ? shown.endMs : shown.startMs : 0;
+    const from = when.mode === mode ? when.at : ticket;
+    const start = this._whenParts(nextMark(from > Date.now() - 36e5 ? from : Date.now()));
+    this._wheelsFor = mode;
+    this._wheelsDay = this._whenParts(Date.now()).ymd;
+    this._wheels = new WhenWheels(wrap, {
+      lang: lang2,
+      title: t(lang2, mode === "arrive" ? "plannerArriveBy" : "plannerDepartAt"),
+      days: this._whenDays(start.ymd).map(({ ymd, label }) => ({ value: ymd, label })),
+      start,
+      on: {
+        change: () => this._showWheelTime(),
+        done: () => this._useWheels(),
+        now: () => {
+          this._closeWheels(true);
+          if (this._plan.timed) this._setWhen("now");
+        },
+        close: (back) => this._closeWheels(back)
+      }
+    });
+    this.classList.add("when-open");
+    this._showWheelTime();
+    this._wheels.focus();
+    if (this._wheels.el.scrollIntoView) this._wheels.el.scrollIntoView({ block: "nearest" });
+  }
+  /* The time on the wheels shows on its button too, also on one that a
+     repaint has just drawn. */
+  _showWheelTime() {
+    const wheels = this._wheels;
+    const button = wheels && this._whenButton(this._wheelsFor);
+    if (!button) {
+      if (wheels) this._closeWheels();
+      return;
+    }
+    if (!this._wheelsOn || this._wheelsOn.button !== button) this._wheelsOn = { button, html: button.innerHTML };
+    button.setAttribute("aria-expanded", "true");
+    const { min } = wheels.value;
+    const time = button.querySelector(".tq-v");
+    time.classList.remove("none");
+    time.textContent = `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+    wheels.place(button);
+  }
+  _closeWheels(back) {
+    const wheels = this._wheels;
+    if (!wheels) return;
+    const { button, html } = this._wheelsOn || {};
+    this._wheels = null;
+    this._wheelsFor = "";
+    this._wheelsOn = null;
+    this.classList.remove("when-open");
+    if (button) {
+      button.innerHTML = html;
+      button.setAttribute("aria-expanded", "false");
+      if (back) button.focus({ preventScroll: true });
+    }
+    wheels.remove();
+  }
+  _useWheels() {
+    const mode = this._wheelsFor;
+    const { ymd, min } = this._wheels.value;
+    this._closeWheels(true);
+    const { when } = this._plan;
+    const cur = this._whenParts(when.at || 0);
+    if (when.mode === mode && cur.ymd === ymd && cur.min === min) return;
+    const at = this._whenFromParts(ymd, min);
+    if (at) this._applyWhen({ mode, at });
   }
   _bindJourneyBox(box, useBoard) {
     const btn = box.querySelector("#pmap");
@@ -19891,6 +20222,17 @@ var BKKPlannerCard = class extends BKKHopCard {
         if (!Number.isInteger(i) || !plan.list[i]) return;
         plan.openItinerary(plan.openIndex === i ? -1 : i);
         this._paintJourney();
+      });
+    });
+    box.querySelectorAll(".tq-ends [data-act], .tq-clear").forEach((el) => {
+      el.addEventListener("click", (ev) => this._onHeadClick(ev));
+    });
+    box.querySelectorAll(".tq-set").forEach((el) => {
+      el.addEventListener("click", () => this._openWheels(el.getAttribute("data-set")));
+      el.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Escape" || !this._wheels) return;
+        ev.stopPropagation();
+        this._closeWheels(true);
       });
     });
     if (box.querySelector("#pjmap")) this._mountPlannerInlineMap(box);
@@ -20139,6 +20481,8 @@ var BKKPlannerCard = class extends BKKHopCard {
       plan.classList.toggle("folded", picked && !this._editRoute);
       plan.classList.toggle("when-folded", quiet && !this._editRoute && !this._editWhen);
     }
+    head.classList.toggle("own", picked && this._headOnCoupon());
+    head.classList.toggle("editing", this._editRoute);
     if (!picked) {
       head.classList.remove("route-head");
       super._paintHead();
@@ -20181,8 +20525,13 @@ var BKKPlannerCard = class extends BKKHopCard {
   _onHeadClick(ev) {
     const btn = ev.target && ev.target.closest ? ev.target.closest("[data-act]") : null;
     if (!btn) return;
+    this._closeWheels();
     if (btn.getAttribute("data-act") === "swap") {
       this._swapPlan();
+      return;
+    }
+    if (btn.getAttribute("data-act") === "now") {
+      this._setWhen("now");
       return;
     }
     if (btn.getAttribute("data-act") === "when") {
@@ -20193,7 +20542,12 @@ var BKKPlannerCard = class extends BKKHopCard {
     }
     this._editRoute = !this._editRoute;
     this._paintHead();
+    if (this._headOnCoupon()) this._editButton().focus({ preventScroll: !this._editRoute });
     this._ensureDests();
+  }
+  _editButton() {
+    const coupon = this._headOnCoupon() && !this._editRoute && this._journeyHost.querySelector('[data-act="edit"]');
+    return coupon || this._elHead.querySelector('[data-act="edit"]');
   }
   /* The planner spans every operator: `operator` keeps Home Assistant's look. */
   _themeMode() {
@@ -20625,7 +20979,7 @@ ${this._stopPinCss()}
       @media (max-width: 600px), (pointer: coarse) {
         .plan input, .plan select, .plan .horizon select { font-size: 16px; }
       }
-    ` + QUIET_CSS;
+    ` + QUIET_CSS + WHEN_CSS;
     this.shadowRoot.appendChild(style);
     const lang2 = this._lang();
     const esc3 = BkkLib.esc;
@@ -20783,6 +21137,24 @@ ${this._stopPinCss()}
     if (!/^\d{8}$/.test(String(ymd || "")) || !Number.isInteger(m) || m < 0 || m >= 1440) return 0;
     return tzEpochSec(String(ymd), m) * 1e3;
   }
+  /* The days to pick from, and the picked one when it lies outside them. */
+  _whenDays(picked) {
+    const lang2 = this._lang();
+    const today = this._whenParts(Date.now()).ymd;
+    const fmt = new Intl.DateTimeFormat(lang2 === "hu" ? "hu-HU" : "en-GB", {
+      timeZone: "Europe/Budapest",
+      weekday: "short",
+      month: "short",
+      day: "numeric"
+    });
+    const days = [];
+    for (let k = 0; k < 7; k += 1) days.push(tzShiftYmd(today, k));
+    if (!days.includes(picked)) days.push(picked);
+    return days.sort().map((ymd) => ({
+      ymd,
+      label: ymd === today ? t(lang2, "plannerToday") : ymd === tzShiftYmd(today, 1) ? t(lang2, "plannerTomorrow") : fmt.format(new Date(tzEpochSec(ymd, 720) * 1e3))
+    }));
+  }
   /* Today and the six days after it ("ma", "holnap", "h 11. 3."), plus the
      picked day when it lies outside them; every five minutes of the day,
      plus the picked minute when it is off the grid. The picked time is
@@ -20795,23 +21167,7 @@ ${this._stopPinCss()}
     const cur = this._whenParts(at || this._plan.when.at || Date.now());
     const today = this._whenParts(Date.now()).ymd;
     this._whenPaintedFor = today;
-    const fmt = new Intl.DateTimeFormat(lang2 === "hu" ? "hu-HU" : "en-GB", {
-      timeZone: "Europe/Budapest",
-      weekday: "short",
-      month: "short",
-      day: "numeric"
-    });
-    const days = [];
-    for (let k = 0; k < 7; k += 1) days.push(tzShiftYmd(today, k));
-    if (!days.includes(cur.ymd)) days.push(cur.ymd);
-    days.sort();
-    day.innerHTML = days.map((ymd) => {
-      let label;
-      if (ymd === today) label = t(lang2, "plannerToday");
-      else if (ymd === tzShiftYmd(today, 1)) label = t(lang2, "plannerTomorrow");
-      else label = fmt.format(new Date(tzEpochSec(ymd, 720) * 1e3));
-      return `<option value="${ymd}">${BkkLib.esc(label)}</option>`;
-    }).join("");
+    day.innerHTML = this._whenDays(cur.ymd).map(({ ymd, label }) => `<option value="${ymd}">${BkkLib.esc(label)}</option>`).join("");
     day.value = cur.ymd;
     const mins = [];
     for (let m = 0; m < 1440; m += 5) mins.push(m);
@@ -20838,6 +21194,7 @@ ${this._stopPinCss()}
      plan up to five minutes later. */
   _rollWhenPickers() {
     const today = this._whenParts(Date.now()).ymd;
+    if (this._wheels && this._wheelsDay !== today) this._closeWheels();
     if (!this._plan.timed) {
       if (this._journeyPaintedFor && this._journeyPaintedFor !== today) {
         this._paintHead();
@@ -21069,7 +21426,7 @@ ${this._stopPinCss()}
       swap.setAttribute("title", t(lang2, "plannerSwap"));
       this._syncSwapState(swap);
     }
-    if (reset) reset.textContent = t(lang2, "plannerReset");
+    if (reset) reset.textContent = t(lang2, this._headOnCoupon() ? "plannerResetRoute" : "plannerReset");
     this._paintMinutesAfter();
     this._syncWhen();
     this._repaintHints();
@@ -21415,7 +21772,7 @@ ${this._stopPinCss()}
     this._editRoute = false;
     this._syncPickerLabels();
     this._reloadSafe();
-    const edit = byKey && this._elHead.querySelector('[data-act="edit"]');
+    const edit = byKey && this._editButton();
     if (edit) edit.focus({ preventScroll: true });
   }
 };
