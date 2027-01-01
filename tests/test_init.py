@@ -310,7 +310,7 @@ async def test_mavplusz_off_reads_a_trains_delay_from_the_feeds_only(hass, aiocl
 
 async def test_the_planner_limiter_reads_the_mavplusz_option_per_request(hass: HomeAssistant) -> None:
     """The limiter every planner request takes its token from (the hub's
-    and the BKK boards') reads "Ask mavplusz.hu" itself: once the option
+    and the BKK boards') reads "Live data from MÁV's planner" itself: once the option
     is saved off it hands out no token, so a request already on its way
     (a round queued for the hub's lock) is not sent; on again, it does."""
     entry = await _setup(hass)

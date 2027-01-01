@@ -994,8 +994,7 @@ async def test_a_city_copy_of_the_updater_is_its_source(hass: HomeAssistant, car
 def test_the_option_and_the_new_states_are_translated(lang) -> None:
     pkg = ROOT / "custom_components" / "hungarian_transport"
     strings = json.loads((pkg / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
-    init = strings["options"]["step"]["init"]
-    assert init["data"][CONF_PAGES_TIMETABLES] and "bator.github.io" in init["data_description"][CONF_PAGES_TIMETABLES]
+    assert strings["options"]["step"]["init"]["sections"]["timetables"]["data"][CONF_PAGES_TIMETABLES]
     results = {wt.INSTALLED, wt.UP_TO_DATE, wt.LOCAL_WINS, wt.SUPERSEDED, wt.NOT_PUBLISHED, wt.FAILED,
                wt.UNSUPPORTED, "disabled"}
     for key in ("volan_timetable", "city_timetables"):

@@ -133,15 +133,15 @@ MÁV vágány és helyjegy, élő késések) nem.
 ### 3.1 Beállítások
 
 A **Beállítások → Eszközök és szolgáltatások → Hungarian transport →
-Konfigurálás** a **BKK API kulcs** mezőt, tárolt kulcsnál a **Tárolt kulcs
-törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
+Konfigurálás** gomb nyitja meg a beállításokat: a BKK-kulcsot, az élő adatok
+kapcsolóját, meg a csukott **Menetrendek frissítése** és **Értesítések**
+csoportot.
 
-- Írj be új kulcsot, és ments: az integráció újratölt, és minden kártya az
-  új kulcsot használja.
-- Hagyd üresen a mezőt, és ments: a tárolt kulcs megmarad (nem jelenik meg).
-  A **Tárolt kulcs törlése** jelölőnégyzettel és mentéssel törölheted.
-- A mező gépelés közben is elrejti a kulcsot.
-- **mavplusz.hu (a MÁV útvonaltervezője) használata** (alapból
+- **BKK-kulcs**: írd be, és ments; az integráció újratölt, és minden kártya
+  ezt használja. A mező gépelés közben is elrejti a kulcsot. Ha már van
+  tárolt kulcs, a mező a csukott **BKK-kulcs, mentve** csoportba kerül, és
+  csak cserére való: üresen hagyva a tárolt kulcs megmarad (nem jelenik meg).
+- **Élő adatok a MÁV tervezőjéből (mavplusz.hu)** (alapból
   bekapcsolva): amíg egy kártya látszik, az integráció a Volán-, helyi
   és MÁV-kártyák indulási tábláját elsőként a MÁV útvonaltervezőjétől
   (`mavplusz.hu`) kéri (csak a kártya megállóit, előretekintését és
@@ -167,22 +167,24 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   indulásra váró kérés (egy másik kártyáé mögött sorban álló) sem megy
   el; a már elküldött megkapja a válaszát. Részletek:
   [Live delays and positions](../realtime.md).
-- **Napi MÁV útvonal-index a GitHubról** (alapból bekapcsolva): az
+- **Menetrendek frissítése**, **Vonatok, naponta** (alapból bekapcsolva): az
   integráció naponta egyszer megnézi a `bator.github.io` oldalon az aznap
   a MÁV legfrissebb menetrendjéből épített vonatútvonal-indexet, és
   ha újabb a használtnál, átveszi. Kikapcsolva a kiadás indexe marad, és
   a Home Assistant ilyen kérést nem küld. Részletek:
   [The daily MÁV index](../timetables.md#the-daily-máv-index).
-- **Heti Volán- és városi menetrend a GitHubról** (alapból bekapcsolva):
+- **Buszok és helyi járatok, hetente** (alapból bekapcsolva):
   ugyanabban a napi ellenőrzésben, közvetlenül a MÁV index után az
   integráció megnézi, milyen Volán- és városi menetrend van a
   `bator.github.io` oldalon (ott hetente újraépülnek), és ami újabb a
   használtnál, azt telepíti. Így az új menetrendekhez nem kell frissíteni
-  az integrációt. A saját, újabb feedekből épített menetrended megmarad.
+  az integrációt. Csak azt telepíti, ami aláírt manifestben szerepel, és egy
+  újabb kiadás városi menetrendjét megtartja, amíg az oldal azzal újra nem
+  épül. A saját, újabb feedekből épített menetrended megmarad.
   Kikapcsolva a kiadás menetrendjei maradnak, és a Home Assistant ilyen
   kérést nem küld. Részletek:
   [The Volán and city indexes](../timetables.md#the-volán-and-city-indexes).
-- **Napi ellenőrzés ideje** (alapból 06:00): ennek az ellenőrzésnek a helyi
+- **Az ellenőrzés ideje** (alapból 06:00): ennek az ellenőrzésnek a helyi
   ideje (legfeljebb 5 perccel később); a Home Assistant indulása és a
   beállítások mentése után 10–20 perccel egyszer szintén lefut. A sikertelen
   MÁV-ellenőrzést (a GitHub nem érhető el, épp a saját feeded indexe készül)
@@ -190,13 +192,13 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   legfeljebb 3-szor újrapróbálja. Az aznapi index általában
   délre kerül fel a GitHubra, ezért amíg az ott lévő még egy korábbi napé,
   az ellenőrzés 2–3 óránként újra megnézi, legfeljebb 4-szer, éjfélig.
-- **Értesítés a menetrend-frissítésekről** (alapból kikapcsolva): állandó
-  értesítés, ha új napi MÁV index települt, ha új Volán- vagy városi
-  menetrend települt a GitHubról, ha az integráció frissítése új Volán-,
-  városi vagy MÁV-menetrendet hozott, és egyszer, ha a napi index
-  3 egymást követő napon nem frissült (a GitHubon 3 napja nem frissített
-  index is hibának számít).
-- **Ezt a szolgáltatást is hívja** (nem kötelező): például `script.ertesit`
+- **Értesítések**, **Szóljon, ha új menetrend érkezett** (alapból kikapcsolva):
+  állandó értesítés, ha új napi MÁV index települt, ha új Volán- vagy városi
+  menetrend települt a GitHubról, ha az integráció frissítése új Volán-, városi
+  vagy MÁV-menetrendet hozott, és egyszer, ha a napi index 3 egymást követő
+  napon nem frissült (a GitHubon 3 napja nem frissített index is hibának
+  számít).
+- **Küldje el ide is** (nem kötelező): például `script.ertesit`
   vagy `notify.mobile_app_iphone`, amelyet a kiadással érkező, a GitHubról
   telepített menetrendekről és a hibákról szóló értesítés mellett `title` és
   `message` mezőkkel hív meg. A scriptek és notify szolgáltatások listájából választható, vagy
@@ -205,7 +207,7 @@ törlése** jelölőnégyzetet, valamint az alábbi beállításokat nyitja meg.
   (a beírt `None`-t sem) vagy nem létező szolgáltatást. A már nem létező
   tárolt szolgáltatás *(hiányzik)* jelöléssel látszik, és megmarad, amíg
   mást nem választasz, így a többi beállítás továbbra is menthető.
-- **Napi MÁV index telepítéséről is értesítsen** (alapból kikapcsolva): a
+- **A napi vonatmenetrendről is küldjön** (alapból kikapcsolva): a
   MÁV szinte minden nap új menetrendet ad ki, ezért az új napi indexről
   csak állandó értesítés készül, hacsak ez nincs bekapcsolva; akkor a
   szolgáltatást is meghívja.
@@ -243,7 +245,7 @@ Ezeket a **Fejlesztői eszközök → Műveletek** alatt próbálhatod ki.
 
 ### 3.4 Vonatútvonalak a térképen (opcionális)
 
-A kiadások vonatútvonal-indexet is hoznak, és a **Napi MÁV útvonal-index**
+A kiadások vonatútvonal-indexet is hoznak, és a **Vonatok, naponta**
 beállítással (lásd [3.1](#31-beállítások)) az integráció legfeljebb egy
 nappal marad el a MÁV menetrendjétől: nincs teendő. Az alábbi lépések saját
 menetrendhez kellenek, vagy ha a beállítás ki van kapcsolva. Index nélkül
@@ -292,7 +294,7 @@ következő indulás (élő, ha a tervező tudja a késést), az attribútumai
 forgalmi változásai az indulásra vagy a megállóra) és `departures`, a
 következő öt.
 Percenként kérdezi a mavplusz.hu-t, a kártyákkal közös korláton át, és
-bekapcsolt **mavplusz.hu használata** beállítás kell hozzá. Amíg a
+bekapcsolt **Élő adatok a MÁV tervezőjéből** beállítás kell hozzá. Amíg a
 mavplusz.hu foglalt, legfeljebb 15 percig a már ismert indulásokat mutatja.
 Ha a mavplusz.hu három perce nem érhető el (nincs internet), a szenzor a Home
 Assistantban tárolt menetrendből folytatja: ezeknél az indulásoknál
@@ -306,15 +308,15 @@ frissítéssel kilenc nyitott kártya. Ha ennél több van, felváltva kerülnek
 meg a megállókat úgy, ahogy a FUTÁR (a BKK alkalmazás) nevezi őket:
 `Móricz Zsigmond körtér M`, `Széll Kálmán tér M`, vagy a FUTÁR-azonosítóval
 (`BKK_F00941`). BKK Open Data kulcs kell hozzá az integráció beállításaiban,
-a **mavplusz.hu használata** beállítás viszont nem. A szenzor a FUTÁR élő
-tábláját olvassa, a kártyákkal közös kulccsal, gyorsítótárral és korláttal;
-célmegállóval csak azokat a járatokat tartja meg, amelyek később ott
-megállnak (egy járat megállóit egyszer kérdezi le, és fél óráig megtartja).
-Amíg a FUTÁR hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak is.
-Ha egy név több megállóhelyet jelöl, és csak némelyikük táblája hibázik, az
-onnan már ismert indulások legfeljebb 15 percig megmaradnak.
-Nagyon forgalmas megálló táblája kb. 60 indulás után véget ér, így hosszú
-előretekintésnél az utolsó sorok hiányozhatnak.
+az **Élő adatok a MÁV tervezőjéből** beállítás viszont nem. A szenzor a FUTÁR
+élő tábláját olvassa, a kártyákkal közös kulccsal, gyorsítótárral és korláttal;
+célmegállóval csak azokat a járatokat tartja meg, amelyek később ott megállnak
+(egy járat megállóit egyszer kérdezi le, és fél óráig megtartja). Amíg a FUTÁR
+hibázik, a mavplusz.hu tartalék válaszol, ahogy a kártyáknak is. Ha egy név
+több megállóhelyet jelöl, és csak némelyikük táblája hibázik, az onnan már
+ismert indulások legfeljebb 15 percig megmaradnak. Nagyon forgalmas megálló
+táblája kb. 60 indulás után véget ér, így hosszú előretekintésnél az utolsó
+sorok hiányozhatnak.
 
 **A mavplusz.hu-n nem szereplő városi hálózatok** (a listában *menetrend*
 jelöléssel, például Dombóvár, Orosháza vagy a Szántód–Tihany komp): a
@@ -322,7 +324,7 @@ szenzor a kártyák városi menetrendjét olvassa, amelyet a heti
 menetrendfrissítés tart naprakészen. A megállókat úgy add meg, ahogy az
 indulási kártya szerkesztője listázza őket (`Autóbusz-állomás`, `Városi
 uszoda`). Ezeknek a szenzoroknak nincs élő időadatuk, és sem kulcs, sem a
-**mavplusz.hu használata** beállítás nem kell hozzájuk. Ha a tárolt
+**Élő adatok a MÁV tervezőjéből** beállítás nem kell hozzájuk. Ha a tárolt
 menetrend lejárt, a szenzor nem elérhető, amíg újabb nem érkezik. A
 `timetable_until` attribútum a menetrend utolsó napja (`2027-01-06`).
 
@@ -651,7 +653,7 @@ lásd [3.4](#34-vonatútvonalak-a-térképen-opcionális)):
 ![Egy MÁV vonat térképe Kelenföldről](images/hu/map-mav.webp)
 
 A Volán buszok és a helyi járatok a járat útvonalát a `mavplusz.hu`-ról
-rajzolják, amíg a **mavplusz.hu használata** beállítás be van kapcsolva.
+rajzolják, amíg az **Élő adatok a MÁV tervezőjéből** beállítás be van kapcsolva.
 Nélküle, vagy ha a `mavplusz.hu` nem ad választ, az útvonal az üzemeltető
 saját menetrendi adataiból jön, külső szolgáltatás nélkül:
 
@@ -661,8 +663,8 @@ saját menetrendi adataiból jön, külső szolgáltatás nélkül:
 
 Minden térkép háttere, a tervezőé is, az OpenStreetMap France-tól jön: a
 böngésződ a `tile.openstreetmap.fr` címről tölti le a csempéit, a
-**mavplusz.hu használata** beállítástól függetlenül. Ha ezek a csempék nem
-érhetők el, a Home Assistant saját csempeproxyja lép a helyükre (Home
+**Élő adatok a MÁV tervezőjéből** beállítástól függetlenül. Ha ezek a csempék
+nem érhetők el, a Home Assistant saját csempeproxyja lép a helyükre (Home
 Assistant 2026.9-től).
 
 A térképet a **×** gombbal vagy az **Esc** billentyűvel zárhatod be.
@@ -949,13 +951,13 @@ Assistant témádat követi, világosban és sötétben is.
 Minden kiadás a megjelenésekor érvényes Volán- és helyi menetrendet hozza;
 egy kiadás, ha egyszer kint van, már nem változik, és új kiadás csak új
 kóddal jön. A két kiadás között a menetrendek hetente újraépülnek a
-GitHubon, és az integráció telepíti őket, ha újabbak a használtnál (**Heti
-Volán- és városi menetrend a GitHubról** beállítás, [3.1](#31-beállítások)).
-Az új menetrendekhez a HACS-ban nincs mit frissíteni.
+GitHubon, és az integráció telepíti őket, ha újabbak a használtnál (**Buszok és
+helyi járatok, hetente** beállítás, [3.1](#31-beállítások)). Az új
+menetrendekhez a HACS-ban nincs mit frissíteni.
 
 A vonatútvonalak ugyanígy naponta követik a MÁV menetrendjét: az
-integráció letölti a minden reggel épített indexet (**Napi MÁV
-útvonal-index** beállítás, [3.1](#31-beállítások)).
+integráció letölti a minden reggel épített indexet (**Vonatok, naponta**
+beállítás, [3.1](#31-beállítások)).
 
 A Volán és a helyi menetrendek napi frissítéséhez a saját Home
 Assistantodon kövesd a menetrend-útmutató

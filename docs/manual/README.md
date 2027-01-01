@@ -126,14 +126,14 @@ delays).
 ### 3.1 Settings
 
 **Settings → Devices & services → Hungarian transport → Configure** opens
-the **BKK API key** field and, once a key is stored, a **Remove the stored
-key** checkbox.
+the options: the BKK key, the live data switch, and the closed groups
+**Timetable updates** and **Notifications**.
 
-- Enter a new key and save: the integration reloads and every card uses it.
-- Leave the field empty and save to keep the stored key (it is never shown).
-  Tick **Remove the stored key** and save to remove it.
-- The field hides the key while you type.
-- **Ask mavplusz.hu (MÁV's journey planner)** (on by default): while a
+- **BKK key**: enter it and save; the integration reloads and every card
+  uses it. The field hides the key while you type. Once a key is stored, the
+  field moves into the closed **BKK key, saved** group and only replaces it:
+  left empty, the stored key stays (it is never shown).
+- **Live data from MÁV's planner (mavplusz.hu)** (on by default): while a
   card is shown, the integration asks MÁV's journey planner at
   `mavplusz.hu` for the departure board of a Volán, city or MÁV card
   first (only the card's stops, its look-ahead and its row count; the
@@ -158,23 +158,25 @@ key** checkbox.
   waiting to go when you save (one queued behind another card's) is not
   sent either; one already sent gets its answer. See
   [Live delays and positions](../realtime.md).
-- **Daily MÁV route index from GitHub** (on by default): once a day the
+- **Timetable updates**, **Trains, every day** (on by default): once a day the
   integration checks `bator.github.io` for the train route index built that
   day from MÁV's newest timetable, and uses it when it is newer than the
   one in use. Untick it to stay on the release's index; Home
   Assistant then makes no such request. See
   [The daily MÁV index](../timetables.md#the-daily-máv-index).
-- **Weekly Volán and city timetables from GitHub** (on by default): in the
+- **Buses and town lines, every week** (on by default): in the
   same daily check, right after the MÁV index, the integration reads which
   Volán and city timetables `bator.github.io` has (rebuilt there every
   week) and installs those that are newer than the ones in use, so new
   timetables arrive without an update of the integration. BKK's timetable
   comes the same way (0.6 MB), only for the departures shown without
-  internet; releases do not ship it. A timetable you
+  internet; releases do not ship it. Only what a signed manifest lists is
+  installed, and the city timetables of a newer release stay until the site
+  has been rebuilt with it. A timetable you
   built yourself from newer feeds stays. Untick it to stay on the
   release's timetables; Home Assistant then makes no such request. See
   [The Volán and city indexes](../timetables.md#the-volán-and-city-indexes).
-- **Daily check time** (06:00 by default): the local time of that check
+- **Time of the check** (06:00 by default): the local time of that check
   (up to 5 minutes later); it also runs once 10–20 minutes after Home
   Assistant starts and after you save these options. A MÁV check that
   fails (GitHub unreachable, a build of your own feed running) is tried
@@ -182,13 +184,13 @@ key** checkbox.
   minutes, up to 3 times. The day's index is usually on GitHub
   around midday, so while the one there is still of an earlier day the
   check looks again every 2–3 hours, up to 4 times, until midnight.
-- **Notify about timetable updates** (off by default): a persistent
-  notification when a new daily MÁV index is installed, when new Volán or
-  city timetables are installed from GitHub, when an update of the
-  integration ships new Volán, city or MÁV timetables, and once when the
-  daily index fails on 3 consecutive days (an index on GitHub not rebuilt
-  for 3 days counts as failing).
-- **Also call this service** (optional): a service such as `script.ertesit`
+- **Notifications**, **Notify me about new timetables** (off by default): a
+  persistent notification when a new daily MÁV index is installed, when new
+  Volán or city timetables are installed from GitHub, when an update of the
+  integration ships new Volán, city or MÁV timetables, and once when the daily
+  index fails on 3 consecutive days (an index on GitHub not rebuilt for 3 days
+  counts as failing).
+- **Send it here too** (optional): a service such as `script.ertesit`
   or `notify.mobile_app_iphone`, called with `title` and `message` next to
   the notifications about shipped timetables, timetables installed from
   GitHub and failures. Pick it from the
@@ -198,7 +200,7 @@ key** checkbox.
   Assistant does not have. A stored service that is gone shows as
   *(missing)* and stays until you pick another, so the other options can
   still be saved.
-- **Also notify about daily MÁV index installs** (off by default): MÁV
+- **Send the daily train timetable there too** (off by default): MÁV
   publishes almost every day, so a new daily index only creates the
   persistent notification unless this is on; then the service is called for
   it too.
@@ -280,10 +282,11 @@ are `line`, `train`, `headsign`, `platform`, `scheduled`, `delay` (minutes),
 `realtime`, `arrival`, `travel_time` (minutes), `alerts` (BKK only: FUTÁR's
 service changes for the departure or the stop) and `departures`, the next
 five. It asks mavplusz.hu once a minute, through the same limit as the
-cards, and needs the **Ask mavplusz.hu** option on. While mavplusz.hu is busy,
-the departures already known stand in for up to 15 minutes. When mavplusz.hu
-cannot be reached for three minutes (no internet), the sensor goes on from
-the timetable stored in Home Assistant: those departures have
+cards, and needs the **Live data from MÁV's planner** option on. While
+mavplusz.hu is busy, the departures already known stand in for up to 15
+minutes. When mavplusz.hu cannot be reached for three minutes (no internet),
+the sensor goes on from the timetable stored in Home Assistant: those
+departures have
 `timetable_only: true` and no delays, until mavplusz.hu answers again. It is
 unavailable only when there is no valid timetable of the operator. The limit is twelve different boards a minute, about
 twelve sensors, or nine open cards at the default refresh. With more of them
@@ -292,24 +295,25 @@ they take turns, so each is refreshed less often.
 **BKK (Budapest):** pick **BKK (Budapest, FUTÁR)** and name the stops as
 FUTÁR (the BKK app) does, `Móricz Zsigmond körtér M`, `Széll Kálmán tér M`,
 or give a FUTÁR stop id (`BKK_F00941`). It needs a BKK Open Data key in the
-integration's options, but not the **Ask mavplusz.hu** option. The sensor
-reads FUTÁR's live board through the same key, cache and limit as the cards,
-and with a destination keeps only the trips that stop there later (each
-trip's stops are read once and kept for half an hour). While FUTÁR fails,
-its mavplusz.hu fallback answers as it does for the cards. When a name is
-several stops of the city and only some of their boards fail, the departures
-already known from those stand in for up to 15 minutes. A very busy stop's
-board ends after about 60 departures, so with a far look-ahead its last rows
-may be missing.
+integration's options, but not the **Live data from MÁV's planner** option. The
+sensor reads FUTÁR's live board through the same key, cache and limit as the
+cards, and with a destination keeps only the trips that stop there later (each
+trip's stops are read once and kept for half an hour). While FUTÁR fails, its
+mavplusz.hu fallback answers as it does for the cards. When a name is several
+stops of the city and only some of their boards fail, the departures already
+known from those stand in for up to 15 minutes. A very busy stop's board ends
+after about 60 departures, so with a far look-ahead its last rows may be
+missing.
 
 **City networks mavplusz.hu does not carry** (the entries marked
 *timetable* in the list, such as Dombóvár, Orosháza or the Szántód–Tihany
 ferry): the sensor reads the city timetable the cards use, kept current by
 the weekly timetables. Name the stops as the departure card's editor lists
 them (`Autóbusz-állomás`, `Városi uszoda`). These sensors have no live times
-and need neither a key nor the **Ask mavplusz.hu** option. Once the stored
-timetable has ended, the sensor is unavailable until a newer one arrives.
-The `timetable_until` attribute is the timetable's last day (`2027-01-06`).
+and need neither a key nor the **Live data from MÁV's planner** option. Once
+the stored timetable has ended, the sensor is unavailable until a newer one
+arrives. The `timetable_until` attribute is the timetable's last day
+(`2027-01-06`).
 
 ```yaml
 triggers:
@@ -625,9 +629,9 @@ Trains draw their own route (best with the MÁV timetable added, see
 ![Map of a MÁV train from Kelenföld](images/en/map-mav.webp)
 
 Volán coaches and city lines draw the trip's route from `mavplusz.hu` while
-the **Ask mavplusz.hu** option is on. Without it, or when `mavplusz.hu` has
-no answer, the route comes from the operator's own timetable data, without
-any third-party service:
+the **Live data from MÁV's planner** option is on. Without it, or when
+`mavplusz.hu` has no answer, the route comes from the operator's own timetable
+data, without any third-party service:
 
 ![Map of a Volán coach from Népliget to Kecskemét](images/en/map-volan.webp)
 
@@ -635,8 +639,8 @@ any third-party service:
 
 The background of every map, the planner's too, comes from OpenStreetMap
 France: your browser loads its tiles from `tile.openstreetmap.fr`, whatever
-the **Ask mavplusz.hu** option is. When those tiles fail, Home Assistant's own
-tile proxy stands in (Home Assistant 2026.9 or newer).
+the **Live data from MÁV's planner** option is. When those tiles fail, Home
+Assistant's own tile proxy stands in (Home Assistant 2026.9 or newer).
 
 Close the map with **×** or the **Escape** key. Zoom with the **+** and
 **−** buttons, the mouse wheel or two fingers. The map's credit line folds into
@@ -908,7 +912,7 @@ Each release ships the Volán and city timetables current when it was cut;
 a release, once out, never changes, and a new one comes only with new code.
 Between releases the timetables are rebuilt on GitHub every week, and the
 integration installs them when they are newer than the ones in use (the
-**Weekly Volán and city timetables from GitHub** option,
+**Buses and town lines, every week** option,
 [3.1](#31-settings)). There is nothing to update in HACS for new
 timetables.
 

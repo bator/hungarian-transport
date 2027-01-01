@@ -548,8 +548,11 @@ def test_every_attribute_of_every_sensor_is_translated(lang, monkeypatch) -> Non
 
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_the_weekly_option_says_it_installs_only_signed_and_keeps_a_newer_release(lang) -> None:
-    pkg = Path(sensor.__file__).parent
-    strings = json.loads((pkg / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
-    text = strings["options"]["step"]["init"]["data_description"]["pages_timetables"]
-    signed, release = {"en": ("signed manifest", "newer release"), "hu": ("aláírt manifest", "újabb kiadás")}[lang]
-    assert signed in text and release in text
+    """In the manual: the form has a few words for each option and links it."""
+    page, option, signed, release = {
+        "en": ("README.md", "- **Buses and town lines, every week**", "signed manifest", "newer release"),
+        "hu": ("README.hu.md", "- **Buszok és helyi járatok, hetente**", "aláírt manifest", "újabb kiadás"),
+    }[lang]
+    manual = (Path(__file__).parents[1] / "docs" / "manual" / page).read_text(encoding="utf-8")
+    text = " ".join(manual[manual.index(option) :].split("\n- **")[0].split())
+    assert "bator.github.io" in text and signed in text and release in text

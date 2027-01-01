@@ -89,7 +89,7 @@
     },
     "planner_board": {
       "name": "Indulási tábla a mavplusz.hu-ról",
-      "description": "Egy Volán-, helyi vagy MÁV-kártya megállójának indulásai a MÁV útvonaltervezőjéből (mavplusz.hu), élő időkkel, célállomással csak az oda eljutó járatok és a menetidejük. Az irányítópult-kártya a saját menetrendjei előtt kérdezi; csak a kártya megállóit, időablakát és sorlimitjét kéri le. Ha nincs tábla, a válaszban nincs indulás, csak hiba: planner_off (a mavplusz.hu használata ki van kapcsolva), planner_no_feed (az üzemeltető nincs az útvonaltervezőben), planner_no_stop (az indulási vagy célmegálló nem megállója az útvonaltervezőnek), planner_rate_limited (túl sok kérés ebből a Home Assistantből; a következő frissítés újra próbálja) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Hungarian transport éppen indul; a kártya a menetrendjeit olvassa). A timetable mezővel a planner_unavailable azt jelenti, hogy az üzemeltetőnek nincs itt érvényes menetrendje.",
+      "description": "Egy Volán-, helyi vagy MÁV-kártya megállójának indulásai a MÁV útvonaltervezőjéből (mavplusz.hu), élő időkkel, célállomással csak az oda eljutó járatok és a menetidejük. Az irányítópult-kártya a saját menetrendjei előtt kérdezi; csak a kártya megállóit, időablakát és sorlimitjét kéri le. Ha nincs tábla, a válaszban nincs indulás, csak hiba: planner_off (az „Élő adatok a MÁV tervezőjéből” beállítás ki van kapcsolva), planner_no_feed (az üzemeltető nincs az útvonaltervezőben), planner_no_stop (az indulási vagy célmegálló nem megállója az útvonaltervezőnek), planner_rate_limited (túl sok kérés ebből a Home Assistantből; a következő frissítés újra próbálja) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Hungarian transport éppen indul; a kártya a menetrendjeit olvassa). A timetable mezővel a planner_unavailable azt jelenti, hogy az üzemeltetőnek nincs itt érvényes menetrendje.",
       "fields": {
         "feed": {
           "name": "Üzemeltető",
@@ -127,7 +127,7 @@
     },
     "planner_trip": {
       "name": "Járat útvonala a mavplusz.hu-ról",
-      "description": "Egy mavplusz.hu-s indulási tábla egy járatának útvonala (kódolt vonallánc) és megállói, a kártya térképéhez egy Volán- vagy helyi indulásnál. Ha nincs, a válaszban üres points és stops van, és egy hibakód: planner_off (a mavplusz.hu használata ki van kapcsolva), planner_no_trip (a mavplusz.hu-n nincs ilyen járat azon a napon), planner_rate_limited (túl sok kérés ebből a Home Assistantból) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Hungarian transport még indul; a kártya a menetrendből rajzolja az útvonalat).",
+      "description": "Egy mavplusz.hu-s indulási tábla egy járatának útvonala (kódolt vonallánc) és megállói, a kártya térképéhez egy Volán- vagy helyi indulásnál. Ha nincs, a válaszban üres points és stops van, és egy hibakód: planner_off (az „Élő adatok a MÁV tervezőjéből” beállítás ki van kapcsolva), planner_no_trip (a mavplusz.hu-n nincs ilyen járat azon a napon), planner_rate_limited (túl sok kérés ebből a Home Assistantból) vagy planner_unavailable (a mavplusz.hu most nem érhető el, vagy a Hungarian transport még indul; a kártya a menetrendből rajzolja az útvonalat).",
       "fields": {
         "trip_id": {
           "name": "Járat",
@@ -141,7 +141,7 @@
     },
     "get_departures": {
       "name": "Következő indulások lekérése",
-      "description": "A két megálló közti következő indulások egyszeri lekérése, ahogy egy következő indulás szenzor mutatná őket: szkriptekhez, értesítésekhez és hangasszisztensekhez. A BKK-é a FUTÁR-ból (BKK kulcs kell), a mavplusz.hu-n nem szereplő városi hálózatoké a menetrendjükből, a többi a mavplusz.hu-ról (a „mavplusz.hu használata” beállítás kell), és amíg az nem érhető el, az ezen a Home Assistanton lévő menetrendekből (az ilyen indulásnál timetable_only). Minden indulásnál: departure, scheduled, delay (perc), realtime, line, headsign, platform, arrival, travel_time, BKK-nál alerts is (a FUTÁR forgalmi változásai). A partial: true azt jelzi, hogy egy BKK-megálló egyik része nem válaszolt, így egy korábbi indulás hiányozhat. Ha nincs tábla, a válaszban nincs indulás, csak error: planner_off (a „mavplusz.hu használata” beállítás ki van kapcsolva), no_futar_key (BKK, de nincs BKK kulcs), planner_no_feed (a szolgáltatónak nincs táblája), planner_no_stop (az induló vagy a célmegálló nem ilyen nevű megálló), planner_rate_limited vagy futar_rate_limited (túl sok kérés, próbáld újra kicsit később), planner_unavailable vagy futar_unavailable (a forrás most nem érhető el, vagy a Hungarian transport indul), futar_auth (a BKK elutasítja a kulcsot) vagy futar_bad_request (a FUTÁR elutasította a kérést).",
+      "description": "A két megálló közti következő indulások egyszeri lekérése, ahogy egy következő indulás szenzor mutatná őket: szkriptekhez, értesítésekhez és hangasszisztensekhez. A BKK-é a FUTÁR-ból (BKK kulcs kell), a mavplusz.hu-n nem szereplő városi hálózatoké a menetrendjükből, a többi a mavplusz.hu-ról (az „Élő adatok a MÁV tervezőjéből” beállítás kell), és amíg az nem érhető el, az ezen a Home Assistanton lévő menetrendekből (az ilyen indulásnál timetable_only). Minden indulásnál: departure, scheduled, delay (perc), realtime, line, headsign, platform, arrival, travel_time, BKK-nál alerts is (a FUTÁR forgalmi változásai). A partial: true azt jelzi, hogy egy BKK-megálló egyik része nem válaszolt, így egy korábbi indulás hiányozhat. Ha nincs tábla, a válaszban nincs indulás, csak error: planner_off (az „Élő adatok a MÁV tervezőjéből” beállítás ki van kapcsolva), no_futar_key (BKK, de nincs BKK kulcs), planner_no_feed (a szolgáltatónak nincs táblája), planner_no_stop (az induló vagy a célmegálló nem ilyen nevű megálló), planner_rate_limited vagy futar_rate_limited (túl sok kérés, próbáld újra kicsit később), planner_unavailable vagy futar_unavailable (a forrás most nem érhető el, vagy a Hungarian transport indul), futar_auth (a BKK elutasítja a kulcsot) vagy futar_bad_request (a FUTÁR elutasította a kérést).",
       "fields": {
         "feed": {
           "name": "Szolgáltató",
@@ -230,34 +230,58 @@
     "step": {
       "init": {
         "title": "Hungarian transport beállításai",
-        "description": "BKK Open Data kulcs: a saját kulcs nélküli kártyák ezt használják a Home Assistanton keresztül. A tárolt kulcs nem jelenik meg: üresen hagyva megmarad, a jelölőnégyzettel törölhető. Ingyenes kulcs: {url}",
         "data": {
-          "api_key": "BKK API kulcs",
-          "remove_key": "Tárolt kulcs törlése",
-          "mavplusz": "mavplusz.hu (a MÁV útvonaltervezője) használata",
-          "daily_mav_index": "Napi MÁV útvonal-index a GitHubról",
-          "pages_timetables": "Heti Volán- és városi menetrend a GitHubról",
-          "daily_time": "Napi ellenőrzés ideje",
-          "notify_updates": "Értesítés a menetrend-frissítésekről",
-          "notify_service": "Ezt a szolgáltatást is hívja",
-          "notify_daily_installs": "Napi MÁV index telepítéséről is értesítsen"
+          "api_key": "BKK-kulcs",
+          "mavplusz": "Élő adatok a MÁV tervezőjéből (mavplusz.hu)"
         },
         "data_description": {
-          "mavplusz": "Amíg egy kártya látszik, a MÁV útvonaltervezőjétől (mavplusz.hu) kérdezi le, amit mutat; az ott szereplő szolgáltatók minden következő indulás szenzora percenként a saját megállóit kérdezi. A Volán-, helyi és MÁV-kártyák indulási táblája elsőként innen jön (csak a kártya megállói, időablaka és sorlimitje; ha nem válaszol, a menetrendek és az ELVIRA), a látható járatokat pedig az élő késésekhez és járműpozíciókhoz kérdezi: MÁV- és GYSEV-vonatok, a Volán helyközi és a Volánbusz helyi járatai, Paks, Debrecen, Veszprém és Miskolc buszai; a többi helyi hálózat táblája az útvonaltervező élő idejét hozza, ahol az van. Amit elküld: megállóazonosítók, koordinátáik és nevük, járat- és vonalazonosítók, üzemnapok, személyes adat és kulcs nélkül. BKK kulccsal, és csak amíg a BKK FUTÁR nem válaszol, a kártyák és a BKK-szenzorok budapesti megállóinak és járatainak azonosítóit is. Kikapcsolva több kérés nem megy a mavplusz.hu-ra (a már elküldött megkapja a válaszát): a táblák a menetrendekből és az ELVIRA-ból jönnek, a vonatok és buszok csak a GTFS-Realtime feedeket olvassák (jbb.ghsq.de, Orosháza: gpspositions.net), a FUTÁR által meg nem válaszolt budapesti táblát pedig a Transitous tölti ki.",
-          "daily_mav_index": "Naponta letölti a projekt által a MÁV legfrissebb menetrendjéből épített vonatútvonal-indexet (a bator.github.io-ról), ha újabb a használtnál. Egy újabb helyi MÁV feed továbbra is elsőbbséget kap. Kikapcsolva a telepített kiadással érkezett (vagy helyben épített) index marad, és ilyen kérés nem megy ki.",
-          "pages_timetables": "A napi ellenőrzéskor, a MÁV index után letölti a projekt által hetente újraépített Volán és városi menetrend-indexeket (a bator.github.io-ról), ha a feedjeik újabbak a használtaknál, és a BKK menetrendjét az internet nélkül mutatott indulásokhoz; csak aláírt manifestből telepít, és egy újabb kiadás városi indexét megtartja, amíg az oldal arra nem épül újra. A helyi frissítő script újabb indexei megmaradnak. Kikapcsolva a kiadás indexei maradnak, és ilyen kérés nem megy ki.",
-          "daily_time": "Helyi idő, amikor naponta megnézi, van-e új MÁV útvonal-index (legfeljebb 5 perccel később, a kérések szétszórására). Home Assistant indulása vagy a beállítások mentése után 10–20 perccel egyszer szintén lefut; egy sikertelen ellenőrzést 20 percenként, legfeljebb 6-szor újrapróbál. Ugyanekkor nézi meg a heti Volán és városi menetrendeket is.",
-          "notify_updates": "Állandó értesítés, ha új napi MÁV útvonal-index települt, ha az integráció frissítése új Volán-, városi vagy MÁV-menetrendet hozott, és egyszer, ha a napi MÁV index 3 egymást követő napon nem frissült (a 3 napja nem frissített oldal is hibának számít). Akkor is, ha új heti Volán vagy városi menetrend települt a GitHubról.",
-          "notify_service": "Nem kötelező. Válassz scriptet vagy notify szolgáltatást a listából, vagy írj be másikat domain.service alakban (például script.ertesit vagy notify.mobile_app_iphone). Minden állandó értesítés mellett meghívja title és message mezőkkel. „— nincs —” vagy üres mező: csak állandó értesítés lesz. A már nem létező tárolt szolgáltatás (hiányzik) jelölést kap, és megmarad, amíg mást nem választasz.",
-          "notify_daily_installs": "A MÁV szinte minden nap új menetrendet ad ki. Kikapcsolva (alapból) az új napi MÁV útvonal-indexről csak állandó értesítés készül. Bekapcsolva a fenti szolgáltatást is meghívja. A kiadással érkező menetrendek és a hibaértesítés mindig meghívja."
-        }
+          "api_key": "A budapesti indulásokhoz. Ingyenes: [opendata.bkk.hu]({url}).",
+          "mavplusz": "Indulások, késések és járműpozíciók Budapesten kívül. Megállókat és járatokat kérdez le, személyes adatot nem küld. [Részletek]({manual})"
+        },
+        "sections": {
+          "saved_key": {
+            "name": "BKK-kulcs, mentve",
+            "data": {
+              "api_key": "Új BKK-kulcs"
+            },
+            "data_description": {
+              "api_key": "Csak akkor kell, ha lecseréled a mentettet. Ingyenes: [opendata.bkk.hu]({url})."
+            }
+          },
+          "timetables": {
+            "name": "Menetrendek frissítése",
+            "description": "Letölti, ha van újabb. Kikapcsolva a most telepített marad.",
+            "data": {
+              "daily_mav_index": "Vonatok, naponta",
+              "pages_timetables": "Buszok és helyi járatok, hetente",
+              "daily_time": "Az ellenőrzés ideje"
+            },
+            "data_description": {
+              "daily_mav_index": "MÁV és GYSEV.",
+              "pages_timetables": "Volán, a városok járatai és a BKK."
+            }
+          },
+          "notifications": {
+            "name": "Értesítések",
+            "data": {
+              "notify_updates": "Szóljon, ha új menetrend érkezett",
+              "notify_service": "Küldje el ide is",
+              "notify_daily_installs": "A napi vonatmenetrendről is küldjön"
+            },
+            "data_description": {
+              "notify_updates": "Akkor is, ha a vonatoké 3 napja nem frissült.",
+              "notify_service": "A telefonodra vagy egy scriptnek, például notify.mobile_app_iphone.",
+              "notify_daily_installs": "Szinte minden nap van új."
+            }
+          }
+        },
+        "submit": "Mentés"
       }
     },
     "error": {
       "invalid_auth": "A BKK FUTÁR elutasította ezt a kulcsot.",
       "cannot_connect": "Nem érhető el a BKK FUTÁR. Próbáld újra később.",
       "rate_limited": "A BKK FUTÁR most túl sok kérés miatt nem fogadja ezt a kulcsot. Próbáld újra néhány perc múlva.",
-      "remove_and_new_key": "Vagy új kulcsot adj meg, vagy jelöld be a tárolt kulcs törlését, a kettőt egyszerre nem lehet.",
       "invalid_service": "A szolgáltatást domain.service alakban add meg, például notify.mobile_app_iphone.",
       "service_not_found": "Nincs ilyen szolgáltatás a Home Assistantban."
     }
@@ -776,12 +800,12 @@
         "timetable_stop_not_found": "Ennek a hálózatnak a menetrendjében nincs pontosan ilyen nevű megálló.",
         "timetable_unavailable": "Ennek a hálózatnak a menetrendje ezen a Home Assistanton lejárt vagy nem olvasható. A szenzor akkor adható hozzá, ha megjött az új menetrend; a Home Assistant hetente keresi.",
         "no_futar_key": "A BKK-hoz BKK Open Data kulcs kell: add meg az integráció beállításaiban.",
-        "mavplusz_off": "Ehhez a szolgáltatóhoz a \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás kell, ami ki van kapcsolva.",
+        "mavplusz_off": "Ehhez a szolgáltatóhoz az \"Élő adatok a MÁV tervezőjéből (mavplusz.hu)\" beállítás kell, ami ki van kapcsolva.",
         "not_loaded": "A Hungarian transport most indul vagy töltődik újra. Próbáld kicsit később."
       },
       "abort": {
         "not_loaded": "A Hungarian transport nincs betöltve. Előbb engedélyezd vagy töltsd újra.",
-        "mavplusz_off": "A \"mavplusz.hu (a MÁV útvonaltervezője) használata\" beállítás ki van kapcsolva, és nincs BKK Open Data kulcs; a következő indulás szenzorokhoz az egyik kell.",
+        "mavplusz_off": "Az \"Élő adatok a MÁV tervezőjéből (mavplusz.hu)\" beállítás ki van kapcsolva, és nincs BKK Open Data kulcs; a következő indulás szenzorokhoz az egyik kell.",
         "already_configured": "Ezekre a megállókra és járatokra már van szenzor.",
         "reconfigure_successful": "A szenzor módosítva.",
         "no_futar_key": "Ehhez a BKK-szenzorhoz BKK Open Data kulcs kell: előbb add meg az integráció beállításaiban."

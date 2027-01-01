@@ -89,7 +89,7 @@
     },
     "planner_board": {
       "name": "Get a departure board from mavplusz.hu",
-      "description": "The departures of a Volán, city or MÁV card's stop from MÁV's journey planner (mavplusz.hu), with live times and, with a destination, only the trips that reach it and their ride time. Used by the dashboard card before its own timetables; only the card's stops, its window and its row cap are asked. When there is no board, the response has no departures and an error: planner_off (the Ask mavplusz.hu option is off), planner_no_feed (the operator is not in the journey planner), planner_no_stop (the origin or destination is not a stop of the journey planner), planner_rate_limited (too many requests from this Home Assistant; the next refresh tries again) or planner_unavailable (mavplusz.hu cannot be reached now or Hungarian transport is starting; the card reads its timetables). With timetable, planner_unavailable means that there is no valid timetable of the operator here.",
+      "description": "The departures of a Volán, city or MÁV card's stop from MÁV's journey planner (mavplusz.hu), with live times and, with a destination, only the trips that reach it and their ride time. Used by the dashboard card before its own timetables; only the card's stops, its window and its row cap are asked. When there is no board, the response has no departures and an error: planner_off (the \"Live data from MÁV's planner\" option is off), planner_no_feed (the operator is not in the journey planner), planner_no_stop (the origin or destination is not a stop of the journey planner), planner_rate_limited (too many requests from this Home Assistant; the next refresh tries again) or planner_unavailable (mavplusz.hu cannot be reached now or Hungarian transport is starting; the card reads its timetables). With timetable, planner_unavailable means that there is no valid timetable of the operator here.",
       "fields": {
         "feed": {
           "name": "Operator",
@@ -127,7 +127,7 @@
     },
     "planner_trip": {
       "name": "Get a trip's route from mavplusz.hu",
-      "description": "The route (an encoded polyline) and stops of one trip of a mavplusz.hu departure board, for the dashboard card's map of a Volán or city departure. When there is none, the response has empty points and stops and an error: planner_off (the Ask mavplusz.hu option is off), planner_no_trip (mavplusz.hu has no such trip on that date), planner_rate_limited (too many requests from this Home Assistant) or planner_unavailable (mavplusz.hu cannot be reached now or Hungarian transport is starting; the card draws the route from its timetables).",
+      "description": "The route (an encoded polyline) and stops of one trip of a mavplusz.hu departure board, for the dashboard card's map of a Volán or city departure. When there is none, the response has empty points and stops and an error: planner_off (the \"Live data from MÁV's planner\" option is off), planner_no_trip (mavplusz.hu has no such trip on that date), planner_rate_limited (too many requests from this Home Assistant) or planner_unavailable (mavplusz.hu cannot be reached now or Hungarian transport is starting; the card draws the route from its timetables).",
       "fields": {
         "trip_id": {
           "name": "Trip",
@@ -141,7 +141,7 @@
     },
     "get_departures": {
       "name": "Get the next departures",
-      "description": "The next departures between two stops, once, as a next departure sensor would show them: for scripts, notifications and voice assistants. BKK's from FUTÁR (needs a BKK key), the city networks mavplusz.hu does not carry from their timetable, the others from mavplusz.hu (needs the Ask mavplusz.hu option), and while it cannot be reached from the timetables on this Home Assistant (timetable_only on such a departure). Each departure has departure, scheduled, delay (minutes), realtime, line, headsign, platform, arrival, travel_time and, for BKK, alerts (FUTÁR's service changes). partial: true says that a part of a BKK stop did not answer, so an earlier departure may be missing. When there is no board, the response has no departures and an error: planner_off (the Ask mavplusz.hu option is off), no_futar_key (BKK without a BKK key), planner_no_feed (the operator has no board), planner_no_stop (the origin or destination is not a stop of that name), planner_rate_limited or futar_rate_limited (too many requests; try again shortly), planner_unavailable or futar_unavailable (the source cannot be reached now, or Hungarian transport is starting), futar_auth (BKK rejects the key) or futar_bad_request (FUTÁR refused the request).",
+      "description": "The next departures between two stops, once, as a next departure sensor would show them: for scripts, notifications and voice assistants. BKK's from FUTÁR (needs a BKK key), the city networks mavplusz.hu does not carry from their timetable, the others from mavplusz.hu (needs the \"Live data from MÁV's planner\" option), and while it cannot be reached from the timetables on this Home Assistant (timetable_only on such a departure). Each departure has departure, scheduled, delay (minutes), realtime, line, headsign, platform, arrival, travel_time and, for BKK, alerts (FUTÁR's service changes). partial: true says that a part of a BKK stop did not answer, so an earlier departure may be missing. When there is no board, the response has no departures and an error: planner_off (the \"Live data from MÁV's planner\" option is off), no_futar_key (BKK without a BKK key), planner_no_feed (the operator has no board), planner_no_stop (the origin or destination is not a stop of that name), planner_rate_limited or futar_rate_limited (too many requests; try again shortly), planner_unavailable or futar_unavailable (the source cannot be reached now, or Hungarian transport is starting), futar_auth (BKK rejects the key) or futar_bad_request (FUTÁR refused the request).",
       "fields": {
         "feed": {
           "name": "Operator",
@@ -230,34 +230,58 @@
     "step": {
       "init": {
         "title": "Hungarian transport options",
-        "description": "BKK Open Data key: cards without their own key use this one through Home Assistant. The stored key is not shown: leave the field empty to keep it, or tick the box to remove it. Free key: {url}",
         "data": {
-          "api_key": "BKK API key",
-          "remove_key": "Remove the stored key",
-          "mavplusz": "Ask mavplusz.hu (MÁV's journey planner)",
-          "daily_mav_index": "Daily MÁV route index from GitHub",
-          "pages_timetables": "Weekly Volán and city timetables from GitHub",
-          "daily_time": "Daily check time",
-          "notify_updates": "Notify about timetable updates",
-          "notify_service": "Also call this service",
-          "notify_daily_installs": "Also notify about daily MÁV index installs"
+          "api_key": "BKK key",
+          "mavplusz": "Live data from MÁV's planner (mavplusz.hu)"
         },
         "data_description": {
-          "mavplusz": "While a card is shown, MÁV's journey planner at mavplusz.hu is asked for what it shows; each next departure sensor of an operator it carries asks for its own stops every minute. The departure boards of Volán, city and MÁV cards come from it first (the stops of the card, its window and its row cap only; the timetables and ELVIRA when it cannot answer), and the trips shown are asked for live delays and vehicle positions: MÁV and GYSEV trains, Volán intercity and Volánbusz local buses, Paks, Debrecen, Veszprém and Miskolc buses; the boards of the other city networks carry the planner's live times where it has them. Sent: stop ids, their coordinates and names, trip ids, route ids and service dates, no personal data and no key. With a BKK key, and only while BKK FUTÁR does not answer, also the Budapest stop and trip ids of the boards the cards and the BKK sensors show. Off: nothing more is sent to mavplusz.hu (a request already sent gets its answer); the boards come from the timetables and ELVIRA, trains and buses read only the GTFS-Realtime feeds (jbb.ghsq.de, Orosháza: gpspositions.net), and a Budapest board FUTÁR cannot answer falls back to Transitous.",
-          "daily_mav_index": "Once a day, fetch the train route index the project builds from MÁV's newest timetable (from bator.github.io) when it is newer than the one in use. A newer local MÁV feed still wins. Turn it off to keep the index the installed release shipped (or a local build) and make no such request.",
-          "pages_timetables": "At the daily check, after the MÁV index, fetch the Volán and city timetable indexes the project rebuilds every week (from bator.github.io) when their feeds are newer than the ones in use, and BKK's timetable for the departures shown without internet; it installs only from a signed manifest, and keeps the city index of a newer release until the site has rebuilt against it. Indexes the local updater script keeps newer stay. Turn it off to keep the release's indexes and make no such request.",
-          "daily_time": "Local time of the daily check for a new MÁV route index (up to 5 minutes later, to spread the requests). It also runs once 10–20 minutes after Home Assistant starts or these options are saved; a failed check is tried again every 20 minutes, up to 6 times. The weekly Volán and city timetables are checked at the same time.",
-          "notify_updates": "A persistent notification when a new daily MÁV route index is installed, when an update of the integration ships new Volán, city or MÁV timetables, and once when the daily MÁV index fails on 3 consecutive days (a site not rebuilt for 3 days counts as failing). Also when new weekly Volán or city timetables from GitHub are installed.",
-          "notify_service": "Optional. Pick a script or notify service from the list, or type another one as domain.service (for example script.ertesit or notify.mobile_app_iphone). Called with title and message along with each persistent notification. “— none —” or an empty field: persistent notifications only. A stored service that no longer exists is marked (missing) and kept until you pick another.",
-          "notify_daily_installs": "MÁV publishes a new timetable almost every day. Off (default): a new daily MÁV route index only creates the persistent notification. On: the service above is called for it too. Shipped timetables and the failure notice always call it."
-        }
+          "api_key": "For Budapest departures. Free at [opendata.bkk.hu]({url}).",
+          "mavplusz": "Departures, delays and vehicle positions outside Budapest. It is asked about stops and trips, nothing personal is sent. [Details]({manual})"
+        },
+        "sections": {
+          "saved_key": {
+            "name": "BKK key, saved",
+            "data": {
+              "api_key": "New BKK key"
+            },
+            "data_description": {
+              "api_key": "Only to replace the saved one. Free at [opendata.bkk.hu]({url})."
+            }
+          },
+          "timetables": {
+            "name": "Timetable updates",
+            "description": "Downloaded when there is a newer one. Off, the ones installed now stay.",
+            "data": {
+              "daily_mav_index": "Trains, every day",
+              "pages_timetables": "Buses and town lines, every week",
+              "daily_time": "Time of the check"
+            },
+            "data_description": {
+              "daily_mav_index": "MÁV and GYSEV.",
+              "pages_timetables": "Volán, the towns' own lines and BKK."
+            }
+          },
+          "notifications": {
+            "name": "Notifications",
+            "data": {
+              "notify_updates": "Notify me about new timetables",
+              "notify_service": "Send it here too",
+              "notify_daily_installs": "Send the daily train timetable there too"
+            },
+            "data_description": {
+              "notify_updates": "Also if the trains' timetable has not been updated for 3 days.",
+              "notify_service": "Your phone or a script, for example notify.mobile_app_iphone.",
+              "notify_daily_installs": "There is a new one almost every day."
+            }
+          }
+        },
+        "submit": "Save"
       }
     },
     "error": {
       "invalid_auth": "BKK FUTÁR rejected this key.",
       "cannot_connect": "Could not reach BKK FUTÁR. Try again later.",
       "rate_limited": "BKK FUTÁR refuses this key for now: too many requests. Try again in a few minutes.",
-      "remove_and_new_key": "Either type a new key or tick the box to remove the stored one, not both.",
       "invalid_service": "Write the service as domain.service, for example notify.mobile_app_iphone.",
       "service_not_found": "Home Assistant has no such service."
     }
@@ -776,12 +800,12 @@
         "timetable_stop_not_found": "This network's timetable has no stop of this exact name.",
         "timetable_unavailable": "This network's timetable on this Home Assistant has ended or cannot be read. The sensor can be added once a newer timetable has arrived; Home Assistant looks for one every week.",
         "no_futar_key": "BKK needs a BKK Open Data key: add it in the integration's options.",
-        "mavplusz_off": "This operator needs the \"Ask mavplusz.hu (MÁV's journey planner)\" option, which is off.",
+        "mavplusz_off": "This operator needs the \"Live data from MÁV's planner (mavplusz.hu)\" option, which is off.",
         "not_loaded": "Hungarian transport is starting or reloading. Try again shortly."
       },
       "abort": {
         "not_loaded": "Hungarian transport is not loaded. Enable or reload it first.",
-        "mavplusz_off": "The \"Ask mavplusz.hu (MÁV's journey planner)\" option is off and there is no BKK Open Data key; the next departure sensors need one of them.",
+        "mavplusz_off": "The \"Live data from MÁV's planner (mavplusz.hu)\" option is off and there is no BKK Open Data key; the next departure sensors need one of them.",
         "already_configured": "There is already a sensor for these stops and lines.",
         "reconfigure_successful": "The sensor was changed.",
         "no_futar_key": "This sensor's BKK board needs a BKK Open Data key: add it in the integration's options first."

@@ -10,7 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.data_entry_flow import FlowResultType, InvalidData, section
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -22,7 +22,12 @@ from homeassistant.helpers.selector import (
 from homeassistant.setup import async_setup_component
 
 import custom_components.hungarian_transport as integration
-from custom_components.hungarian_transport.config_flow import CONF_REMOVE_KEY, NO_SERVICE
+from custom_components.hungarian_transport.config_flow import (
+    NO_SERVICE,
+    SECTION_KEY,
+    SECTION_NOTIFICATIONS,
+    SECTION_TIMETABLES,
+)
 from custom_components.hungarian_transport.const import (
     CONF_API_KEY,
     CONF_DAILY_MAV,
@@ -48,6 +53,36 @@ DEFAULTS = {
     CONF_NOTIFY_DAILY: False,
     CONF_NOTIFY_SERVICE: "",
 }
+
+
+def _fields(result) -> dict:
+    """The options form's fields, those in its sections too."""
+    fields = {}
+    for key, value in result["data_schema"].schema.items():
+        fields |= value.schema.schema if isinstance(value, section) else {key: value}
+    return fields
+
+
+def _open_sections(result) -> list[str]:
+    return [
+        key for key, value in result["data_schema"].schema.items()
+        if isinstance(value, section) and not value.options["collapsed"]
+    ]
+
+
+def _translations(lang) -> dict:
+    folder = Path(integration.__file__).parent / "translations"
+    return json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))
+
+
+def _submit(hass, result, values):
+    """Save the options form with these values, each in its own section, as
+    the frontend sends them (a section always, its fields if given)."""
+    data = dict(values)
+    for key, value in result["data_schema"].schema.items():
+        if isinstance(value, section):
+            data[key] = {name: data.pop(name) for name in list(data) if name in value.schema.schema}
+    return hass.config_entries.options.async_configure(result["flow_id"], data)
 
 
 async def _start(hass):
@@ -130,8 +165,8 @@ async def test_user_flow_error_status_is_not_a_valid_key(hass, aioclient_mock) -
 def test_form_errors_are_translated(lang) -> None:
     folder = Path(integration.__file__).parent / "translations"
     data = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))
-    for section in ("config", "options"):
-        assert {"invalid_auth", "cannot_connect", "rate_limited"} <= set(data[section]["error"])
+    for flow in ("config", "options"):
+        assert {"invalid_auth", "cannot_connect", "rate_limited"} <= set(data[flow]["error"])
     assert "key_accepted_again" in data["config"]["abort"]
 
 
@@ -147,7 +182,7 @@ async def test_second_entry_is_refused(hass) -> None:
 
 
 def _key_field(result) -> vol.Optional:
-    field = next(iter(result["data_schema"].schema))
+    field = next(iter(_fields(result)))
     assert field == CONF_API_KEY
     return field
 
@@ -155,15 +190,15 @@ def _key_field(result) -> vol.Optional:
 # The frontend leaves a cleared optional field out of what it submits ({});
 # an API client may send the empty string.
 @pytest.mark.parametrize("empty", [{}, {CONF_API_KEY: ""}, {CONF_API_KEY: "  "}])
-async def test_options_flow_sets_keeps_and_removes_key(hass, aioclient_mock, empty) -> None:
+async def test_options_flow_sets_and_keeps_the_key(hass, aioclient_mock, empty) -> None:
     aioclient_mock.get(SEARCH, json={"status": "OK", "data": {}})
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
     entry.add_to_hass(hass)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_API_KEY: "new-key"}
+    result = await _submit(
+        hass, result, {CONF_API_KEY: "new-key"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == {**DEFAULTS, CONF_API_KEY: "new-key"}
@@ -171,53 +206,15 @@ async def test_options_flow_sets_keeps_and_removes_key(hass, aioclient_mock, emp
 
     # The field comes back empty: leaving it so keeps the key, unasked.
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], empty)
+    result = await _submit(hass, result, empty)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == {**DEFAULTS, CONF_API_KEY: "new-key"}
-    assert aioclient_mock.call_count == 1
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**empty, CONF_REMOVE_KEY: True}
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {**DEFAULTS, CONF_API_KEY: ""}
-
-
-async def test_typed_key_and_remove_together_is_a_form_error(hass, aioclient_mock) -> None:
-    """Saving either would drop the other silently: a new key ticked for
-    removal used to save no key at all, unvalidated, and FUTÁR went away."""
-    aioclient_mock.get(SEARCH, json={"status": "OK", "data": {}})
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: "current"})
-    entry.add_to_hass(hass)
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_API_KEY: "typed", CONF_REMOVE_KEY: True}
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "remove_and_new_key"}
-    for lang in ("en", "hu"):
-        strings = json.loads(
-            (Path(integration.__file__).parent / "translations" / f"{lang}.json").read_text(encoding="utf-8")
-        )
-        assert strings["options"]["error"]["remove_and_new_key"]
-    assert entry.options == {CONF_API_KEY: "current"}
-    assert aioclient_mock.call_count == 0
-
-    # The same form, answered either way, then saves.
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_API_KEY: "typed"}
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {**DEFAULTS, CONF_API_KEY: "typed"}
     assert aioclient_mock.call_count == 1
 
 
 async def test_stored_key_never_goes_to_the_form(hass) -> None:
     """The form data reaches the admin's browser: the stored key is neither
-    a default nor a suggested value. The field is a password field, and a
-    checkbox removes the key."""
+    a default nor a suggested value. The field is a password field."""
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: "current"})
     entry.add_to_hass(hass)
 
@@ -226,23 +223,76 @@ async def test_stored_key_never_goes_to_the_form(hass) -> None:
     field = _key_field(result)
     assert field.default is vol.UNDEFINED
     assert not field.description
-    selector = result["data_schema"].schema[field]
+    selector = _fields(result)[field]
     assert isinstance(selector, TextSelector)
     assert selector.config["type"] == TextSelectorType.PASSWORD
-    remove = next(k for k in result["data_schema"].schema if k == CONF_REMOVE_KEY)
-    assert remove.default() is False
-    assert isinstance(result["data_schema"].schema[remove], BooleanSelector)
 
 
-async def test_no_remove_box_without_a_stored_key(hass) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
-    entry.add_to_hass(hass)
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert list(result["data_schema"].schema) == [
+async def test_a_stored_key_folds_its_field_away(hass) -> None:
+    """Without a key the field is the form's first; with one it is in a
+    closed section, whose name says that there is a key. Every option is in
+    the form either way, and none outside the order it is read in."""
+    options = [
         CONF_API_KEY, CONF_MAVPLUSZ, CONF_DAILY_MAV, CONF_PAGES_TIMETABLES, CONF_DAILY_TIME, CONF_NOTIFY_UPDATES,
         CONF_NOTIFY_SERVICE, CONF_NOTIFY_DAILY,
     ]
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
+    entry.add_to_hass(hass)
+    rest = [CONF_MAVPLUSZ, SECTION_TIMETABLES, SECTION_NOTIFICATIONS]
+    for key, first in (("", CONF_API_KEY), ("stored", SECTION_KEY)):
+        hass.config_entries.async_update_entry(entry, options={CONF_API_KEY: key})
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert list(result["data_schema"].schema) == [first, *rest]
+        assert list(_fields(result)) == options
+        assert _open_sections(result) == []
+
+
+@pytest.mark.parametrize(
+    ("values", "errors", "opened"),
+    [
+        ({CONF_API_KEY: "refused"}, {"base": "invalid_auth"}, SECTION_KEY),
+        ({CONF_NOTIFY_SERVICE: "ertesit"}, {SECTION_NOTIFICATIONS: "invalid_service"}, SECTION_NOTIFICATIONS),
+    ],
+)
+async def test_an_error_opens_its_section(hass, aioclient_mock, values, errors, opened) -> None:
+    """The frontend shows no error of a field inside a section: the
+    service's is the section's own, and what was refused is in view."""
+    aioclient_mock.get(SEARCH, status=401)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: "stored"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await _submit(hass, result, values)
+    assert result["errors"] == errors
+    assert _open_sections(result) == [opened]
+    assert entry.options == {CONF_API_KEY: "stored"}
+
+
+@pytest.mark.parametrize("lang", ["en", "hu"])
+async def test_every_option_has_a_name_and_a_short_help(hass, lang) -> None:
+    """A name per field, where the form has it (a field of a section is
+    looked up in the section's own texts), and a help that fits two lines:
+    the rest is in the manual, which the mavplusz.hu option links."""
+    hass.config.language = lang
+    init = _translations(lang)["options"]["step"]["init"]
+    for key in ("", "stored"):
+        entry = MockConfigEntry(domain=DOMAIN, unique_id=f"{DOMAIN}{key}", options={CONF_API_KEY: key})
+        entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        for name, value in result["data_schema"].schema.items():
+            texts = init["sections"][name] if isinstance(value, section) else init
+            if isinstance(value, section):
+                assert texts["name"]
+            for field in value.schema.schema if isinstance(value, section) else [name]:
+                assert texts["data"][field]
+                text = re.sub(r"\]\([^)]*\)", "", texts.get("data_description", {}).get(field, ""))
+                assert len(text) < 150, text
+    help_text = init["data_description"][CONF_MAVPLUSZ]
+    assert "({manual})" in help_text
+    url = result["description_placeholders"]["manual"]
+    page, anchor = url.rsplit("/", 1)[1].split("#")
+    heading = {"en": "### 3.1 Settings", "hu": "### 3.1 Beállítások"}[lang]
+    assert anchor == heading.removeprefix("### ").replace(".", "").replace(" ", "-").lower()
+    assert heading in _doc("docs", "manual", page)
 
 
 async def test_user_form_has_no_suggested_key(hass) -> None:
@@ -269,8 +319,8 @@ async def test_options_save_reloads_the_entry_once(hass, aioclient_mock, old, ne
     with patch.object(
         integration, "async_setup_entry", wraps=integration.async_setup_entry
     ) as setup_entry:
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"], {CONF_API_KEY: new}
+        result = await _submit(
+            hass, result, {CONF_API_KEY: new}
         )
         await hass.async_block_till_done()
 
@@ -323,11 +373,10 @@ async def test_reauth_unreachable_keeps_the_form(hass, aioclient_mock) -> None:
     ("answer", "pending"),
     [
         ({CONF_API_KEY: "new-key"}, False),
-        ({CONF_REMOVE_KEY: True}, False),
         # The stored key saved again, unchecked: the reauth stays.
         ({}, True),
     ],
-    ids=["new-key", "removed", "kept"],
+    ids=["new-key", "kept"],
 )
 async def test_options_key_answers_a_pending_reauth(hass, aioclient_mock, answer, pending) -> None:
     aioclient_mock.get(SEARCH, json={"status": "OK", "data": {}})
@@ -347,7 +396,7 @@ async def test_options_key_answers_a_pending_reauth(hass, aioclient_mock, answer
     assert issue(entry) is not None and issue(other) is not None
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], answer)
+    result = await _submit(hass, result, answer)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     flows = hass.config_entries.flow.async_progress_by_handler(
@@ -413,16 +462,16 @@ async def test_options_turn_the_daily_mav_index_off_and_on(hass, aioclient_mock)
     await hass.async_block_till_done()
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    daily = next(k for k in result["data_schema"].schema if k == CONF_DAILY_MAV)
+    daily = _field(result, CONF_DAILY_MAV)
     assert daily.default() is True
-    assert isinstance(result["data_schema"].schema[daily], BooleanSelector)
+    assert isinstance(_fields(result)[daily], BooleanSelector)
     for value in (False, False, True):
         result = await hass.config_entries.options.async_init(entry.entry_id)
         with patch.object(
             integration, "async_setup_entry", wraps=integration.async_setup_entry
         ) as setup_entry:
-            result = await hass.config_entries.options.async_configure(
-                result["flow_id"], {CONF_DAILY_MAV: value}
+            result = await _submit(
+                hass, result, {CONF_DAILY_MAV: value}
             )
             await hass.async_block_till_done()
         assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -430,7 +479,7 @@ async def test_options_turn_the_daily_mav_index_off_and_on(hass, aioclient_mock)
         assert setup_entry.call_count == 1
         # The form shows what is stored.
         result = await hass.config_entries.options.async_init(entry.entry_id)
-        daily = next(k for k in result["data_schema"].schema if k == CONF_DAILY_MAV)
+        daily = _field(result, CONF_DAILY_MAV)
         assert daily.default() is value
         hass.config_entries.options.async_abort(result["flow_id"])
     assert aioclient_mock.call_count == 0
@@ -458,8 +507,8 @@ async def test_options_turn_a_source_off_and_a_reauth_keeps_it(hass, aioclient_m
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert _field(result, option).default() is True
-    assert isinstance(result["data_schema"].schema[_field(result, option)], BooleanSelector)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {option: False})
+    assert isinstance(_fields(result)[_field(result, option)], BooleanSelector)
+    result = await _submit(hass, result, {option: False})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == {**DEFAULTS, CONF_API_KEY: "old", option: False}
     result = await hass.config_entries.options.async_init(entry.entry_id)
@@ -472,20 +521,21 @@ async def test_options_turn_a_source_off_and_a_reauth_keeps_it(hass, aioclient_m
     assert entry.options == {**DEFAULTS, CONF_API_KEY: "new", option: False}
 
 
-@pytest.mark.parametrize("lang", ["en", "hu"])
-def test_mavplusz_option_says_what_goes_where(lang) -> None:
-    folder = Path(integration.__file__).parent / "translations"
-    init = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"]
+@pytest.mark.parametrize(
+    ("lang", "sends"), [("en", "nothing personal is sent"), ("hu", "személyes adatot nem küld")]
+)
+def test_mavplusz_option_says_what_goes_where(lang, sends) -> None:
+    """The form names the host and what goes there; what happens with the
+    option off is in the manual it links."""
+    init = _translations(lang)["options"]["step"]["init"]
     assert "mavplusz.hu" in init["data"][CONF_MAVPLUSZ]
-    text = init["data_description"][CONF_MAVPLUSZ]
-    for name in ("mavplusz.hu", "GTFS-Realtime", "jbb.ghsq.de", "gpspositions.net", "Transitous", "FUTÁR"):
+    assert sends in init["data_description"][CONF_MAVPLUSZ]
+    text = _manual_option(lang)
+    for name in ("mavplusz.hu", "GTFS-Realtime", "Transitous", "FUTÁR"):
         assert name in text
-    # PlannerLimiter gates only new tokens: a request already sent when the
-    # option is saved off still gets its answer, and the dialog says so.
-    assert ("a request already sent gets its answer", "a már elküldött megkapja a válaszát")[lang == "hu"] in text
 
 
-@pytest.mark.parametrize(("lang", "name"), [("en", "Ask mavplusz.hu"), ("hu", "mavplusz.hu használata")])
+@pytest.mark.parametrize(("lang", "name"), [("en", "Live data from MÁV's planner"), ("hu", "Élő adatok a MÁV tervezőjéből")])
 def test_actions_name_the_mavplusz_option_as_the_form_does(lang, name) -> None:
     """The Hungarian get_departures named the English label, planner_trip
     a third name; none of them is in the Hungarian form."""
@@ -496,6 +546,16 @@ def test_actions_name_the_mavplusz_option_as_the_form_does(lang, name) -> None:
     assert " ".join(re.sub(r"\([^)]*\)", "", label).split()) == name
     for action in ("planner_board", "planner_trip", "get_departures"):
         assert name in strings["services"][action]["description"], action
+
+
+def _manual_option(lang: str) -> str:
+    """The manual's paragraph on the mavplusz.hu option."""
+    page, start, end = {
+        "en": ("README.md", "- **Live data from MÁV's planner", "- **Timetable updates**"),
+        "hu": ("README.hu.md", "- **Élő adatok a MÁV", "- **Menetrendek frissítése**"),
+    }[lang]
+    manual = _doc("docs", "manual", page)
+    return manual[manual.index(start) : manual.index(end)]
 
 
 def _doc(*parts: str) -> str:
@@ -597,41 +657,30 @@ def test_docs_say_the_departure_sensors_ask_without_a_card() -> None:
     polling = doc[doc.index("- **On demand.**") : doc.index("- **Outages.**")]
     for part in (terms, polling[polling.index("- **Departure boards.**") :]):
         assert "next departure sensor" in part and "once a minute" in part
-    for lang, start, end, said in (
-        ("README.md", "- **Ask mavplusz.hu", "- **Daily MÁV route index", "once a minute, with or without a card open"),
-        ("README.hu.md", "- **mavplusz.hu (a MÁV", "- **Napi MÁV", "percenként a saját megállóit"),
-    ):
-        manual = _doc("docs", "manual", lang)
-        assert said in manual[manual.index(start) : manual.index(end)]
+    assert "once a minute, with or without a card open" in _manual_option("en")
+    assert "percenként a saját megállóit" in _manual_option("hu")
 
 
 @pytest.mark.parametrize(
-    ("lang", "manual", "start", "end", "sensors", "bkk"),
+    ("lang", "sensors", "bkk"),
     [
-        ("en", "README.md", "- **Ask mavplusz.hu", "- **Daily MÁV route index",
-         r"[Ee]ach next departure sensor of an operator (mavplusz\.hu|it) carries", "the cards and the BKK sensors show"),
-        ("hu", "README.hu.md", "- **mavplusz.hu (a MÁV", "- **Napi MÁV",
-         r"(mavplusz\.hu-n|ott) szereplő szolgáltatók minden következő indulás szenzora", "BKK-szenzorok"),
+        ("en", r"[Ee]ach next departure sensor of an operator mavplusz\.hu carries", "the cards and the BKK sensors show"),
+        ("hu", r"mavplusz\.hu-n szereplő szolgáltatók minden következő indulás szenzora", "BKK-szenzorokban"),
     ],
     ids=["en", "hu"],
 )
-def test_the_mavplusz_option_names_the_sensors_that_ask_it(hass, lang, manual, start, end, sensors, bkk) -> None:
-    """The option's help and section 3.1 said that every next departure
-    sensor asks mavplusz.hu each minute; a BKK one asks FUTÁR (mavplusz.hu
-    only while FUTÁR fails), a timetable one the local index."""
+def test_the_mavplusz_option_names_the_sensors_that_ask_it(hass, lang, sensors, bkk) -> None:
+    """Section 3.1 said that every next departure sensor asks mavplusz.hu
+    each minute; a BKK one asks FUTÁR (mavplusz.hu only while FUTÁR fails),
+    a timetable one the local index."""
     hass.data[DOMAIN] = {departure.PLANNER: "planner", departure.BKK: "bkk", departure.TIMETABLE: "timetable"}
     entry = MockConfigEntry(domain=DOMAIN, options={CONF_MAVPLUSZ: True})
     asked = {departure.source(hass, entry, feed)[0] for feed in departure.FEED_OPTIONS}
     assert asked == {"planner", "bkk", "timetable"}
-    folder = Path(integration.__file__).parent / "translations"
-    init = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"]
-    section = _doc("docs", "manual", manual)
-    section = section[section.index(start) : section.index(end)]
-    for text in (init["data_description"][CONF_MAVPLUSZ], section):
-        # Without the link's target and the line breaks.
-        text = " ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).split())
-        assert re.search(sensors, text)
-        assert bkk in text
+    # Without the link's target.
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", _manual_option(lang))
+    assert re.search(sensors, text)
+    assert bkk in text
 
 
 @pytest.mark.parametrize("doc", [("timetables.md",), ("manual", "README.md"), ("manual", "README.hu.md")])
@@ -685,23 +734,15 @@ def test_timetables_doc_lists_every_reason_word() -> None:
     assert f"at most {mav_daily.MAX_REASON} characters" in text[end:end + 80]
 
 
-@pytest.mark.parametrize("lang", ["en", "hu"])
-def test_daily_mav_option_is_translated(lang) -> None:
-    folder = Path(integration.__file__).parent / "translations"
-    init = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"]
-    assert init["data"][CONF_DAILY_MAV]
-    assert "bator.github.io" in init["data_description"][CONF_DAILY_MAV]
-
-
 def _field(result, name):
-    return next(k for k in result["data_schema"].schema if k == name)
+    return next(k for k in _fields(result) if k == name)
 
 
 async def test_options_form_has_the_notification_fields(hass) -> None:
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    schema = result["data_schema"].schema
+    schema = _fields(result)
     assert _field(result, CONF_NOTIFY_UPDATES).default() is False
     assert isinstance(schema[_field(result, CONF_NOTIFY_UPDATES)], BooleanSelector)
     assert _field(result, CONF_DAILY_TIME).default() == "06:00:00"
@@ -719,21 +760,17 @@ async def test_options_form_has_the_notification_fields(hass) -> None:
     assert selector.config["options"][0] == {"value": NO_SERVICE, "label": "— none —"}
 
 
-@pytest.mark.parametrize(("lang", "above"), [("en", "the service above"), ("hu", "a fenti szolgáltatást")])
-async def test_daily_installs_help_points_where_the_service_field_is(hass, lang, above) -> None:
-    """The help said "the service below"; the field is above it."""
+async def test_daily_installs_switch_is_under_the_service_it_calls(hass) -> None:
+    """Its name says "there": the service field above it."""
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    order = [str(key) for key in result["data_schema"].schema]
-    assert order.index(CONF_NOTIFY_SERVICE) < order.index(CONF_NOTIFY_DAILY)
-    folder = Path(integration.__file__).parent / "translations"
-    init = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"]
-    assert above in init["data_description"][CONF_NOTIFY_DAILY]
+    order = list(_fields(result))
+    assert order.index(CONF_NOTIFY_DAILY) == order.index(CONF_NOTIFY_SERVICE) + 1
 
 
 def _options(result) -> list[dict[str, str]]:
-    return result["data_schema"].schema[_field(result, CONF_NOTIFY_SERVICE)].config["options"]
+    return _fields(result)[_field(result, CONF_NOTIFY_SERVICE)].config["options"]
 
 
 async def test_options_list_scripts_and_notify_services(hass) -> None:
@@ -783,8 +820,8 @@ async def test_options_none_stores_no_service(hass, picked) -> None:
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: picked}
+    result = await _submit(
+        hass, result, {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: picked}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_NOTIFY_SERVICE] == ""
@@ -798,14 +835,14 @@ async def test_options_typed_service_not_in_the_list(hass) -> None:
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert "tts.speak" not in [o["value"] for o in _options(result)]
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_SERVICE: "notify.mobile_app_nope"}
+    result = await _submit(
+        hass, result, {CONF_NOTIFY_SERVICE: "notify.mobile_app_nope"}
     )
-    assert result["errors"] == {CONF_NOTIFY_SERVICE: "service_not_found"}
+    assert result["errors"] == {SECTION_NOTIFICATIONS: "service_not_found"}
     # Shown again, and listed so the form can show it.
     assert "notify.mobile_app_nope" in [o["value"] for o in _options(result)]
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_SERVICE: "TTS.Speak"}
+    result = await _submit(
+        hass, result, {CONF_NOTIFY_SERVICE: "TTS.Speak"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_NOTIFY_SERVICE] == "tts.speak"
@@ -819,8 +856,8 @@ async def test_options_save_notifications_and_keep_other_options(hass) -> None:
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
+    result = await _submit(
+        hass, result,
         {CONF_DAILY_MAV: False, CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: " script.ertesit ",
          CONF_DAILY_TIME: "05:45"},
     )
@@ -836,8 +873,8 @@ async def test_options_save_notifications_and_keep_other_options(hass) -> None:
     assert _field(result, CONF_NOTIFY_SERVICE).description == {"suggested_value": "script.ertesit"}
     assert _field(result, CONF_DAILY_TIME).default() == "05:45:00"
     assert _field(result, CONF_NOTIFY_UPDATES).default() is True
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_DAILY_MAV: False, CONF_NOTIFY_UPDATES: True, CONF_DAILY_TIME: "05:45:00"}
+    result = await _submit(
+        hass, result, {CONF_DAILY_MAV: False, CONF_NOTIFY_UPDATES: True, CONF_DAILY_TIME: "05:45:00"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_NOTIFY_SERVICE] == ""
@@ -862,11 +899,11 @@ async def test_options_refuse_a_bad_notify_service(hass, service, error) -> None
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: service}
+    result = await _submit(
+        hass, result, {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: service}
     )
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_NOTIFY_SERVICE: error}
+    assert result["errors"] == {SECTION_NOTIFICATIONS: error}
     # The form keeps what was typed.
     assert _field(result, CONF_NOTIFY_SERVICE).description == {"suggested_value": service}
     assert _field(result, CONF_NOTIFY_UPDATES).default() is True
@@ -878,8 +915,8 @@ async def test_options_service_is_stored_as_home_assistant_names_it(hass) -> Non
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_API_KEY: ""})
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_SERVICE: "Script.Ertesit"}
+    result = await _submit(
+        hass, result, {CONF_NOTIFY_SERVICE: "Script.Ertesit"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_NOTIFY_SERVICE] == "script.ertesit"
@@ -891,7 +928,7 @@ async def test_options_refuse_a_bad_time(hass) -> None:
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     with pytest.raises(InvalidData):
-        await hass.config_entries.options.async_configure(result["flow_id"], {CONF_DAILY_TIME: "25:99"})
+        await _submit(hass, result, {CONF_DAILY_TIME: "25:99"})
     assert entry.options == {CONF_API_KEY: ""}
 
 
@@ -908,20 +945,12 @@ async def test_reauth_keeps_the_notification_options(hass, aioclient_mock) -> No
 
 
 @pytest.mark.parametrize("lang", ["en", "hu"])
-def test_notification_options_are_translated(lang) -> None:
-    folder = Path(integration.__file__).parent / "translations"
-    options = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]
-    init = options["step"]["init"]
-    for key in (CONF_NOTIFY_UPDATES, CONF_NOTIFY_DAILY, CONF_NOTIFY_SERVICE, CONF_DAILY_TIME):
-        assert init["data"][key]
-        assert init["data_description"][key]
+def test_notification_errors_are_translated(lang) -> None:
+    strings = _translations(lang)
     for error in ("invalid_service", "service_not_found"):
-        assert options["error"][error]
-    selector = json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["selector"]
-    assert selector[CONF_NOTIFY_SERVICE]["options"][NO_SERVICE] == {"en": "— none —", "hu": "— nincs —"}[lang]
-    assert init["data"][CONF_NOTIFY_UPDATES] == {
-        "en": "Notify about timetable updates", "hu": "Értesítés a menetrend-frissítésekről"
-    }[lang]
+        assert strings["options"]["error"][error]
+    none = strings["selector"][CONF_NOTIFY_SERVICE]["options"][NO_SERVICE]
+    assert none == {"en": "— none —", "hu": "— nincs —"}[lang]
 
 
 async def test_options_save_other_fields_while_the_stored_service_is_gone(hass) -> None:
@@ -935,18 +964,18 @@ async def test_options_save_other_fields_while_the_stored_service_is_gone(hass) 
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert {"value": "script.gone", "label": "script.gone (missing)"} in _options(result)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: "script.gone", CONF_DAILY_TIME: "07:00"}
+    result = await _submit(
+        hass, result, {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: "script.gone", CONF_DAILY_TIME: "07:00"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_DAILY_TIME] == "07:00:00"
     assert entry.options[CONF_NOTIFY_SERVICE] == "script.gone"
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: "script.other_gone"}
+    result = await _submit(
+        hass, result, {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_SERVICE: "script.other_gone"}
     )
-    assert result["errors"] == {CONF_NOTIFY_SERVICE: "service_not_found"}
+    assert result["errors"] == {SECTION_NOTIFICATIONS: "service_not_found"}
 
 
 async def test_options_missing_label_in_hungarian(hass) -> None:
@@ -991,9 +1020,9 @@ async def test_options_daily_install_notification_switch(hass) -> None:
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert _field(result, CONF_NOTIFY_DAILY).default() is False
-    assert isinstance(result["data_schema"].schema[_field(result, CONF_NOTIFY_DAILY)], BooleanSelector)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_DAILY: True}
+    assert isinstance(_fields(result)[_field(result, CONF_NOTIFY_DAILY)], BooleanSelector)
+    result = await _submit(
+        hass, result, {CONF_NOTIFY_UPDATES: True, CONF_NOTIFY_DAILY: True}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_NOTIFY_DAILY] is True
@@ -1045,13 +1074,7 @@ def test_the_mavplusz_option_says_what_it_asks_for_and_when() -> None:
     """The Volán buses the planner answers for are the intercity ones (the
     local ones are Volánbusz's), and the Budapest ids go to it only while
     FUTÁR does not answer, in both languages."""
-    folder = Path(integration.__file__).parent / "translations"
-    text = {
-        lang: json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))["options"]["step"]["init"][
-            "data_description"
-        ]["mavplusz"]
-        for lang in ("en", "hu")
-    }
+    text = {lang: _manual_option(lang) for lang in ("en", "hu")}
     assert "a Volán helyközi és a Volánbusz helyi járatai" in text["hu"]
     assert "amíg a BKK FUTÁR nem válaszol" in text["hu"] and "hibás" not in text["hu"]
     assert "Volán intercity and Volánbusz local" in text["en"]

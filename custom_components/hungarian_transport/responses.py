@@ -30,7 +30,7 @@ FUTAR_AUTH = "futar_auth"
 FUTAR_RATE_LIMITED = "futar_rate_limited"
 FUTAR_BAD_REQUEST = "futar_bad_request"
 FUTAR_UNAVAILABLE = "futar_unavailable"
-# planner_board: the "Ask mavplusz.hu" option is off, the card's operator is
+# planner_board: the "Live data from MÁV's planner" option is off, the card's operator is
 # not in the planner, its stop (or destination) was not found there, the
 # integration's own limit or backoff held the request back, or the planner
 # did not answer (an outage, a timeout, an answer not to trust).

@@ -624,7 +624,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         if not _mavplusz_enabled(hass):
             return error_answer(
-                {"feed": feed, "departures": []}, PLANNER_OFF, "the Ask mavplusz.hu option is off"
+                {"feed": feed, "departures": []}, PLANNER_OFF, "the mavplusz.hu option is off"
             )
         return await planner.query(
             feed,
@@ -658,7 +658,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             return error_answer(
                 {"trip_id": call.data["trip_id"], "points": "", "stops": []},
                 PLANNER_OFF,
-                "the Ask mavplusz.hu option is off",
+                "the mavplusz.hu option is off",
             )
         return await planner.trip_shape(call.data["trip_id"], call.data["date"])
 
@@ -684,7 +684,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         board, why = departure.source(hass, entry, call.data["feed"])
         if board is None:
             if why == "mavplusz_off":
-                return error_answer(empty, PLANNER_OFF, "the Ask mavplusz.hu option is off")
+                return error_answer(empty, PLANNER_OFF, "the mavplusz.hu option is off")
             if why == "no_futar_key":
                 return error_answer(empty, DEPARTURES_NO_KEY, "no FUTÁR key is configured")
             return error_answer(empty, PLANNER_UNAVAILABLE, NOT_READY)
@@ -892,7 +892,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 def _planner_limiter(hass: HomeAssistant) -> mavplusz.PlannerLimiter:
     """Home Assistant's one rate limit and backoff for mavplusz.hu, shared by
     the realtime hub and every entry's BKK boards: one server, one limit.
-    Also the one place the "Ask mavplusz.hu" option is checked at the
+    Also the one place the "Live data from MÁV's planner" option is checked at the
     moment a request would go (_mavplusz_enabled, read per token): a hub
     round or a board's request begun before the option was turned off
     sends nothing after it."""
