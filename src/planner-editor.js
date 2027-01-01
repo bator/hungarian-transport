@@ -1,5 +1,6 @@
 import { BKKHopCardEditor } from './editor.js';
 import { THEME_IDS, THEME_OPERATOR } from './themes.js';
+import { DESIGN_COUPONS, DESIGN_TABLE, DESIGN_TICKET, DESIGN_TIMES } from './ticket.js';
 
 export class BKKPlannerCardEditor extends BKKHopCardEditor {
   _mode() { return 'all'; }
@@ -14,6 +15,10 @@ export class BKKPlannerCardEditor extends BKKHopCardEditor {
   _themeIds() {
     return THEME_IDS.filter((id) => id !== THEME_OPERATOR);
   }
+
+  _designIds() { return [DESIGN_TICKET, DESIGN_COUPONS, DESIGN_TIMES, DESIGN_TABLE]; }
+
+  _designHint() { return 'designHintPlanner'; }
 
   /* Nor are its stops the editor's to look up. */
   async _adoptNamedStops() {}

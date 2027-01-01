@@ -129,6 +129,7 @@ design: ticket             # optional: next departure large with its map; leave 
 
 ```yaml
 type: custom:hungarian-transit-stop-card-plan
+design: times              # optional: ticket, coupons or times; leave out for the table
 ```
 
 `theme` tints the card's title band (a soft tint on the card background

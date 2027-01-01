@@ -186,8 +186,9 @@ export function normalizeCardConfig(config) {
   if ('walkMinutes' in cfg) cfg.walkMinutes = clampWalkMinutes(cfg.walkMinutes);
   /* YAML may carry "true"/"false" as text. */
   if ('headerBadges' in cfg) cfg.headerBadges = cfg.headerBadges === true || cfg.headerBadges === 'true';
-  /* `ticket`, or the table of every card made before it (the default). */
-  if ('design' in cfg && cfg.design !== 'ticket') delete cfg.design;
+  /* `ticket`, the planner's `coupons` and `times`, or the table of every
+     card made before them (the default). */
+  if ('design' in cfg && !['ticket', 'coupons', 'times'].includes(cfg.design)) delete cfg.design;
   return cfg;
 }
 

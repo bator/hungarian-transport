@@ -759,6 +759,8 @@ szolgáltató ad ilyet.
 A 7.4 és a 7.5 a **Táblázat** megjelenést mutatja
 ([8.2](#82-jegy-vagy-táblázat)). A jegyen a **Térkép** gomb helyett a felül
 lévő térképre koppints, az idővonalat pedig a **Részletek** nyitja ki.
+A **Szelvények** és a **Két időpont** megjelenésen az időpont egyetlen sor
+a kártya tetején („Indulás most”): rákoppintva nyílnak ki a tabletták.
 
 A cím alatti tablettasor választja ki, mit mutat a tervező: **Most**,
 **Indulás** vagy **Érkezés**, mellette az előretekintés vagy az időpont.
@@ -849,7 +851,7 @@ az indulásoknak vagy a tervezőnek kell, a kártya belül görgethető.
 ### 8.2 Jegy vagy táblázat
 
 A kártya szerkesztőjében a **Megjelenés** két értéket vehet fel, az
-indulási kártyán és a tervezőn is:
+indulási kártyán és a tervezőn is (a tervezőnek van még kettő, lásd lent):
 
 - **Jegy, térképpel**: a következő járat nagyban látszik, kis térképen az
   úttal (és a járművel, ha már közel van), alatta a többi indulás. A
@@ -867,6 +869,26 @@ táblázatban. Törölt járat, vagy amelyik nem áll meg a megállódban, sosem
 kerül a kiemelt helyre; ha egyik sem jár, csak a lista látszik. A MOL Bubi
 térképkártyának saját **Megjelenés** beállítása van: a térkép kitölti a
 kártyát, rajta panelekkel, vagy egymás alatt a cím, a térkép és a lista.
+
+A tervezőnek két halkabb megjelenése is van. Ezeken a vonal színe csak a
+jelvényén és egy vékony vonalon látszik:
+
+- **Szelvények, halvány térképpel** (`design: coupons`): felül szürke
+  térkép, alatta minden járatnak saját szelvénye van. A perforáción áll, mi
+  van a járatok között: séta, várakozás, vagy pirosan, hogy nem éred el a
+  csatlakozást.
+- **Két időpont** (`design: times`): nagyban az indulás és az érkezés,
+  közöttük a járatok egy vonalon, alatta az átszállások. Térkép nincs a
+  kártyán, a **Térkép** gomb nyitja meg. A **Részletek** mutatja az
+  összes megállót és időt, és magától kinyílik, ha egy járat elmarad vagy
+  forgalmi változás van rajta.
+
+![Ugyanaz az út szelvényeken és két időponttal](images/hu/planner-quiet.webp)
+
+Mindkettőn egy útvonal van nyitva. Alatta azok az időpontok állnak,
+amikor ugyanígy, ugyanezekkel a járatokkal is eljutsz a célhoz, a más
+útvonalak pedig külön sorban; koppints arra, amelyiket látni szeretnéd.
+**Most** állásban a kártya azt is kiírja, hány perc múlva indulj.
 
 A vonatok minden kártyán a MÁV menetrendje szerinti nevet és színt kapják: a
 vonaluk jelét (G43, Z30) vagy a saját nevüket (TÓPART), mellettük a
@@ -1020,7 +1042,7 @@ refresh: 45               # másodperc, legalább 20
 | Kulcs | Alapérték | Leírás |
 | --- | --- | --- |
 | `language` | `auto` | `auto`, `hu` vagy `en`. |
-| `design` | `table` | `ticket`: a következő járat nagyban, térképpel, alatta a többi. A MOL Bubi térképkártyán itt `panels` adható meg. |
+| `design` | `table` | `ticket`: a következő járat nagyban, térképpel, alatta a többi. A tervezőn `coupons` és `times` is ([8.2](#82-jegy-vagy-táblázat)). A MOL Bubi térképkártyán itt `panels` adható meg. |
 | `headerBadges` | `false` | A cím mellett a táblán szereplő járatok jelvényei, a saját színükben (négy, utána „+N”). |
 | `theme` | `ha` | Fejlécszínek: `ha`, `operator` vagy `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`, `kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`, `bkv`, `dunakomp`. |
 | `name` | forrás → cél | A kártya címe. |

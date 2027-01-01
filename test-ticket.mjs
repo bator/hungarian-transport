@@ -101,7 +101,7 @@ const leg = (label, from, more) => ({
   startMs: Date.now() + 3600000, endMs: Date.now() + 7200000, minutes: 60, tripId: `t-${label}`, ...more,
 });
 const trip = (...legs) => ({ startMs: legs[0].startMs, endMs: legs[0].endMs, durationMin: 60, transfers: 0, legs });
-const planner = (list, hass, more) => {
+const planner = (list, hass, more, design = 'ticket') => {
   const card = document.createElement('hungarian-transit-stop-card-plan');
   const real = card._plan;
   const fake = {
@@ -109,6 +109,7 @@ const planner = (list, hass, more) => {
     when: { mode: 'depart', at: Date.now() }, ...more,
   };
   card._plan = new Proxy(real, { get: (o, k) => {
+    if (k === 'openItinerary') return (i) => { fake.openIndex = i; fake.shown = list[i] || null; };
     if (k === 'pairToken') return () => fake.pair;
     if (k === 'samePair') return (p) => p === fake.pair;
     if (k in fake) return fake[k];
@@ -120,7 +121,7 @@ const planner = (list, hass, more) => {
   card._ensureDests = () => {};
   card._mountPlannerInlineMap = () => {};
   card.hass = hass || { states: {}, language: 'hu' };
-  card.setConfig({ language: 'hu', design: 'ticket', stopId: 'x', destKey: 'y', stopName: 'A', destName: 'B' });
+  card.setConfig({ language: 'hu', design, stopId: 'x', destKey: 'y', stopName: 'A', destName: 'B' });
   card._boardAt = Date.now();
   card._paint();
   return { card, fake };
@@ -615,4 +616,178 @@ test('new cards start with the new layout, the one a sensor suggests too', () =>
   }, 'sensor.x');
   assert.deepEqual([stub('hungarian-transport-card'), stub('hungarian-transit-stop-card-plan'), offer.config.design],
     ['ticket', 'ticket', 'ticket']);
+});
+
+/* ---- The planner's quiet designs ---- */
+
+const MIN = 60000;
+const at = (min) => Date.now() + min * MIN;
+const walk = (from, to) => ({ walk: true, startMs: at(from), endMs: at(to), minutes: to - from, meters: 100, from: 'x', to: 'y' });
+const ride = (label, stop, from, to, more) => leg(label, '', {
+  rail: false, color: '009ee3', text: 'ffffff', from: stop, to: `${stop} vége`, headsign: 'Cél',
+  startMs: at(from), endMs: at(to), minutes: to - from, waitMin: 0, ...more,
+});
+/* Two minutes' walk, line 1, two more with three to wait, line 2, a walk. */
+const two = (min = 10, second = {}) => {
+  const legs = [walk(min, min + 2), ride('1', 'Első', min + 2, min + 12), walk(min + 12, min + 14),
+    ride('2', 'Második', min + 17, min + 30, { waitMin: 3, ...second }), walk(min + 30, min + 32)];
+  return { startMs: at(min), endMs: at(min + 32), durationMin: 32, transfers: 1, walkMin: 6, waitMin: 3, legs };
+};
+const texts = (card, sel) => [...card.shadowRoot.querySelectorAll(sel)].map((el) => el.textContent);
+
+test('only the planner offers the two quiet designs, and its choice is kept', () => {
+  const options = (tag, design) => {
+    const el = document.createElement(tag);
+    cards.push(el);
+    document.body.appendChild(el);
+    el.hass = { states: {}, language: 'hu' };
+    el.setConfig({ language: 'hu', design });
+    const select = el.querySelector('#design') || el.shadowRoot.querySelector('#design');
+    return { el, select, ids: [...select.options].map((o) => o.value), names: [...select.options].map((o) => o.textContent) };
+  };
+  assert.deepEqual(options('hungarian-transport-card-editor').ids, ['ticket', 'table']);
+  const { el, select, ids, names } = options('hungarian-transit-stop-card-plan-editor', 'times');
+  assert.deepEqual(ids, ['ticket', 'coupons', 'times', 'table']);
+  assert.ok(names.every(Boolean));
+  assert.equal(select.value, 'times');
+  const sent = [];
+  el.addEventListener('config-changed', (ev) => sent.push(ev.detail.config.design));
+  ['coupons', 'table'].forEach((id) => {
+    select.value = id;
+    select.dispatchEvent(new window.Event('change'));
+  });
+  assert.deepEqual(sent, ['coupons', undefined]);
+});
+
+test('a departure card with a planner design is a table', () => {
+  const card = make('hungarian-transport-card', { design: 'coupons' });
+  card._rows = [busRow('1', 5)];
+  card._paint();
+  assert.equal(count(card, 'tr[data-row-index]'), 1);
+  assert.equal(q(card, 'ha-card').classList.contains('tk'), false);
+});
+
+test('coupons: a part for every ride, and on the tears what lies between them', () => {
+  const { card } = planner([two()], null, {}, 'coupons');
+  assert.deepEqual(texts(card, '.tq-tear'), ['2 perc séta a megállóig', '2 perc séta, 3 perc várakozás']);
+  assert.deepEqual(texts(card, '.tq-ride .j-badge'), ['1', '2']);
+  assert.equal(q(card, '.tq-last').textContent, '2 perc séta a célig');
+  assert.deepEqual(texts(card, '.tq-ends b'), ['A', 'B']);
+  assert.equal(count(card, '#pjmap'), 1);
+  assert.equal(count(card, '#plegs'), 0);
+});
+
+test('two times: no map on the card, the rides under Details', () => {
+  const { card } = planner([two()], null, {}, 'times');
+  assert.equal(count(card, '#pjmap'), 0);
+  assert.equal(q(card, '.tq-line').getAttribute('aria-label'), '1, 2');
+  assert.match(q(card, '.tq-changes').textContent, /^Átszállás: Második, 5 perc, tovább \d\d:\d\d$/);
+  assert.equal(count(card, '.tq-ride'), 0);
+  q(card, '#plegs').focus();
+  q(card, '#plegs').click();
+  assert.equal(count(card, '.tq-ride'), 2);
+  assert.equal(q(card, '#plegs').textContent, 'Bezárás');
+  assert.equal(card.shadowRoot.activeElement.id, 'plegs');
+  q(card, '#plegs').click();
+  assert.equal(count(card, '.tq-ride'), 0);
+});
+
+test('two times have no map over a board of direct departures either, coupons have', () => {
+  const board = (design) => {
+    const { card } = planner([], null, { timed: false, shown: null }, design);
+    card._rows = [busRow('1', 5)];
+    card._loadRowMapShape = async () => GEO;
+    card._paint();
+    return card;
+  };
+  assert.equal(board('times')._ticketMapRow(), null);
+  assert.equal(count(board('times'), '.tk-hero'), 1);
+  assert.equal(board('coupons')._ticketMapRow().label, '1');
+});
+
+test('a missed change says by how much, a cancelled ride is marked, and both open Details', () => {
+  const missed = two(10, { missed: true, waitMin: 0, startMs: at(21) });
+  assert.equal(texts(planner([missed], null, {}, 'coupons').card, '.tq-tear.bad')[0], 'Nem éred el, 3 perccel előbb elindul');
+  const times = planner([missed], null, {}, 'times').card;
+  assert.match(q(times, '.tq-changes').textContent, /, nem éred el, 3 perccel előbb elindul$/);
+  assert.equal(count(times, '.tq-ride'), 2);
+  const gone = planner([two(10, { canceled: true })], null, {}, 'times').card;
+  assert.equal(count(gone, '.tq-ride.gone'), 1);
+  assert.match(q(gone, '.tq-ride.gone').textContent, /Törölve/);
+});
+
+test('a late ride has its delay in words and its times in red', () => {
+  const { card } = planner([two(10, { delay: 240, arrDelay: 240 })], null, {}, 'coupons');
+  assert.equal(count(card, '.tq-t.late'), 2);
+  assert.match(texts(card, '.tq-to-head')[1], /4 perc késés$/);
+});
+
+test('the same way at other times is a line of times, another way a row; each opens its itinerary', () => {
+  const other = two(20);
+  other.legs[1].label = '9';
+  const { card, fake } = planner([two(10), two(40), other], null, {}, 'coupons');
+  assert.equal(texts(card, '.tq-same button').length, 1);
+  assert.match(q(card, '.tq-same').textContent, /^Ugyanígy később:/);
+  assert.deepEqual(texts(card, '.tq-row .tq-lines'), ['9, 2']);
+  q(card, '.tq-same button').focus();
+  q(card, '.tq-same button').click();
+  assert.equal(fake.openIndex, 1);
+  assert.match(q(card, '.tq-same').textContent, /^Ugyanígy máskor:/);
+  /* Its button is gone: the keyboard is on the ticket it opened. */
+  assert.ok(card.shadowRoot.activeElement.classList.contains('tq-ends'));
+});
+
+test('a quiet ticket always has an itinerary open', () => {
+  const { card, fake } = planner([two(10)], null, { openIndex: -1, shown: null }, 'times');
+  assert.equal(fake.openIndex, 0);
+  assert.equal(count(card, '.tq'), 1);
+});
+
+test('when to leave counts down without drawing the ticket and its map again', () => {
+  const journey = two(10);
+  const { card } = planner([journey], null, { timed: false, shown: journey }, 'coupons');
+  const box = q(card, '.tq');
+  assert.equal(q(card, '.tq-go').textContent, '9 perc múlva indulj');
+  later(4 * 60);
+  card._tickPaint();
+  assert.equal(q(card, '.tq-go').textContent, '5 perc múlva indulj');
+  later(6 * 60);
+  card._tickPaint();
+  assert.equal(q(card, '.tq-go').textContent, 'Indulj most');
+  later(2 * 60);
+  card._tickPaint();
+  assert.equal(q(card, '.tq-go').textContent, '6 perc gyaloglás');
+  assert.equal(q(card, '.tq'), box);
+});
+
+test('the quiet head: the time in one line that opens its controls, the route while no ticket names it', () => {
+  const { card, fake } = planner([two()], null, {}, 'times');
+  const folded = () => q(card, '#pplan').classList.contains('when-folded');
+  const named = () => q(card, '.head').classList.contains('named');
+  const when = () => q(card, '.rt-when');
+  assert.match(when().textContent, /^Indulás ma \d\d:\d\d után$/);
+  assert.deepEqual([folded(), named()], [true, true]);
+  when().click();
+  assert.equal(folded(), false);
+  assert.equal(when().getAttribute('aria-expanded'), 'true');
+  when().click();
+  assert.equal(folded(), true);
+  /* The edit button opens the stops and the time, one tap on the time folds both. */
+  q(card, '[data-act="edit"]').click();
+  assert.equal(folded(), false);
+  when().click();
+  assert.equal(folded(), true);
+  assert.equal(q(card, '[data-act="edit"]').getAttribute('aria-expanded'), 'false');
+  fake.list = [];
+  card._paintJourney();
+  assert.equal(named(), false);
+  assert.equal(q(card, '.rt-from').textContent, 'A');
+});
+
+test('a walk all the way has no rides to unfold', () => {
+  const only = { startMs: at(5), endMs: at(17), durationMin: 12, transfers: 0, walkMin: 12, legs: [walk(5, 17)] };
+  const { card } = planner([only], null, {}, 'times');
+  assert.equal(q(card, '.tq-line').getAttribute('aria-label'), 'Gyalog');
+  assert.equal(count(card, '#plegs'), 0);
+  assert.equal(count(planner([only], null, {}, 'coupons').card, '.tq-ride'), 0);
 });
