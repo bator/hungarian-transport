@@ -168,13 +168,13 @@ export const TICKET_CSS = `
   ${MIX_SUPPORTS} {
     .tk-row:hover { background: color-mix(in srgb, var(--ht-fill) 8%, transparent); }
   }
-  /* The whole ride is a button of the mouse; the keyboard has this one,
-     which shows when it is reached. */
-  .tk .map-open { appearance: none; border: 0; margin: 0; padding: 4px; border-radius: 50%; cursor: pointer;
-    position: absolute; right: 0; top: 50%; transform: translateY(-50%); opacity: 0; pointer-events: none;
-    display: flex; color: var(--ht-fill-ink); background: var(--ht-fill); }
-  .tk .map-open ha-icon { --mdc-icon-size: 18px; display: flex; }
+  /* The whole ride is a button of the mouse; the keyboard has this one, as
+     large as the ride: only its focus ring shows, and covers nothing. */
+  .tk .map-open { appearance: none; border: 0; margin: 0; padding: 0; border-radius: 6px; background: none;
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .tk .map-open ha-icon { display: none; }
   .tk .map-open:focus-visible { opacity: 1; outline: 2px solid var(--ht-ac); outline-offset: 1px; }
+  .tk .tk-hero .map-open:focus-visible { outline-offset: 4px; }
 
   .tk .sched { display: inline; }
   /* A set row count: the map takes the room the board leaves. */
@@ -195,12 +195,12 @@ export const TICKET_CSS = `
     .tk-row > :is(.badge, .tk-dest) { grid-row: 1 / 3; }
     .tk-in { grid-area: 1 / 3; line-height: 1.15; }
     .tk-when { grid-area: 2 / 3; font-size: 12px; line-height: 1.3; }
-    .tk-when .sched { display: none; }
   }
   @container ht-deps (max-width: 235px) {
     .tk-hero { flex-wrap: wrap; row-gap: 0; }
     .tk-ride { flex-basis: 100%; }
     .tk-count { border-left: 0; padding-left: 0; }
+    .tk .tk-when .sched { display: block; margin: 0; }
   }
 
   /* The planner: the open itinerary is the ticket's torn-open part, its map
@@ -212,17 +212,21 @@ export const TICKET_CSS = `
   .tk .journey-plan.j-map-only { display: none; }
   .tk .itin-cols { display: none; }
   .tk .journey-plan .j-title { margin: 12px 4px 8px; }
-  .tk .itins .itin, .tk .itins .itin:nth-child(even) { background: var(--tk-bg); border-radius: 0;
+  /* The pieces of the ticket: the open itinerary and the runs of closed ones.
+     A piece paints the surface, its rows do not: at a screen's fractional
+     scale the edges of two painted rows leave a line. */
+  .tk .itins > * { background: var(--tk-bg); border-radius: 0;
     border: 0 solid var(--tk-line); border-width: 0 var(--ha-card-border-width, 1px); }
+  .tk .itin-run .itin, .tk .itin-run .itin:nth-child(even) { background: none; border-radius: 0; }
   .tk .itins .itin.open { background: var(--tk-bg); box-shadow: none; display: flex; flex-direction: column; overflow: hidden; }
-  .tk .itins .itin:first-child { border-top-width: var(--ha-card-border-width, 1px); border-radius: var(--tk-r) var(--tk-r) 0 0; }
-  .tk .itins .itin:last-child { border-bottom-width: var(--ha-card-border-width, 1px); padding-bottom: 5px;
+  .tk .itins > :first-child { border-top-width: var(--ha-card-border-width, 1px); border-radius: var(--tk-r) var(--tk-r) 0 0; }
+  .tk .itins > :last-child { border-bottom-width: var(--ha-card-border-width, 1px); padding-bottom: 5px;
     border-radius: 0 0 var(--tk-r) var(--tk-r); }
-  .tk .itins .itin:only-child { border-radius: var(--tk-r); }
-  .tk .itin.open + .itin, .tk .itin + .itin.open { position: relative; padding-top: 5px; }
-  .tk .itin.open + .itin::before, .tk .itin + .itin.open::before { content: ''; position: absolute; left: 14px; right: 14px;
+  .tk .itins > :only-child { border-radius: var(--tk-r); }
+  .tk .itins > * + * { position: relative; padding-top: 5px; }
+  .tk .itins > * + *::before { content: ''; position: absolute; left: 14px; right: 14px;
     top: -1px; border-top: 2px dashed var(--divider-color); }
-  .tk .itin.open + .itin { -webkit-mask: ${notch('0')}; mask: ${notch('0')}; }
+  .tk .itin.open + .itin-run { -webkit-mask: ${notch('0')}; mask: ${notch('0')}; }
   .tk .itin.open:first-child:not(:last-child) { -webkit-mask: ${notch('100%')}; mask: ${notch('100%')}; }
   .tk .itin-head { display: flex; align-items: center; gap: 9px; padding: 5px 16px; border-radius: 0; }
   .tk .itin-head:focus-visible { outline-offset: -2px; }
@@ -246,11 +250,10 @@ export const TICKET_CSS = `
   .tk .itin.open .itin-meta { margin-top: 2px; margin-bottom: 12px; }
   .tk .itin-body.brief .tl { display: none; }
   .tk .itin-body.brief .itin-meta { margin-bottom: 4px; }
-  /* Both in one line under the open itinerary. */
-  .tk .itin.open #pmap, .tk #plegs { align-self: flex-start; margin: 4px 0 12px 8px; height: 32px; padding: 0 12px; border: 0;
+  .tk .itin-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; margin-bottom: 12px; }
+  .tk .itin.open #pmap, .tk #plegs { margin: 0; min-height: 32px; padding: 0 12px; border: 1px solid var(--divider-color);
     border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
-    background: none; color: var(--ht-ac); }
-  .tk #plegs { margin-top: -44px; margin-left: 96px; }
+    background: none; color: var(--primary-text-color); }
   .tk #plegs::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 8px;
     border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
   .tk #plegs[aria-expanded="true"]::after { margin-bottom: -1px; transform: rotate(225deg); }
