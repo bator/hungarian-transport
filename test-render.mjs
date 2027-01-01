@@ -5149,7 +5149,7 @@ const waitForPoll = async (hop, ms) => {
   check('a Bubi card taken off stops polling', !unseen._timer);
 
   stations = [{ id: '1', name: 'A', lat: 47.5, lon: 19.05, bikes: 3, docks: 4, renting: false }];
-  const shut = await bubiCard({ show_map: false });
+  const shut = await bubiCard({ show_map: false, stations: ['1'] });
   const shutRow = shut.shadowRoot.querySelector('.bubi-row-num').textContent;
   check('Bubi list: a closed station says so, not its free docks', shutRow.startsWith('🚲 3') && !shutRow.includes('🅿️'), shutRow);
   shut.remove();
