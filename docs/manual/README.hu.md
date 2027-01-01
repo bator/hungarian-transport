@@ -873,7 +873,7 @@ kártyát, rajta panelekkel, vagy egymás alatt a cím, a térkép és a lista.
 A tervezőnek két halkabb megjelenése is van. Ezeken a vonal színe csak a
 jelvényén és egy vékony vonalon látszik:
 
-- **Szelvények, halvány térképpel** (`design: coupons`): felül szürke
+- **Szelvények, térképpel** (`design: coupons`): felül keskeny
   térkép, alatta minden járatnak saját szelvénye van. A perforáción áll, mi
   van a járatok között: séta, várakozás, vagy pirosan, hogy nem éred el a
   csatlakozást.

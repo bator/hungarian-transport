@@ -1947,7 +1947,7 @@ var I18N = {
     designTicket: "Jegy, térképpel",
     designTable: "Táblázat",
     designHint: "A jegy a következő járatot térképpel, kiemelve mutatja, alatta a többit. A táblázat minden járatnak egy sort ad.",
-    designCoupons: "Szelvények, halvány térképpel",
+    designCoupons: "Szelvények, térképpel",
     designTimes: "Két időpont",
     designHintPlanner: "A jegy és a szelvények térképpel mutatják a megnyitott útvonalat, a szelvényeken minden járatnak saját része van. A két időpont az indulást és az érkezést emeli ki, térkép nélkül. A táblázat minden útvonalnak egy sort ad.",
     ticketTrack: (p) => `${p}. vg.`,
@@ -2228,7 +2228,7 @@ var I18N = {
     designTicket: "Ticket, with a map",
     designTable: "Table",
     designHint: "The ticket shows the next departure large, with its map, and the rest under it. The table gives every departure a row.",
-    designCoupons: "Coupons, with a pale map",
+    designCoupons: "Coupons, with a map",
     designTimes: "Departure and arrival",
     designHintPlanner: "The ticket and the coupons show the open itinerary with its map; on the coupons every ride has its own part. Departure and arrival has the two times first, without a map. The table gives every itinerary a row.",
     ticketTrack: (p) => `Pl. ${p}`,
@@ -18754,7 +18754,7 @@ var QUIET_CSS = `
 
   /* Coupons. */
   .tq-map { position: relative; isolation: isolate; }
-  .tk .tq .tq-map .j-map, .tk .tq .tq-map .j-map.leaflet-container { background: var(--tk-bg); height: 112px; min-height: 0; margin: 0; border-radius: 0; }
+  .tk .tq .tq-map .j-map, .tk .tq .tq-map .j-map.leaflet-container { background: #f2efe9; height: 112px; min-height: 0; margin: 0; border-radius: 0; }
   .tk .tq .tq-map #pmap { position: absolute; inset: 0; z-index: 900; width: 100%; height: auto; margin: 0; padding: 0; border-radius: 0; background: none; }
   .tq-map #pmap span { display: none; }
   .tq-map:has(.j-map[hidden]) { height: 0; overflow: hidden; }
@@ -18807,11 +18807,9 @@ var QUIET_CSS = `
     ha-card.tk-dark .tq .tq-part.walk::before { background: none; }
   }
 
-  /* The maps in grey under the line; the pins as the ticket's rings. */
-  ha-card.tk-q :is(.j-map, .tk-map) .leaflet-tile-pane { filter: grayscale(1) contrast(0.85) brightness(1.06); opacity: 0.65; }
-  ha-card.tk-q.tk-dark :is(.j-map, .tk-map) .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.75); opacity: 0.55; }
-  ha-card.tk-q .tq .ht-stop-mark { width: 11px; height: 11px; border: 2px solid ${INK}; box-shadow: none;
-    background: linear-gradient(var(--tk-bg), var(--tk-bg)), var(--primary-background-color, #fff); }
+  /* The pins as the ticket's rings. The map is a light one on a dark card
+     too, and so are they, and what shows between its tiles. */
+  ha-card.tk-q .tq .ht-stop-mark { width: 11px; height: 11px; border: 2px solid #141414; box-shadow: none; background: #fff; }
 
   /* Direct departures: the ticket's board in the same quiet hand. */
   ha-card.tk-q .tk-l1 .tk-name { font-size: 15px; font-weight: 500; }
@@ -18974,7 +18972,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._elCard.classList.toggle("tk-q", this._isQuiet());
     this._syncDark();
   }
-  /* The quiet designs' grey map is inverted on a dark theme. */
+  /* A line in a dark colour is lighter on a dark theme (QUIET_CSS). */
   _syncDark() {
     const themes = this._hass && this._hass.themes || {};
     if (this._elCard) this._elCard.classList.toggle("tk-dark", themes.darkMode === true);
@@ -19207,6 +19205,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       const shape = seg.shape;
       shape.forEach((pt) => allPts.push(pt));
       if (opts.quiet) {
+        L.polyline(shape, { color: "#fff", weight: 6.5, opacity: 0.9, interactive: false, ...lineBase }).addTo(map);
         L.polyline(shape, Object.assign(seg.walk ? { color: "#888888", weight: 2.5, dashArray: "1 6", interactive: false } : { color: seg.color, weight: 3.5, interactive: false }, lineBase)).addTo(map);
       } else if (seg.walk) {
         L.polyline(shape, Object.assign({

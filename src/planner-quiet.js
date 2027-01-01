@@ -295,7 +295,7 @@ export const QUIET_CSS = `
 
   /* Coupons. */
   .tq-map { position: relative; isolation: isolate; }
-  .tk .tq .tq-map .j-map, .tk .tq .tq-map .j-map.leaflet-container { background: var(--tk-bg); height: 112px; min-height: 0; margin: 0; border-radius: 0; }
+  .tk .tq .tq-map .j-map, .tk .tq .tq-map .j-map.leaflet-container { background: #f2efe9; height: 112px; min-height: 0; margin: 0; border-radius: 0; }
   .tk .tq .tq-map #pmap { position: absolute; inset: 0; z-index: 900; width: 100%; height: auto; margin: 0; padding: 0; border-radius: 0; background: none; }
   .tq-map #pmap span { display: none; }
   .tq-map:has(.j-map[hidden]) { height: 0; overflow: hidden; }
@@ -348,11 +348,9 @@ export const QUIET_CSS = `
     ha-card.tk-dark .tq .tq-part.walk::before { background: none; }
   }
 
-  /* The maps in grey under the line; the pins as the ticket's rings. */
-  ha-card.tk-q :is(.j-map, .tk-map) .leaflet-tile-pane { filter: grayscale(1) contrast(0.85) brightness(1.06); opacity: 0.65; }
-  ha-card.tk-q.tk-dark :is(.j-map, .tk-map) .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.75); opacity: 0.55; }
-  ha-card.tk-q .tq .ht-stop-mark { width: 11px; height: 11px; border: 2px solid ${INK}; box-shadow: none;
-    background: linear-gradient(var(--tk-bg), var(--tk-bg)), var(--primary-background-color, #fff); }
+  /* The pins as the ticket's rings. The map is a light one on a dark card
+     too, and so are they, and what shows between its tiles. */
+  ha-card.tk-q .tq .ht-stop-mark { width: 11px; height: 11px; border: 2px solid #141414; box-shadow: none; background: #fff; }
 
   /* Direct departures: the ticket's board in the same quiet hand. */
   ha-card.tk-q .tk-l1 .tk-name { font-size: 15px; font-weight: 500; }

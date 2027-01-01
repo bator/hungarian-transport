@@ -192,7 +192,7 @@ export class BKKPlannerCard extends BKKHopCard {
     this._syncDark();
   }
 
-  /* The quiet designs' grey map is inverted on a dark theme. */
+  /* A line in a dark colour is lighter on a dark theme (QUIET_CSS). */
   _syncDark() {
     const themes = (this._hass && this._hass.themes) || {};
     if (this._elCard) this._elCard.classList.toggle('tk-dark', themes.darkMode === true);
@@ -435,6 +435,8 @@ export class BKKPlannerCard extends BKKHopCard {
       const shape = seg.shape;
       shape.forEach((pt) => allPts.push(pt));
       if (opts.quiet) {
+        /* White under the thin line: a green or yellow one is lost on the map. */
+        L.polyline(shape, { color: '#fff', weight: 6.5, opacity: 0.9, interactive: false, ...lineBase }).addTo(map);
         L.polyline(shape, Object.assign(seg.walk
           ? { color: '#888888', weight: 2.5, dashArray: '1 6', interactive: false }
           : { color: seg.color, weight: 3.5, interactive: false }, lineBase)).addTo(map);

@@ -836,7 +836,7 @@ title, the map and the list one under the other.
 The planner has two quieter layouts as well. In these a line's colour is only
 on its badge and on a thin line:
 
-- **Coupons, with a pale map** (`design: coupons`): a grey map on top, and
+- **Coupons, with a map** (`design: coupons`): a narrow map on top, and
   under it a coupon for every ride. What lies between two rides is on the
   perforation: the walk, the wait, or in red that you miss the connection.
 - **Departure and arrival** (`design: times`): both are large, with the rides
