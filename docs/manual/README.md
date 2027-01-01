@@ -718,7 +718,9 @@ letter in front shows the network: **B** BKK, **M** MÁV, **V** Volán,
   browser to Transitous (`api.transitous.org`), which finds the BKK and MÁV
   stops there; nothing is sent before the click. The planner also sends
   Transitous the text you type into the search fields and the places of the
-  trips it plans.
+  trips it plans. Each of these requests carries your Home Assistant's address
+  (the host, not the dashboard's path) as its `Referer`: Transitous asks
+  browser apps for one and slows or refuses requests without it.
 
 A ride of an itinerary with a service change (from Transitous) shows it in a
 yellow box under the ride, linked where the operator gives a link.

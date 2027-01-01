@@ -749,7 +749,10 @@ választasz a leggyakrabban. Az előttük álló betű a hálózatot jelzi:
   kattintás ezt a pontos koordinátát küldi el a böngésződből a Transitousnak
   (`api.transitous.org`), amely az ottani BKK- és MÁV-megállókat keresi meg;
   kattintás előtt semmi nem megy el. A tervező a keresőmezőkbe írt szöveget
-  és a megtervezett utak helyeit is a Transitousnak küldi.
+  és a megtervezett utak helyeit is a Transitousnak küldi. Mindegyik ilyen
+  kérés a Home Assistantod címét is viszi `Referer`-ként (csak a gépnevet, az
+  irányítópult útvonalát nem): a Transitous ezt kéri a böngészős
+  alkalmazásoktól, és nélküle lassítja vagy elutasítja a kérést.
 
 Ha egy útvonal egyik szakaszán forgalmi változás van (a Transitous
 szerint), az a szakasz alatt sárga dobozban látszik, hivatkozással, ha a

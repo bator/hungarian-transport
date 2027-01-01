@@ -7020,6 +7020,8 @@ const shapeLen = (pts) => pts.reduce((m, p, i) => (i ? m + Lib.haversineMeters(p
   check('a Transitous fetch sends no User-Agent of its own',
     sent.length === 2 && !Object.keys(headers).some((h) => /user-agent/i.test(h)) && headers.Accept === 'application/json',
     JSON.stringify(headers));
+  check('a Transitous fetch sends the page origin as Referer, whatever the page policy',
+    !!sent[0] && sent[0].init.referrerPolicy === 'origin', JSON.stringify(sent[0] && sent[0].init));
   check('an index fetch revalidates instead of bypassing the HTTP cache',
     sent[1] && sent[1].init.cache === 'no-cache', JSON.stringify(sent[1] && sent[1].init));
   const viaBytes = [];
