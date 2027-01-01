@@ -7771,7 +7771,7 @@ const settle = async (el) => {
   const labels = [...ed.querySelectorAll('label[id]')];
   const missing = labels.filter((l) => !l.htmlFor || !ed.querySelector('#' + l.htmlFor)).map((l) => l.id);
   ed.remove();
-  check('editor labels point at their fields', labels.length === 8 && missing.length === 0,
+  check('editor labels point at their fields', labels.length === 9 && missing.length === 0,
     JSON.stringify({ n: labels.length, missing }));
 }
 
