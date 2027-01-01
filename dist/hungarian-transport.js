@@ -13613,9 +13613,15 @@ var TRIP = {
 };
 var sampleStart = () => Math.floor(Date.now() / 6e4) * 6e4;
 var line = (points) => BkkLib.decodePolyline(points);
-function samplePair(of) {
-  const { from, to, line: points, legs } = of === "all" ? TRIP : RIDES[of];
-  const way = points ? line(points) : line(legs[0][2]).concat(line(legs[legs.length - 1][2]));
+function rideOf(mode, origin) {
+  const ride = RIDES[mode];
+  const { from, to, rides } = ride;
+  const way = line(ride.line);
+  if (!origin || BkkLib.norm(origin) !== BkkLib.norm(to[1])) return { ...ride, way };
+  return { ...ride, from: to, to: from, way: way.reverse(), rides: rides.map(([label, , travel]) => [label, from[1], travel]) };
+}
+function samplePair(of, origin) {
+  const { from, to, legs, way = line(legs[0][2]).concat(line(legs[legs.length - 1][2])) } = of === "all" ? TRIP : rideOf(of, origin);
   const [a, b] = [way[0], way[way.length - 1]];
   return {
     stopId: from[0],
@@ -13629,9 +13635,8 @@ function samplePair(of) {
     destLon: b[1]
   };
 }
-function sampleRows(mode, minutesAfter) {
-  const { rides, look, line: points } = RIDES[mode];
-  const shape = line(points);
+function sampleRows(mode, minutesAfter, origin) {
+  const { rides, look, way: shape } = rideOf(mode, origin);
   const now = sampleStart() / 1e3;
   return LEAVES.filter((min) => min <= minutesAfter).map((min, i) => {
     const [label, head, travel] = rides[i % rides.length];
@@ -13640,8 +13645,8 @@ function sampleRows(mode, minutesAfter) {
     return Object.assign({ label, head, travel, dep, sched: dep - late, delay: late, shape }, look);
   });
 }
-function sampleRide(mode) {
-  const shape = line(RIDES[mode].line);
+function sampleRide(mode, origin) {
+  const { way: shape } = rideOf(mode, origin);
   return { shape, approx: false, board: shape[0], alight: shape[shape.length - 1] };
 }
 function sampleJourney() {
@@ -17070,14 +17075,15 @@ var BKKHopCard = class extends HTMLElement {
   _startSample() {
     const cfg = this._config || {};
     if (this._sampling() || cfg.stopId && cfg.destKey || BkkLib.hasNamedStops(cfg)) return;
-    this._sample = samplePair(this._departMode());
-    this._config = Object.assign({}, cfg, this._sample, cfg.stopName ? { stopName: cfg.stopName } : {});
+    this._sample = samplePair(this._departMode(), cfg.stopName);
+    const named = cfg.stopName && BkkLib.norm(cfg.stopName) !== BkkLib.norm(this._sample.destName);
+    this._config = Object.assign({}, cfg, this._sample, named ? { stopName: cfg.stopName } : {});
     this._loadSample();
     this._nameSampleCity(cfg.city);
   }
   _loadSample() {
     const cfg = this._config;
-    this._rawRows = sampleRows(this._departMode(), clampMinutesAfter(cfg.minutesAfter));
+    this._rawRows = sampleRows(this._departMode(), clampMinutesAfter(cfg.minutesAfter), cfg.stopName);
     this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), {}));
   }
   /* The sample's pair is the card's: not once another is picked on it. */
@@ -18453,7 +18459,7 @@ ${this._stopPinCss()}
   /* The ride map's geometry (lib/ride-map.js) from this card's stop pair,
      context and sensor vehicle; the card only draws it. */
   async _loadRowMapShape(row) {
-    if (this._sampling()) return sampleRide(this._departMode());
+    if (this._sampling()) return sampleRide(this._departMode(), (this._config || {}).stopName);
     return BkkLib.rideMap({
       row,
       cfg: this._config || {},

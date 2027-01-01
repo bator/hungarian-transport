@@ -416,15 +416,17 @@ export class BKKHopCard extends HTMLElement {
   _startSample() {
     const cfg = this._config || {};
     if (this._sampling() || (cfg.stopId && cfg.destKey) || BkkLib.hasNamedStops(cfg)) return;
-    this._sample = samplePair(this._departMode());
-    this._config = Object.assign({}, cfg, this._sample, cfg.stopName ? { stopName: cfg.stopName } : {});
+    this._sample = samplePair(this._departMode(), cfg.stopName);
+    /* The origin picked is on it by its name, unless the sample ends there. */
+    const named = cfg.stopName && BkkLib.norm(cfg.stopName) !== BkkLib.norm(this._sample.destName);
+    this._config = Object.assign({}, cfg, this._sample, named ? { stopName: cfg.stopName } : {});
     this._loadSample();
     this._nameSampleCity(cfg.city);
   }
 
   _loadSample() {
     const cfg = this._config;
-    this._rawRows = sampleRows(this._departMode(), clampMinutesAfter(cfg.minutesAfter));
+    this._rawRows = sampleRows(this._departMode(), clampMinutesAfter(cfg.minutesAfter), cfg.stopName);
     this._rows = this._rawRows.map((r) => BkkLib.asRow(r, cfg.destName, this._lang(), {}));
   }
 
@@ -1900,7 +1902,7 @@ ${this._stopPinCss()}
   /* The ride map's geometry (lib/ride-map.js) from this card's stop pair,
      context and sensor vehicle; the card only draws it. */
   async _loadRowMapShape(row) {
-    if (this._sampling()) return sampleRide(this._departMode());
+    if (this._sampling()) return sampleRide(this._departMode(), (this._config || {}).stopName);
     return BkkLib.rideMap({
       row,
       cfg: this._config || {},

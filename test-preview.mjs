@@ -86,6 +86,24 @@ test('departures: with no stops the preview shows a sample of the kind picked', 
   assert.match(q(show({ stopId: 'BKK_1', stopName: 'Bosnyák tér' }), '.head').textContent, /^Bosnyák tér → /);
 });
 
+test('the sample does not end where the picked origin is', async () => {
+  const show = editor(DEPARTURES);
+  const ends = { bkk: 'Nyugati pályaudvar M', mav: 'Budapest-Kelenföld', volan: 'Balatonfüred, Arany Csillag', helyi: 'Uránváros' };
+  for (const [mode, stopName] of Object.entries(ends)) {
+    const there = show({ [mode]: true });
+    const { stopName: began, stopLat, stopLon } = there._config;
+    const way = (await there._loadRowMapShape(there._rows[0])).shape;
+    const back = show({ [mode]: true, stopId: 'picked', stopName });
+    assert.equal(q(back, '.head').textContent, `${stopName} → ${began}`, mode);
+    assert.match(note(back), /^Minta/);
+    assert.deepEqual([back._config.destLat, back._config.destLon], [stopLat, stopLon], mode);
+    assert.deepEqual([...new Set(back._rawRows.map((r) => r.head))], [began], mode);
+    assert.deepEqual((await back._loadRowMapShape(back._rows[0])).shape, way.slice().reverse(), mode);
+  }
+  const planner = editor(PLANNER)({ stopId: 'picked', stopName: 'Budapest-Nyugati' });
+  assert.notEqual(planner._config.stopName, planner._config.destName);
+});
+
 test('departures: every look-ahead and every walk lists other rides of the sample', () => {
   const show = editor(DEPARTURES);
   const now = Date.now;
