@@ -168,10 +168,12 @@ export async function pEval(page, fn, arg) {
    the route and the tiles, and return true when it opened. */
 export async function openRowMap(page, re = '.', timeout = 60000) {
   const ok = await page.evaluate((r) => {
-    const rows = [...window.__card.shadowRoot.querySelectorAll('[data-row-index]')];
+    const card = window.__card;
+    const rows = [...card.shadowRoot.querySelectorAll('[data-row-index]')];
+    const leavesIn = (x) => card._shownRows[Number(x.dataset.rowIndex)].depTs - Date.now() / 1000;
     /* One that is still some minutes away: a vehicle at the stop hides it. */
     const hits = rows.filter((x) => new RegExp(r, 'i').test(x.innerText));
-    const tr = hits.find((x) => /(?:^|\s)([3-9]|[1-9]\d+) (?:min|perc)/.test(x.innerText)) || hits[0] || rows[0];
+    const tr = hits.find((x) => leavesIn(x) >= 180) || hits[0] || rows[0];
     if (!tr) return false;
     tr.querySelector('.map-open').click();
     return true;

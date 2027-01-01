@@ -135,8 +135,8 @@ await scenario('card-mav', async (page) => {
   await shot(page, lang, 'card-mav');
 });
 
-/* One row of the table, with the tooltip of a mark: the seat reservation's
-   when ELVIRA answers, else the platform's. */
+/* One row of the table, with the tooltip of its seat reservation mark. Only
+   ELVIRA has that one: without it the last picture stays. */
 await scenario('card-mav-tooltip', async (page) => {
   await mountCard(page, { config: withLang(asTable(configs.mav)) });
   await waitRows(page, 4);
@@ -144,14 +144,14 @@ await scenario('card-mav-tooltip', async (page) => {
   await sleep(2500);
   const box = await page.evaluate(() => {
     const r = window.__card.shadowRoot;
-    const p = r.querySelector('.picto.booking') || r.querySelector('.picto') || r.querySelector('.plat');
+    const p = r.querySelector('.picto.booking');
     if (!p) return null;
     p.focus();
     const row = p.closest('tr').getBoundingClientRect();
     const sh = document.querySelector('#shot').getBoundingClientRect();
     return { x: sh.x, y: row.y - 12, width: sh.width, height: row.height + 64 };
   });
-  if (!box) throw new Error('no mark to point at');
+  if (!box) throw new Error('no train with a seat reservation mark');
   await sleep(400);
   await shot(page, lang, 'card-mav-tooltip', { clip: box });
 });
