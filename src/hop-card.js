@@ -823,7 +823,7 @@ export class BKKHopCard extends HTMLElement {
   _reachableRows(nowSec) {
     const { walkMinutes: walk, minutesAfter } = this._config || {};
     const rows = (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
-    return walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows;
+    return BkkLib.nameRows(walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows);
   }
 
   /* Between refreshes only the countdowns change. Rewriting the whole table

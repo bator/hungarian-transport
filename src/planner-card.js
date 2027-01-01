@@ -514,7 +514,7 @@ export class BKKPlannerCard extends BKKHopCard {
       items.push(`<li class="tl-ride${mark ? mark.cls : ''}" style="--c:${esc(tone)}">`
         + `<span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc(this._fmtClock(leg.startMs))}</span>`
         + `<div class="tl-b"><div class="tl-stop">${esc(leg.from || '')}</div>`
-        + `<div class="tl-line"><span class="j-badge" style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>`
+        + `<div class="tl-line">${this._legBadge(leg)}`
         + `<span class="tl-head">${esc(leg.headsign || leg.to || '')}</span>`
         + `${markTag}<span class="tl-min">${esc(t(lang, 'plannerRide', leg.minutes))}</span></div>`
         + `<div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc(this._fmtClock(leg.endMs))}</span> ${esc(leg.to || '')}</div>`
@@ -578,9 +578,7 @@ export class BKKPlannerCard extends BKKHopCard {
       const min = legs.reduce((n, leg) => n + (Number(leg.minutes) || 0), 0);
       return `<span class="chip-walk"><ha-icon icon="mdi:walk"></ha-icon>${esc(min)}</span>`;
     }
-    return rides.map((leg) => ({ leg, mark: this._legMark(leg) })).map(({ leg, mark }) => (
-      `<span class="j-badge${mark ? ' off' : ''}"${mark ? ` title="${esc(mark.text)}"` : ''} style="${esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>`
-    )).join('<span class="chip-sep">\u203a</span>');
+    return rides.map((leg) => this._legBadge(leg, this._legMark(leg))).join('<span class="chip-sep">\u203a</span>');
   }
 
   /* One itinerary as a table row (departure, rides, transfers, arrival,
@@ -736,6 +734,7 @@ export class BKKPlannerCard extends BKKHopCard {
     this._syncTicketMap();
     const host = this._journeyHost;
     if (!host) return;
+    this._nameTrains();
     /* The Budapest day its "ma" and "holnap" are read against. */
     this._journeyPaintedFor = this._whenParts(Date.now()).ymd;
     this._alertEdge = 0;
@@ -1103,14 +1102,30 @@ export class BKKPlannerCard extends BKKHopCard {
   /* The planner spans every operator: `operator` keeps Home Assistant's look. */
   _themeMode() { return 'all'; }
 
-  /* Trains in the MÁV board's colours, as in the itineraries. */
-  _reachableRows(nowSec) {
-    const rows = super._reachableRows(nowSec);
-    rows.forEach((row) => {
-      const look = BkkLib.isTrainRow(row) && BkkLib.mavBadge(row.label, row.color, row.textcolor);
-      if (look) Object.assign(row, { color: look.color, textcolor: look.text });
-    });
-    return rows;
+  /* The itineraries' trains by the MÁV timetable's names; the ones it has
+     not named yet are asked for, and drawn again when it has. */
+  _nameTrains() {
+    const plan = this._plan;
+    const journeys = (plan.list || []).concat(plan.shown || []);
+    BkkLib.nameJourneys(journeys);
+    if (this._naming || !this.isConnected || !journeys.length) return;
+    const pair = plan.pairToken();
+    this._naming = true;
+    BkkLib.askTrainNames(this._ctx.indexes(), this._ctx.hass(), journeys, { apiKey: this._apiKey() }).then((named) => {
+      if (!named || !this.isConnected || !plan.samePair(pair)) return;
+      this._paint();
+      this._paintJourney();
+    }).catch(() => { /* the trains keep their kind and number */ })
+      .finally(() => { this._naming = false; });
+  }
+
+  /* A ride's badge, a train's with its number beside it as on a departure. */
+  _legBadge(leg, mark) {
+    const esc = BkkLib.esc;
+    const num = leg.rail && leg.trainNumber
+      ? `<span class="num" title="${esc(t(this._lang(), 'tipTrain', leg.trainNumber))}">${esc(leg.trainNumber)}</span>` : '';
+    return `<span class="j-badge${mark ? ' off' : ''}"${mark ? ` title="${esc(mark.text)}"` : ''} style="${
+      esc(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc(leg.label || '?')}</span>${num}`;
   }
 
   _render() {
@@ -1485,6 +1500,7 @@ ${this._stopPinCss()}
       .tl .tl-t.late, .tl .tl-at.late { color: var(--error-color, #e66); }
       .tl .tl-t.early, .tl .tl-at.early { color: var(--success-color, #2e9e4f); }
       .tl .tl-ride.gone .tl-t, .tl .tl-ride.gone .tl-at, .tl .tl-ride.gone .tl-head,
+      .j-badge + .num { margin: 0 2px 0 0; }
       .j-badge.off { text-decoration: line-through; }
       .tl .tl-ride.gone .tl-line .j-badge, .tl .tl-ride.gone .tl-head, .j-badge.off { opacity: .55; }
       .tl .tl-b::before {

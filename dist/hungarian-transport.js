@@ -3833,7 +3833,11 @@ register({
         });
         row.color = String(badge.color || row.color).replace(/#/g, "");
         if (badge.text) row.text = String(badge.text).replace(/#/g, "");
-        if (rail) Object.assign(row, BkkLib.mavBadge(row.label, row.color, row.text));
+        if (rail) {
+          row.rail = true;
+          row.fromId = String(from.stopId || "");
+          row.toId = String(to.stopId || "");
+        }
       }
       legs.push(row);
     });
@@ -4457,7 +4461,6 @@ register({
       const fromLon = Number(from.lon);
       const toLat = Number(to.lat);
       const toLon = Number(to.lon);
-      const look = /RAIL/i.test(String(leg.mode || "")) && BkkLib.mavBadge(leg.routeShortName, leg.routeColor, leg.routeTextColor) || { color: leg.routeColor, text: leg.routeTextColor };
       legs.push({
         walk,
         startMs: startMs || void 0,
@@ -4466,8 +4469,11 @@ register({
         meters,
         label: String(leg.routeShortName || ""),
         headsign: String(leg.headsign || ""),
-        color: String(look.color || "").replace(/#/g, ""),
-        text: String(look.text || "").replace(/#/g, ""),
+        color: String(leg.routeColor || "").replace(/#/g, ""),
+        text: String(leg.routeTextColor || "").replace(/#/g, ""),
+        rail: /RAIL/i.test(String(leg.mode || "")) || void 0,
+        fromId: String(from.stopId || ""),
+        toId: String(to.stopId || ""),
         from: String(from.name || ""),
         to: String(to.name || ""),
         waitMin: waitMin2,
@@ -5849,6 +5855,8 @@ register({
           });
           train = {
             walk: false,
+            rail: true,
+            trainNumber: String(next.trainNumber || ""),
             minutes: rideMin || 1,
             meters: 0,
             label: String(next.label || next.trainNumber || ""),
@@ -11540,6 +11548,115 @@ register({
   }
 });
 
+// src/lib/train-names.js
+var KINDS = [
+  ["IC", "ic|intercity"],
+  ["EC", "ec|eurocity"],
+  ["EN", "en|euronight"],
+  ["EX", "ex"],
+  ["RJX", "rjx|railjet xpress"],
+  ["RJ", "rj|railjet"],
+  ["IR", "ir|interregio"],
+  ["Gy", "gy|gyors|gyorsvonat"],
+  ["SV", "sv|sebes|sebesvonat"],
+  ["Sz", "s|sz|szemely|szemelyvonat"]
+].map(([short, words]) => [short, new RegExp(`^(?:${words})(?:\\s+0*(\\d{2,6}))?$`)]);
+var kindOf = (label) => {
+  const s = String(label || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+  for (const [kind, re] of KINDS) {
+    const m = s.match(re);
+    if (m) return { kind, number: m[1] || "" };
+  }
+  return /^\d+$/.test(s) ? { kind: "", number: s.replace(/^0+/, "") } : null;
+};
+var ASK_PAIRS = 4;
+var ASK_AGAIN_MS = 6e5;
+var ASK_MINUTES = [30, 480];
+var askedAt = /* @__PURE__ */ new Map();
+var ownOf = (item, text2) => {
+  if (!item.named) {
+    item.named = { label: item.label, number: item.trainNumber || "", color: item.color, text: item[text2] };
+  }
+  return item.named;
+};
+var wear = (item, text2) => {
+  const own = ownOf(item, text2);
+  const look = BkkLib.mavTrain(own.label, own.number, own.color, own.text);
+  item.label = look.label;
+  item.trainNumber = look.number;
+  item.color = look.color;
+  item[text2] = look.text;
+};
+register({
+  /* What a card shows for a train: {label, number, color, text}. */
+  mavTrain(label, number, color, text2) {
+    const own = { label, number: String(number || ""), color, text: text2 };
+    const said = kindOf(label);
+    const shade = BkkLib.mavBadge(label, color, text2);
+    if (!said) return Object.assign(own, shade);
+    const num = said.number || own.number;
+    const line = num ? BkkLib.knownTrainLine(num) : "";
+    if (line || said.kind) own.number = num;
+    if (!line) return Object.assign(own, said.kind ? { label: said.kind } : null, shade);
+    const badge = BkkLib.applyRailBadge({ label: line, color: "", vehicle: "rail", rawType: "RAIL" });
+    const hex = (v) => String(v || "").replace("#", "");
+    return Object.assign(own, { label: line }, badge.color ? { color: hex(badge.color), text: hex(badge.text) } : shade);
+  },
+  /* A board's trains, in place. */
+  nameRows(rows) {
+    rows.forEach((row) => {
+      if (!BkkLib.isTrainRow(row)) return;
+      const said = !row.named && kindOf(row.label);
+      if (said && !said.number && !/^(Sz|)$/.test(said.kind) && BkkLib.rowSource(row) === "futar" && String(row.trainNumber || "") === BkkLib.trainNumberFromTripId(row.tripId) && BkkLib.trainNumberLooseFromTripId(row.tripId)) return;
+      wear(row, "textcolor");
+    });
+    return rows;
+  },
+  /* The trains of itineraries, in place. */
+  nameJourneys(journeys) {
+    (journeys || []).forEach((journey) => (journey && journey.legs || []).forEach((leg) => {
+      if (leg && leg.rail && !leg.walk) wear(leg, "text");
+    }));
+  },
+  /* Asks ELVIRA for the names of the itineraries' trains it has not listed
+     yet, each at the station it is boarded at. True when it named any. */
+  async askTrainNames(ix, hass, journeys, opts) {
+    if (!BkkLib.hasElvira(hass)) return false;
+    const now = Date.now();
+    const pairs = /* @__PURE__ */ new Map();
+    (journeys || []).forEach((journey) => (journey && journey.legs || []).forEach((leg) => {
+      const said = leg && leg.rail && leg.startMs ? kindOf((leg.named || leg).label) : null;
+      const number = said ? said.number || leg.trainNumber : "";
+      if (!number || BkkLib.knownTrainLine(number) != null || now - (askedAt.get(number) || 0) < ASK_AGAIN_MS) return;
+      const key = `${leg.fromId || leg.from}>${leg.toId || leg.to}`;
+      if (!pairs.has(key)) pairs.set(key, []);
+      pairs.get(key).push({ leg, number, at: leg.startMs / 1e3 });
+    }));
+    let named = false;
+    for (const rides of [...pairs.values()].slice(0, ASK_PAIRS)) {
+      const wanted = rides.filter((ride) => BkkLib.knownTrainLine(ride.number) == null);
+      if (!wanted.length) continue;
+      wanted.forEach((ride) => askedAt.set(ride.number, now));
+      const { leg } = wanted[0];
+      const at = Math.min(...wanted.map((ride) => ride.at)) - 300;
+      const span = Math.ceil((Math.max(...wanted.map((ride) => ride.at)) - at) / 60) + 5;
+      const answer = await BkkLib.elviraBoard(
+        ix,
+        hass,
+        leg.fromId || "",
+        leg.toId || "",
+        Math.min(ASK_MINUTES[1], Math.max(ASK_MINUTES[0], span)),
+        leg.to || "",
+        { apiKey: opts && opts.apiKey, originName: leg.from || "", at }
+      );
+      if (answer.error || !answer.rows.length) continue;
+      BkkLib.rememberTrainLines(answer.rows);
+      named = named || wanted.some((ride) => BkkLib.knownTrainLine(ride.number));
+    }
+    return named;
+  }
+});
+
 // src/lib/board.js
 var ELVIRA_RETRY_MS = 3 * 6e4;
 var ELVIRA_FAIL_LIMIT = 3;
@@ -12052,6 +12169,7 @@ async function runBoard(poll, src, knownElvira) {
         return runBoard(poll, src, answer);
       }
       elviraRows = BkkLib.elviraBoardRows(answer.rows, nowSec());
+      if (!answer.error) BkkLib.rememberTrainLines(answer.rows);
       if (answer.error) {
         mavErr = elviraBanner(answer);
         elviraRows = keepMavRows(elviraRows);
@@ -12104,6 +12222,7 @@ async function runBoard(poll, src, knownElvira) {
       if (!live()) return;
       elviraPending = false;
       elviraRows = answer.error ? keepAdded(answer.rows) : answer.rows;
+      if (!answer.error) BkkLib.rememberTrainLines(answer.rows);
       if (!answer.error && mode === "mav") poll.state.viaFutarUntil = 0;
       publish();
     }
@@ -16553,7 +16672,7 @@ var BKKHopCard = class extends HTMLElement {
   _reachableRows(nowSec) {
     const { walkMinutes: walk, minutesAfter } = this._config || {};
     const rows = (this._rows || []).filter((r) => departureReachable(r.depTs, nowSec, walk));
-    return walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows;
+    return BkkLib.nameRows(walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows);
   }
   /* Between refreshes only the countdowns change. Rewriting the whole table
      every 15 s dropped hover, keyboard focus and open tooltips, so update the
@@ -18609,7 +18728,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       const mark = this._legMark(leg);
       const markTag = mark ? `<span class="rt-tag" title="${esc2(mark.tip)}">${esc2(mark.text)}</span>` : "";
       const tipAttr = (x) => x.tip ? ` title="${esc2(x.tip)}"` : "";
-      items.push(`<li class="tl-ride${mark ? mark.cls : ""}" style="--c:${esc2(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc2(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-stop">${esc2(leg.from || "")}</div><div class="tl-line"><span class="j-badge" style="${esc2(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc2(leg.label || "?")}</span><span class="tl-head">${esc2(leg.headsign || leg.to || "")}</span>${markTag}<span class="tl-min">${esc2(t(lang2, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc2(this._fmtClock(leg.endMs))}</span> ${esc2(leg.to || "")}</div>${this._legAlertsHtml(leg, lang2)}</div></li>`);
+      items.push(`<li class="tl-ride${mark ? mark.cls : ""}" style="--c:${esc2(tone)}"><span class="tl-t${dep.cls}"${tipAttr(dep)}>${esc2(this._fmtClock(leg.startMs))}</span><div class="tl-b"><div class="tl-stop">${esc2(leg.from || "")}</div><div class="tl-line">${this._legBadge(leg)}<span class="tl-head">${esc2(leg.headsign || leg.to || "")}</span>${markTag}<span class="tl-min">${esc2(t(lang2, "plannerRide", leg.minutes))}</span></div><div class="tl-off"><span class="tl-at${arr.cls}"${tipAttr(arr)}>${esc2(this._fmtClock(leg.endMs))}</span> ${esc2(leg.to || "")}</div>${this._legAlertsHtml(leg, lang2)}</div></li>`);
     });
     const last = legs[legs.length - 1];
     if (last) {
@@ -18658,7 +18777,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       const min = legs.reduce((n, leg) => n + (Number(leg.minutes) || 0), 0);
       return `<span class="chip-walk"><ha-icon icon="mdi:walk"></ha-icon>${esc2(min)}</span>`;
     }
-    return rides.map((leg) => ({ leg, mark: this._legMark(leg) })).map(({ leg, mark }) => `<span class="j-badge${mark ? " off" : ""}"${mark ? ` title="${esc2(mark.text)}"` : ""} style="${esc2(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc2(leg.label || "?")}</span>`).join('<span class="chip-sep">›</span>');
+    return rides.map((leg) => this._legBadge(leg, this._legMark(leg))).join('<span class="chip-sep">›</span>');
   }
   /* One itinerary as a table row (departure, rides, transfers, arrival,
      duration); open, it unfolds in place into its summary, inline map,
@@ -18779,6 +18898,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._syncTicketMap();
     const host = this._journeyHost;
     if (!host) return;
+    this._nameTrains();
     this._journeyPaintedFor = this._whenParts(Date.now()).ymd;
     this._alertEdge = 0;
     const view = this._journeyView();
@@ -19105,14 +19225,29 @@ var BKKPlannerCard = class extends BKKHopCard {
   _themeMode() {
     return "all";
   }
-  /* Trains in the MÁV board's colours, as in the itineraries. */
-  _reachableRows(nowSec) {
-    const rows = super._reachableRows(nowSec);
-    rows.forEach((row) => {
-      const look = BkkLib.isTrainRow(row) && BkkLib.mavBadge(row.label, row.color, row.textcolor);
-      if (look) Object.assign(row, { color: look.color, textcolor: look.text });
+  /* The itineraries' trains by the MÁV timetable's names; the ones it has
+     not named yet are asked for, and drawn again when it has. */
+  _nameTrains() {
+    const plan = this._plan;
+    const journeys = (plan.list || []).concat(plan.shown || []);
+    BkkLib.nameJourneys(journeys);
+    if (this._naming || !this.isConnected || !journeys.length) return;
+    const pair = plan.pairToken();
+    this._naming = true;
+    BkkLib.askTrainNames(this._ctx.indexes(), this._ctx.hass(), journeys, { apiKey: this._apiKey() }).then((named) => {
+      if (!named || !this.isConnected || !plan.samePair(pair)) return;
+      this._paint();
+      this._paintJourney();
+    }).catch(() => {
+    }).finally(() => {
+      this._naming = false;
     });
-    return rows;
+  }
+  /* A ride's badge, a train's with its number beside it as on a departure. */
+  _legBadge(leg, mark) {
+    const esc2 = BkkLib.esc;
+    const num = leg.rail && leg.trainNumber ? `<span class="num" title="${esc2(t(this._lang(), "tipTrain", leg.trainNumber))}">${esc2(leg.trainNumber)}</span>` : "";
+    return `<span class="j-badge${mark ? " off" : ""}"${mark ? ` title="${esc2(mark.text)}"` : ""} style="${esc2(this._badgeStyle({ color: leg.color, textcolor: leg.text }))}">${esc2(leg.label || "?")}</span>${num}`;
   }
   _render() {
     const first = !this._painted;
@@ -19475,6 +19610,7 @@ ${this._stopPinCss()}
       .tl .tl-t.late, .tl .tl-at.late { color: var(--error-color, #e66); }
       .tl .tl-t.early, .tl .tl-at.early { color: var(--success-color, #2e9e4f); }
       .tl .tl-ride.gone .tl-t, .tl .tl-ride.gone .tl-at, .tl .tl-ride.gone .tl-head,
+      .j-badge + .num { margin: 0 2px 0 0; }
       .j-badge.off { text-decoration: line-through; }
       .tl .tl-ride.gone .tl-line .j-badge, .tl .tl-ride.gone .tl-head, .j-badge.off { opacity: .55; }
       .tl .tl-b::before {

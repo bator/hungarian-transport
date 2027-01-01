@@ -855,8 +855,10 @@ táblázatban. Törölt járat sosem kerül a kiemelt helyre. A MOL Bubi
 térképkártyának saját **Megjelenés** beállítása van: a térkép kitölti a
 kártyát, rajta panelekkel, vagy egymás alatt a cím, a térkép és a lista.
 
-A tervező vonatai a MÁV kártya színeit viselik: az InterCity kék, a
-gyorsvonat piros, a személyvonat a vonala színét kapja (G43, Z30).
+A vonatok minden kártyán a MÁV menetrendje szerinti nevet és színt kapják: a
+vonaluk jelét (G43, Z30) vagy a saját nevüket (TÓPART), mellettük a
+vonatszámmal. Amelyiket a menetrend még nem nevezte meg, addig a vonatnemével
+(Sz, Gy, IC) látszik.
 
 ### 8.3 Nyelv
 

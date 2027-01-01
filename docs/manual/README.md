@@ -817,8 +817,9 @@ cancelled departure is never the large one. The MOL Bubi map card has a
 **Layout** of its own: the map fills the card with panels over it, or a
 title, the map and the list one under the other.
 
-The planner's trains wear the colours of the MÁV card: InterCity blue, fast
-trains red, stopping trains in the colour of their line (G43, Z30).
+Trains have the MÁV timetable's names and colours on every card: their line
+(G43, Z30) or their own name (TÓPART), with the train number beside it. A
+train the timetable has not named yet shows its kind (Sz, Gy, IC) until then.
 
 ### 8.3 Language
 

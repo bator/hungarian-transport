@@ -104,7 +104,7 @@ card._paint();
 const out = html();
 check('renders one row per departure', (out.match(/<tr[\s>]/g) || []).length === 2);
 check('hides a bus that already left', !out.includes('Mar elment') && !out.includes('07:20'));
-check('route badge carries the feed colours', out.includes('background:#4477aa;color:#ffffff'));
+check('a train line has the MÁV board’s colour, not the stand-in of its source', out.includes('background:#00AFF0;color:#FFFFFF'));
 check('vehicle icon rendered', out.includes('mdi:train') && out.includes('mdi:bus'));
 check('delay shown as late with struck scheduled time',
   out.includes('at late') && out.includes('class="sched">10:03'));

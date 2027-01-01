@@ -11,6 +11,9 @@ import './src/lib/transitous.js';
 import './src/lib/geo.js';
 import './src/lib/gtfs.js';
 import './src/lib/journey.js';
+import './src/lib/train-names.js';
+import './src/lib/board.js';
+import './src/lib/elvira-rows.js';
 import './src/lib/services.js';
 import './src/lib/departures.js';
 import './src/lib/vehicles.js';
@@ -538,7 +541,68 @@ test("the planner's trains wear the MÁV board's colours", () => {
   assert.equal(look('H5', '821066', 'ffffff'), null);
   const plan = (mode) => BkkLib.futarJourney({ startTime: 1, duration: 60, legs: [
     { mode, routeShortName: 'SZ 3542', routeColor: '000000', routeTextColor: 'b0cb1f', duration: 600000, startTime: 1, endTime: 600001 },
-  ] }).legs[0].color;
-  assert.equal(plan('RAIL'), 'AACD46');
-  assert.equal(plan('BUS'), '000000');
+  ] });
+  const color = (j) => { BkkLib.nameJourneys([j]); return j.legs[0].color; };
+  assert.equal(color(plan('RAIL')), 'AACD46');
+  assert.equal(color(plan('BUS')), '000000');
+});
+
+test('a train has the MÁV timetable\'s name on every card', async () => {
+  const seen = (label, number, color = '000000', text = 'b0cb1f') => {
+    const m = BkkLib.mavTrain(label, number, color, text);
+    return `${m.label} ${m.number} ${m.color}`;
+  };
+  /* Not named yet: the kind, and the number beside it. */
+  assert.equal(seen('SZ 93522', ''), 'Sz 93522 AACD46');
+  assert.equal(seen('személyvonat 93522', ''), 'Sz 93522 AACD46');
+  assert.equal(seen('gyorsvonat 9842', '', 'fefefe', 'c82227'), 'Gy 9842 C82227');
+  assert.equal(seen('93522', '93522', '4477aa', 'ffffff'), '93522 93522 4477aa');
+  BkkLib.rememberTrainLines([
+    { trainNumber: '93522', label: 'G43' }, { trainNumber: '9852', label: 'TÓPART' }, { trainNumber: '9842', label: '9842' },
+  ]);
+  assert.equal(seen('SZ 93522', ''), 'G43 93522 AACD46');
+  assert.equal(seen('InterCity 9852', '', 'fefefe', '22579a'), 'TÓPART 9852 2E5EA8');
+  /* One the timetable names no line for keeps its kind. */
+  assert.equal(seen('gyorsvonat 9842', '', 'fefefe', 'c82227'), 'Gy 9842 C82227');
+  /* A line, a HÉV and a bus are as their source says. */
+  assert.equal(seen('H5', '', '821066', 'ffffff'), 'H5  821066');
+  const bus = { type: 'BUS', label: 'S 93522', color: '009EE3', textcolor: 'FFFFFF' };
+  BkkLib.nameRows([bus]);
+  assert.equal(bus.label, 'S 93522');
+  /* Named again from the source's own words, so a second pass is the same. */
+  const row = { type: 'RAIL', label: 'SZ 93522', color: '000000', textcolor: 'b0cb1f', tripId: 'motis:x', source: 'motis' };
+  BkkLib.nameRows([row]);
+  BkkLib.nameRows([row]);
+  assert.equal(`${row.label} ${row.trainNumber} ${row.color}`, 'G43 93522 AACD46');
+  /* A number read off a FUTÁR trip id may be another train's. */
+  const loose = { type: 'RAIL', label: 'IC', trainNumber: '9852', tripId: 'BKK_9852_67', source: 'futar', color: '', textcolor: '' };
+  BkkLib.nameRows([loose]);
+  assert.equal(loose.label, 'IC');
+});
+
+test('the planner asks ELVIRA once for the trains it has no name for', async () => {
+  const start = Date.now() + 7200000;
+  const leg = (label, min) => ({ rail: true, label, color: '000000', text: 'b0cb1f', from: 'Budapest-Kelenföld', to: 'Székesfehérvár',
+    fromId: 'hu-mav_005501024', toId: 'hu-mav_005503269', startMs: start + min * 60000 });
+  const journeys = [{ legs: [{ walk: true }, leg('SZ 97001', 0)] }, { legs: [leg('SZ 97002', 40)] }];
+  const calls = [];
+  const hass = {
+    services: { hungarian_transport: { elvira_between: {} } },
+    connection: { sendMessagePromise: async (msg) => {
+      calls.push(msg.service_data);
+      return { response: { departures: [{ trainNumber: '97001', label: 'G43' }, { trainNumber: '97002', label: '97002' }] } };
+    } },
+  };
+  const ix = BkkLib.indexResolver();
+  BkkLib.nameJourneys(journeys);
+  assert.equal(await BkkLib.askTrainNames(ix, {}, journeys), false);
+  assert.equal(await BkkLib.askTrainNames(ix, hass, journeys), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].origin_code, '005501024');
+  assert.equal(calls[0].at, Math.floor(start / 1000 - 300));
+  assert.equal(calls[0].minutes_after, 50);
+  BkkLib.nameJourneys(journeys);
+  assert.deepEqual(journeys.map((j) => j.legs[j.legs.length - 1].label), ['G43', 'Sz']);
+  assert.equal(await BkkLib.askTrainNames(ix, hass, journeys), false);
+  assert.equal(calls.length, 1);
 });
