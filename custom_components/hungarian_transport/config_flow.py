@@ -920,9 +920,8 @@ if ConfigSubentryFlow is not None:
                             self.system = system
                             return await self.async_step_place()
                     except bubi.GbfsError:
-                        # A broken station feed holds the client's requests
-                        # back; the vehicle feed is another URL, tried now.
-                        client.forget_failure()
+                        # The vehicle feed is another URL, tried now.
+                        pass
                     # A feed of free vehicles is one, also with none free
                     # right now (all reserved, a night): the sensor counts 0.
                     try:

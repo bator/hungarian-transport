@@ -176,6 +176,8 @@ INFO_TTL = 3600
 STATUS_TTL = 45
 # A failed request is not repeated for the other stations this long.
 FAIL_HOLD = 30
+# What a failed file is for (GbfsClient._failed).
+DISCOVERY, STATIONS, VEHICLES = "discovery", "stations", "vehicles"
 FETCH_TIMEOUT = 15
 MAX_BYTES = 4 * 1024 * 1024
 # Dott's whole country in one free_bike_status: thousands of vehicles.
@@ -559,10 +561,10 @@ class GbfsClient:
         self._kinds: dict[str, str] | None = None
         self._vehicles: list[dict[str, Any]] = []
         self._vehicles_at: float | None = None
-        # After a failed request, until when every station gets that error
-        # again without asking (one outage, one request per FAIL_HOLD).
-        self._failed_until = 0.0
-        self._failure: GbfsError | None = None
+        # After a failed request, until when every sensor it is for gets that
+        # error again without asking (one outage, one request per FAIL_HOLD):
+        # by STATIONS, VEHICLES, or DISCOVERY for both.
+        self._failures: dict[str, tuple[float, GbfsError]] = {}
 
     async def _get(self, url: str, cap: int = MAX_BYTES, read: Callable[[Any], Any] | None = None) -> Any:
         """The feed's answer, decoded; read(answer) with a read, which runs
@@ -605,6 +607,7 @@ class GbfsClient:
                 urls = feed_urls(await self._get(self._discovery), _host(self._discovery))
             except GbfsError as err:
                 if self._urls_due is None:
+                    self._failed(DISCOVERY, err)
                     raise
                 _LOGGER.debug("GBFS discovery file of %s not read: %s", _host(self._discovery), err)
                 self._urls_due = self._clock() + self._urls_hold
@@ -627,7 +630,8 @@ class GbfsClient:
             info = stations(await self._get(self._urls["station_information"])) if "station_information" in self._urls else {}
         except GbfsError as err:
             if self._info_due is None:
-                self._urls_due = None
+                # With the next try; the vehicles go on with those known.
+                self._urls_due = self._clock() + FAIL_HOLD
                 raise
             _LOGGER.debug("GBFS station information of %s not read: %s", _host(self._discovery), err)
             self._info_due = self._urls_due = self._clock() + self._info_hold
@@ -658,35 +662,32 @@ class GbfsClient:
         self._electric, self._kinds, self._types_due = electric, kinds, None
         self._types_hold = FAIL_HOLD
 
-    def _held(self) -> None:
-        if self._failure is not None and self._clock() < self._failed_until:
-            raise GbfsError(str(self._failure))
+    def _held(self, files: str) -> None:
+        """Raises the failure of the files (STATIONS or VEHICLES), or of the
+        discovery file they are found by, while it is left alone."""
+        for key in (DISCOVERY, files):
+            until, err = self._failures.get(key, (0.0, None))
+            if err is not None and self._clock() < until:
+                raise GbfsError(str(err))
 
-    def _failed(self, err: GbfsError) -> None:
-        self._failure = err
-        self._failed_until = self._clock() + FAIL_HOLD
-
-    def forget_failure(self) -> None:
-        """The next call asks again (the flow trying the vehicle feed after
-        the station feed failed: another URL of the same discovery)."""
-        self._failure = None
-        self._failed_until = 0.0
+    def _failed(self, files: str, err: GbfsError) -> None:
+        self._failures[files] = (self._clock() + FAIL_HOLD, err)
 
     async def known(self) -> dict[str, dict[str, Any]]:
         """station_id -> its information (names, places)."""
         async with self._lock:
-            self._held()
+            self._held(STATIONS)
             try:
                 await self._refresh_info()
             except GbfsError as err:
-                self._failed(err)
+                self._failed(STATIONS, err)
                 raise
             return self._info
 
     async def _refresh(self) -> None:
         """Information and status, each as fresh as its TTL wants (under
         the lock)."""
-        self._held()
+        self._held(STATIONS)
         try:
             await self._refresh_info()
             now = self._clock()
@@ -696,7 +697,7 @@ class GbfsClient:
                 self._status = statuses(await self._get(self._urls["station_status"]), self._electric)
                 self._status_at = now
         except GbfsError as err:
-            self._failed(err)
+            self._failed(STATIONS, err)
             raise
 
     async def station(self, station_id: str) -> dict[str, Any] | None:
@@ -726,7 +727,7 @@ class GbfsClient:
         """The system's free vehicles (free_bike_status), at most one
         request per STATUS_TTL for every sensor."""
         async with self._lock:
-            self._held()
+            self._held(VEHICLES)
             try:
                 # Not the stations: a system may have both, and a broken
                 # station file says nothing of its vehicles.
@@ -740,7 +741,7 @@ class GbfsClient:
                     )
                     self._vehicles_at = now
             except GbfsError as err:
-                self._failed(err)
+                self._failed(VEHICLES, err)
                 raise
             return self._vehicles
 

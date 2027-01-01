@@ -697,7 +697,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         }
         answer = await departure.async_board(board, settings, action=True)
         departure.start_reauth_if_rejected(hass, entry, call.data["feed"], board, answer)
-        found = list(answer.get("departures") or [])
+        # Not those that have just left: with no other, the board has none.
+        found = departure.upcoming(answer.get("departures") or [], time.time())
         if answer.get("incomplete") and not found:
             # Not "no departures": the ones looked at go elsewhere.
             return error_answer(empty, FUTAR_RATE_LIMITED, "too many departures to look at in one call; ask again")

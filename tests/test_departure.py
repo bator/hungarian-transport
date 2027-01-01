@@ -577,9 +577,11 @@ async def test_get_departures_of_a_stop_answered_in_part(hass, freezer, board, m
     answer = await ask([])
     assert "error" not in answer and "partial" not in answer
     assert [d["timetable_only"] for d in answer["departures"]] == [True]
-    assert asked == [(FUTAR_UNAVAILABLE, True)] * 2
-    answer = await ask([_row(4)])
-    assert answer["partial"] is True and len(answer["departures"]) == 1 and len(asked) == 2
+    # A departure that has just left stays on the board for a minute: no row.
+    assert await ask([_row(-0.5)]) == answer
+    assert asked == [(FUTAR_UNAVAILABLE, True)] * 3
+    answer = await ask([_row(-0.5), _row(4)])
+    assert answer["partial"] is True and len(answer["departures"]) == 1 and len(asked) == 3
 
 
 async def test_planner_board_with_timetable_asks_nobody(hass, freezer, card_assets) -> None:
