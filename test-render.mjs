@@ -369,29 +369,30 @@ const editor = document.createElement('hungarian-transport-card-editor');
 document.body.appendChild(editor);
 editor.hass = { states: {}, language: 'hu' };
 editor.setConfig({ language: 'hu', minutesAfter: 90 });
-const edHtml = editor.innerHTML;
-check('editor has no minutesAfter select', !edHtml.includes('id="minutesAfter"'));
-const chips = editor.querySelectorAll('#minutesAfterChips .chip');
-check('editor has look-ahead chips', chips.length === 8, String(chips.length));
-const chip90 = editor.querySelector('#minutesAfterChips .chip.on');
-check('editor chip 90 is on', !!(chip90 && chip90.getAttribute('data-min') === '90'), chip90 && chip90.getAttribute('data-min'));
+const pickOption = (ed, id, value) => {
+  const el = ed.querySelector('#' + id);
+  el.value = value;
+  el.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+const ahead = editor.querySelector('#minutesAfter');
+check('editor offers the look-ahead presets in words, the saved one picked',
+  ahead.options.length === 8 && ahead.value === '90' && ahead.selectedOptions[0].textContent === '1,5 óra', ahead.innerHTML);
 let emitted = null;
 editor.addEventListener('config-changed', (ev) => { emitted = ev.detail.config.minutesAfter; });
-const chip180 = editor.querySelector('#minutesAfterChips .chip[data-min="180"]');
-if (chip180) chip180.click();
-check('chip click emits minutesAfter', emitted === 180, String(emitted));
+pickOption(editor, 'minutesAfter', '180');
+check('a picked look-ahead is saved', emitted === 180, String(emitted));
 
 const Lib = globalThis.HungarianTransportLib;
 {
-  const walkChip = (n) => editor.querySelector(`#walkMinutesChips .chip[data-min="${n}"]`);
+  const walk = editor.querySelector('#walkMinutes');
   let saved = null;
   editor.addEventListener('config-changed', (ev) => { saved = ev.detail.config; });
-  check('editor marks no walk by default', walkChip(0).classList.contains('on'));
-  walkChip(8).click();
-  check('walk chip saves walkMinutes', saved.walkMinutes === 8, JSON.stringify(saved));
+  check('editor shows no walk by default', walk.value === '0');
+  pickOption(editor, 'walkMinutes', '8');
+  check('a picked walk saves walkMinutes', saved.walkMinutes === 8, JSON.stringify(saved));
   editor.setConfig(Object.assign({}, saved, { walkMinutes: '12' }));
-  check('a walk set in YAML has a chip of its own, marked', walkChip(12) && walkChip(12).classList.contains('on'));
-  walkChip(0).click();
+  check('a walk set in YAML has an option of its own, picked', walk.value === '12' && walk.options.length === 8);
+  pickOption(editor, 'walkMinutes', '0');
   check('no walk leaves the option out', !('walkMinutes' in saved), JSON.stringify(saved));
 }
 
@@ -2574,17 +2575,11 @@ const ped = document.createElement('hungarian-transit-stop-card-plan-editor');
 document.body.appendChild(ped);
 ped.hass = { states: {}, language: 'hu' };
 ped.setConfig({ language: 'hu', minutesAfter: 90 });
-const pedHtml = ped.innerHTML;
-const pedHidden = (id) => { const f = ped.querySelector('#' + id); return !!(f && f.closest('.f').style.display === 'none'); };
-check('planner editor hides origin, destination and look-ahead: the card picks them',
-  pedHidden('q') && pedHidden('dq') && pedHidden('minutesAfterChips') && !pedHtml.includes('id="minutesAfter"'));
-check('planner editor hides mode toggles',
-  ped.querySelector('#modeSwitches') && ped.querySelector('#modeSwitches').style.display === 'none');
-check('planner editor hides city select',
-  ped.querySelector('#cityWrap') && ped.querySelector('#cityWrap').style.display === 'none');
-check('planner editor still has hidden mav checkbox', !!ped.querySelector('#mav'));
-check('planner editor hides the line-badge switch: its title is the route',
-  !!ped.querySelector('#headerBadges') && ped.querySelector('#headerBadges').closest('label').style.display === 'none');
+const pedHidden = (id) => { const el = ped.querySelector('#' + id); return !!(el && el.closest('.off')); };
+check('planner editor hides the operator, the city, the stops and the look-ahead: the card picks them',
+  ['modeSwitches', 'city', 'q', 'dq', 'hits', 'destHits', 'fav', 'minutesAfter', 'walkMinutes'].every(pedHidden));
+check('planner editor hides the line-badge switch: its title is the route', pedHidden('headerBadges'));
+check('planner editor has the looks open', ped.querySelector('#looks').open && !pedHidden('design') && !pedHidden('name'));
 
 check('planner in-card minutesAfter is a select',
   plan.shadowRoot.querySelector('#pmin')
@@ -5087,11 +5082,9 @@ const waitForPoll = async (hop, ms) => {
   const wait = () => new Promise((res) => setTimeout(res, 0));
   await wait();
   const city = ed.querySelector('#city');
-  const helyi = ed.querySelector('#helyi');
   const before = city.value;
-  for (const on of [false, true]) {
-    helyi.checked = on;
-    helyi.dispatchEvent(new Event('change'));
+  for (const id of ['volan', 'helyi']) {
+    ed.querySelector('#' + id).click();
     await wait();
   }
   check('Local off and on again: the city select shows no city, as the config has none',
@@ -5551,11 +5544,9 @@ const waitForPoll = async (hop, ms) => {
   const emits = [];
   ed.addEventListener('config-changed', (ev) => emits.push(ev.detail.config));
   const sel = ed.querySelector('#design');
-  const was = sel.value;
-  sel.value = 'ticket';
-  sel.dispatchEvent(new window.Event('change'));
-  sel.value = 'table';
-  sel.dispatchEvent(new window.Event('change'));
+  const was = sel.querySelector(':checked').value;
+  sel.querySelector('[value=ticket]').click();
+  sel.querySelector('[value=table]').click();
   ed.remove();
   check('the editor offers the two layouts; the table drops the key',
     was === 'table' && emits.length === 2 && emits[0].design === 'ticket' && !('design' in emits[1]), JSON.stringify({ was, emits }));
@@ -6389,7 +6380,8 @@ const deferred = () => {
   ed._probeKey = () => {};
   ed.setConfig({ language: 'en' });
   const enLocal = ed._el('lblHelyi').textContent;
-  const enHint = ed._el('hintMinutesAfter').textContent;
+  const ahead = () => ed._el('minutesAfter').selectedOptions[0].textContent;
+  const enAhead = ahead();
   const key = ed._el('apiKey');
   const show = ed._el('apiKeyShow');
   const hidden = key.type;
@@ -6399,10 +6391,10 @@ const deferred = () => {
   const hideLabel = show.textContent;
   show.click();
   ed.setConfig({ language: 'hu' });
-  check('the editor translates the city switch and the look-ahead hint names the default',
+  check('the editor translates the city switch and the look-ahead',
     enLocal === 'Local' && ed._el('lblHelyi').textContent === 'Helyi'
-    && enHint.includes('Default: 180 minutes') && ed._el('hintMinutesAfter').textContent.includes('180 perc'),
-    JSON.stringify({ enLocal, enHint }));
+    && enAhead === '3 hours' && ahead() === '3 óra',
+    JSON.stringify({ enLocal, enAhead }));
   check('the API key is a password field with a show/hide button',
     hidden === 'password' && shown === 'text' && key.type === 'password'
     && showLabel === 'Show' && hideLabel === 'Hide' && show.getAttribute('aria-pressed') === 'false',
@@ -7849,7 +7841,7 @@ const settle = async (el) => {
   document.body.appendChild(ed);
   ed._probeKey = () => {};
   ed.setConfig({ language: 'hu' });
-  const labels = [...ed.querySelectorAll('label[id]')];
+  const labels = [...ed.querySelectorAll('label[id^=lbl]')];
   const missing = labels.filter((l) => !l.htmlFor || !ed.querySelector('#' + l.htmlFor)).map((l) => l.id);
   ed.remove();
   check('editor labels point at their fields', labels.length === 9 && missing.length === 0,
@@ -7903,8 +7895,8 @@ const settle = async (el) => {
   globalThis.requestAnimationFrame = prevRaf;
 }
 
-/* The editor lists the reachable destinations as soon as they load, not
-   only once the destination field is focused. */
+/* The open destination field lists what can be reached as soon as it loads;
+   a closed one shows no list. */
 {
   const ed = document.createElement('hungarian-transport-card-editor');
   document.body.appendChild(ed);
@@ -7915,12 +7907,14 @@ const settle = async (el) => {
   Lib.reachableDests = () => new Promise((r) => { release = r; });
   ed.setConfig({ volan: true, language: 'hu', stopId: 'volan_1', stopName: 'Győr' });
   const box = ed.querySelector('#destHits');
+  const closed = box.textContent;
+  ed._el('dq').focus();
   const loadingShown = !!box && box.textContent.includes('Elérhető célok betöltése');
   release({ dests: [{ key: 'pápa', name: 'Pápa' }, { key: 'tata', name: 'Tata' }], destRoutes: {} });
   await settleTicks();
   const names = [...box.querySelectorAll('button.hit')].map((b) => b.textContent);
-  check('loaded destinations replace the loading hint without focusing the field',
-    loadingShown && !ed._destsLoading && JSON.stringify(names) === '["Pápa","Tata"]'
+  check('loaded destinations replace the loading hint in the open field, and a closed one has neither',
+    closed === '' && loadingShown && !ed._destsLoading && JSON.stringify(names) === '["Pápa","Tata"]'
     && !box.textContent.includes('betöltése'),
     JSON.stringify({ loadingShown, names, box: box && box.textContent }));
   Lib.reachableDests = keepReach;
@@ -7940,6 +7934,7 @@ const settle = async (el) => {
   Lib.reachableDests = async () => ({ dests, destRoutes: {} });
   ed.setConfig({ volan: true, language: 'hu', stopId: 'volan_1', stopName: 'Eger, autóbusz-állomás' });
   await settleTicks();
+  ed._el('dq').focus();
   const listed = (q) => {
     ed._paintDestHits(q);
     return [...ed.querySelectorAll('#destHits button.hit')].map((b) => b.textContent);
@@ -8961,7 +8956,7 @@ const settle = async (el) => {
   ed.hass = { states: {}, language: 'hu', services: {} };
   ed.setConfig({ language: 'hu', stopId: 'volan_az2', stopName: 'Azkelenföld' });
   await settleTicks();
-  const names = [...ed.querySelectorAll('#destHits button.hit')].map((x) => x.textContent);
+  const names = ed._dests.map((d) => d.name);
   check('the planner editor loads destinations without a BKK key',
     calls === 1 && JSON.stringify(names) === '["Azfehérvár"]', JSON.stringify({ calls, names }));
   ed.remove();
@@ -9059,10 +9054,10 @@ const settle = async (el) => {
   ed.hass = { states: {}, language: 'hu', services: {} };
   ed.setConfig({ language: 'hu', stopId: 'volan_az3', stopName: 'Azkelenföld' });
   await settleTicks();
-  const before = [...ed.querySelectorAll('#destHits button.hit')].map((x) => x.textContent);
+  const before = ed._dests.map((d) => d.name);
   giveKey('azsibling');
   await settleTicks();
-  const after = [...ed.querySelectorAll('#destHits button.hit')].map((x) => x.textContent);
+  const after = ed._dests.map((d) => d.name);
   check('a key borrowed after a keyless destination load reloads the list',
     JSON.stringify(before) === '["Azfehérvár"]' && keys.length === 2 && keys[1] === 'azsibling'
     && JSON.stringify(after) === '["Azkeleti","Azfehérvár"]',
@@ -14528,6 +14523,7 @@ const review5Planner = async (now) => {
     ed._canLoadDests = () => true;
     ed.setConfig({ language: 'hu', stopId: 'BKK_F00001', stopName: 'A' });
     await settleTicks();
+    ed._el('dq').focus();
     const loadingText = i18nT('hu', 'destLoading');
     for (let s = 10; s <= 7200; s += 10) {
       now = t0 + s * 1000;
@@ -14688,19 +14684,27 @@ const review5Planner = async (now) => {
       return el ? el.id || el.textContent : 'none';
     };
     const press = (sel) => { const el = ed.querySelector(sel); el.focus(); el.click(); return at(); };
-    const pressed = () => [...ed.querySelectorAll('#minutesAfterChips .chip')]
-      .filter((el) => el.getAttribute('aria-pressed') === 'true').map((el) => el.textContent).join();
-    const chips = [pressed(), press('#minutesAfterChips .chip[data-min="60"]'), pressed(),
-      press('#minutesAfterChips .chip[data-min="90"]'), pressed(), press('#fav .chip:nth-child(2)')];
-    check('the editor chips keep the focus when pressed and say which look-ahead is on',
-      chips.join() === '45,60,60,90,90,Kedvenc' && ed._config.stopId === 'BKK_F00003', JSON.stringify(chips));
+    check('a favourite picked in the editor goes on to the destination',
+      press('#fav .chip:nth-child(2)') === 'dq' && ed._config.stopId === 'BKK_F00003' && !ed._el('fav').childElementCount, at());
+    await settleTicks();
+    const cleared = press('#qClear');
+    check('the cross drops the origin and opens its field again',
+      cleared === 'q' && ed._config.stopId === '' && ed._el('q').value === '' && ed._el('qClear').hidden
+      && ed._el('fav').childElementCount === 2, JSON.stringify([cleared, ed._config]));
     await ed._search('alsó', 'origin');
     const hits = [press('#hits .hit')];
     await settleTicks();
-    await ed._search('', 'dest');
     hits.push(press('#destHits .hit'));
-    check('a hit picked in the editor hands the focus to the picked name',
-      hits.join() === 'stopPicked,destPicked' && ed._config.destName === 'Felső tér', JSON.stringify(hits));
+    check('a hit picked by keyboard hands the focus on',
+      hits.join() === 'dq,dqClear' && ed._config.destName === 'Felső tér' && ed._el('dq').value === 'Felső tér', JSON.stringify(hits));
+    const field = ed._el('dq');
+    field.focus();
+    field.click();
+    const open = ed._el('destHits').childElementCount;
+    field.value = 'valami';
+    field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check('Escape closes the list and puts the picked name back',
+      open === 1 && !ed._el('destHits').childElementCount && field.value === 'Felső tér' && ed._config.destName === 'Felső tér', field.value);
 
     pc.hass = hass;
     pc._reloadSafe = () => {};

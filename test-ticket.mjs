@@ -710,18 +710,18 @@ test('only the planner offers the two quiet designs, and its choice is kept', ()
     el.hass = { states: {}, language: 'hu' };
     el.setConfig({ language: 'hu', design });
     const select = el.querySelector('#design') || el.shadowRoot.querySelector('#design');
-    return { el, select, ids: [...select.options].map((o) => o.value), names: [...select.options].map((o) => o.textContent) };
+    const boxes = [...select.querySelectorAll('label')];
+    return { el, select, ids: boxes.map((o) => o.querySelector('input').value), names: boxes.map((o) => o.querySelector('b').textContent) };
   };
   assert.deepEqual(options('hungarian-transport-card-editor').ids, ['ticket', 'table']);
   const { el, select, ids, names } = options('hungarian-transit-stop-card-plan-editor', 'times');
   assert.deepEqual(ids, ['ticket', 'coupons', 'times', 'table']);
   assert.ok(names.every(Boolean));
-  assert.equal(select.value, 'times');
+  assert.equal(select.querySelector(':checked').value, 'times');
   const sent = [];
   el.addEventListener('config-changed', (ev) => sent.push(ev.detail.config.design));
   ['coupons', 'table'].forEach((id) => {
-    select.value = id;
-    select.dispatchEvent(new window.Event('change'));
+    select.querySelector(`[value=${id}]`).click();
   });
   assert.deepEqual(sent, ['coupons', undefined]);
 });
@@ -740,20 +740,16 @@ test('the map colour is offered where the card has a map, and turns only the map
   const plan = 'hungarian-transit-stop-card-plan-editor';
   assert.deepEqual([[hop, 'ticket'], [hop, 'table'], [plan, 'ticket'], [plan, 'coupons'], [plan, 'times'], [plan, 'table']]
     .map(([tag, design]) => editor(tag, { design }).shown()), [true, false, true, true, false, true]);
-  assert.equal(editor(plan, { design: 'coupons', mapColor: 'gray' }).select.value, 'gray');
+  assert.equal(editor(plan, { design: 'coupons', mapColor: 'gray' }).select.checked, true);
 
   const { el, select, design, shown } = editor(hop, { design: 'ticket' });
-  assert.equal(select.value, 'color');
-  assert.ok([...select.options].every((o) => o.textContent));
+  assert.equal(select.checked, false);
   const sent = [];
   el.addEventListener('config-changed', (ev) => sent.push(ev.detail.config.mapColor));
-  ['gray', 'color'].forEach((id) => {
-    select.value = id;
-    select.dispatchEvent(new window.Event('change'));
-  });
+  select.click();
+  select.click();
   assert.deepEqual(sent, ['gray', undefined]);
-  design.value = 'table';
-  design.dispatchEvent(new window.Event('change'));
+  design.querySelector('[value=table]').click();
   assert.equal(shown(), false);
 
   const gray = (mapColor) => q(make('hungarian-transport-card', { design: 'ticket', mapColor }), 'ha-card').classList.contains('map-gray');

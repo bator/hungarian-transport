@@ -1948,26 +1948,29 @@ register({
 // src/i18n.js
 var I18N = {
   hu: {
-    langAuto: "Automatikus (Home Assistant nyelve)",
+    langAuto: "Automatikus",
     langHu: "Magyar",
     langEn: "English",
     langLabel: "Nyelv",
     themeLabel: "Téma",
     headerBadgesLabel: "Járatjelvények a cím mellett",
     themeHa: "Home Assistant téma",
-    themeOperator: "Szolgáltató szerint (automatikus)",
-    themeHint: "A kártya fejléce a szolgáltató utasoldalának színeit kapja. A háttér és a szöveg a Home Assistant témáját követi.",
+    themeOperator: "Szolgáltató szerint",
     designLabel: "Megjelenés",
     designTicket: "Jegy, térképpel",
+    designTicketHint: "A következő járat kiemelve, alatta a többi.",
     designTable: "Táblázat",
-    designHint: "A jegy a következő járatot térképpel, kiemelve mutatja, alatta a többit. A táblázat minden járatnak egy sort ad.",
+    designTableHint: "Minden járatnak egy sora van.",
+    designTicketPlan: "Egy útvonal, a járatai egymás alatt.",
+    designTablePlan: "Minden útvonalnak egy sora van.",
     designCoupons: "Szelvények, térképpel",
+    designCouponsHint: "Minden járatnak saját szelvénye van.",
     designTimes: "Két időpont",
-    designHintPlanner: "A jegy és a szelvények térképpel mutatják a megnyitott útvonalat, a szelvényeken minden járatnak saját része van. A két időpont az indulást és az érkezést emeli ki, térkép nélkül. A táblázat minden útvonalnak egy sort ad.",
-    mapColorLabel: "A térkép színe",
+    designTimesHint: "Az indulás és az érkezés kiemelve, térkép nélkül.",
+    mapColorLabel: "Szürke térkép",
     mapColorFull: "Színes",
     mapColorGray: "Szürke",
-    mapColorHint: "A kártyán lévő kis térképre vonatkozik. Koppintásra a nagy térkép mindig színesben nyílik.",
+    mapColorHint: "A koppintásra nyíló nagy térkép színes marad.",
     ticketTrack: (p) => `${p}. vg.`,
     ticketRide: (n) => `${n} perc út`,
     ticketMin: "perc",
@@ -1984,7 +1987,6 @@ var I18N = {
     apiKeyBorrowed: "A BKK API kulcsot egy másik kártya adja ezen az irányítópulton, ebbe a kártyába nem kerül be. A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: tedd át a Hungarian transport integrációba.",
     apiKeyDeprecated: "A kártyán megadott kulcs elavult, a 2.0-s verzióban megszűnik: minden bejelentkezett Home Assistant-felhasználó kiolvashatja az irányítópult beállításaiból, és a kérés címében megy a BKK-nak. Add meg inkább a Hungarian transport integrációban, és töröld innen.",
     nameLabel: "Név (opcionális)",
-    namePlaceholder: "Hungarian transport",
     cardTitle: "Hungarian transport",
     helyiLabel: "Helyi",
     editorModes: "Szolgáltató",
@@ -2100,10 +2102,13 @@ var I18N = {
     errIndexSchema: (v) => `A menetrend-index újabb (v${v}), mint amit ez a kártya ismer. Frissítsd a kártyát.`,
     cityLabel: "Város",
     cityPlaceholder: "Válassz várost",
-    walkMinutesLabel: "Séta a megállóig (perc)",
-    walkMinutesHint: "Az ennél hamarabb induló járatok nem látszanak. 0: minden indulás látszik.",
-    minutesAfterLabel: "Előretekintés (perc)",
-    minutesAfterHint: (def) => `Hány percet nézzen előre az indulásokból. Alapértelmezés: ${def} perc.`,
+    walkMinutesLabel: "Séta a megállóig",
+    minutesAfterLabel: "Előretekintés",
+    span: (n) => n < 60 || n % 30 ? `${n} perc` : `${String(n / 60).replace(".", ",")} óra`,
+    walkNone: "Nem számít",
+    stopFrom: "Honnan",
+    stopTo: "Hová",
+    stopClear: "Megálló törlése",
     plannerTitle: "Tervező",
     plannerStep1: "Forrás",
     plannerStep2: "Cél",
@@ -2256,26 +2261,29 @@ var I18N = {
     }
   },
   en: {
-    langAuto: "Automatic (Home Assistant language)",
+    langAuto: "Automatic",
     langHu: "Magyar",
     langEn: "English",
     langLabel: "Language",
     themeLabel: "Theme",
     headerBadgesLabel: "Line badges beside the title",
     themeHa: "Home Assistant theme",
-    themeOperator: "By operator (automatic)",
-    themeHint: "The card's title takes the colours of the operator's passenger site. Background and text follow the Home Assistant theme.",
-    designLabel: "Layout",
+    themeOperator: "By operator",
+    designLabel: "Appearance",
     designTicket: "Ticket, with a map",
+    designTicketHint: "The next departure large, the rest under it.",
     designTable: "Table",
-    designHint: "The ticket shows the next departure large, with its map, and the rest under it. The table gives every departure a row.",
+    designTableHint: "A row for every departure.",
+    designTicketPlan: "One itinerary, its rides under each other.",
+    designTablePlan: "A row for every itinerary.",
     designCoupons: "Coupons, with a map",
+    designCouponsHint: "Every ride has its own part.",
     designTimes: "Departure and arrival",
-    designHintPlanner: "The ticket and the coupons show the open itinerary with its map; on the coupons every ride has its own part. Departure and arrival has the two times first, without a map. The table gives every itinerary a row.",
-    mapColorLabel: "Map colour",
+    designTimesHint: "The two times first, without a map.",
+    mapColorLabel: "Grey map",
     mapColorFull: "Colour",
     mapColorGray: "Grey",
-    mapColorHint: "For the small map on the card. The large map a tap opens is always in colour.",
+    mapColorHint: "The large map a tap opens stays in colour.",
     ticketTrack: (p) => `Pl. ${p}`,
     ticketRide: (n) => `${n} min ride`,
     ticketMin: "min",
@@ -2292,7 +2300,6 @@ var I18N = {
     apiKeyBorrowed: "The BKK API key comes from another card on this dashboard and is not saved into this card. A key on a card is deprecated and will be removed in 2.0: move it into the Hungarian transport integration.",
     apiKeyDeprecated: "A key on the card is deprecated and will be removed in 2.0: every logged-in Home Assistant user can read it from the dashboard config, and it is sent to BKK in the request URL. Enter it in the Hungarian transport integration instead and remove it here.",
     nameLabel: "Name (optional)",
-    namePlaceholder: "Hungarian transport",
     cardTitle: "Hungarian transport",
     helyiLabel: "Local",
     editorModes: "Operator",
@@ -2407,10 +2414,13 @@ var I18N = {
     errIndexSchema: (v) => `The timetable index is newer (v${v}) than this card understands. Please update the card.`,
     cityLabel: "City",
     cityPlaceholder: "Pick a city",
-    walkMinutesLabel: "Walk to the stop (minutes)",
-    walkMinutesHint: "Departures sooner than this are not shown. 0 shows every departure.",
-    minutesAfterLabel: "Look-ahead (minutes)",
-    minutesAfterHint: (def) => `How far ahead to list departures. Default: ${def} minutes.`,
+    walkMinutesLabel: "Walk to the stop",
+    minutesAfterLabel: "Look-ahead",
+    span: (n) => n < 60 || n % 30 ? `${n} min` : `${n / 60} ${n === 60 ? "hour" : "hours"}`,
+    walkNone: "Any",
+    stopFrom: "From",
+    stopTo: "To",
+    stopClear: "Clear the stop",
     plannerTitle: "Planner",
     plannerStep1: "Origin",
     plannerStep2: "Destination",
@@ -14622,11 +14632,11 @@ var BubiMapCard = class extends HTMLElement {
   /* One marker of the map, by its key. One already there is changed in
      place: a marker drawn anew at every refresh and move lost the keyboard
      focus, and with it the way out of the map. */
-  _putMarker(key, latlng, { icon, title, name = title, zIndexOffset = 0 }, open) {
+  _putMarker(key, latlng, { icon: icon2, title, name = title, zIndexOffset = 0 }, open) {
     const L = this._L;
     let m = this._markers.get(key);
     if (!m) {
-      m = L.marker(latlng, { icon, title, zIndexOffset, autoPanOnFocus: false });
+      m = L.marker(latlng, { icon: icon2, title, zIndexOffset, autoPanOnFocus: false });
       m.on("click", () => m.open());
       m.on("keypress", (ev) => {
         if (ev.originalEvent.key !== "Enter" && ev.originalEvent.key !== " ") return;
@@ -14637,9 +14647,9 @@ var BubiMapCard = class extends HTMLElement {
       m.addTo(this._layer);
     } else {
       if (!m.getLatLng().equals(latlng)) m.setLatLng(latlng);
-      if (m.options.icon.options.html !== icon.options.html || m.options.title !== title) {
+      if (m.options.icon.options.html !== icon2.options.html || m.options.title !== title) {
         m.options.title = title;
-        m.setIcon(icon);
+        m.setIcon(icon2);
       }
       if (m.options.zIndexOffset !== zIndexOffset) m.setZIndexOffset(zIndexOffset);
     }
@@ -14680,7 +14690,7 @@ var BubiMapCard = class extends HTMLElement {
       }
       const bikes = g.items.reduce((n, st) => n + bikesOf(st), 0);
       const size2 = Math.min(52, 30 + Math.round(Math.sqrt(g.items.length) * 3));
-      const icon = L.divIcon({
+      const icon2 = L.divIcon({
         className: "",
         html: `<div class="bubi-group" style="width:${size2}px;height:${size2}px">${bikes}<small>${g.items.length}</small></div>`,
         iconSize: [size2, size2],
@@ -14688,7 +14698,7 @@ var BubiMapCard = class extends HTMLElement {
       });
       const key = `g:${g.items.map((st) => st.id).join()}`;
       keys.add(key);
-      this._putMarker(key, [g.lat, g.lon], { icon, title: this._t("cluster")(g.items.length, bikes) }, () => {
+      this._putMarker(key, [g.lat, g.lon], { icon: icon2, title: this._t("cluster")(g.items.length, bikes) }, () => {
         const bounds = L.latLngBounds(g.items.map((st) => [Number(st.lat), Number(st.lon)]));
         const fit = Math.max(map.getZoom() + 1, map.getBoundsZoom(bounds, false, [60, 60]));
         map.setView(bounds.getCenter(), Math.min(fit, CLUSTER_UNTIL_ZOOM + 1));
@@ -14698,10 +14708,10 @@ var BubiMapCard = class extends HTMLElement {
       const id = String(st.id);
       const big = st && this._config.show_others && picked.has(id);
       const px = big ? 32 : 28;
-      const icon = L.divIcon({ className: "", html: this._pinHtml(st), iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
+      const icon2 = L.divIcon({ className: "", html: this._pinHtml(st), iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
       keys.add(`s:${id}`);
       this._putMarker(`s:${id}`, [Number(st.lat), Number(st.lon)], {
-        icon,
+        icon: icon2,
         title: String(st.name || id),
         name: `${st.name || id}: ${this._countsText(st)}`,
         zIndexOffset: this._open === id ? 1e3 : big ? 500 : 0
@@ -15147,8 +15157,103 @@ var DESIGN_NAMES = {
   [DESIGN_TIMES]: "designTimes",
   [DESIGN_TABLE]: "designTable"
 };
+var editors = 0;
 var DEST_RETRY_MS = 30 * 1e3;
 var DEST_RETRIES = 6;
+var MODE_NAMES = { bkk: "BKK", mav: "MÁV", volan: "Volán" };
+var icon = (d, cls) => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+var ICON_CLOSE = icon("M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z", "x");
+var ICON_CHEVRON = icon("M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z", "chev");
+var EDITOR_CSS = `
+  .card-config {
+    --ed-fill: var(--ha-color-form-background, var(--mdc-text-field-fill-color, var(--secondary-background-color, rgba(128, 128, 128, 0.12))));
+    --ed-rule: var(--mdc-text-field-idle-line-color, var(--ha-color-border-neutral-loud, var(--secondary-text-color)));
+    --ed-line: var(--outline-color, var(--divider-color));
+    --ed-on: var(--ha-color-fill-primary-normal-resting, rgba(0, 154, 199, 0.16));
+    display: grid; gap: 16px; padding: 8px 0 4px; color: var(--primary-text-color);
+  }
+  .card-config > .off, .card-config .in > .off { display: none !important; }
+  .card-config > *, .card-config .fld, .card-config .fld > * { min-width: 0; }
+  .card-config input, .card-config select, .card-config button { font: inherit; color: inherit; box-sizing: border-box; }
+  .card-config :is(input, select, button, summary):focus { outline: none; }
+
+  .card-config .fld { position: relative; background: var(--ed-fill); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--ed-rule); }
+  .card-config .fld:focus-within { box-shadow: inset 0 -2px 0 var(--ht-ac); }
+  .card-config .fld > label { position: absolute; left: 16px; right: 40px; top: 9px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  .card-config .fld > input, .card-config .fld > select { display: block; width: 100%; height: 56px; margin: 0; padding: 23px 16px 7px; border: 0; border-radius: inherit;
+    background: none; font-size: 16px; text-overflow: ellipsis; appearance: none; }
+  .card-config .fld > input:placeholder-shown:not(:focus) { padding-block: 0; }
+  .card-config .fld:has(> input:placeholder-shown:not(:focus)) > label { top: 18px; font-size: 16px; line-height: 20px; }
+  .card-config .sel > select { padding-right: 40px; cursor: pointer; }
+  .card-config .sel::after { content: ""; position: absolute; right: 18px; top: 26px; border: 5px solid transparent; border-top-color: var(--secondary-text-color); pointer-events: none; }
+  .card-config option { background: var(--card-background-color); color: var(--primary-text-color); }
+
+  .card-config .ops { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--ed-line); border-radius: 8px; overflow: hidden; }
+  .card-config .ops label { position: relative; display: grid; place-items: center; height: 40px; cursor: pointer; font-size: 14px; font-weight: 500; }
+  .card-config .ops label + label { border-left: 1px solid var(--ed-line); }
+  .card-config .ops input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .card-config .ops label:has(:checked) { background: var(--ed-on); color: var(--ht-ac); }
+  .card-config .ops label:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--ht-ac); }
+
+  .card-config .pair { position: relative; background: var(--ed-fill); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--ed-rule); }
+  .card-config .pair .fld { margin-left: 40px; background: none; border-radius: 0; box-shadow: none; }
+  .card-config .pair .fld + .fld { border-top: 1px solid var(--ed-line); }
+  .card-config .pair .fld > label { left: 0; }
+  .card-config .pair .fld > input { padding-left: 0; padding-right: 48px; font-weight: 500; }
+  .card-config .pair .fld:focus-within { box-shadow: inset 0 -2px 0 var(--ht-ac); }
+  .card-config .rail { position: absolute; left: 15px; top: 23px; bottom: 23px; width: 10px; display: flex; flex-direction: column; align-items: center; }
+  .card-config .rail i { flex: none; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--secondary-text-color); border-radius: 50%; }
+  .card-config .pair:has(#qClear:not([hidden])) .rail i:first-child, .card-config .pair:has(#dqClear:not([hidden])) .rail i:last-child { border-color: var(--primary-text-color); }
+  .card-config .rail b { flex: 1; width: 2px; background: var(--ed-rule); }
+  .card-config .clr, .card-config .reveal { position: absolute; right: 4px; top: 8px; height: 40px; min-width: 40px; display: grid; place-items: center; padding: 0 8px;
+    border: 0; border-radius: 20px; background: none; color: var(--secondary-text-color); cursor: pointer; }
+  .card-config .clr[hidden] { display: none; }
+  .card-config .reveal { color: var(--ht-ac); font-size: 14px; }
+  .card-config #apiKey { padding-right: 84px; }
+  .card-config svg { width: 20px; height: 20px; fill: currentColor; }
+  .card-config :is(.clr, .reveal, .chip, .hit):focus-visible { box-shadow: inset 0 0 0 2px var(--ht-ac); }
+
+  .card-config .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+  .card-config .hint { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
+  .card-config > .hint { margin-top: -8px; }
+  .card-config .list, .card-config .chips { margin-top: -8px; }
+  .card-config :is(.list, .chips, .err):empty { display: none; }
+  .card-config .list { max-height: 280px; overflow: auto; }
+  .card-config .hit { display: block; width: 100%; padding: 11px 8px 11px 40px; border: 0; border-bottom: 1px solid var(--ed-line); background: none; text-align: left; cursor: pointer; }
+  .card-config .list .hint { display: block; padding: 4px 0 4px 40px; }
+  .card-config .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .card-config .chip { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--ed-fill); font-size: 14px; cursor: pointer; }
+  .card-config .err { color: var(--ht-late); font-size: 12px; }
+
+  .card-config .panel { border: 1px solid var(--ed-line); border-radius: 8px; }
+  .card-config summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 12px; font-weight: 500; cursor: pointer; list-style: none; border-radius: 8px; }
+  .card-config summary::-webkit-details-marker { display: none; }
+  .card-config summary:focus-visible { box-shadow: inset 0 0 0 2px var(--ht-ac); }
+  .card-config .chev { width: 24px; height: 24px; }
+  .card-config [open] > summary .chev { transform: rotate(180deg); }
+  .card-config .in { display: grid; gap: 16px; padding: 4px 12px 12px; }
+  .card-config .boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card-config .boxes label { display: flex; gap: 8px; padding: 12px; border: 1px solid var(--ed-line); border-radius: 8px; cursor: pointer; }
+  .card-config .boxes label:has(:checked) { background: var(--ed-on); border-color: var(--ed-on); }
+  .card-config .boxes label:has(:focus-visible) { border-color: var(--ht-ac); }
+  .card-config .boxes input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+  .card-config :is(.boxes, .switch) b { display: block; font-size: 14px; line-height: 20px; font-weight: 400; }
+  .card-config :is(.boxes, .switch) small { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
+  .card-config :is(.boxes, .switch) small:empty { display: none; }
+  .card-config .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 28px; cursor: pointer; }
+  .card-config .switch input { flex: none; appearance: none; position: relative; width: 48px; height: 24px; margin: 0; border: 1px solid var(--ed-rule); border-radius: 12px; cursor: pointer; transition: background .15s; }
+  .card-config .switch input::before { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--secondary-text-color); transition: translate .15s; }
+  .card-config .switch input:checked { background: var(--ht-fill); border-color: var(--ht-fill); }
+  .card-config .switch input:checked::before { translate: 24px; background: var(--ht-fill-ink); }
+  .card-config .switch input:focus-visible { box-shadow: 0 0 0 2px var(--ht-ac); }
+  @media (hover: hover) {
+    .card-config .hit:hover { background: var(--ed-fill); }
+    .card-config .clr:hover { color: var(--primary-text-color); }
+  }
+  @media (prefers-reduced-motion: reduce) { .card-config * { transition: none !important; } }
+  .card-config a { color: var(--ht-ac); }
+`;
 var BKKHopCardEditor = class extends HTMLElement {
   constructor() {
     super();
@@ -15160,6 +15265,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       tripCache: () => this._cache
     });
     this._built = false;
+    this._uid = ++editors;
     this._searchTimer = null;
     this._destTimer = null;
     this._loadingKey = false;
@@ -15353,145 +15459,61 @@ var BKKHopCardEditor = class extends HTMLElement {
   _build() {
     this._built = true;
     this.innerHTML = `
-      <style>${inkVars(".card-config")}
-        .card-config { padding: 8px 0 4px; }
-        .card-config .f { margin-bottom: 18px; }
-        .card-config label, .card-config .lbl {
-          display: block; font-weight: 500; margin-bottom: 8px;
-          color: var(--primary-text-color);
-        }
-        .card-config input, .card-config select {
-          width: 100%; box-sizing: border-box; font: inherit;
-          background: var(--mdc-text-field-fill-color, var(--secondary-background-color, rgba(128,128,128,.12)));
-          color: var(--primary-text-color);
-          border: 0; border-bottom: 1px solid var(--divider-color);
-          border-radius: 4px 4px 0 0; padding: 12px 12px 10px;
-        }
-        .card-config .hint { font-size: 12px; color: var(--secondary-text-color); margin: 6px 0 0; }
-        .card-config .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-        .card-config .chip {
-          font: inherit; font-size: 14px; min-height: 32px; padding: 4px 12px; cursor: pointer;
-          background: transparent; color: var(--primary-text-color);
-          border: 1px solid var(--divider-color); border-radius: 999px;
-        }
-        .card-config .chip.on {
-          color: var(--ht-fill-ink); background: var(--ht-fill); border-color: var(--ht-fill);
-        }
-        .card-config .hit {
-          display: block; width: 100%; text-align: left; font: inherit;
-          background: transparent; color: var(--primary-text-color);
-          border: 0; border-bottom: 1px solid var(--divider-color);
-          padding: 10px 8px; cursor: pointer;
-        }
-        @media (hover: hover) {
-          .card-config .hit:hover { background: var(--secondary-background-color); }
-        }
-        .card-config .list { max-height: 280px; overflow: auto; }
-        .card-config .picked { font-weight: 600; margin-top: 6px; }
-        .card-config .err { color: var(--ht-late); font-size: 12px; margin-top: 8px; }
-        .card-config .switch {
-          display: flex; align-items: center; gap: 10px; font-weight: 500;
-        }
-        .card-config .switch input { width: auto; margin: 0; }
-        .card-config .row { display: flex; gap: 18px; flex-wrap: wrap; }
-        .card-config .row .switch { margin-right: 8px; }
-        .card-config .hb-switch { margin-top: 8px; }
-        .card-config .keyrow { display: flex; gap: 6px; align-items: stretch; }
-        .card-config .keyrow input { flex: 1 1 auto; min-width: 0; }
-        .card-config .reveal {
-          flex: 0 0 auto; font: inherit; cursor: pointer; padding: 0 12px;
-          background: transparent; color: var(--ht-ac);
-          border: 1px solid var(--divider-color); border-radius: 4px;
-        }
-        .card-config a { color: var(--ht-ac); }
-        /* iOS zooms the page in on a field with smaller text. */
-        @media (max-width: 600px), (pointer: coarse) {
-          .card-config input, .card-config select { font-size: 16px; }
-        }
-      </style>
+      <style>${inkVars(".card-config")}${EDITOR_CSS}</style>
       <div class="card-config">
-        <div class="f">
-          <label id="lblLang" for="lang"></label>
-          <select id="lang">
-            <option value="auto"></option>
-            <option value="hu"></option>
-            <option value="en"></option>
-          </select>
+        <div class="ops" id="modeSwitches" role="radiogroup">
+          ${["bkk", "mav", "volan", "helyi"].map((id) => `<label><input type="radio" name="ht-mode-${this._uid}" id="${id}" value="${id}"><span${id === "helyi" ? ' id="lblHelyi"' : ""}>${MODE_NAMES[id] || ""}</span></label>`).join("")}
         </div>
-        <div class="f">
-          <label id="lblTheme" for="theme"></label>
-          <select id="theme">${this._themeIds().map((id) => `<option value="${id}"></option>`).join("")}</select>
-          <div class="hint" id="hintTheme"></div>
-        </div>
-        <div class="f">
-          <label id="lblDesign" for="design"></label>
-          <select id="design">${this._designIds().map((id) => `<option value="${id}"></option>`).join("")}</select>
-          <div class="hint" id="hintDesign"></div>
-        </div>
-        <div class="f" id="mapColorWrap">
-          <label id="lblMapColor" for="mapColor"></label>
-          <select id="mapColor"><option value="color"></option><option value="gray"></option></select>
-          <div class="hint" id="hintMapColor"></div>
-        </div>
-        <div class="f" id="apiKeyWrap">
-          <label id="lblApiKey" for="apiKey"></label>
-          <div class="keyrow">
-            <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
-            <button type="button" class="reveal" id="apiKeyShow" aria-pressed="false"></button>
-          </div>
-          <div class="hint"><span id="hintApiKey"></span>
-            <a href="https://opendata.bkk.hu/data-sources" target="_blank" rel="noopener">opendata.bkk.hu/data-sources</a>
-          </div>
-        </div>
-        <div class="f" id="apiKeyOkWrap" style="display:none">
-          <div class="hint"><span id="apiKeyOkText"></span>
-            <a href="#" id="apiKeyEdit"></a>
-          </div>
-        </div>
-        <div class="f" id="apiKeyDeprecatedWrap" style="display:none">
-          <div class="hint" id="apiKeyDeprecated"></div>
-        </div>
-        <div class="f">
-          <label id="lblName" for="name"></label>
-          <input id="name" type="text" placeholder="Hungarian transport">
-          <label class="switch hb-switch"><input id="headerBadges" type="checkbox"> <span id="lblHeaderBadges"></span></label>
-        </div>
-        <div class="f">
-          <div class="row" id="modeSwitches" role="group">
-            <label class="switch"><input id="mav" type="checkbox"> MÁV</label>
-            <label class="switch"><input id="volan" type="checkbox"> Volán</label>
-            <label class="switch"><input id="helyi" type="checkbox"> <span id="lblHelyi"></span></label>
-          </div>
-          <div class="hint" id="modeHint"></div>
-        </div>
-        <div class="f" id="cityWrap" style="display:none">
+        <div class="fld sel" id="cityWrap" style="display:none">
           <label id="lblCity" for="city"></label>
           <select id="city"></select>
         </div>
-        <div class="f">
-          <label id="lblStop" for="q"></label>
-          <input id="q" type="search">
-          <div class="chips" id="fav"></div>
-          <div class="picked" id="stopPicked" tabindex="-1"></div>
-          <div class="list" id="hits"></div>
+        <div class="fld" id="apiKeyWrap">
+          <label id="lblApiKey" for="apiKey"></label>
+          <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
+          <button type="button" class="reveal" id="apiKeyShow" aria-pressed="false"></button>
         </div>
-        <div class="f">
-          <label id="lblDest" for="dq"></label>
-          <input id="dq" type="search">
-          <div class="picked" id="destPicked" tabindex="-1"></div>
-          <div class="list" id="destHits"></div>
+        <div class="hint" id="apiKeyHelp"><span id="hintApiKey"></span>
+          <a href="https://opendata.bkk.hu/data-sources" target="_blank" rel="noopener">opendata.bkk.hu/data-sources</a>
         </div>
-        <div class="f">
-          <div class="lbl" id="lblMinutesAfter"></div>
-          <div class="chips" id="minutesAfterChips" role="group" aria-labelledby="lblMinutesAfter"></div>
-          <div class="hint" id="hintMinutesAfter"></div>
+        <div class="pair" id="pair">
+          <span class="rail" aria-hidden="true"><i></i><b></b><i></i></span>
+          <div class="fld">
+            <label id="lblStop" for="q"></label>
+            <input id="q" type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder=" ">
+            <button type="button" class="clr" id="qClear" hidden>${ICON_CLOSE}</button>
+          </div>
+          <div class="fld">
+            <label id="lblDest" for="dq"></label>
+            <input id="dq" type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder=" ">
+            <button type="button" class="clr" id="dqClear" hidden>${ICON_CLOSE}</button>
+          </div>
         </div>
-        <div class="f">
-          <div class="lbl" id="lblWalkMinutes"></div>
-          <div class="chips" id="walkMinutesChips" role="group" aria-labelledby="lblWalkMinutes"></div>
-          <div class="hint" id="hintWalkMinutes"></div>
-        </div>
+        <div class="list" id="hits"></div>
+        <div class="list" id="destHits"></div>
+        <div class="chips" id="fav"></div>
         <div class="err" id="err" role="status"></div>
+        <div class="two" id="whenRow">
+          <div class="fld sel"><label id="lblMinutesAfter" for="minutesAfter"></label><select id="minutesAfter"></select></div>
+          <div class="fld sel"><label id="lblWalkMinutes" for="walkMinutes"></label><select id="walkMinutes"></select></div>
+        </div>
+        <details class="panel" id="looks">
+          <summary><span id="lblLooks"></span>${ICON_CHEVRON}</summary>
+          <div class="in">
+            <div class="boxes" id="design" role="radiogroup">
+              ${this._designIds().map((id) => `<label><input type="radio" name="ht-design-${this._uid}" value="${id}"><span><b></b><small></small></span></label>`).join("")}
+            </div>
+            <label class="switch" id="mapColorWrap"><span><b id="lblMapColor"></b><small id="hintMapColor"></small></span><input id="mapColor" type="checkbox" role="switch"></label>
+            <div class="fld"><label id="lblName" for="name"></label><input id="name" type="text" placeholder=" "></div>
+            <label class="switch" id="badgesWrap"><span><b id="lblHeaderBadges"></b></span><input id="headerBadges" type="checkbox" role="switch"></label>
+            <div class="two">
+              <div class="fld sel"><label id="lblTheme" for="theme"></label><select id="theme">${this._themeIds().map((id) => `<option value="${id}"></option>`).join("")}</select></div>
+              <div class="fld sel"><label id="lblLang" for="lang"></label><select id="lang"><option value="auto"></option><option value="hu"></option><option value="en"></option></select></div>
+            </div>
+          </div>
+        </details>
+        <div class="hint" id="apiKeyOkWrap" style="display:none"><span id="apiKeyOkText"></span> <a href="#" id="apiKeyEdit"></a></div>
+        <div class="hint" id="apiKeyDeprecatedWrap" style="display:none"><span id="apiKeyDeprecated"></span></div>
       </div>
     `;
     this._el("headerBadges").addEventListener("change", (ev) => {
@@ -15505,13 +15527,13 @@ var BKKHopCardEditor = class extends HTMLElement {
       this._syncMapColor();
     });
     this._el("mapColor").addEventListener("change", (ev) => {
-      this._emit({ mapColor: ev.target.value === "gray" ? "gray" : void 0 });
+      this._emit({ mapColor: ev.target.checked ? "gray" : void 0 });
     });
     this._el("lang").addEventListener("change", (ev) => {
       this._emit({ language: ev.target.value });
       this._syncTexts();
       this._syncMode();
-      this._paintDestHits(this._el("dq") ? this._el("dq").value.trim() : "");
+      this._paintDestHits(this._destQuery());
     });
     this._el("name").addEventListener("input", (ev) => {
       this._emit({ name: ev.target.value });
@@ -15540,9 +15562,9 @@ var BKKHopCardEditor = class extends HTMLElement {
       const el = this._el("apiKey");
       if (el) el.focus();
     });
-    this._el("mav").addEventListener("change", () => this._onModeToggle("mav"));
-    this._el("volan").addEventListener("change", () => this._onModeToggle("volan"));
-    this._el("helyi").addEventListener("change", () => this._onModeToggle("helyi"));
+    this._el("modeSwitches").addEventListener("change", (ev) => this._onModeToggle(ev.target.value));
+    this._el("minutesAfter").addEventListener("change", (ev) => this._emit({ minutesAfter: Number(ev.target.value) }));
+    this._el("walkMinutes").addEventListener("change", (ev) => this._emit({ walkMinutes: Number(ev.target.value) || void 0 }));
     this._el("city").addEventListener("change", (ev) => {
       this._cancelSearches();
       this._keepAutoTitle();
@@ -15559,17 +15581,37 @@ var BKKHopCardEditor = class extends HTMLElement {
       clearTimeout(this._destTimer);
       this._destTimer = setTimeout(() => this._search(this._el("dq").value.trim(), "dest"), 280);
     });
-    this._el("q").addEventListener("focus", () => {
-      const q = this._el("q");
-      if (this._mode() === "helyi" && this._config.city) {
-        if (q.value) q.select();
-        this._search("", "origin");
-        return;
-      }
-      this._search(q.value.trim(), "origin");
+    [["q", "origin"], ["dq", "dest"]].forEach(([id, which]) => {
+      const field = this._el(id);
+      const open = () => {
+        field.select();
+        this._closeList(which === "dest" ? "origin" : "dest");
+        this._search("", which);
+      };
+      field.addEventListener("focus", open);
+      field.addEventListener("click", () => {
+        if (!this._listBox(which).childElementCount) open();
+      });
+      field.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Escape" || !this._listBox(which).childElementCount) return;
+        ev.stopPropagation();
+        ev.preventDefault();
+        this._closeList(which);
+      });
+      this._el(`${id}Clear`).addEventListener("click", () => {
+        this._clearStop(which);
+        if (this._isEditing(field)) open();
+        else field.focus();
+      });
     });
-    this._el("dq").addEventListener("focus", () => {
-      this._search(this._el("dq").value.trim(), "dest");
+    this.addEventListener("focusout", (ev) => {
+      if (ev.relatedTarget && this._el("pair").parentNode.contains(ev.relatedTarget) && ev.relatedTarget.closest(".pair, .list, .chips")) return;
+      if (!ev.target.closest(".pair, .list")) return;
+      this._closeList("origin");
+      this._closeList("dest");
+    });
+    this.addEventListener("mousedown", (ev) => {
+      if (ev.target.closest(".list, .chips")) ev.preventDefault();
     });
     this._paintFav();
   }
@@ -15601,67 +15643,66 @@ var BKKHopCardEditor = class extends HTMLElement {
     if (!el || this._isEditing(el)) return;
     el.value = this._config.name || "";
   }
+  _listBox(which) {
+    return this._el(which === "dest" ? "destHits" : "hits");
+  }
+  _closeList(which) {
+    clearTimeout(which === "dest" ? this._destTimer : this._searchTimer);
+    if (which !== "dest") this._stopSearch.bump();
+    this._listBox(which).innerHTML = "";
+    this._syncStopField(which, true);
+    this._paintFav();
+  }
+  /* The picked stop is the field's own text, with a cross to drop it. */
+  _syncStopField(which, force) {
+    const id = which === "dest" ? "dq" : "q";
+    const el = this._el(id);
+    if (!el) return;
+    const name = (which === "dest" ? this._config.destName : this._config.stopName) || "";
+    if (force || !this._isEditing(el)) el.value = name;
+    this._el(`${id}Clear`).hidden = !name;
+  }
   _syncStopLabel() {
-    const el = this._el("stopPicked");
-    if (el) el.textContent = this._config.stopName || "";
-    const q = this._el("q");
-    if (q && !this._isEditing(q) && this._config.stopName) {
-      q.placeholder = this._config.stopName;
-    }
+    this._syncStopField("origin");
   }
   _syncDestLabel() {
-    const el = this._el("destPicked");
-    if (el) el.textContent = this._config.destName || "";
-    const q = this._el("dq");
-    if (q && !this._isEditing(q) && this._config.destName) {
-      q.placeholder = this._config.destName;
+    this._syncStopField("dest");
+  }
+  _clearStop(which) {
+    this._cancelSearches();
+    this._keepAutoTitle();
+    if (which === "dest") {
+      this._emit(Object.assign({ destKey: "", destName: "", destStopId: void 0, routeIds: [] }, this._stopPatch(null, "dest")));
+    } else {
+      this._dropDestLoad();
+      this._emit(this._noStops());
     }
+    this._syncStopField("origin", true);
+    this._syncStopField("dest", true);
   }
   _syncMinutesAfter() {
-    this._syncMinuteChips(
-      "minutesAfterChips",
+    const lang2 = this._lang();
+    this._syncMinutes(
+      "minutesAfter",
       MINUTES_AFTER_PRESETS,
-      () => clampMinutesAfter(this._config.minutesAfter),
-      (n) => this._emit({ minutesAfter: n })
+      clampMinutesAfter(this._config.minutesAfter),
+      (n) => t(lang2, "span", n)
     );
-    this._syncMinuteChips(
-      "walkMinutesChips",
+    this._syncMinutes(
+      "walkMinutes",
       WALK_MINUTES_PRESETS,
-      () => clampWalkMinutes(this._config.walkMinutes),
-      (n) => this._emit({ walkMinutes: n || void 0 })
+      clampWalkMinutes(this._config.walkMinutes),
+      (n) => n ? t(lang2, "span", n) : t(lang2, "walkNone")
     );
   }
-  _syncMinuteChips(id, presets, current, pick) {
-    const cur = current();
-    const box = this._el(id);
-    if (!box) return;
+  /* A value set in YAML that no preset has (a look-ahead of 45) gets an
+     option of its own, so the editor shows what the card uses. */
+  _syncMinutes(id, presets, cur, word) {
+    const el = this._el(id);
+    if (!el || this._isEditing(el)) return;
     const values = presets.includes(cur) ? presets : presets.concat([cur]).sort((x, y) => x - y);
-    const mark = () => Array.from(box.children).forEach((b) => {
-      const on = Number(b.getAttribute("data-min")) === cur;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-pressed", on ? "true" : "false");
-    });
-    const signature = values.join();
-    if (box.dataset.values === signature && box.childElementCount) {
-      mark();
-      return;
-    }
-    const focused = box.querySelector(":focus");
-    box.innerHTML = "";
-    box.dataset.values = signature;
-    values.forEach((n) => {
-      const b = document.createElement("button");
-      b.className = "chip";
-      b.type = "button";
-      b.setAttribute("data-min", String(n));
-      b.textContent = String(n);
-      b.addEventListener("click", () => {
-        if (n !== current()) pick(n);
-      });
-      box.appendChild(b);
-      if (focused && focused.getAttribute("data-min") === String(n)) b.focus({ preventScroll: true });
-    });
-    mark();
+    el.innerHTML = values.map((n) => `<option value="${n}">${BkkLib.esc(word(n))}</option>`).join("");
+    el.value = String(cur);
   }
   _syncApiKey() {
     this._syncApiKeyVisibility();
@@ -15685,8 +15726,11 @@ var BKKHopCardEditor = class extends HTMLElement {
     };
     const own = (this._config.apiKey || "").trim();
     const mode = this._mode();
+    const show = (on) => [wrap, this._el("apiKeyHelp")].forEach((el) => {
+      el.style.display = on ? "" : "none";
+    });
     if (mode === "volan" || mode === "helyi") {
-      wrap.style.display = "none";
+      show(false);
       if (okWrap) okWrap.style.display = "none";
       showDeprecated(!!own);
       return;
@@ -15694,7 +15738,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     const viaIntegration = !own && BkkLib.integrationHasKey(this._hass);
     const borrowed = !own && !viaIntegration && !!String(this._borrowedKey || "").trim();
     const settled = !this._keyReveal && (viaIntegration && this._keyOk !== false || (!!own || borrowed) && this._keyOk === true);
-    wrap.style.display = settled ? "none" : "";
+    show(!settled);
     if (okWrap) okWrap.style.display = settled ? "" : "none";
     const okText = this._el("apiKeyOkText");
     if (okText) {
@@ -15730,13 +15774,12 @@ var BKKHopCardEditor = class extends HTMLElement {
   _themeIds() {
     return THEME_IDS;
   }
-  /* The layouts the select offers, and the key of its hint (the planner has
-     two of its own). */
+  /* The layouts to choose from (the planner has two of its own). */
   _designIds() {
     return [DESIGN_TICKET, DESIGN_TABLE];
   }
-  _designHint() {
-    return "designHint";
+  _designHint(design) {
+    return `${DESIGN_NAMES[design]}Hint`;
   }
   /* Whether the layout has a map on the card: only then is there a colour to
      choose for it. */
@@ -15747,11 +15790,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     const el = this._el("mapColor");
     if (!el) return;
     this._el("mapColorWrap").style.display = this._designHasMap(this._config.design) ? "" : "none";
-    const lang2 = this._lang();
-    Array.from(el.options).forEach((opt) => {
-      opt.textContent = t(lang2, opt.value === "gray" ? "mapColorGray" : "mapColorFull");
-    });
-    if (!this._isEditing(el)) el.value = this._config.mapColor === "gray" ? "gray" : "color";
+    el.checked = this._config.mapColor === "gray";
   }
   /* Operator names are proper nouns: only the two generic entries are worded. */
   _syncTheme() {
@@ -15766,14 +15805,13 @@ var BKKHopCardEditor = class extends HTMLElement {
     const want = themeKey(this._config.theme);
     const cur = this._themeIds().indexOf(want) >= 0 ? want : THEME_DEFAULT;
     if (!this._isEditing(el)) el.value = cur;
-    const design = this._el("design");
-    if (design) {
-      Array.from(design.options).forEach((opt) => {
-        opt.textContent = t(lang2, DESIGN_NAMES[opt.value]);
-      });
-      const id = this._designIds().indexOf(this._config.design) >= 0 ? this._config.design : DESIGN_TABLE;
-      if (!this._isEditing(design)) design.value = id;
-    }
+    const design = this._designIds().indexOf(this._config.design) >= 0 ? this._config.design : DESIGN_TABLE;
+    this._el("design").querySelectorAll("label").forEach((box) => {
+      const input = box.querySelector("input");
+      input.checked = input.value === design;
+      box.querySelector("b").textContent = t(lang2, DESIGN_NAMES[input.value]);
+      box.querySelector("small").textContent = t(lang2, this._designHint(input.value));
+    });
     this._syncMapColor();
     const hb = this._el("headerBadges");
     if (hb && !this._isEditing(hb)) hb.checked = this._config.headerBadges === true;
@@ -15789,9 +15827,13 @@ var BKKHopCardEditor = class extends HTMLElement {
     set("lblLang", t(lang2, "langLabel"));
     set("lblTheme", t(lang2, "themeLabel"));
     set("lblHeaderBadges", t(lang2, "headerBadgesLabel"));
-    set("hintTheme", t(lang2, "themeHint"));
-    set("lblDesign", t(lang2, "designLabel"));
-    set("hintDesign", t(lang2, this._designHint()));
+    set("lblLooks", t(lang2, "designLabel"));
+    this._el("design").setAttribute("aria-label", t(lang2, "designLabel"));
+    ["qClear", "dqClear"].forEach((id) => {
+      const b = this._el(id);
+      b.title = t(lang2, "stopClear");
+      b.setAttribute("aria-label", b.title);
+    });
     set("lblMapColor", t(lang2, "mapColorLabel"));
     set("hintMapColor", t(lang2, "mapColorHint"));
     set("lblApiKey", t(lang2, "apiKeyLabel"));
@@ -15804,39 +15846,23 @@ var BKKHopCardEditor = class extends HTMLElement {
     if (modes) modes.setAttribute("aria-label", t(lang2, "editorModes"));
     set("lblCity", t(lang2, "cityLabel"));
     set("lblMinutesAfter", t(lang2, "minutesAfterLabel"));
-    set("hintMinutesAfter", t(lang2, "minutesAfterHint", DEFAULT_MINUTES_AFTER));
     set("lblWalkMinutes", t(lang2, "walkMinutesLabel"));
-    set("hintWalkMinutes", t(lang2, "walkMinutesHint"));
     this._syncMinutesAfter();
     const key = this._el("apiKey");
-    if (key) key.placeholder = t(lang2, "apiKeyPlaceholder");
+    if (key) key.title = t(lang2, "apiKeyPlaceholder");
     this._syncKeyReveal();
-    const name = this._el("name");
-    if (name) name.placeholder = t(lang2, "namePlaceholder");
     this._syncErr();
   }
   _syncMode() {
     const mode = this._mode();
-    const mav = this._el("mav");
-    const volan = this._el("volan");
-    const helyi = this._el("helyi");
-    if (mav && !this._isEditing(mav)) mav.checked = mode === "mav";
-    if (volan && !this._isEditing(volan)) volan.checked = mode === "volan";
-    if (helyi && !this._isEditing(helyi)) helyi.checked = mode === "helyi";
+    ["bkk", "mav", "volan", "helyi"].forEach((id) => {
+      this._el(id).checked = mode === id;
+    });
     const wrap = this._el("cityWrap");
     if (wrap) wrap.style.display = mode === "helyi" ? "" : "none";
     if (mode === "helyi") this._fillCities();
-    const copy = this._modeCopy(mode);
-    const hint = this._el("modeHint");
-    if (hint) hint.textContent = copy.hint;
-    const lblStop = this._el("lblStop");
-    if (lblStop) lblStop.textContent = copy.stop;
-    const lblDest = this._el("lblDest");
-    if (lblDest) lblDest.textContent = copy.dest;
-    const q = this._el("q");
-    if (q && !this._isEditing(q) && !this._config.stopName) q.placeholder = copy.originPh;
-    const dq = this._el("dq");
-    if (dq && !this._isEditing(dq) && !this._config.destName) dq.placeholder = copy.destPh;
+    this._el("lblStop").textContent = t(this._lang(), "stopFrom");
+    this._el("lblDest").textContent = t(this._lang(), "stopTo");
     this._syncApiKeyVisibility();
     this._paintFav();
   }
@@ -15846,7 +15872,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     const mode = this._mode();
     const custom = Array.isArray(this._config.favorites) ? this._config.favorites : null;
     const list = (custom || DEFAULT_FAVORITES[mode] || []).filter((f) => f && f.id && f.name);
-    const shown = !custom && mode === "all" ? BkkLib.collapseSameNameStops(list) : list;
+    const shown = this._config.stopName ? [] : !custom && mode === "all" ? BkkLib.collapseSameNameStops(list) : list;
     const signature = JSON.stringify(shown);
     if (fav.dataset.shown === signature) return;
     fav.dataset.shown = signature;
@@ -15861,44 +15887,18 @@ var BKKHopCardEditor = class extends HTMLElement {
     });
   }
   _onModeToggle(which) {
-    const mavOn = !!(this._el("mav") && this._el("mav").checked);
-    const volanOn = !!(this._el("volan") && this._el("volan").checked);
-    const helyiOn = !!(this._el("helyi") && this._el("helyi").checked);
-    let mav = mavOn;
-    let volan = volanOn;
-    let helyi = helyiOn;
-    if (which === "mav" && mav) {
-      volan = false;
-      helyi = false;
-    }
-    if (which === "volan" && volan) {
-      mav = false;
-      helyi = false;
-    }
-    if (which === "helyi" && helyi) {
-      mav = false;
-      volan = false;
-    }
-    if (this._el("mav")) this._el("mav").checked = mav;
-    if (this._el("volan")) this._el("volan").checked = volan;
-    if (this._el("helyi")) this._el("helyi").checked = helyi;
-    const q = this._el("q");
-    const dq = this._el("dq");
-    if (q) q.value = "";
-    if (dq) dq.value = "";
-    const hits = this._el("hits");
-    const destHits = this._el("destHits");
-    if (hits) hits.innerHTML = "";
-    if (destHits) destHits.innerHTML = "";
+    ["hits", "destHits"].forEach((id) => {
+      this._el(id).innerHTML = "";
+    });
     this._cancelSearches();
     this._dropDestLoad();
     this._cache = {};
     this._keepAutoTitle();
     this._emit(Object.assign({
-      mav,
-      volan,
-      helyi,
-      city: helyi ? this._config.city || "" : ""
+      mav: which === "mav",
+      volan: which === "volan",
+      helyi: which === "helyi",
+      city: which === "helyi" ? this._config.city || "" : ""
     }, this._noStops()));
     this._syncMode();
     this._syncStopLabel();
@@ -16076,9 +16076,15 @@ var BKKHopCardEditor = class extends HTMLElement {
     const picked = scored.slice(0, 6).map((x) => x.d);
     return picked.length ? picked : dests.slice(0, 6);
   }
+  /* What is typed in the destination field; the picked name is not. */
+  _destQuery() {
+    const q = this._el("dq").value.trim();
+    return q === (this._config.destName || "") ? "" : q;
+  }
+  /* Only while the field is open: a list loaded meanwhile waits for it. */
   _paintDestHits(q) {
     const box = this._el("destHits");
-    if (!box) return;
+    if (!box || !this._isEditing(this._el("dq"))) return;
     const copy = this._modeCopy(this._mode());
     if (!this._config.stopId) {
       box.innerHTML = '<span class="hint">' + BkkLib.esc(copy.destNeedOrigin) + "</span>";
@@ -16123,8 +16129,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     this._loadingStop = stopId;
     this._loadingScope = scope;
     this._failedStop = "";
-    const box = this._el("destHits");
-    if (box && !this._destsShown()) box.innerHTML = '<span class="hint">' + BkkLib.esc(t(this._lang(), "destLoading")) + "</span>";
+    this._paintDestHits(this._destQuery());
     try {
       this._error("");
       const idx = await BkkLib.reachableDests(
@@ -16149,8 +16154,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       const cur = this._config.routeIds || [];
       const saved = this._config.destKey ? this._savedDestRoutes() : null;
       if (saved && !cur.length) this._emit({ routeIds: destRouteIds(saved, this._mode()) });
-      const dq = this._el("dq");
-      this._paintDestHits(dq ? dq.value.trim() : "");
+      this._paintDestHits(this._destQuery());
     } catch (err) {
       if (this._destLoad.stale(seq)) return;
       this._loadedStop = "";
@@ -16158,7 +16162,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       this._failedAccess = this._keyAccess();
       this._failedAt = Date.now();
       this._error(err);
-      if (box) box.innerHTML = "";
+      this._el("destHits").innerHTML = "";
     } finally {
       if (!this._destLoad.stale(seq)) {
         this._destsLoading = false;
@@ -16234,16 +16238,12 @@ var BKKHopCardEditor = class extends HTMLElement {
   _pickStop(stop, which) {
     this._cancelSearches();
     const inList = (list) => !!(list && list.querySelector(":focus"));
-    const toPicked = (id) => {
-      const el = this._el(id);
-      if (el) el.focus({ preventScroll: true });
-    };
     if (which === "dest") {
       const box2 = this._el("destHits");
       const dq2 = this._el("dq");
       const focused2 = inList(box2);
       if (box2) box2.innerHTML = "";
-      if (dq2) dq2.value = stop.label || stop.name;
+      if (dq2) dq2.value = stop.name;
       const listKey = stop.key || BkkLib.norm(stop.name);
       const key = BkkLib.splitCityPrefix(stop.name || "") ? BkkLib.norm(stop.name) : listKey;
       const patch2 = Object.assign({
@@ -16259,14 +16259,14 @@ var BKKHopCardEditor = class extends HTMLElement {
       this._emit(patch2);
       this._syncName();
       this._syncDestLabel();
-      if (focused2) toPicked("destPicked");
+      if (focused2) this._el("dqClear").focus({ preventScroll: true });
       return;
     }
     const box = this._el("hits");
     const q = this._el("q");
-    const focused = inList(box);
+    const focused = inList(box) || inList(this._el("fav"));
     if (box) box.innerHTML = "";
-    if (q) q.value = stop.label || stop.name;
+    if (q) q.value = stop.name;
     this._keepAutoTitle();
     this._cache = {};
     this._dests = [];
@@ -16281,7 +16281,7 @@ var BKKHopCardEditor = class extends HTMLElement {
     this._syncDestLabel();
     const dq = this._el("dq");
     if (dq) dq.value = "";
-    if (focused) toPicked("stopPicked");
+    if (dq && (focused || this._isEditing(q))) dq.focus({ preventScroll: true });
   }
 };
 
@@ -16640,7 +16640,7 @@ var TicketMap = class {
       this.marker = null;
       return;
     }
-    const icon = L.divIcon({
+    const icon2 = L.divIcon({
       className: "",
       html: this.card._dotIcon(row, at.live, this.card._lang()),
       iconSize: [32, 32],
@@ -16648,9 +16648,9 @@ var TicketMap = class {
     });
     if (this.marker) {
       this.marker.setLatLng(at.pt);
-      this.marker.setIcon(icon);
+      this.marker.setIcon(icon2);
     } else {
-      this.marker = L.marker(at.pt, { icon, interactive: false, keyboard: false, zIndexOffset: 600 }).addTo(this.layer);
+      this.marker = L.marker(at.pt, { icon: icon2, interactive: false, keyboard: false, zIndexOffset: 600 }).addTo(this.layer);
     }
     if (!map.getBounds().contains(at.pt)) this.fit();
   }
@@ -16685,7 +16685,7 @@ var VEHICLE_STATUS = { STOPPED_AT: "mapAtStop", INCOMING_AT: "mapArriving", IN_T
 var ALERT_ICON = "M2,3H22V13H18V21H16V13H8V21H6V13H2V3M18.97,11L20,9.97V7.15L16.15,11H18.97M13.32,11L19.32,5H16.5L10.5,11H13.32M7.66,11L13.66,5H10.83L4.83,11H7.66M5.18,5L4,6.18V9L8,5H5.18Z";
 var MAP_ICON = "M12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5M12,2A7,7 0 0,1 19,9C19,14.25 12,22 12,22C12,22 5,14.25 5,9A7,7 0 0,1 12,2M12,4A5,5 0 0,0 7,9C7,10 7,12 12,18.71C17,12 17,10 17,9A5,5 0 0,0 12,4Z";
 var OPEN_ICON = "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z";
-var vehicleMarker = (icon) => ({ icon, zIndexOffset: 600, keyboard: false });
+var vehicleMarker = (icon2) => ({ icon: icon2, zIndexOffset: 600, keyboard: false });
 var LATE_MARK_MIN = 5;
 function shownDelayMin(r) {
   const dep = Number(r.depTs);
@@ -17742,12 +17742,12 @@ var BKKHopCard = class extends HTMLElement {
     const all = BkkLib.rowsAlerts(rows).filter((a) => !a.trip);
     if (!all.length) return "";
     const label = esc4(t(lang2, "alertsLabel"));
-    const icon = `<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
+    const icon2 = `<span class="alert-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg></span>`;
     const first = BkkLib.alertText(all[0], lang2);
     const firstDesc = BkkLib.alertText(all[0], lang2, "desc");
     const hasMore = all.length > 1 || firstDesc && firstDesc !== first || all[0].url || all[0].map;
     if (!hasMore) {
-      return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon}<span class="alert-head">${esc4(first)}</span></div></div>`;
+      return `<div class="alerts" role="note" aria-label="${label}"><div class="alert-one">${icon2}<span class="alert-head">${esc4(first)}</span></div></div>`;
     }
     const items = all.map((a) => {
       const head = BkkLib.alertText(a, lang2);
@@ -17758,7 +17758,7 @@ var BKKHopCard = class extends HTMLElement {
     });
     const count2 = all.length > 1 ? `<span class="alert-count" title="${esc4(t(lang2, "alertsMore", all.length - 1))}">+${all.length - 1}</span>` : "";
     const chevron = `<svg class="alert-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${CHEVRON_ICON}"/></svg>`;
-    return `<details class="alerts" aria-label="${label}"${this._alertsOpen ? " open" : ""}><summary>${icon}<span class="alert-head">${esc4(first)}</span><span class="alert-all">${label} (${all.length})</span>${count2}${chevron}</summary><ul>${items.join("")}</ul></details>`;
+    return `<details class="alerts" aria-label="${label}"${this._alertsOpen ? " open" : ""}><summary>${icon2}<span class="alert-head">${esc4(first)}</span><span class="alert-all">${label} (${all.length})</span>${count2}${chevron}</summary><ul>${items.join("")}</ul></details>`;
   }
   /* The lines an alert hits, each with what BKK says of it, and the button
      of its map; '' for an alert that names no place (alerts.js `map`). */
@@ -17784,8 +17784,8 @@ var BKKHopCard = class extends HTMLElement {
      tooltip. A button of the map of the first alert that has one. */
   _alertPicto(tip, mapped) {
     const esc4 = BkkLib.esc;
-    const icon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg>`;
-    return mapped ? `<button type="button" class="picto alert" data-alert="${esc4(mapped.id)}" aria-label="${esc4(tip)}" data-tip="${esc4(tip)}">${icon}</button>` : `<span class="picto alert" tabindex="0" role="img" aria-label="${esc4(tip)}" data-tip="${esc4(tip)}">${icon}</span>`;
+    const icon2 = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ALERT_ICON}"/></svg>`;
+    return mapped ? `<button type="button" class="picto alert" data-alert="${esc4(mapped.id)}" aria-label="${esc4(tip)}" data-tip="${esc4(tip)}">${icon2}</button>` : `<span class="picto alert" tabindex="0" role="img" aria-label="${esc4(tip)}" data-tip="${esc4(tip)}">${icon2}</span>`;
   }
   _picto(glyph, tip, cls, path) {
     const extra = cls ? ` ${cls}` : "";
@@ -18192,8 +18192,8 @@ var BKKHopCard = class extends HTMLElement {
     const ink = BkkLib.lineInk(color, row && row.textcolor);
     const pulse = live ? "ht-veh-dot-live" : "ht-veh-dot-est";
     const tip = live ? t(lang2, "mapLiveDot") : t(lang2, "mapEstDot");
-    const icon = String(row && row.icon || "mdi:bus");
-    return `<div class="ht-veh-dot ${pulse}" style="--bg:${esc4(color)};--ink:${esc4(ink)}" title="${esc4(tip)}"><span class="ht-veh-dot-core"><ha-icon icon="${esc4(icon)}"></ha-icon></span></div>`;
+    const icon2 = String(row && row.icon || "mdi:bus");
+    return `<div class="ht-veh-dot ${pulse}" style="--bg:${esc4(color)};--ink:${esc4(ink)}" title="${esc4(tip)}"><span class="ht-veh-dot-core"><ha-icon icon="${esc4(icon2)}"></ha-icon></span></div>`;
   }
   /* Its look, in the map window and on the ticket's own map. */
   _vehicleCss() {
@@ -18495,13 +18495,13 @@ ${this._stopPinCss()}
           } catch (_e) {
           }
         }
-        const icon = L.divIcon({
+        const icon2 = L.divIcon({
           className: "",
           html: this._dotIcon(row, hasGps && !positionEstimated, lang2),
           iconSize: [32, 32],
           iconAnchor: [16, 16]
         });
-        this._mapMarker = L.marker(here, vehicleMarker(icon)).addTo(map);
+        this._mapMarker = L.marker(here, vehicleMarker(icon2)).addTo(map);
       };
       if (hasGps) {
         drawMarker();
@@ -18890,8 +18890,8 @@ ${this._stopPinCss()}
       const L = this._mapL || (typeof window !== "undefined" ? window.L : null);
       if (!L || typeof L.divIcon !== "function" || typeof L.marker !== "function") return;
       try {
-        const icon = L.divIcon({ className: "", html: this._dotIcon(row, false, lang2), iconSize: [32, 32], iconAnchor: [16, 16] });
-        this._mapMarker = L.marker(got.pt, vehicleMarker(icon)).addTo(this._map);
+        const icon2 = L.divIcon({ className: "", html: this._dotIcon(row, false, lang2), iconSize: [32, 32], iconAnchor: [16, 16] });
+        this._mapMarker = L.marker(got.pt, vehicleMarker(icon2)).addTo(this._map);
       } catch (_e) {
         return;
       }
@@ -19009,7 +19009,7 @@ ${this._stopPinCss()}
     this._mapEstimate = null;
     const lang2 = this._lang();
     const L = this._mapL || (typeof window !== "undefined" ? window.L : null);
-    const icon = L && typeof L.divIcon === "function" ? L.divIcon({
+    const icon2 = L && typeof L.divIcon === "function" ? L.divIcon({
       className: "",
       html: this._dotIcon(row, true, lang2),
       iconSize: [32, 32],
@@ -19017,10 +19017,10 @@ ${this._stopPinCss()}
     }) : null;
     if (this._mapMarker) {
       this._mapMarker.setLatLng(gps);
-      if (icon) this._mapMarker.setIcon(icon);
-    } else if (icon && typeof L.marker === "function") {
+      if (icon2) this._mapMarker.setIcon(icon2);
+    } else if (icon2 && typeof L.marker === "function") {
       try {
-        this._mapMarker = L.marker(gps, vehicleMarker(icon)).addTo(this._map);
+        this._mapMarker = L.marker(gps, vehicleMarker(icon2)).addTo(this._map);
       } catch (_e) {
         return;
       }
@@ -21096,9 +21096,9 @@ var BKKPlannerCard = class extends BKKHopCard {
     const editName = t(lang2, this._editRoute ? "plannerEditDone" : "plannerEdit");
     edit.setAttribute("aria-label", editName);
     edit.setAttribute("title", editName);
-    const icon = this._editRoute ? "done" : "edit";
-    if (edit.getAttribute("data-icon") !== icon) {
-      edit.setAttribute("data-icon", icon);
+    const icon2 = this._editRoute ? "done" : "edit";
+    if (edit.getAttribute("data-icon") !== icon2) {
+      edit.setAttribute("data-icon", icon2);
       edit.innerHTML = this._editRoute ? DONE_SVG2 : EDIT_SVG;
     }
   }
@@ -22467,8 +22467,9 @@ var BKKPlannerCardEditor = class extends BKKHopCardEditor {
   _designIds() {
     return [DESIGN_TICKET, DESIGN_COUPONS, DESIGN_TIMES, DESIGN_TABLE];
   }
-  _designHint() {
-    return "designHintPlanner";
+  /* The ticket and the table show itineraries here, not departures. */
+  _designHint(design) {
+    return { [DESIGN_TICKET]: "designTicketPlan", [DESIGN_TABLE]: "designTablePlan" }[design] || super._designHint(design);
   }
   /* The planner's table draws the open itinerary's map too. */
   _designHasMap(design) {
@@ -22477,27 +22478,18 @@ var BKKPlannerCardEditor = class extends BKKHopCardEditor {
   /* Nor are its stops the editor's to look up. */
   async _adoptNamedStops() {
   }
-  setConfig(config) {
-    super.setConfig(config);
-    this._hideModeControls();
-  }
-  _hideModeControls() {
-    const row = this._el("modeSwitches");
-    if (row) row.style.display = "none";
-    const city = this._el("cityWrap");
-    if (city) city.style.display = "none";
-    const hb = this._el("headerBadges");
-    const hbRow = hb && hb.closest("label");
-    if (hbRow) hbRow.style.display = "none";
-    ["modeSwitches", "q", "dq", "minutesAfterChips", "walkMinutesChips"].forEach((id) => {
-      const el = this._el(id);
-      const field = el && el.closest(".f");
-      if (field) field.style.display = "none";
+  /* Origin, destination and look-ahead are picked on the planner card itself
+     (its fields and its "3 h" select), so the editor does not offer them. A
+     YAML stopId/destName/minutesAfter still sets the pair and look-ahead the
+     card opens with. The walk is the departure card's: an itinerary has its
+     own. And a picked pair is the planner's title, with no room for badges.
+     What is left is the looks: open from the start. */
+  _build() {
+    super._build();
+    ["modeSwitches", "cityWrap", "pair", "hits", "destHits", "fav", "whenRow", "badgesWrap"].forEach((id) => {
+      this._el(id).classList.add("off");
     });
-  }
-  _syncMode() {
-    super._syncMode();
-    this._hideModeControls();
+    this._el("looks").open = true;
   }
 };
 

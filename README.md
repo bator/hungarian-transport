@@ -144,7 +144,8 @@ planner: `ha` (default, Home Assistant's own look), `operator`
 `bkv`, `dunakomp`. Background, text and status colours
 stay with the Home Assistant theme, so light and dark mode both work. The
 planner card keeps Home Assistant's look under `operator`. In the editor,
-these are the **Theme** list and the **Line badges beside the title** switch.
+these are the **Theme** list and the **Line badges beside the title** switch,
+both under **Appearance**.
 
 Every option: [configuration reference][manual-config]. A key on the card
 (`apiKey`) still works but is deprecated and will be removed in 2.0: every
