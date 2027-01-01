@@ -174,6 +174,13 @@ export const inkVars = (sel) => `
       --ht-ac: color-mix(in srgb, var(--primary-color, #009ac7) 65%, var(--primary-text-color, #141414));
     }
   }
+  /* Away from the label's colour, which a theme may make dark. */
+  @supports (color: rgb(from red calc(255 - r) g b)) {
+    ${sel} {
+      --ht-fill: color-mix(in srgb, var(--primary-color, #009ac7) 80%,
+        rgb(from var(--text-primary-color, #fff) calc(255 - r) calc(255 - g) calc(255 - b)));
+    }
+  }
 `;
 
 /* The title sits on a tint of the brand colour over the card's own

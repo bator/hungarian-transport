@@ -363,6 +363,11 @@ export class BKKPlannerCard extends BKKHopCard {
     if (this.shadowRoot.activeElement) this._say('psay', this._hintText(key));
   }
 
+  /* How many hits a search ended with. */
+  _sayHits(n) {
+    this._say('psay', this.shadowRoot.activeElement ? t(this._lang(), 'plannerHitsSay', n) : '');
+  }
+
   /* Reads a message out: into a region that is always there, since one that
      arrives with its text is often not announced. */
   _say(id, text) {
@@ -875,7 +880,10 @@ export class BKKPlannerCard extends BKKHopCard {
     box.innerHTML = view.html;
     host.appendChild(box);
     const msg = box.querySelector('.j-msg');
-    this._say('pjsay', msg ? msg.textContent : '');
+    /* The end of a search that was read out as running, in words too. */
+    const said = this._planEl('pjsay');
+    const found = this._plan.timed ? this._plan.list.length : 1;
+    this._say('pjsay', msg ? msg.textContent : (said && said.textContent ? t(this._lang(), 'plannerRoutesSay', found) : ''));
     this._bindJourneyBox(box, view.useBoard);
     this._paintLeave();
     const again = focus && box.querySelector(focus);
@@ -2110,7 +2118,7 @@ ${this._stopPinCss()}
         return;
       }
       const lang = this._lang();
-      this._say('psay', '');
+      this._sayHits(hits.length);
       box.innerHTML = hits.map((st) => (
         `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${
           BkkLib.esc(BkkLib.plannerHitLabel(st, lang))} <span class="hit-dist">${
@@ -2124,6 +2132,8 @@ ${this._stopPinCss()}
       });
     } catch (err) {
       if (this._originSearch.stale(seq)) return;
+      this._say('psay', '');
+      box.innerHTML = '';
       this._showSearchErr(err);
     }
   }
@@ -2300,6 +2310,7 @@ ${this._stopPinCss()}
     if (!box) return;
     /* A cleared or too short query also cancels the search still running. */
     const seq = this._originSearch.bump();
+    this._say('psay', '');
     if (!q || q.length < 2) { box.innerHTML = ''; return; }
     try {
       if (!this._hasFutar()) await this._fillKey();
@@ -2311,7 +2322,7 @@ ${this._stopPinCss()}
         this._hint(box, 'mode.empty');
         return;
       }
-      this._say('psay', '');
+      this._sayHits(hits.length);
       box.innerHTML = hits.map((s) => (
         `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`
       )).join('');
@@ -2324,6 +2335,8 @@ ${this._stopPinCss()}
       });
     } catch (err) {
       if (this._originSearch.stale(seq)) return;
+      this._say('psay', '');
+      box.innerHTML = '';
       this._showSearchErr(err);
     }
   }
@@ -2461,6 +2474,7 @@ ${this._stopPinCss()}
       return;
     }
     const seq = this._destSearch.bump();
+    this._say('psay', '');
     if (!q || q.length < 2) {
       this._paintDestHits(q || '');
       return;
@@ -2479,6 +2493,10 @@ ${this._stopPinCss()}
     } catch (err) {
       if (this._destSearch.stale(seq)) return;
       this._showSearchErr(err);
+      /* The origin's own destinations can still be matched. */
+      const known = BkkLib.destHitsForQuery(this._dests, q, []);
+      if (known.length) this._renderDestHits(known, 'mode.empty');
+      else box.innerHTML = '';
     }
   }
 
@@ -2491,6 +2509,7 @@ ${this._stopPinCss()}
       return;
     }
     const shown = this._destHits.slice(0, 20);
+    this._sayHits(shown.length);
     /* By position: two towns' "autóbusz-állomás" can share a key. */
     box.innerHTML = shown.map((d, i) => (
       `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || '')}">${BkkLib.esc(BkkLib.plannerHitLabel(d, this._lang()))}</button>`

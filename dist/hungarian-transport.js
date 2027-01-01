@@ -2008,6 +2008,8 @@ var I18N = {
     plannerNearTip: (who) => `A legközelebbi megállók ${who} helyzetéhez`,
     plannerNearLoading: "Közeli megállók keresése…",
     plannerNearNone: "Nincs megálló 1 km-en belül.",
+    plannerHitsSay: (n) => `${n} találat`,
+    plannerRoutesSay: (n) => `${n} útvonal`,
     plannerNearDistance: (m) => `${m} m`,
     alertsMore: (n) => `+${n} további forgalmi változás`,
     legAlerts: (n) => `${n} forgalmi változás ezen a szakaszon`,
@@ -2300,6 +2302,8 @@ var I18N = {
     plannerNearTip: (who) => `The stops nearest to ${who}`,
     plannerNearLoading: "Finding nearby stops…",
     plannerNearNone: "No stop within 1 km.",
+    plannerHitsSay: (n) => n === 1 ? "1 result" : `${n} results`,
+    plannerRoutesSay: (n) => n === 1 ? "1 route" : `${n} routes`,
     plannerNearDistance: (m) => `${m} m`,
     alertsMore: (n) => `+${n} more service ${n === 1 ? "change" : "changes"}`,
     legAlerts: (n) => `${n} service ${n === 1 ? "change" : "changes"} on this leg`,
@@ -13571,6 +13575,13 @@ var inkVars = (sel) => `
       --ht-ac: color-mix(in srgb, var(--primary-color, #009ac7) 65%, var(--primary-text-color, #141414));
     }
   }
+  /* Away from the label's colour, which a theme may make dark. */
+  @supports (color: rgb(from red calc(255 - r) g b)) {
+    ${sel} {
+      --ht-fill: color-mix(in srgb, var(--primary-color, #009ac7) 80%,
+        rgb(from var(--text-primary-color, #fff) calc(255 - r) calc(255 - g) calc(255 - b)));
+    }
+  }
 `;
 var THEME_CSS = `${inkVars("ha-card")}
   ha-card.themed {
@@ -19305,6 +19316,10 @@ var BKKPlannerCard = class extends BKKHopCard {
     box.innerHTML = `<span class="hint" data-hint="${BkkLib.esc(key)}">${BkkLib.esc(this._hintText(key))}</span>`;
     if (this.shadowRoot.activeElement) this._say("psay", this._hintText(key));
   }
+  /* How many hits a search ended with. */
+  _sayHits(n) {
+    this._say("psay", this.shadowRoot.activeElement ? t(this._lang(), "plannerHitsSay", n) : "");
+  }
   /* Reads a message out: into a region that is always there, since one that
      arrives with its text is often not announced. */
   _say(id, text2) {
@@ -19759,7 +19774,9 @@ var BKKPlannerCard = class extends BKKHopCard {
     box.innerHTML = view.html;
     host.appendChild(box);
     const msg = box.querySelector(".j-msg");
-    this._say("pjsay", msg ? msg.textContent : "");
+    const said = this._planEl("pjsay");
+    const found = this._plan.timed ? this._plan.list.length : 1;
+    this._say("pjsay", msg ? msg.textContent : said && said.textContent ? t(this._lang(), "plannerRoutesSay", found) : "");
     this._bindJourneyBox(box, view.useBoard);
     this._paintLeave();
     const again = focus && box.querySelector(focus);
@@ -20918,7 +20935,7 @@ ${this._stopPinCss()}
         return;
       }
       const lang2 = this._lang();
-      this._say("psay", "");
+      this._sayHits(hits.length);
       box.innerHTML = hits.map((st) => `<button class="hit" type="button" data-id="${BkkLib.esc(st.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(st, lang2))} <span class="hit-dist">${BkkLib.esc(t(lang2, "plannerNearDistance", st.distance))}</span></button>`).join("");
       box.querySelectorAll(".hit").forEach((btn) => {
         btn.addEventListener("click", (ev) => {
@@ -20928,6 +20945,8 @@ ${this._stopPinCss()}
       });
     } catch (err) {
       if (this._originSearch.stale(seq)) return;
+      this._say("psay", "");
+      box.innerHTML = "";
       this._showSearchErr(err);
     }
   }
@@ -21092,6 +21111,7 @@ ${this._stopPinCss()}
     const box = this._planEl("phits");
     if (!box) return;
     const seq = this._originSearch.bump();
+    this._say("psay", "");
     if (!q || q.length < 2) {
       box.innerHTML = "";
       return;
@@ -21106,7 +21126,7 @@ ${this._stopPinCss()}
         this._hint(box, "mode.empty");
         return;
       }
-      this._say("psay", "");
+      this._sayHits(hits.length);
       box.innerHTML = hits.map((s) => `<button class="hit" type="button" data-id="${BkkLib.esc(s.id)}">${BkkLib.esc(BkkLib.plannerHitLabel(s, this._lang()))}</button>`).join("");
       box.querySelectorAll(".hit").forEach((btn) => {
         btn.addEventListener("click", (ev) => {
@@ -21117,6 +21137,8 @@ ${this._stopPinCss()}
       });
     } catch (err) {
       if (this._originSearch.stale(seq)) return;
+      this._say("psay", "");
+      box.innerHTML = "";
       this._showSearchErr(err);
     }
   }
@@ -21236,6 +21258,7 @@ ${this._stopPinCss()}
       return;
     }
     const seq = this._destSearch.bump();
+    this._say("psay", "");
     if (!q || q.length < 2) {
       this._paintDestHits(q || "");
       return;
@@ -21254,6 +21277,9 @@ ${this._stopPinCss()}
     } catch (err) {
       if (this._destSearch.stale(seq)) return;
       this._showSearchErr(err);
+      const known = BkkLib.destHitsForQuery(this._dests, q, []);
+      if (known.length) this._renderDestHits(known, "mode.empty");
+      else box.innerHTML = "";
     }
   }
   _renderDestHits(hits, emptyKey) {
@@ -21265,6 +21291,7 @@ ${this._stopPinCss()}
       return;
     }
     const shown = this._destHits.slice(0, 20);
+    this._sayHits(shown.length);
     box.innerHTML = shown.map((d, i) => `<button class="hit" type="button" data-ix="${i}" data-key="${BkkLib.esc(d.key)}" data-id="${BkkLib.esc(d.id || "")}">${BkkLib.esc(BkkLib.plannerHitLabel(d, this._lang()))}</button>`).join("");
     box.querySelectorAll(".hit").forEach((btn) => {
       btn.addEventListener("click", (ev) => {

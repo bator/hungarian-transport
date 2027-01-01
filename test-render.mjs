@@ -11786,6 +11786,16 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     now += 31 * 1000;
     pc._tickPaint();
     const aged = banner();
+    /* The same failure under the destination field: the origin's own
+       destinations are still matched, and the count is read out. */
+    pc._dests = [{ key: 'blaha', name: 'Blaha Lujza tér' }, { key: 'zuglo', name: 'Zugló' }];
+    pc._planEl('pdq').focus();
+    await pc._searchDest('blaha');
+    const offered = [...pc._planEl('pdhits').querySelectorAll('.hit')].map((b) => b.textContent);
+    const read = pc._planEl('psay').textContent;
+    check('a failed destination search still matches the known destinations, and reads out how many',
+      offered.length === 1 && offered[0].startsWith('Blaha') && read === '1 találat' && banner().length > boardBanner.length,
+      JSON.stringify({ offered, read }));
     check('a stop search keeps the board\'s error banner up',
       !!boardBanner && afterSearch === boardBanner, JSON.stringify({ boardBanner, afterSearch }));
     check('a failed search shows its error beside the board\'s, gone after a search that succeeds or half a minute',
