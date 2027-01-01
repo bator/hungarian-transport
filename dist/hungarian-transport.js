@@ -12644,6 +12644,7 @@ function journeyPlan(deps) {
     deps.planner.now(pair).then(async (journey) => {
       if (runs.stale(token)) return;
       loading = false;
+      done = true;
       failed = false;
       held = null;
       own = journey;
@@ -12659,6 +12660,7 @@ function journeyPlan(deps) {
     }).catch(() => {
       if (runs.stale(token)) return;
       loading = false;
+      done = true;
       held = null;
       failed = true;
       deps.changed("card");
@@ -12738,13 +12740,14 @@ function journeyPlan(deps) {
       own = null;
       loading = false;
     },
-    /* Plan for the pair, unless that plan is running or already here. */
+    /* Plan for the pair, unless that plan is running or has answered: a
+       reload asks for it twice, as it starts and once its board is in. */
     consider(pair) {
       const isTimed = timed();
       const at = isTimed ? `${when.mode}@${when.at}` : "now";
       const next = [pair.origin.id, pair.dest.id || "", pair.dest.name, pair.horizon, at].join("|");
       if (!pair.origin.id || !pair.dest.name) return;
-      if (key === next && (loading || own || isTimed && done)) return;
+      if (key === next && (loading || own || done)) return;
       key = next;
       lang2 = pair.lang || "";
       loading = true;
@@ -19042,6 +19045,7 @@ var EDIT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.71,7.04
 var DONE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg>';
 var CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg>';
 var CHEVRON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>';
+var DIRECT_PLAN_WAIT_MS = 1e3;
 var BKKPlannerCard = class extends BKKHopCard {
   constructor() {
     super();
@@ -19070,6 +19074,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       now: () => this._ctx.now(),
       changed: (part) => part === "journey" ? this._paintJourney() : this._paint()
     });
+    this._boardWait = null;
     this._openingJourney = null;
     this._editRoute = false;
     this._editWhen = false;
@@ -19248,8 +19253,9 @@ var BKKPlannerCard = class extends BKKHopCard {
   }
   /* A chosen time plans itineraries for that moment. The live departure
      board stays for "now": FUTÁR, the GTFS indexes and ELVIRA all answer
-     for the present, and the plan for now starts once its rows are in
-     (_boardSettled). */
+     for the present. The plan for now is asked beside the board, not after
+     it: the board waits for its slowest source (ELVIRA, FUTÁR's name
+     searches, a Transitous fill), which the plan needs nothing of. */
   /* Its stops are picked on the card, never only named. */
   async _nameStops() {
     return true;
@@ -19257,7 +19263,8 @@ var BKKPlannerCard = class extends BKKHopCard {
   async _reload() {
     this._plan.begin();
     this._liveAt = Date.now();
-    if (!this._plan.timed) return super._reload();
+    this._endBoardWait();
+    if (!this._plan.timed) return this._reloadNow();
     const gen = this._runs.bump();
     this._reloadActive = true;
     if (this._poll) {
@@ -19272,9 +19279,37 @@ var BKKPlannerCard = class extends BKKHopCard {
     this._considerJourney();
     if (!this._runs.stale(gen)) this._reloadActive = false;
   }
+  async _reloadNow() {
+    const cfg = this._config || {};
+    if (cfg.stopId && cfg.destKey) {
+      if (!this._plan.shown && !this._visibleRows().length) {
+        this._boardWait = setTimeout(() => this._boardArrived(), DIRECT_PLAN_WAIT_MS);
+      }
+      this._considerJourney();
+    }
+    const run = super._reload();
+    const gen = this._runs.token();
+    try {
+      await run;
+    } finally {
+      if (!this._runs.stale(gen)) this._boardArrived();
+    }
+  }
   _boardSettled() {
     if (this._pollRun && this._pollRun.busy) return;
     this._considerJourney();
+    this._boardArrived();
+  }
+  /* The board has its rows, or has none, or takes too long: a direct plan
+     that waited shows. */
+  _boardArrived() {
+    if (this._endBoardWait() && this._plan.shown) this._paint();
+  }
+  _endBoardWait() {
+    const waited = this._boardWait !== null;
+    clearTimeout(this._boardWait);
+    this._boardWait = null;
+    return waited;
   }
   /* The stop pair as the journey plan takes it. */
   _planPair() {
@@ -19345,7 +19380,7 @@ var BKKPlannerCard = class extends BKKHopCard {
     if (this._plan.timed) return "";
     if (!cfg.stopId || !cfg.destKey) return "";
     const journey = this._plan.shown;
-    if (journey && journey.legs && journey.legs.length) return "";
+    if (journey && journey.legs && journey.legs.length && !this._journeyWaits(journey)) return "";
     if (this._plan.loading) return t(lang2, "cardLoading");
     if (this._plan.failed && !this._loading && !this._err) return t(lang2, "plannerSearchFailed");
     return super._emptyBodyMessage(lang2, cfg);
@@ -19363,6 +19398,7 @@ var BKKPlannerCard = class extends BKKHopCard {
       clearTimeout(this._pickTimer);
       this._pickTimer = null;
     }
+    this._endBoardWait();
     this._teardownPlannerInlineMap();
     super.disconnectedCallback();
   }
@@ -19629,7 +19665,13 @@ var BKKPlannerCard = class extends BKKHopCard {
   /* Whether the plan for now has an itinerary to show over the board. */
   _journeyLeads(visible) {
     const journey = this._plan.shown;
-    return !!(journey && journey.legs && journey.legs.length && (!visible.length || BkkLib.journeyBeatsBoard(journey, visible)));
+    return !!(journey && journey.legs && journey.legs.length && (visible.length ? BkkLib.journeyBeatsBoard(journey, visible) : !this._journeyWaits(journey)));
+  }
+  /* A plan without a change is a ride the first board most likely lists
+     itself: shown before it, the box would give way to the rows a moment
+     later. One with a change is no row of the board and shows at once. */
+  _journeyWaits(journey) {
+    return this._boardWait !== null && journey.legs.filter((leg) => !leg.walk).length < 2;
   }
   /* One map on the card: an itinerary brings its own. */
   _ticketMapRow() {

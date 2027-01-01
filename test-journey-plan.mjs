@@ -77,6 +77,22 @@ test('now: a reload plans once per pair and horizon; the answer lands with its s
   assert.equal(calls.length, 2);
 });
 
+test('now: the board settling after the plan answered asks nothing more, the next reload does', async () => {
+  for (const end of ['none', 'down']) {
+    const { plan, calls, answer, fail } = setup();
+    plan.begin();
+    plan.consider(PAIR);
+    if (end === 'none') await answer(0, null);
+    else await fail(0);
+    plan.consider(PAIR);
+    assert.equal(calls.length, 1, `no second plan after ${end}`);
+    assert.equal(plan.failed, end === 'down');
+    plan.begin();
+    plan.consider(PAIR);
+    assert.equal(calls.length, 2, `a reload plans again after ${end}`);
+  }
+});
+
 test('a change of the card’s language plans again, once, and only what was planned', async () => {
   const { plan, calls, answer } = setup();
   const hu = Object.assign({ lang: 'hu' }, PAIR);

@@ -11110,6 +11110,52 @@ check('a named train does not match a headsign it only begins (Tisza, Tiszaújv�
   Lib._hass = null;
 }
 
+/* The plan for now does not wait for the board, whose slowest source (ELVIRA)
+   can take seconds: one with a change shows at once, a direct one (most likely
+   a row of the board to come) once the board is in. Neither is asked twice. */
+{
+  const keep = {
+    nextBoard: Lib.nextBoard, apiKeyFromDashboard: Lib.apiKeyFromDashboard, reachableDests: Lib.reachableDests,
+  };
+  Lib.apiKeyFromDashboard = async () => '';
+  Lib.reachableDests = async () => ({ dests: [], destRoutes: {} });
+  const leg = (label) => ({ walk: false, minutes: 10, label, from: 'A', to: 'B', fromLat: 47.5, fromLon: 19, toLat: 47.6, toLon: 19.1 });
+  const seen = {};
+  for (const [name, labels] of [['change', ['7', '9']], ['direct', ['7']]]) {
+    let settle = null;
+    let plans = 0;
+    Lib.nextBoard = (poll) => new Promise((r) => {
+      settle = () => {
+        poll.show({ phase: 'settled', rows: [], banner: '', loading: false, filled: false, quiet: true });
+        r();
+      };
+    });
+    const pc = document.createElement('hungarian-transit-stop-card-plan');
+    pc._planner.now = async () => {
+      plans += 1;
+      return { durationMin: 20, walkMin: 0, waitMin: 0, transfers: labels.length - 1, legs: labels.map(leg) };
+    };
+    pc._planner.shapes = async () => {};
+    pc._mountPlannerInlineMap = async () => {};
+    pc.setConfig({ language: 'hu', stopId: 'BKK_F00001', stopName: 'A', destKey: 'b', destName: 'B', destStopId: 'BKK_F00002' });
+    pc.hass = { states: {}, language: 'hu', services: { hungarian_transport: { futar: {} } }, connection: {} };
+    document.body.appendChild(pc);
+    await settleTicks();
+    const box = () => !!pc.shadowRoot.querySelector('.journey-plan');
+    const early = box();
+    if (settle) settle();
+    await settleTicks();
+    seen[name] = { early, after: box(), plans };
+    pc.remove();
+  }
+  Object.assign(Lib, keep);
+  Lib._hass = null;
+  check('the plan for now shows before the board is in, a direct one with it, each asked once',
+    JSON.stringify(seen) === JSON.stringify({
+      change: { early: true, after: true, plans: 1 }, direct: { early: false, after: true, plans: 1 },
+    }), JSON.stringify(seen));
+}
+
 /* The editor: a destination list still loading for BKK when MÁV is
    switched on (and the same stop picked again) is the old mode's. It must
    not block MÁV's own load, nor be offered: picking from it saved BKK

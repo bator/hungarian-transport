@@ -78,6 +78,7 @@ export function journeyPlan(deps) {
     deps.planner.now(pair).then(async (journey) => {
       if (runs.stale(token)) return;
       loading = false;
+      done = true;
       failed = false;
       held = null;
       own = journey;
@@ -92,6 +93,8 @@ export function journeyPlan(deps) {
     }).catch(() => {
       if (runs.stale(token)) return;
       loading = false;
+      /* Asked again by the next reload (begin), not by this one's board. */
+      done = true;
       /* The held plan is the one this replaced: a stale one is no answer. */
       held = null;
       failed = true;
@@ -164,13 +167,14 @@ export function journeyPlan(deps) {
       loading = false;
     },
 
-    /* Plan for the pair, unless that plan is running or already here. */
+    /* Plan for the pair, unless that plan is running or has answered: a
+       reload asks for it twice, as it starts and once its board is in. */
     consider(pair) {
       const isTimed = timed();
       const at = isTimed ? `${when.mode}@${when.at}` : 'now';
       const next = [pair.origin.id, pair.dest.id || '', pair.dest.name, pair.horizon, at].join('|');
       if (!pair.origin.id || !pair.dest.name) return;
-      if (key === next && (loading || own || (isTimed && done))) return;
+      if (key === next && (loading || own || done)) return;
       key = next;
       lang = pair.lang || '';
       loading = true;
