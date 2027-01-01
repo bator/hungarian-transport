@@ -7,7 +7,7 @@ import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { addMapTiles, overlayRouteRenderer } from './lib/map-tiles.js';
 import { BKK_HOP_EDITOR } from './tags.js';
-import { BIKE_ICON, DESIGN_TICKET, TICKET_CSS, TICKET_MAP_CSS, WHEELCHAIR_ICON, leafletPaneCss, rideProgress, splitCount } from './ticket.js';
+import { BIKE_ICON, DESIGN_TICKET, GRAY_MAP_CSS, TICKET_CSS, TICKET_MAP_CSS, WHEELCHAIR_ICON, leafletPaneCss, rideProgress, splitCount } from './ticket.js';
 import { TicketMap } from './ticket-map.js';
 import { THEME_CSS, THEME_VAR_KEYS, resolveTheme, themeVars } from './themes.js';
 
@@ -278,6 +278,7 @@ export class BKKHopCard extends HTMLElement {
     const viaBefore = this._viaIntegration;
     this._hass = hass;
     BkkLib._hass = hass;
+    this._syncDark();
     if (this._lang() !== langBefore) this._langChanged();
     /* The integration's futar service can register after the first paint
        (key added in the options flow): reload once it shows up. */
@@ -507,6 +508,13 @@ export class BKKHopCard extends HTMLElement {
 
   /* A theme only restyles: the vars go on the host so every rule in the
      shadow tree (and the editor preview) picks them up on the next paint. */
+  /* Home Assistant's dark mode: a gray map turns dark with it, and the
+     planner's quiet designs lighten a dark line (QUIET_CSS). */
+  _syncDark() {
+    const themes = (this._hass && this._hass.themes) || {};
+    if (this._elCard) this._elCard.classList.toggle('tk-dark', themes.darkMode === true);
+  }
+
   _applyTheme() {
     const cfg = this._config || {};
     const theme = resolveTheme(cfg.theme, this._themeMode(), cfg.city);
@@ -522,6 +530,8 @@ export class BKKHopCard extends HTMLElement {
     if (!this._elCard) return;
     this._elCard.classList.toggle('themed', !!theme);
     this._elCard.classList.toggle('tk', this._isTicket());
+    this._elCard.classList.toggle('map-gray', cfg.mapColor === 'gray');
+    this._syncDark();
   }
 
   _render() {
@@ -771,7 +781,7 @@ export class BKKHopCard extends HTMLElement {
         td.flags { order: 6; flex: 1 1 0; }
         td.mapbtn { order: 7; }
       }
-    ` + THEME_CSS + leafletPaneCss('.tk-map') + this._vehicleCss() + this._stopPinCss() + TICKET_CSS;
+    ` + THEME_CSS + leafletPaneCss('.tk-map') + GRAY_MAP_CSS + this._vehicleCss() + this._stopPinCss() + TICKET_CSS;
     const card = document.createElement('ha-card');
     this._elCard = card;
     const wrap = document.createElement('div');

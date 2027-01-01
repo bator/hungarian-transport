@@ -7,7 +7,8 @@ import './lib/alerts.js';
 import { BkkLib } from './lib/core.js';
 import { generation } from './lib/generation.js';
 import { BKK_PLANNER_EDITOR } from './tags.js';
-import { DESIGN_TICKET, TICKET_MAP_CSS, leafletPaneCss } from './ticket.js';
+import { QUIET_CSS, leaveText, quietHtml } from './planner-quiet.js';
+import { DESIGN_COUPONS, DESIGN_TICKET, DESIGN_TIMES, TICKET_MAP_CSS, leafletPaneCss } from './ticket.js';
 
 /* After a failed stop-history read, the next one waits this long: hass
    changes many times a minute. */
@@ -36,6 +37,9 @@ const HEAD_SEC_PCT = 50;
 const SWAP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9,3L5,7H8V14H10V7H13M16,17V10H14V17H11L15,21L19,17H16Z"/></svg>';
 const EDIT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/></svg>';
 const DONE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg>';
+
+const CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg>';
+const CHEVRON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>';
 
 export class BKKPlannerCard extends BKKHopCard {
   constructor() {
@@ -86,6 +90,8 @@ export class BKKPlannerCard extends BKKHopCard {
     /* With both ends picked the title names the route and the pickers fold
        away; the edit button opens them again until the next destination. */
     this._editRoute = false;
+    /* In the quiet designs the time's controls fold away too. */
+    this._editWhen = false;
   }
 
   static async getConfigElement() {
@@ -138,6 +144,7 @@ export class BKKPlannerCard extends BKKHopCard {
      is as stale as one seen again after a while away. */
   _tickPaint() {
     super._tickPaint();
+    this._paintLeave();
     /* No poll repaints the itineraries: a name asked for in vain before, or
        one another card got meanwhile. */
     if (this._nameTrains()) this._paintJourney();
@@ -166,6 +173,21 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!this._mapState || this._openMapKey === 'journey') return;
     if (Date.now() - this._boardAt < refreshSeconds((this._config || {}).refresh) * 1000) return;
     this._runPoll(p);
+  }
+
+  /* The quiet designs stand on the ticket's paper, its board included. */
+  _isTicket() {
+    return super._isTicket() || this._isQuiet();
+  }
+
+  _isQuiet() {
+    const { design } = this._config || {};
+    return design === DESIGN_COUPONS || design === DESIGN_TIMES;
+  }
+
+  _applyTheme() {
+    super._applyTheme();
+    if (this._elCard) this._elCard.classList.toggle('tk-q', this._isQuiet());
   }
 
   /* The rows, and the positions on them, may be minutes old by now. */
@@ -403,7 +425,13 @@ export class BKKPlannerCard extends BKKHopCard {
     segs.forEach((seg) => {
       const shape = seg.shape;
       shape.forEach((pt) => allPts.push(pt));
-      if (seg.walk) {
+      if (opts.quiet) {
+        /* White under the thin line: a green or yellow one is lost on the map. */
+        L.polyline(shape, { color: '#fff', weight: 6.5, opacity: 0.9, interactive: false, ...lineBase }).addTo(map);
+        L.polyline(shape, Object.assign(seg.walk
+          ? { color: '#888888', weight: 2.5, dashArray: '1 6', interactive: false }
+          : { color: seg.color, weight: 3.5, interactive: false }, lineBase)).addTo(map);
+      } else if (seg.walk) {
         L.polyline(shape, Object.assign({
           color: '#1a1a1a', weight: 5, opacity: 0.35, dashArray: '8 8', interactive: false,
         }, lineBase)).addTo(map);
@@ -584,20 +612,8 @@ export class BKKPlannerCard extends BKKHopCard {
     return rides.map((leg) => this._legBadge(leg, this._legMark(leg))).join('<span class="chip-sep">\u203a</span>');
   }
 
-  /* One itinerary as a table row (departure, rides, transfers, arrival,
-     duration); open, it unfolds in place into its summary, inline map,
-     timeline and full-map button. */
-  /* On a ticket the closed rows before and after the open one are a piece each,
-     which paints their surface once. */
-  _itineraryRuns(rows, open) {
-    if (!this._isTicket()) return rows.join('');
-    const at = open >= 0 && open < rows.length ? open : rows.length;
-    const run = (part) => (part.length ? `<div class="itin-run">${part.join('')}</div>` : '');
-    return run(rows.slice(0, at)) + (rows[at] || '') + run(rows.slice(at + 1));
-  }
-
-  _itineraryHtml(journey, idx, open) {
-    const lang = this._lang();
+  /* An itinerary's departure and arrival as markup. */
+  _itineraryTimes(journey) {
     const esc = BkkLib.esc;
     let start = '';
     let end = '';
@@ -619,6 +635,25 @@ export class BKKPlannerCard extends BKKHopCard {
       const plus = day(journey.endMs) - day(journey.startMs);
       end = `${esc(this._fmtClock(journey.endMs))}${plus > 0 ? `<sup>+${plus}</sup>` : ''}`;
     }
+    return { start, end };
+  }
+
+  /* On a ticket the closed rows before and after the open one are a piece each,
+     which paints their surface once. */
+  _itineraryRuns(rows, open) {
+    if (!this._isTicket()) return rows.join('');
+    const at = open >= 0 && open < rows.length ? open : rows.length;
+    const run = (part) => (part.length ? `<div class="itin-run">${part.join('')}</div>` : '');
+    return run(rows.slice(0, at)) + (rows[at] || '') + run(rows.slice(at + 1));
+  }
+
+  /* One itinerary as a table row (departure, rides, transfers, arrival,
+     duration); open, it unfolds in place into its summary, inline map,
+     timeline and full-map button. */
+  _itineraryHtml(journey, idx, open) {
+    const lang = this._lang();
+    const esc = BkkLib.esc;
+    const { start, end } = this._itineraryTimes(journey);
     const meta = [t(lang, 'plannerTransfers', journey.transfers)];
     if (journey.walkMin) meta.push(t(lang, 'plannerWalkTotal', journey.walkMin));
     if (journey.waitMin) meta.push(t(lang, 'plannerWait', journey.waitMin));
@@ -658,6 +693,8 @@ export class BKKPlannerCard extends BKKHopCard {
   /* One map on the card: an itinerary brings its own. */
   _ticketMapRow() {
     if (this._plan.timed || this._journeyLeads(this._visibleRows())) return null;
+    /* `times` has no map on the card, only the large one. */
+    if (this._config.design === DESIGN_TIMES) return null;
     return super._ticketMapRow();
   }
 
@@ -697,6 +734,45 @@ export class BKKPlannerCard extends BKKHopCard {
       : `<b>${Math.floor(min / 60)}:${pad2(min % 60)}</b> ${esc(t(lang, 'ticketHour'))}`;
   }
 
+  /* What the quiet designs (planner-quiet.js) ask the card for. */
+  _quietView(journey) {
+    const cfg = this._config || {};
+    const lang = this._lang();
+    return {
+      lang,
+      from: cfg.stopName || '',
+      to: cfg.destName || '',
+      now: !this._plan.timed,
+      details: this._legsShown(journey),
+      clock: (ms) => this._fmtClock(ms),
+      times: (j) => this._itineraryTimes(j),
+      badge: (leg) => this._legBadge(leg),
+      mark: (leg) => this._legMark(leg),
+      alerts: (leg) => this._legAlertsHtml(leg, lang),
+      tone: (leg) => (BkkLib.normMapHex(leg.color) ? BkkLib.rideMapColor(leg) : 'var(--ht-ac)'),
+    };
+  }
+
+  _quietBox(list, open) {
+    return {
+      className: 'journey-plan',
+      html: quietHtml(this._config.design, list, open, this._quietView(list[open])),
+      useBoard: false,
+      named: true,
+    };
+  }
+
+  /* "3 perc múlva indulj" on a quiet ticket; the length of the trip (or
+     its walk) once it has left. */
+  _paintLeave() {
+    const el = this._journeyHost && this._journeyHost.querySelector('.tq-go');
+    if (!el) return;
+    const text = leaveText(Number(el.getAttribute('data-at')), Date.now(), this._lang());
+    const next = text || el.getAttribute('data-else');
+    if (el.textContent !== next) el.textContent = next;
+    el.classList.toggle('soon', !!text);
+  }
+
   /* What the journey box shows: its class and markup, and whether its map
      button opens the board's first row. Null for nothing. */
   _journeyView() {
@@ -713,6 +789,8 @@ export class BKKPlannerCard extends BKKHopCard {
         inner += `<div class="j-msg">${esc(t(lang, 'plannerSearching'))}</div>`;
       } else if (!list.length) {
         inner += `<div class="j-msg">${esc(t(lang, plan.failed ? 'plannerSearchFailed' : 'plannerNoJourneys'))}</div>`;
+      } else if (this._isQuiet()) {
+        return this._quietBox(list, Math.max(0, plan.openIndex));
       } else {
         inner += this._itineraryCols() + '<div class="itins">'
           + this._itineraryRuns(list.map((j, i) => this._itineraryHtml(j, i, i === plan.openIndex)), plan.openIndex) + '</div>';
@@ -730,6 +808,7 @@ export class BKKPlannerCard extends BKKHopCard {
       };
     }
     if (!showJourney) return null;
+    if (this._isQuiet()) return this._quietBox([journey], 0);
     /* "With a transfer" only when there is one; a direct ride or a walk
        says so. */
     const rides = ((journey && journey.legs) || []).filter((leg) => !leg.walk).length;
@@ -758,10 +837,16 @@ export class BKKPlannerCard extends BKKHopCard {
     /* The Budapest day its "ma" and "holnap" are read against. */
     this._journeyPaintedFor = this._whenParts(Date.now()).ymd;
     this._alertEdge = 0;
+    /* A quiet ticket always has one itinerary open. */
+    if (this._isQuiet() && this._plan.timed && this._plan.list.length && this._plan.openIndex < 0) this._plan.openItinerary(0);
     const view = this._journeyView();
     const sig = view ? view.className + '\n' + view.html : '';
+    if (this._elHead) this._elHead.classList.toggle('named', !!(view && view.named));
     const shown = this._plan.shown;
-    if (sig === this._journeySig && this._journeySigOf === shown && host.childNodes.length === (view ? 1 : 0)) return;
+    if (sig === this._journeySig && this._journeySigOf === shown && host.childNodes.length === (view ? 1 : 0)) {
+      this._paintLeave();
+      return;
+    }
     this._journeySig = sig;
     this._journeySigOf = shown;
     this._teardownPlannerInlineMap();
@@ -770,7 +855,7 @@ export class BKKPlannerCard extends BKKHopCard {
     const active = this.shadowRoot.activeElement;
     const focus = !active || !host.contains(active) ? ''
       : active.id === 'pmap' || active.id === 'plegs' ? `#${active.id}`
-        : active.classList.contains('itin-head') ? `.itin-head[data-i="${active.getAttribute('data-i')}"]` : '';
+        : active.hasAttribute('data-i') ? `[data-i="${active.getAttribute('data-i')}"]` : '';
     host.innerHTML = '';
     if (!view) return;
     const box = document.createElement('div');
@@ -778,8 +863,11 @@ export class BKKPlannerCard extends BKKHopCard {
     box.innerHTML = view.html;
     host.appendChild(box);
     this._bindJourneyBox(box, view.useBoard);
+    this._paintLeave();
     const again = focus && box.querySelector(focus);
     if (again) again.focus({ preventScroll: true });
+    /* The quiet ticket's itinerary just opened has no button any more. */
+    else if (focus && view.named) box.querySelector('[tabindex="-1"]').focus();
   }
 
   _bindJourneyBox(box, useBoard) {
@@ -798,6 +886,10 @@ export class BKKPlannerCard extends BKKHopCard {
         const open = legs.getAttribute('aria-expanded') !== 'true';
         const shown = this._plan.timed ? this._plan.list[this._plan.openIndex] : this._plan.shown;
         this._legsOpen = { open, of: this._legsState(shown || {}).of };
+        if (this._isQuiet()) {
+          this._paintJourney();
+          return;
+        }
         legs.setAttribute('aria-expanded', String(open));
         legs.closest('.itin-body').classList.toggle('brief', !open);
         /* The box as it is now: the next paint has nothing to redraw. */
@@ -805,7 +897,7 @@ export class BKKPlannerCard extends BKKHopCard {
         this._journeySig = view ? view.className + '\n' + view.html : '';
       });
     }
-    box.querySelectorAll('.itin-head').forEach((head) => {
+    box.querySelectorAll('[data-i]').forEach((head) => {
       head.addEventListener('click', () => {
         const plan = this._plan;
         if (!plan.timed) return;
@@ -821,6 +913,10 @@ export class BKKPlannerCard extends BKKHopCard {
   async _mountPlannerInlineMap(host) {
     const el = host && host.querySelector('#pjmap');
     if (!el) return;
+    const fail = () => {
+      el.hidden = true;
+      el.parentElement.classList.add('failed');
+    };
     try {
       const cfg = this._config || {};
       const journey = this._plan.shown;
@@ -830,19 +926,21 @@ export class BKKPlannerCard extends BKKHopCard {
       if (!el.isConnected) return;
       const segs = BkkLib.journeyMapSegments(journey, cfg, cfg);
       if (!segs.length) {
-        el.hidden = true;
+        fail();
         return;
       }
       let L;
       try {
         L = await this._ensureLeaflet();
       } catch (_e) {
-        el.hidden = true;
+        fail();
         return;
       }
       if (!el.isConnected) return;
       this._teardownPlannerInlineMap();
       el.hidden = false;
+      el.parentElement.classList.remove('failed');
+      const quiet = this._isQuiet();
       const start = segs[0].shape[0];
       const map = L.map(el, {
         scrollWheelZoom: false,
@@ -855,15 +953,17 @@ export class BKKPlannerCard extends BKKHopCard {
         attributionControl: true,
         zoomControl: false,
         zoomAnimation: false,
+        /* In whole steps a low map would show twice the country around it. */
+        zoomSnap: quiet ? 0 : 1,
       }).setView(start, 8);
       this._plannerMap = map;
       addMapTiles(L, map, this._hass);
-      const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false, labels: this._isTicket() && 'ends' });
+      const allPts = this._drawJourneyPolylines(L, map, segs, { interactive: false, labels: this._isTicket() && !quiet && 'ends', quiet });
       map.on('click', () => this._openJourneyMap());
       this._fitJourneyView(L, map, allPts, 16, () => this._plannerMap === map);
     } catch (_e) {
       this._teardownPlannerInlineMap();
-      el.hidden = true;
+      fail();
     }
   }
 
@@ -1059,6 +1159,15 @@ export class BKKPlannerCard extends BKKHopCard {
     return t(lang, 'plannerLiveMeta', t(lang, 'plannerHorizon', clampMinutesAfter((this._config || {}).minutesAfter)));
   }
 
+  /* The quiet designs' line over the ticket says the same as a sentence of
+     its own. */
+  _whenLine() {
+    const lang = this._lang();
+    const { when, timed } = this._plan;
+    if (!timed) return t(lang, 'plannerWhenNow');
+    return t(lang, when.mode === 'arrive' ? 'plannerWhenBy' : 'plannerWhenFrom', this._whenText(when.at));
+  }
+
   /* A picked pair is the title, origin → destination, with swap and edit
      buttons; the pickers below fold away until edit opens them. The head
      is built once per pair and then updated in place: every poll repaints
@@ -1069,7 +1178,11 @@ export class BKKPlannerCard extends BKKHopCard {
     const picked = this._pickersMounted && this._routePicked();
     if (!picked) this._editRoute = false;
     const plan = this._planEl('pplan');
-    if (plan) plan.classList.toggle('folded', picked && !this._editRoute);
+    const quiet = picked && this._isQuiet();
+    if (plan) {
+      plan.classList.toggle('folded', picked && !this._editRoute);
+      plan.classList.toggle('when-folded', quiet && !this._editRoute && !this._editWhen);
+    }
     if (!picked) {
       head.classList.remove('route-head');
       super._paintHead();
@@ -1078,11 +1191,12 @@ export class BKKPlannerCard extends BKKHopCard {
     const cfg = this._config || {};
     const lang = this._lang();
     head.classList.remove('with-badges');
-    if (!head.classList.contains('route-head') || !head.querySelector('.rt')) {
+    if (!head.classList.contains('route-head') || !head.querySelector('.rt') || quiet !== !!head.querySelector('.rt-when')) {
       head.classList.add('route-head');
       head.innerHTML = '<span class="rt"><span class="rt-a"><span class="rt-n rt-from"></span>'
         + '<span class="rt-arrow" aria-hidden="true">\u2192</span><span class="rt-n rt-to"></span></span>'
-        + '<span class="rt-meta"></span></span>'
+        + `${quiet ? '' : '<span class="rt-meta"></span>'}</span>`
+        + (quiet ? `<button type="button" class="rt-when" data-act="when" aria-controls="pplan">${CLOCK_SVG}<span class="rt-say"></span>${CHEVRON_SVG}</button>` : '')
         + `<button type="button" class="rt-btn" data-act="swap">${SWAP_SVG}</button>`
         + '<button type="button" class="rt-btn" data-act="edit" aria-controls="pplan"></button>';
     }
@@ -1093,6 +1207,10 @@ export class BKKPlannerCard extends BKKHopCard {
     set('.rt-from', cfg.stopName);
     set('.rt-to', cfg.destName);
     set('.rt-meta', this._routeMeta());
+    if (quiet) {
+      set('.rt-say', this._whenLine());
+      head.querySelector('.rt-when').setAttribute('aria-expanded', String(this._editRoute || this._editWhen));
+    }
     const swap = head.querySelector('[data-act="swap"]');
     swap.setAttribute('aria-label', t(lang, 'plannerSwap'));
     swap.setAttribute('title', t(lang, 'plannerSwap'));
@@ -1114,6 +1232,13 @@ export class BKKPlannerCard extends BKKHopCard {
     if (!btn) return;
     if (btn.getAttribute('data-act') === 'swap') {
       this._swapPlan();
+      return;
+    }
+    if (btn.getAttribute('data-act') === 'when') {
+      /* With the stops open the time is too: both fold. */
+      this._editWhen = !(this._editRoute || this._editWhen);
+      this._editRoute = false;
+      this._paintHead();
       return;
     }
     this._editRoute = !this._editRoute;
@@ -1535,17 +1660,17 @@ ${this._stopPinCss()}
       .tl .tl-stop { font-weight: 700; overflow-wrap: anywhere; }
       .tl .tl-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
       .tl .tl-head { flex: 1 1 auto; min-width: 0; color: var(--secondary-text-color); }
-      .tl .tl-alerts { list-style: none; margin: 4px 0 0; padding: 4px 8px;
+      .tl-alerts { list-style: none; margin: 4px 0 0; padding: 4px 8px;
         font-size: 12px; line-height: 1.35;
         background: rgba(var(--rgb-warning-color, 230, 161, 0), 0.12);
         border-radius: 8px; }
-      .tl .tl-alerts li { display: flex; align-items: flex-start; gap: 6px; }
-      .tl .tl-alert-icon { flex: none; width: 14px; height: 14px; margin-top: 1px;
+      .tl-alerts li { display: flex; align-items: flex-start; gap: 6px; }
+      .tl-alert-icon { flex: none; width: 14px; height: 14px; margin-top: 1px;
         fill: var(--warning-color, #e6a100); }
-      .tl .tl-alerts a { color: inherit; }
+      .tl-alerts a { color: inherit; }
       .tl .tl-min { font-weight: 700; font-size: 13px; }
       .tl .tl-off { font-size: 12px; color: var(--secondary-text-color); }
-    `;
+    ` + QUIET_CSS;
     this.shadowRoot.appendChild(style);
     const lang = this._lang();
     const esc = BkkLib.esc;

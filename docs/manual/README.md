@@ -440,6 +440,7 @@ The editor fields, from top to bottom:
 | **Language** | *Automatic* follows your Home Assistant language. You can pin Hungarian or English. |
 | **Theme** | *Home Assistant theme* keeps the card as it is. *By operator* colours the title like the source's passenger site (BKK, MÁV, Volán, city operator); or pick one operator. |
 | **Layout** | *Ticket, with a map* or *Table* ([8.2](#82-ticket-or-table)). |
+| **Map colour** | *Colour* or *Grey*, for the small map on the card. Shown only when the layout has one. |
 | BKK API key line | Shows where the key comes from. *Change* opens the key field. |
 | **Name (optional)** | The card title. Empty means "origin → destination". The editor fills it in when you pick stops, and keeps a title you typed yourself. |
 | **Line badges beside the title** | A switch under the name: shows the board's lines as badges next to the card title. Off by default. |
@@ -726,7 +727,9 @@ yellow box under the ride, linked where the operator gives a link.
 
 Sections 7.4 and 7.5 show the **Table** layout
 ([8.2](#82-ticket-or-table)). On a ticket, tap the map on top instead of
-**Map**, and **Details** unfolds the timeline.
+**Map**, and **Details** unfolds the timeline. In the **Coupons** and
+**Departure and arrival** layouts the time is one line on top of the card
+("Leaving now"): a tap on it opens the pills.
 
 The row of pills under the title picks what the planner shows: **Now**,
 **Depart** or **Arrive**, then the look-ahead or the time.
@@ -812,7 +815,7 @@ need, the card scrolls inside.
 ### 8.2 Ticket or table
 
 **Layout** in the card's editor has two values, for the departure card and
-the planner:
+the planner (which has two more, see below):
 
 - **Ticket, with a map**: the next departure is large, with its ride on a
   small map (and the vehicle, once it is near), the rest of the board is
@@ -830,6 +833,29 @@ departure that is cancelled or skips your stop is never the large one; when
 none runs, the list stands alone. The MOL Bubi map card has a
 **Layout** of its own: the map fills the card with panels over it, or a
 title, the map and the list one under the other.
+
+**Map colour** in the editor (`mapColor: gray`) takes the colour out of the
+small map on the card, in every layout that has one; on a dark theme it turns
+dark. The route keeps its colour, and the large map stays in colour.
+
+The planner has two quieter layouts as well. In these a line's colour is only
+on its badge and on a thin line:
+
+- **Coupons, with a map** (`design: coupons`): a narrow map on top, and
+  under it a coupon for every ride. What lies between two rides is on the
+  perforation: the walk, the wait, or in red that you miss the connection.
+- **Departure and arrival** (`design: times`): both are large, with the rides
+  on a line between them, and under it the changes and any delay. There is no
+  map on the card, **Map** opens it. **Details** shows every stop and time,
+  and opens by itself when a ride is cancelled or has a service change.
+
+![The same trip as coupons and as departure and arrival](images/en/planner-quiet.webp)
+
+Both have one itinerary open. Under it are the times when the same lines take
+you there as well, and other routes in a row of their own; tap the one you
+want to see. A line that is cancelled or that you would miss is struck through
+there, with the reason beside it. On **Now** the card also says in how many
+minutes to leave.
 
 Trains have the MÁV timetable's names and colours on every card: their line
 (G43, Z30) or their own name (TÓPART), with the train number beside it. The
@@ -978,7 +1004,8 @@ refresh: 45               # seconds, at least 20
 | Option | Default | Description |
 | --- | --- | --- |
 | `language` | `auto` | `auto`, `hu` or `en`. |
-| `design` | `table` | `ticket`: the next departure large with its map, the rest under it. The MOL Bubi map card has `panels` here. |
+| `design` | `table` | `ticket`: the next departure large with its map, the rest under it. The planner also has `coupons` and `times` ([8.2](#82-ticket-or-table)). The MOL Bubi map card has `panels` here. |
+| `mapColor` | – | `gray`: the small map on the card in grey, dark on a dark theme. Leave it out for the map's own colours. |
 | `headerBadges` | `false` | Shows the board's lines as badges beside the title, in their own colours (four, then "+N"). |
 | `theme` | `ha` | Title colours: `ha`, `operator` or `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`, `kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`, `bkv`, `dunakomp`. |
 | `name` | origin → destination | Card title. |
@@ -1002,7 +1029,7 @@ language: auto
 minutesAfter: 180
 ```
 
-The planner takes the same `language`, `design`, `theme`, `name`, `apiKey` and
+The planner takes the same `language`, `design`, `mapColor`, `theme`, `name`, `apiKey` and
 `minutesAfter` options. `nearEntity` (a `person.`, `device_tracker.` or `zone.` entity) is
 where **Near me** looks from; without it, the person of the user looking at
 the dashboard. Origin and destination are picked on the card itself, not in
