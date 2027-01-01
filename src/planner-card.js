@@ -1108,15 +1108,12 @@ export class BKKPlannerCard extends BKKHopCard {
     const plan = this._plan;
     const journeys = (plan.list || []).concat(plan.shown || []);
     BkkLib.nameJourneys(journeys);
-    if (this._naming || !this.isConnected || !journeys.length) return;
     const pair = plan.pairToken();
-    this._naming = true;
-    BkkLib.askTrainNames(this._ctx.indexes(), this._ctx.hass(), journeys, { apiKey: this._apiKey() }).then((named) => {
-      if (!named || !this.isConnected || !plan.samePair(pair)) return;
+    this._askNames(BkkLib.journeyTrains(journeys), () => {
+      if (!plan.samePair(pair)) return;
       this._paint();
       this._paintJourney();
-    }).catch(() => { /* the trains keep their kind and number */ })
-      .finally(() => { this._naming = false; });
+    });
   }
 
   /* A ride's badge, a train's with its number beside it as on a departure. */

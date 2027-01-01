@@ -574,8 +574,8 @@ test('a train has the MÁV timetable\'s name on every card', async () => {
   BkkLib.nameRows([row]);
   BkkLib.nameRows([row]);
   assert.equal(`${row.label} ${row.trainNumber} ${row.color}`, 'G43 93522 AACD46');
-  /* A number read off a FUTÁR trip id may be another train's. */
-  const loose = { type: 'RAIL', label: 'IC', trainNumber: '9852', tripId: 'BKK_9852_67', source: 'futar', color: '', textcolor: '' };
+  /* A number read off a FUTÁR trip id may be another, stopping train's. */
+  const loose = { type: 'RAIL', label: 'IC', trainNumber: '93522', tripId: 'BKK_93522_67', source: 'futar', color: '', textcolor: '' };
   BkkLib.nameRows([loose]);
   assert.equal(loose.label, 'IC');
 });
@@ -595,14 +595,22 @@ test('the planner asks ELVIRA once for the trains it has no name for', async () 
   };
   const ix = BkkLib.indexResolver();
   BkkLib.nameJourneys(journeys);
-  assert.equal(await BkkLib.askTrainNames(ix, {}, journeys), false);
-  assert.equal(await BkkLib.askTrainNames(ix, hass, journeys), true);
+  assert.equal(await BkkLib.askTrainNames(ix, {}, BkkLib.journeyTrains(journeys)), false);
+  assert.equal(await BkkLib.askTrainNames(ix, hass, BkkLib.journeyTrains(journeys)), true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].origin_code, '005501024');
   assert.equal(calls[0].at, Math.floor(start / 1000 - 300));
   assert.equal(calls[0].minutes_after, 50);
   BkkLib.nameJourneys(journeys);
   assert.deepEqual(journeys.map((j) => j.legs[j.legs.length - 1].label), ['G43', 'Sz']);
-  assert.equal(await BkkLib.askTrainNames(ix, hass, journeys), false);
+  assert.equal(await BkkLib.askTrainNames(ix, hass, BkkLib.journeyTrains(journeys)), false);
   assert.equal(calls.length, 1);
+  /* A BKK board's long-distance train: of the two numbers its FUTÁR trip id
+     can mean, the one MÁV lists. */
+  const row = { type: 'RAIL', label: 'IC', trainNumber: '9724', tripId: 'BKK_9724_67', source: 'futar', color: '', textcolor: '', depTs: start / 1000 };
+  const ends = [{ id: 'BKK_005501024', name: 'Kelenföld' }, { id: 'BKK_005503269', name: 'Székesfehérvár' }];
+  hass.connection.sendMessagePromise = async () => ({ response: { departures: [{ trainNumber: '972', label: 'TÓPART' }] } });
+  assert.equal(await BkkLib.askTrainNames(ix, hass, BkkLib.rowTrains([row], ...ends)), true);
+  BkkLib.nameRows([row]);
+  assert.equal(`${row.label} ${row.trainNumber} ${row.color}`, 'TÓPART 972 2E5EA8');
 });

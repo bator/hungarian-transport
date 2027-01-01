@@ -25,9 +25,29 @@ const kindOf = (label) => {
   return /^\d+$/.test(s) ? { kind: '', number: s.replace(/^0+/, '') } : null;
 };
 
-/* ELVIRA's answer is one call to MÁV per station pair: this many for one
-   plan, and a train it did not list is not asked for again for a while. */
-const ASK_PAIRS = 4;
+/* The numbers a row's train may have: one, or two where it is read off a
+   FUTÁR trip id, which may have a digit too many on a long-distance train
+   (BKK_8624_67 is IC 862). The one ELVIRA lists is the train's. */
+const numbersOf = (row) => {
+  const own = row.named || row;
+  const said = kindOf(own.label);
+  if (!said) return [];
+  const number = said.number || String((row.named ? own.number : row.trainNumber) || '');
+  const loose = !row.named && !said.number && !/^(Sz|)$/.test(said.kind) && BkkLib.rowSource(row) === 'futar'
+    && number === BkkLib.trainNumberFromTripId(row.tripId) ? BkkLib.trainNumberLooseFromTripId(row.tripId) : '';
+  return [number, loose].filter(Boolean);
+};
+
+/* ELVIRA has listed the train. Of two numbers only one with a name of its own
+   tells: a stopping train (G43, or none) is not the long-distance one meant. */
+const heard = (n, numbers) => {
+  const line = BkkLib.knownTrainLine(n);
+  return numbers.length > 1 ? !!line && !BkkLib.suburbanLineLabel(line) : line != null;
+};
+
+/* ELVIRA's answer is a station's whole board: one call for each station
+   trains are boarded at, this many at a time, and a train it did not list is not asked for again for a while. */
+const ASK_STATIONS = 4;
 const ASK_AGAIN_MS = 600000;
 const ASK_MINUTES = [30, 480];
 const askedAt = new Map();
@@ -70,12 +90,12 @@ register({
   nameRows(rows) {
     rows.forEach((row) => {
       if (!BkkLib.isTrainRow(row)) return;
-      /* A number read off a FUTÁR trip id may have a digit too many on a
-         long-distance train (BKK_8624_67 is IC 862): another train's name. */
-      const said = !row.named && kindOf(row.label);
-      if (said && !said.number && !/^(Sz|)$/.test(said.kind) && BkkLib.rowSource(row) === 'futar'
-        && String(row.trainNumber || '') === BkkLib.trainNumberFromTripId(row.tripId)
-        && BkkLib.trainNumberLooseFromTripId(row.tripId)) return;
+      const numbers = numbersOf(row);
+      if (numbers.length > 1) {
+        const known = numbers.filter((n) => heard(n, numbers));
+        if (known.length !== 1) return;
+        row.trainNumber = known[0];
+      }
       wear(row, 'textcolor');
     });
     return rows;
@@ -86,34 +106,50 @@ register({
       if (leg && leg.rail && !leg.walk) wear(leg, 'text');
     }));
   },
-  /* Asks ELVIRA for the names of the itineraries' trains it has not listed
-     yet, each at the station it is boarded at. True when it named any. */
-  async askTrainNames(ix, hass, journeys, opts) {
+  /* The itineraries' trains, as askTrainNames takes them. */
+  journeyTrains(journeys) {
+    return (journeys || []).flatMap((journey) => ((journey && journey.legs) || [])
+      .filter((leg) => leg && leg.rail && !leg.walk && leg.startMs)
+      .map((leg) => ({
+        numbers: numbersOf(leg),
+        at: leg.startMs / 1000,
+        from: { id: leg.fromId || '', name: leg.from || '' },
+        to: { id: leg.toId || '', name: leg.to || '' },
+      })));
+  },
+  /* A board's trains from one stop to another, the same. */
+  rowTrains(rows, from, to) {
+    return (rows || []).filter((row) => BkkLib.isTrainRow(row) && row.depTs)
+      .map((row) => ({ numbers: numbersOf(row), at: Number(row.schedTs || row.depTs), from, to }));
+  },
+  /* Asks ELVIRA for the names of the trains it has not listed yet, each at
+     the station it is boarded at. True when it named any. */
+  async askTrainNames(ix, hass, trains, opts) {
     if (!BkkLib.hasElvira(hass)) return false;
     const now = Date.now();
-    const pairs = new Map();
-    (journeys || []).forEach((journey) => ((journey && journey.legs) || []).forEach((leg) => {
-      const said = leg && leg.rail && leg.startMs ? kindOf((leg.named || leg).label) : null;
-      const number = said ? said.number || leg.trainNumber : '';
-      if (!number || BkkLib.knownTrainLine(number) != null || now - (askedAt.get(number) || 0) < ASK_AGAIN_MS) return;
-      const key = `${leg.fromId || leg.from}>${leg.toId || leg.to}`;
-      if (!pairs.has(key)) pairs.set(key, []);
-      pairs.get(key).push({ leg, number, at: leg.startMs / 1000 });
-    }));
+    const unknown = (train) => train.numbers.length > 0
+      && !train.numbers.some((n) => heard(n, train.numbers));
+    const stations = new Map();
+    trains.forEach((train) => {
+      if (!unknown(train) || train.numbers.every((n) => now - (askedAt.get(n) || 0) < ASK_AGAIN_MS)) return;
+      const key = train.from.id || train.from.name;
+      if (!stations.has(key)) stations.set(key, []);
+      stations.get(key).push(train);
+    });
     let named = false;
-    for (const rides of [...pairs.values()].slice(0, ASK_PAIRS)) {
-      const wanted = rides.filter((ride) => BkkLib.knownTrainLine(ride.number) == null);
+    for (const boarded of [...stations.values()].slice(0, ASK_STATIONS)) {
+      const wanted = boarded.filter(unknown);
       if (!wanted.length) continue;
-      wanted.forEach((ride) => askedAt.set(ride.number, now));
-      const { leg } = wanted[0];
-      const at = Math.min(...wanted.map((ride) => ride.at)) - 300;
-      const span = Math.ceil((Math.max(...wanted.map((ride) => ride.at)) - at) / 60) + 5;
-      const answer = await BkkLib.elviraBoard(ix, hass, leg.fromId || '', leg.toId || '',
-        Math.min(ASK_MINUTES[1], Math.max(ASK_MINUTES[0], span)), leg.to || '',
-        { apiKey: opts && opts.apiKey, originName: leg.from || '', at });
+      wanted.forEach((train) => train.numbers.forEach((n) => askedAt.set(n, now)));
+      const { from, to } = wanted[0];
+      const at = Math.min(...wanted.map((train) => train.at)) - 300;
+      const span = Math.ceil((Math.max(...wanted.map((train) => train.at)) - at) / 60) + 5;
+      const answer = await BkkLib.elviraBoard(ix, hass, from.id, to.id,
+        Math.min(ASK_MINUTES[1], Math.max(ASK_MINUTES[0], span)), to.name,
+        { apiKey: opts && opts.apiKey, originName: from.name, at });
       if (answer.error || !answer.rows.length) continue;
       BkkLib.rememberTrainLines(answer.rows);
-      named = named || wanted.some((ride) => BkkLib.knownTrainLine(ride.number));
+      named = named || wanted.some((train) => !unknown(train));
     }
     return named;
   },

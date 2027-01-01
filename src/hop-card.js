@@ -826,6 +826,17 @@ export class BKKHopCard extends HTMLElement {
     return BkkLib.nameRows(walk ? rows.slice(0, maxDepartureRows(minutesAfter)) : rows);
   }
 
+  /* The trains ELVIRA has not named yet, asked for once; done() when it has
+     named any (train-names.js). */
+  _askNames(trains, done) {
+    if (this._naming || !this.isConnected || !trains.length) return;
+    this._naming = true;
+    BkkLib.askTrainNames(this._ctx.indexes(), this._ctx.hass(), trains, { apiKey: this._apiKey() }).then((named) => {
+      this._naming = false;
+      if (named && this.isConnected) done();
+    }).catch(() => { this._naming = false; /* the trains keep their kind and number */ });
+  }
+
   /* Between refreshes only the countdowns change. Rewriting the whole table
      every 15 s dropped hover, keyboard focus and open tooltips, so update the
      text in place and repaint only when a departure falls off the list. */
@@ -901,6 +912,11 @@ export class BKKHopCard extends HTMLElement {
        are filtered out, so the two indexes differ once a bus has left. */
     const before = this._shownRows;
     this._shownRows = rows;
+    /* A MÁV board and the planner's ask ELVIRA themselves (board.js). */
+    if (BkkLib.mode(cfg) === 'bkk') {
+      this._askNames(BkkLib.rowTrains(rows, { id: cfg.stopId || '', name: cfg.stopName || '' },
+        { id: cfg.destStopId || '', name: cfg.destName || '' }), () => this._paint());
+    }
     let html;
     if (rows.length && this._isTicket()) {
       html = this._ticketHtml(rows, lang);
