@@ -460,24 +460,28 @@ A szerkesztő mezői fentről lefelé:
 
 | Mező | Mire való |
 | --- | --- |
-| **Nyelv** | Az *Automatikus* a Home Assistant nyelvét követi. Rögzítheted a magyart vagy az angolt. |
-| **Téma** | A *Home Assistant téma* változatlanul hagyja a kártyát. A *Szolgáltató szerint* a forrás utasoldalának színeit adja a fejlécnek (BKK, MÁV, Volán, városi szolgáltató); vagy választhatsz egy szolgáltatót. |
-| **Megjelenés** | *Jegy, térképpel* vagy *Táblázat* ([8.2](#82-jegy-vagy-táblázat)). |
-| **A térkép színe** | *Színes* vagy *Szürke*, a kártyán lévő kis térképre. Csak akkor látszik, ha a megjelenésben van térkép. |
-| BKK API kulcs sor | Megmutatja, honnan jön a kulcs. A *Módosítás* megnyitja a kulcsmezőt. |
-| **Név (opcionális)** | A kártya címe. Üresen „forrás → cél”. A szerkesztő kitölti a megállók kiválasztásakor, de a magad írta címet megtartja. |
-| **Járatjelvények a cím mellett** | Kapcsoló a Név alatt: a kártya címe mellé kiteszi a táblán szereplő járatok jelvényeit. Alapból kikapcsolva. |
-| **MÁV / Volán / Helyi** | Az üzemmód. Ha egyik sincs bepipálva, budapesti BKK. Egyszerre csak egy lehet bekapcsolva. |
+| **BKK / MÁV / Volán / Helyi** | Kinek az indulásait mutassa a kártya. |
 | **Város** | Csak Helyi módban: melyik város hálózata. |
-| **Forrás megálló** | Keresőmező, a fő csomópontokra gyorsgombokkal. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
-| **Cél megálló** | Csak azok a megállók, ahová a forrásból tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. |
-| **Előretekintés (perc)** | Milyen messzire nézzen előre a kártya: válassz egy gyorsgombbal (30–480 perc), alapból 180. YAML-ben bármely érték 15 és 480 között megadható. |
-| **Séta a megállóig (perc)** | Elrejti azokat az indulásokat, amelyeket már nem érnél el: 8-ra állítva a 7 perc múlva induló járat nem látszik. Az élő idő számít, ezért a késő busz tovább marad a listán. Az előretekintés attól számít, hogy a megállóhoz érsz. Alapból 0: minden indulás látszik. YAML-ben legfeljebb 60. |
+| **BKK API kulcs** | Csak amíg nincs működő kulcs ([4.2](#42-a-bkk-kulcs-a-szerkesztőben)). |
+| **Honnan** | A megálló, ahonnan indulsz; amíg nem választottál, a fő csomópontok gombjaival. Helyi módban egy kattintásra kilistázza a város összes megállóját, gépeléssel szűrhető. MÁV, Volán és BKK módban előbb két betűt kell beírni a névből. |
+| **Hová** | Csak azok a megállók, ahová az elsőből tényleg eljut egy jármű. Egy kattintásra megjelennek, ha több van, az első 50; a többit a nevük beírásával találod meg. Bármelyik mezőt a benne lévő kereszt törli. |
+| **Előretekintés** | Milyen messzire nézzen előre a kártya: 30 perctől 8 óráig, alapból 3 óra. YAML-ben bármely érték 15 és 480 perc között megadható. |
+| **Séta a megállóig** | Elrejti azokat az indulásokat, amelyeket már nem érnél el: 8 percre állítva a 7 perc múlva induló járat nem látszik. Az élő idő számít, ezért a késő busz tovább marad a listán. Az előretekintés attól számít, hogy a megállóhoz érsz. Alapból *Nem számít*: minden indulás látszik. YAML-ben legfeljebb 60. |
+
+A többi a kártya kinézete, a **Megjelenés** alatt összecsukva:
+
+| Mező | Mire való |
+| --- | --- |
+| *Jegy, térképpel* vagy *Táblázat* | A kártya elrendezése ([8.2](#82-jegy-vagy-táblázat)). |
+| **Szürke térkép** | A kártyán lévő kis térkép színek nélkül. Csak akkor látszik, ha az elrendezésben van térkép. |
+| **Név (opcionális)** | A kártya címe. Üresen „forrás → cél”. A szerkesztő kitölti a megállók kiválasztásakor, de a magad írta címet megtartja. |
+| **Járatjelvények a cím mellett** | A kártya címe mellé kiteszi a táblán szereplő járatok jelvényeit. Alapból kikapcsolva. |
+| **Téma** | A *Home Assistant téma* változatlanul hagyja a kártyát. A *Szolgáltató szerint* a forrás utasoldalának színeit adja a fejlécnek (BKK, MÁV, Volán, városi szolgáltató); vagy választhatsz egy szolgáltatót. |
+| **Nyelv** | Az *Automatikus* a Home Assistant nyelvét követi. Rögzítheted a magyart vagy az angolt. |
 
 ### 4.2 A BKK kulcs a szerkesztőben
 
-Ha az integrációban van kulcs, a szerkesztő csak ennyit ír ki (lásd a fenti
-képet). Ha nincs, megjelenik a **BKK API kulcs** mező, mellette az ingyenes
+Ha az integrációban van kulcs, a szerkesztő alján egy sor jelzi. Ha nincs, megjelenik a **BKK API kulcs** mező, mellette az ingyenes
 regisztráció linkje. A **Mutat** gombbal láthatod, amit beírtál.
 
 ![A szerkesztő BKK API kulcsot kér, a regisztrációs linkkel](images/hu/editor-key.webp)
@@ -496,19 +500,19 @@ dashboardokat, amelyeken még van ilyen kártya.
 
 | Mód | Mit mutat | Kell BKK kulcs? |
 | --- | --- | --- |
-| *(nincs bepipálva)* BKK | Budapesti busz, villamos, troli, metró, HÉV | Igen |
+| **BKK** | Budapesti busz, villamos, troli, metró, HÉV | Igen |
 | **MÁV** | Vonatok két állomás között | Csak a szerkesztő állomáskeresőjéhez |
 | **Volán** | Távolsági és regionális buszok | Nem |
 | **Helyi** | Egy város saját hálózata | Nem |
 
 ### 4.4 Lépésről lépésre: egy MÁV kártya
 
-Pipáld be a **MÁV** módot, és kezdd el beírni az állomás nevét. Az
-üzemmód-kapcsolók alatti tipp megmondja, mit kell választani.
+Válaszd a **MÁV**-ot, és kezdd el beírni az állomás nevét a **Honnan**
+mezőbe.
 
 ![A „Kelenföld” forrásállomás keresése MÁV módban](images/hu/editor-mav-search.webp)
 
-Kattints az állomásra. Utána kattints a **Cél állomás** mezőbe: a lista
+Kattints az állomásra. Utána kattints a **Hová** mezőbe: a lista
 minden olyan állomást mutat, ahová a forrásból közvetlen vonat megy.
 Gépeléssel szűrheted.
 
@@ -534,7 +538,7 @@ mavplusz.hu-ról jönnek, H és OB jel nélkül.
 
 ### 4.5 BKK kártya
 
-Ha egyik mód sincs bepipálva, a kártya a budapesti közösségi közlekedést
+**BKK** módban a kártya a budapesti közösségi közlekedést
 mutatja. Itt a Móricz Zsigmond körtér és a Fővám tér közötti összes járat
 (M4-es metró, 47-es és 49-es villamos):
 
@@ -547,7 +551,7 @@ okot.
 
 ### 4.6 Volán kártya
 
-Pipáld be a **Volán** módot, és válassz két buszmegállót. A Volán
+Válaszd a **Volánt**, és két buszmegállót. A Volán
 menetrend az országos GTFS-ből jön, ezért BKK kulcs nélkül is működik, és
 ebben a módban a szerkesztő el is rejti a kulcs sorát.
 
@@ -559,12 +563,12 @@ ebben a módban a szerkesztő el is rejti a kulcs sorát.
 
 ### 4.7 Helyi kártya
 
-Pipáld be a **Helyi** módot, válaszd ki a várost, majd a két megállót.
+Válaszd a **Helyit**, utána a várost, majd a két megállót.
 
 ![Helyi mód, Szeged kiválasztva, a forrásmegálló keresése](images/hu/editor-city-search.webp)
 
-Az **Előretekintés** gyorsgombjai állítják, milyen
-messzire nézzen előre a kártya. Itt a *60* egy képernyőn tartja a sűrűn járó villamost:
+Az **Előretekintés** állítja, milyen messzire nézzen előre a kártya. Itt az
+*1 óra* egy képernyőn tartja a sűrűn járó villamost:
 
 ![Helyi kártya a szerkesztőben: a szegedi 2-es villamos, 60 perces előretekintéssel](images/hu/editor-city-done.webp)
 
@@ -882,7 +886,7 @@ kerül a kiemelt helyre; ha egyik sem jár, csak a lista látszik. A MOL Bubi
 térképkártyának saját **Megjelenés** beállítása van: a térkép kitölti a
 kártyát, rajta panelekkel, vagy egymás alatt a cím, a térkép és a lista.
 
-A szerkesztő **A térkép színe** beállítása (`mapColor: gray`) szürkére veszi a
+A szerkesztő **Szürke térkép** kapcsolója (`mapColor: gray`) szürkére veszi a
 kártyán lévő kis térképet, minden megjelenésben, amelyikben van; sötét témán
 sötét lesz. Az útvonal megtartja a színét, a nagy térkép pedig színes marad.
 

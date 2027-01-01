@@ -439,24 +439,29 @@ The editor fields, from top to bottom:
 
 | Field | What it does |
 | --- | --- |
-| **Language** | *Automatic* follows your Home Assistant language. You can pin Hungarian or English. |
-| **Theme** | *Home Assistant theme* keeps the card as it is. *By operator* colours the title like the source's passenger site (BKK, MÁV, Volán, city operator); or pick one operator. |
-| **Layout** | *Ticket, with a map* or *Table* ([8.2](#82-ticket-or-table)). |
-| **Map colour** | *Colour* or *Grey*, for the small map on the card. Shown only when the layout has one. |
-| BKK API key line | Shows where the key comes from. *Change* opens the key field. |
+| **BKK / MÁV / Volán / Local** | Whose departures the card shows. |
+| **City** | Only with Local: which city's network. |
+| **BKK API key** | Only while there is no working key ([4.2](#42-the-bkk-key-in-the-editor)). |
+| **From** | The stop you leave from, with the main hubs as buttons until you pick one. With Local a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
+| **To** | Only stops that a vehicle from the first one actually reaches. A click lists them, the first 50 when there are more; type a name to find the rest. The cross in either field clears it. |
+| **Look-ahead** | How far ahead to list departures: 30 minutes to 8 hours, 3 hours by default. In YAML any value from 15 to 480 minutes works. |
+| **Walk to the stop** | Hides the departures you would no longer catch: with 8 minutes set, one leaving in 7 minutes is not shown. The live time counts, so a late bus stays on the list longer. The look-ahead counts from when you get to the stop. *Any* by default: every departure is shown. In YAML up to 60. |
+
+The rest is how the card looks, folded away under **Appearance**:
+
+| Field | What it does |
+| --- | --- |
+| *Ticket, with a map* or *Table* | The card's layout ([8.2](#82-ticket-or-table)). |
+| **Grey map** | The small map on the card without its colours. Shown only when the layout has a map. |
 | **Name (optional)** | The card title. Empty means "origin → destination". The editor fills it in when you pick stops, and keeps a title you typed yourself. |
-| **Line badges beside the title** | A switch under the name: shows the board's lines as badges next to the card title. Off by default. |
-| **MÁV / Volán / Local** | The mode. None ticked means Budapest BKK. Only one can be on. |
-| **City** | Only in Local mode: which city's network. |
-| **Origin stop** | Search box, with shortcut chips for the main hubs. In Local mode a click lists every stop of the city; typing filters it. MÁV, Volán and BKK need two letters of the name first. |
-| **Destination stop** | Only stops that a vehicle from the origin actually reaches. A click lists them, the first 50 when there are more; type a name to find the rest. |
-| **Look-ahead (minutes)** | How far ahead to list departures: pick a preset chip (30 to 480 minutes), default 180. In YAML any value from 15 to 480 works. |
-| **Walk to the stop (minutes)** | Hides the departures you would no longer catch: with 8 set, one leaving in 7 minutes is not shown. The live time counts, so a late bus stays on the list longer. The look-ahead counts from when you get to the stop. Default 0: every departure is shown. In YAML up to 60. |
+| **Line badges beside the title** | Shows the board's lines as badges next to the card title. Off by default. |
+| **Theme** | *Home Assistant theme* keeps the card as it is. *By operator* colours the title like the source's passenger site (BKK, MÁV, Volán, city operator); or pick one operator. |
+| **Language** | *Automatic* follows your Home Assistant language. You can pin Hungarian or English. |
 
 ### 4.2 The BKK key in the editor
 
-When the integration holds the key, the editor only says so (see the picture
-above). Without one, a **BKK API key** field appears with a link to the free
+When the integration holds the key, a line at the bottom of the editor says
+so. Without one, a **BKK API key** field appears with a link to the free
 sign-up. **Show** reveals what you typed.
 
 ![The editor asking for a BKK API key, with the sign-up link](images/en/editor-key.webp)
@@ -474,19 +479,18 @@ the editor shows a note while the card's YAML holds one, in every mode, and
 
 | Mode | Shows | Needs the BKK key |
 | --- | --- | --- |
-| *(none ticked)* BKK | Budapest buses, trams, trolleybuses, metro, HÉV | Yes |
+| **BKK** | Budapest buses, trams, trolleybuses, metro, HÉV | Yes |
 | **MÁV** | Trains between two stations | Only for the station search in the editor |
 | **Volán** | Long-distance and regional coaches | No |
 | **Local** | One city's own network | No |
 
 ### 4.4 Step by step: a MÁV card
 
-Tick **MÁV**, then type part of the station name. The hint under the mode
-switches tells you what to pick.
+Pick **MÁV**, then type part of the station name into **From**.
 
 ![Searching for the origin station "Kelenföld" in MÁV mode](images/en/editor-mav-search.webp)
 
-Click the station. Then click into **Destination station**: it lists every
+Click the station. Then click into **To**: it lists every
 station a train from the origin reaches directly. Type to filter the list.
 
 ![The list of stations reachable from Budapest-Kelenföld](images/en/editor-mav-dests.webp)
@@ -509,7 +513,7 @@ that are still due and says why above them.
 
 ### 4.5 A BKK card
 
-With no mode ticked, the card shows Budapest public transport. Here: every
+With **BKK**, the card shows Budapest public transport. Here: every
 line from Móricz Zsigmond körtér to Fővám tér (M4 metro, trams 47 and 49):
 
 ![BKK card: M4 metro and trams from Móricz Zsigmond körtér to Fővám tér](images/en/card-bkk.webp)
@@ -521,7 +525,7 @@ says why above them.
 
 ### 4.6 A Volán card
 
-Tick **Volán** and pick two coach stops. Coach timetables come from the
+Pick **Volán** and two coach stops. Coach timetables come from the
 national GTFS, so they work without a BKK key, and the editor hides the key
 line in this mode.
 
@@ -533,13 +537,12 @@ With a 240-minute look-ahead, the card on the dashboard:
 
 ### 4.7 A local city card
 
-Tick **Local**, choose the city, then the two stops.
+Pick **Local**, choose the city, then the two stops.
 
 ![Local mode with Szeged selected, searching for the origin stop](images/en/editor-city-search.webp)
 
-The **Look-ahead** chips set how far ahead the card lists
-departures. Here
-*60* keeps the frequent tram to one screen:
+**Look-ahead** sets how far ahead the card lists departures. Here
+*1 hour* keeps the frequent tram to one screen:
 
 ![Local card in the editor: tram 2 in Szeged, 60-minute look-ahead](images/en/editor-city-done.webp)
 
@@ -824,7 +827,7 @@ need, the card scrolls inside.
 
 ### 8.2 Ticket or table
 
-**Layout** in the card's editor has two values, for the departure card and
+**Appearance** in the card's editor offers two layouts, for the departure card and
 the planner (which has two more, see below):
 
 - **Ticket, with a map**: the next departure is large, with its ride on a
@@ -844,7 +847,7 @@ none runs, the list stands alone. The MOL Bubi map card has a
 **Layout** of its own: the map fills the card with panels over it, or a
 title, the map and the list one under the other.
 
-**Map colour** in the editor (`mapColor: gray`) takes the colour out of the
+**Grey map** in the editor (`mapColor: gray`) takes the colour out of the
 small map on the card, in every layout that has one; on a dark theme it turns
 dark. The route keeps its colour, and the large map stays in colour.
 
