@@ -462,6 +462,7 @@ A szerkesztő mezői fentről lefelé:
 | **Nyelv** | Az *Automatikus* a Home Assistant nyelvét követi. Rögzítheted a magyart vagy az angolt. |
 | **Téma** | A *Home Assistant téma* változatlanul hagyja a kártyát. A *Szolgáltató szerint* a forrás utasoldalának színeit adja a fejlécnek (BKK, MÁV, Volán, városi szolgáltató); vagy választhatsz egy szolgáltatót. |
 | **Megjelenés** | *Jegy, térképpel* vagy *Táblázat* ([8.2](#82-jegy-vagy-táblázat)). |
+| **A térkép színe** | *Színes* vagy *Szürke*, a kártyán lévő kis térképre. Csak akkor látszik, ha a megjelenésben van térkép. |
 | BKK API kulcs sor | Megmutatja, honnan jön a kulcs. A *Módosítás* megnyitja a kulcsmezőt. |
 | **Név (opcionális)** | A kártya címe. Üresen „forrás → cél”. A szerkesztő kitölti a megállók kiválasztásakor, de a magad írta címet megtartja. |
 | **Járatjelvények a cím mellett** | Kapcsoló a Név alatt: a kártya címe mellé kiteszi a táblán szereplő járatok jelvényeit. Alapból kikapcsolva. |
@@ -870,6 +871,10 @@ kerül a kiemelt helyre; ha egyik sem jár, csak a lista látszik. A MOL Bubi
 térképkártyának saját **Megjelenés** beállítása van: a térkép kitölti a
 kártyát, rajta panelekkel, vagy egymás alatt a cím, a térkép és a lista.
 
+A szerkesztő **A térkép színe** beállítása (`mapColor: gray`) szürkére veszi a
+kártyán lévő kis térképet, minden megjelenésben, amelyikben van; sötét témán
+sötét lesz. Az útvonal megtartja a színét, a nagy térkép pedig színes marad.
+
 A tervezőnek két halkabb megjelenése is van. Ezeken a vonal színe csak a
 jelvényén és egy vékony vonalon látszik:
 
@@ -1044,6 +1049,7 @@ refresh: 45               # másodperc, legalább 20
 | --- | --- | --- |
 | `language` | `auto` | `auto`, `hu` vagy `en`. |
 | `design` | `table` | `ticket`: a következő járat nagyban, térképpel, alatta a többi. A tervezőn `coupons` és `times` is ([8.2](#82-jegy-vagy-táblázat)). A MOL Bubi térképkártyán itt `panels` adható meg. |
+| `mapColor` | – | `gray`: a kártyán lévő kis térkép szürke, sötét témán sötét. Ha kihagyod, a térkép színes. |
 | `headerBadges` | `false` | A cím mellett a táblán szereplő járatok jelvényei, a saját színükben (négy, utána „+N”). |
 | `theme` | `ha` | Fejlécszínek: `ha`, `operator` vagy `bkk`, `mav`, `volan`, `mvk`, `szkt`, `tuke`, `vbusz`, `blaguss`, `bahart`, `kisvasut`, `thury`, `homm`, `paksbusz`, `tbusz`, `dkv`, `kaposbusz`, `fehervar`, `bkv`, `dunakomp`. |
 | `name` | forrás → cél | A kártya címe. |
@@ -1067,7 +1073,7 @@ language: auto
 minutesAfter: 180
 ```
 
-A tervező ugyanazokat a `language`, `design`, `theme`, `name`, `apiKey` és
+A tervező ugyanazokat a `language`, `design`, `mapColor`, `theme`, `name`, `apiKey` és
 `minutesAfter` kulcsokat fogadja. A `nearEntity` (egy `person.`, `device_tracker.` vagy
 `zone.` entitás) az, ahonnan a **Közelben** keres; nélküle a dashboardot
 néző felhasználó személye. A forrást és a célt magán a kártyán választod ki,

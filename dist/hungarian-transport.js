@@ -703,6 +703,7 @@ var PRESENTATION_KEYS = [
   "language",
   "theme",
   "design",
+  "mapColor",
   "headerBadges",
   "type",
   "grid_options",
@@ -805,6 +806,10 @@ function normalizeCardConfig(config) {
   if ("walkMinutes" in cfg) cfg.walkMinutes = clampWalkMinutes(cfg.walkMinutes);
   if ("headerBadges" in cfg) cfg.headerBadges = cfg.headerBadges === true || cfg.headerBadges === "true";
   if ("design" in cfg && !["ticket", "coupons", "times"].includes(cfg.design)) delete cfg.design;
+  if ("mapColor" in cfg) {
+    if (/^gr[ae]y$/i.test(String(cfg.mapColor))) cfg.mapColor = "gray";
+    else delete cfg.mapColor;
+  }
   return cfg;
 }
 function configDataKey(config) {
@@ -1950,6 +1955,10 @@ var I18N = {
     designCoupons: "Szelvények, térképpel",
     designTimes: "Két időpont",
     designHintPlanner: "A jegy és a szelvények térképpel mutatják a megnyitott útvonalat, a szelvényeken minden járatnak saját része van. A két időpont az indulást és az érkezést emeli ki, térkép nélkül. A táblázat minden útvonalnak egy sort ad.",
+    mapColorLabel: "A térkép színe",
+    mapColorFull: "Színes",
+    mapColorGray: "Szürke",
+    mapColorHint: "A kártyán lévő kis térképre vonatkozik. Koppintásra a nagy térkép mindig színesben nyílik.",
     ticketTrack: (p) => `${p}. vg.`,
     ticketRide: (n) => `${n} perc út`,
     ticketMin: "perc",
@@ -2231,6 +2240,10 @@ var I18N = {
     designCoupons: "Coupons, with a map",
     designTimes: "Departure and arrival",
     designHintPlanner: "The ticket and the coupons show the open itinerary with its map; on the coupons every ride has its own part. Departure and arrival has the two times first, without a map. The table gives every itinerary a row.",
+    mapColorLabel: "Map colour",
+    mapColorFull: "Colour",
+    mapColorGray: "Grey",
+    mapColorHint: "For the small map on the card. The large map a tap opens is always in colour.",
     ticketTrack: (p) => `Pl. ${p}`,
     ticketRide: (n) => `${n} min ride`,
     ticketMin: "min",
@@ -14456,6 +14469,14 @@ function leafletPaneCss(box) {
   ${box} .leaflet-control-attribution a{color:#0078a8;text-decoration:none}
 `;
 }
+var GRAY_MAP_CSS = `
+  ha-card.map-gray :is(.tk-map, .j-map) .leaflet-tile-pane { filter: grayscale(1) contrast(0.7) brightness(1.16); }
+  ha-card.map-gray.tk-dark :is(.tk-map, .j-map) .leaflet-tile-pane { filter: grayscale(1) invert(1) contrast(0.8) brightness(0.8); }
+  /* Light ground shows between the tiles as thin lines. */
+  ha-card.map-gray.tk-dark :is(.tk-map, .tk .tq .tq-map .j-map, .journey-plan .j-map).leaflet-container { background: #242424; }
+  /* A dark line on the dark map: the other maps draw a white edge themselves. */
+  ha-card.map-gray.tk-dark:not(.tk-q) .j-map .leaflet-overlay-pane { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+`;
 var NOTCH_PX = 8;
 var notch = (edge) => ["0", "100%"].map((x) => `radial-gradient(circle ${NOTCH_PX}px at ${x} ${edge}, #0000 97%, #000) ${x === "0" ? "left" : "right"} / 51% 100% no-repeat`).join(", ");
 var TICKET_CSS = `
@@ -14961,6 +14982,11 @@ var BKKHopCardEditor = class extends HTMLElement {
           <select id="design">${this._designIds().map((id) => `<option value="${id}"></option>`).join("")}</select>
           <div class="hint" id="hintDesign"></div>
         </div>
+        <div class="f" id="mapColorWrap">
+          <label id="lblMapColor" for="mapColor"></label>
+          <select id="mapColor"><option value="color"></option><option value="gray"></option></select>
+          <div class="hint" id="hintMapColor"></div>
+        </div>
         <div class="f" id="apiKeyWrap">
           <label id="lblApiKey" for="apiKey"></label>
           <div class="keyrow">
@@ -15030,6 +15056,10 @@ var BKKHopCardEditor = class extends HTMLElement {
     });
     this._el("design").addEventListener("change", (ev) => {
       this._emit({ design: ev.target.value === DESIGN_TABLE ? void 0 : ev.target.value });
+      this._syncMapColor();
+    });
+    this._el("mapColor").addEventListener("change", (ev) => {
+      this._emit({ mapColor: ev.target.value === "gray" ? "gray" : void 0 });
     });
     this._el("lang").addEventListener("change", (ev) => {
       this._emit({ language: ev.target.value });
@@ -15262,6 +15292,21 @@ var BKKHopCardEditor = class extends HTMLElement {
   _designHint() {
     return "designHint";
   }
+  /* Whether the layout has a map on the card: only then is there a colour to
+     choose for it. */
+  _designHasMap(design) {
+    return design === DESIGN_TICKET;
+  }
+  _syncMapColor() {
+    const el = this._el("mapColor");
+    if (!el) return;
+    this._el("mapColorWrap").style.display = this._designHasMap(this._config.design) ? "" : "none";
+    const lang2 = this._lang();
+    Array.from(el.options).forEach((opt) => {
+      opt.textContent = t(lang2, opt.value === "gray" ? "mapColorGray" : "mapColorFull");
+    });
+    if (!this._isEditing(el)) el.value = this._config.mapColor === "gray" ? "gray" : "color";
+  }
   /* Operator names are proper nouns: only the two generic entries are worded. */
   _syncTheme() {
     const el = this._el("theme");
@@ -15283,6 +15328,7 @@ var BKKHopCardEditor = class extends HTMLElement {
       const id = this._designIds().indexOf(this._config.design) >= 0 ? this._config.design : DESIGN_TABLE;
       if (!this._isEditing(design)) design.value = id;
     }
+    this._syncMapColor();
     const hb = this._el("headerBadges");
     if (hb && !this._isEditing(hb)) hb.checked = this._config.headerBadges === true;
   }
@@ -15300,6 +15346,8 @@ var BKKHopCardEditor = class extends HTMLElement {
     set("hintTheme", t(lang2, "themeHint"));
     set("lblDesign", t(lang2, "designLabel"));
     set("hintDesign", t(lang2, this._designHint()));
+    set("lblMapColor", t(lang2, "mapColorLabel"));
+    set("hintMapColor", t(lang2, "mapColorHint"));
     set("lblApiKey", t(lang2, "apiKeyLabel"));
     set("hintApiKey", t(lang2, "apiKeyHint"));
     set("apiKeyOkText", t(lang2, "apiKeyOk"));
@@ -16358,6 +16406,7 @@ var BKKHopCard = class extends HTMLElement {
     const viaBefore = this._viaIntegration;
     this._hass = hass;
     BkkLib._hass = hass;
+    this._syncDark();
     if (this._lang() !== langBefore) this._langChanged();
     this._viaIntegration = !this._ownApiKey() && BkkLib.integrationHasKey(hass);
     if (this._viaIntegration && !viaBefore) this._accessShowedUp();
@@ -16569,6 +16618,12 @@ var BKKHopCard = class extends HTMLElement {
   }
   /* A theme only restyles: the vars go on the host so every rule in the
      shadow tree (and the editor preview) picks them up on the next paint. */
+  /* Home Assistant's dark mode: a gray map turns dark with it, and the
+     planner's quiet designs lighten a dark line (QUIET_CSS). */
+  _syncDark() {
+    const themes = this._hass && this._hass.themes || {};
+    if (this._elCard) this._elCard.classList.toggle("tk-dark", themes.darkMode === true);
+  }
   _applyTheme() {
     const cfg = this._config || {};
     const theme = resolveTheme(cfg.theme, this._themeMode(), cfg.city);
@@ -16584,6 +16639,8 @@ var BKKHopCard = class extends HTMLElement {
     if (!this._elCard) return;
     this._elCard.classList.toggle("themed", !!theme);
     this._elCard.classList.toggle("tk", this._isTicket());
+    this._elCard.classList.toggle("map-gray", cfg.mapColor === "gray");
+    this._syncDark();
   }
   _render() {
     if (!this._rows) this._rows = [];
@@ -16836,7 +16893,7 @@ var BKKHopCard = class extends HTMLElement {
         td.flags { order: 6; flex: 1 1 0; }
         td.mapbtn { order: 7; }
       }
-    ` + THEME_CSS + leafletPaneCss(".tk-map") + this._vehicleCss() + this._stopPinCss() + TICKET_CSS;
+    ` + THEME_CSS + leafletPaneCss(".tk-map") + GRAY_MAP_CSS + this._vehicleCss() + this._stopPinCss() + TICKET_CSS;
     const card = document.createElement("ha-card");
     this._elCard = card;
     const wrap = document.createElement("div");
@@ -18968,14 +19025,7 @@ var BKKPlannerCard = class extends BKKHopCard {
   }
   _applyTheme() {
     super._applyTheme();
-    if (!this._elCard) return;
-    this._elCard.classList.toggle("tk-q", this._isQuiet());
-    this._syncDark();
-  }
-  /* A line in a dark colour is lighter on a dark theme (QUIET_CSS). */
-  _syncDark() {
-    const themes = this._hass && this._hass.themes || {};
-    if (this._elCard) this._elCard.classList.toggle("tk-dark", themes.darkMode === true);
+    if (this._elCard) this._elCard.classList.toggle("tk-q", this._isQuiet());
   }
   /* The rows, and the positions on them, may be minutes old by now. */
   async _openVehicleMap(row) {
@@ -19113,7 +19163,6 @@ var BKKPlannerCard = class extends BKKHopCard {
   }
   set hass(hass) {
     super.hass = hass;
-    this._syncDark();
     if (!this._pickersMounted) return;
     const near = !!this._nearPlace();
     if (this._historyDue(hass && hass.connection || null) || near !== !!this._nearShown) {
@@ -21140,6 +21189,10 @@ var BKKPlannerCardEditor = class extends BKKHopCardEditor {
   }
   _designHint() {
     return "designHintPlanner";
+  }
+  /* The planner's table draws the open itinerary's map too. */
+  _designHasMap(design) {
+    return design !== DESIGN_TIMES;
   }
   /* Nor are its stops the editor's to look up. */
   async _adoptNamedStops() {

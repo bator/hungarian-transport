@@ -187,15 +187,7 @@ export class BKKPlannerCard extends BKKHopCard {
 
   _applyTheme() {
     super._applyTheme();
-    if (!this._elCard) return;
-    this._elCard.classList.toggle('tk-q', this._isQuiet());
-    this._syncDark();
-  }
-
-  /* A line in a dark colour is lighter on a dark theme (QUIET_CSS). */
-  _syncDark() {
-    const themes = (this._hass && this._hass.themes) || {};
-    if (this._elCard) this._elCard.classList.toggle('tk-dark', themes.darkMode === true);
+    if (this._elCard) this._elCard.classList.toggle('tk-q', this._isQuiet());
   }
 
   /* The rows, and the positions on them, may be minutes old by now. */
@@ -336,7 +328,6 @@ export class BKKPlannerCard extends BKKHopCard {
 
   set hass(hass) {
     super.hass = hass;
-    this._syncDark();
     if (!this._pickersMounted) return;
     /* The suggestions are this user's stops: they wait for hass to say who
        that is, and follow a new login. */

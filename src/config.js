@@ -59,7 +59,7 @@ export function departureReachable(dep, nowSec, walkMinutes) {
    Home Assistant hands its own layout keys (sections grid, visibility,
    card-mod) to setConfig too. */
 export const PRESENTATION_KEYS = [
-  'name', 'language', 'theme', 'design', 'headerBadges', 'type',
+  'name', 'language', 'theme', 'design', 'mapColor', 'headerBadges', 'type',
   'grid_options', 'view_layout', 'visibility', 'layout_options', 'card_mod',
 ];
 const STRING_KEYS = ['name', 'stopId', 'stopName', 'destKey', 'destName', 'destStopId', 'city', 'apiKey', 'language', 'theme', 'stopKind', 'destKind'];
@@ -189,6 +189,11 @@ export function normalizeCardConfig(config) {
   /* `ticket`, the planner's `coupons` and `times`, or the table of every
      card made before them (the default). */
   if ('design' in cfg && !['ticket', 'coupons', 'times'].includes(cfg.design)) delete cfg.design;
+  /* `gray`, or the map's own colours (the default). */
+  if ('mapColor' in cfg) {
+    if (/^gr[ae]y$/i.test(String(cfg.mapColor))) cfg.mapColor = 'gray';
+    else delete cfg.mapColor;
+  }
   return cfg;
 }
 

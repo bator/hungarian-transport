@@ -712,6 +712,40 @@ test('only the planner offers the two quiet designs, and its choice is kept', ()
   assert.deepEqual(sent, ['coupons', undefined]);
 });
 
+test('the map colour is offered where the card has a map, and turns only the map gray', () => {
+  const editor = (tag, config) => {
+    const el = document.createElement(tag);
+    cards.push(el);
+    document.body.appendChild(el);
+    el.hass = { states: {}, language: 'hu' };
+    el.setConfig({ language: 'hu', ...config });
+    const at = (sel) => el.querySelector(sel) || el.shadowRoot.querySelector(sel);
+    return { el, select: at('#mapColor'), design: at('#design'), shown: () => at('#mapColorWrap').style.display !== 'none' };
+  };
+  const hop = 'hungarian-transport-card-editor';
+  const plan = 'hungarian-transit-stop-card-plan-editor';
+  assert.deepEqual([[hop, 'ticket'], [hop, 'table'], [plan, 'ticket'], [plan, 'coupons'], [plan, 'times'], [plan, 'table']]
+    .map(([tag, design]) => editor(tag, { design }).shown()), [true, false, true, true, false, true]);
+  assert.equal(editor(plan, { design: 'coupons', mapColor: 'gray' }).select.value, 'gray');
+
+  const { el, select, design, shown } = editor(hop, { design: 'ticket' });
+  assert.equal(select.value, 'color');
+  assert.ok([...select.options].every((o) => o.textContent));
+  const sent = [];
+  el.addEventListener('config-changed', (ev) => sent.push(ev.detail.config.mapColor));
+  ['gray', 'color'].forEach((id) => {
+    select.value = id;
+    select.dispatchEvent(new window.Event('change'));
+  });
+  assert.deepEqual(sent, ['gray', undefined]);
+  design.value = 'table';
+  design.dispatchEvent(new window.Event('change'));
+  assert.equal(shown(), false);
+
+  const gray = (mapColor) => q(make('hungarian-transport-card', { design: 'ticket', mapColor }), 'ha-card').classList.contains('map-gray');
+  assert.deepEqual(['gray', 'grey', 'color', 'pink', undefined].map(gray), [true, true, false, false, false]);
+});
+
 test('a departure card with a planner design is a table', () => {
   const card = make('hungarian-transport-card', { design: 'coupons' });
   card._rows = [busRow('1', 5)];

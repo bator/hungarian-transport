@@ -341,6 +341,11 @@ export class BKKHopCardEditor extends HTMLElement {
           <select id="design">${this._designIds().map((id) => `<option value="${id}"></option>`).join('')}</select>
           <div class="hint" id="hintDesign"></div>
         </div>
+        <div class="f" id="mapColorWrap">
+          <label id="lblMapColor" for="mapColor"></label>
+          <select id="mapColor"><option value="color"></option><option value="gray"></option></select>
+          <div class="hint" id="hintMapColor"></div>
+        </div>
         <div class="f" id="apiKeyWrap">
           <label id="lblApiKey" for="apiKey"></label>
           <div class="keyrow">
@@ -410,6 +415,10 @@ export class BKKHopCardEditor extends HTMLElement {
     });
     this._el('design').addEventListener('change', (ev) => {
       this._emit({ design: ev.target.value === DESIGN_TABLE ? undefined : ev.target.value });
+      this._syncMapColor();
+    });
+    this._el('mapColor').addEventListener('change', (ev) => {
+      this._emit({ mapColor: ev.target.value === 'gray' ? 'gray' : undefined });
     });
     this._el('lang').addEventListener('change', (ev) => {
       this._emit({ language: ev.target.value });
@@ -657,6 +666,21 @@ export class BKKHopCardEditor extends HTMLElement {
 
   _designHint() { return 'designHint'; }
 
+  /* Whether the layout has a map on the card: only then is there a colour to
+     choose for it. */
+  _designHasMap(design) { return design === DESIGN_TICKET; }
+
+  _syncMapColor() {
+    const el = this._el('mapColor');
+    if (!el) return;
+    this._el('mapColorWrap').style.display = this._designHasMap(this._config.design) ? '' : 'none';
+    const lang = this._lang();
+    Array.from(el.options).forEach((opt) => {
+      opt.textContent = t(lang, opt.value === 'gray' ? 'mapColorGray' : 'mapColorFull');
+    });
+    if (!this._isEditing(el)) el.value = this._config.mapColor === 'gray' ? 'gray' : 'color';
+  }
+
   /* Operator names are proper nouns: only the two generic entries are worded. */
   _syncTheme() {
     const el = this._el('theme');
@@ -678,6 +702,7 @@ export class BKKHopCardEditor extends HTMLElement {
       const id = this._designIds().indexOf(this._config.design) >= 0 ? this._config.design : DESIGN_TABLE;
       if (!this._isEditing(design)) design.value = id;
     }
+    this._syncMapColor();
     const hb = this._el('headerBadges');
     if (hb && !this._isEditing(hb)) hb.checked = this._config.headerBadges === true;
   }
@@ -696,6 +721,8 @@ export class BKKHopCardEditor extends HTMLElement {
     set('hintTheme', t(lang, 'themeHint'));
     set('lblDesign', t(lang, 'designLabel'));
     set('hintDesign', t(lang, this._designHint()));
+    set('lblMapColor', t(lang, 'mapColorLabel'));
+    set('hintMapColor', t(lang, 'mapColorHint'));
     set('lblApiKey', t(lang, 'apiKeyLabel'));
     set('hintApiKey', t(lang, 'apiKeyHint'));
     set('apiKeyOkText', t(lang, 'apiKeyOk'));

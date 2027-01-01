@@ -62,6 +62,18 @@ export function leafletPaneCss(box) {
 `;
 }
 
+/* `mapColor: gray`: the maps on the card (not the large one a tap opens)
+   without colour, dark on a dark theme. Only the tiles: the route and its
+   stops keep theirs. */
+export const GRAY_MAP_CSS = `
+  ha-card.map-gray :is(.tk-map, .j-map) .leaflet-tile-pane { filter: grayscale(1) contrast(0.7) brightness(1.16); }
+  ha-card.map-gray.tk-dark :is(.tk-map, .j-map) .leaflet-tile-pane { filter: grayscale(1) invert(1) contrast(0.8) brightness(0.8); }
+  /* Light ground shows between the tiles as thin lines. */
+  ha-card.map-gray.tk-dark :is(.tk-map, .tk .tq .tq-map .j-map, .journey-plan .j-map).leaflet-container { background: #242424; }
+  /* A dark line on the dark map: the other maps draw a white edge themselves. */
+  ha-card.map-gray.tk-dark:not(.tk-q) .j-map .leaflet-overlay-pane { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+`;
+
 /* Notches of NOTCH_PX at the perforation: real holes in the surface, so
    whatever is behind the card shows through. The surface is a layer of its
    own: a mask on the content would cut its tooltips too. */

@@ -20,6 +20,9 @@ export class BKKPlannerCardEditor extends BKKHopCardEditor {
 
   _designHint() { return 'designHintPlanner'; }
 
+  /* The planner's table draws the open itinerary's map too. */
+  _designHasMap(design) { return design !== DESIGN_TIMES; }
+
   /* Nor are its stops the editor's to look up. */
   async _adoptNamedStops() {}
 

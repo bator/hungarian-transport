@@ -125,6 +125,7 @@ minutesAfter: 180          # look-ahead, 15–480 minutes
 theme: operator            # optional title colours, see below
 headerBadges: true         # optional: the board's line badges beside the title
 design: ticket             # optional: next departure large with its map; leave out for the table
+mapColor: gray             # optional: the small map in grey; leave out for colour
 ```
 
 ```yaml
