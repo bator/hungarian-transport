@@ -613,11 +613,12 @@ export class BKKPlannerCard extends BKKHopCard {
     const meta = [t(lang, 'plannerTransfers', journey.transfers)];
     if (journey.walkMin) meta.push(t(lang, 'plannerWalkTotal', journey.walkMin));
     if (journey.waitMin) meta.push(t(lang, 'plannerWait', journey.waitMin));
+    const mapBtn = `<button type="button" id="pmap">${esc(t(lang, 'plannerShowMap'))}</button>`;
     const body = open
       ? `<div class="itin-body${this._isTicket() && !this._legsShown(journey) ? ' brief' : ''}">${this._isTicket() ? this._legBar(journey) : ''}<div class="itin-meta">${esc(meta.join(' \u00b7 '))}</div>`
         + `<div id="pjmap" class="j-map" hidden></div>${this._legTimeline(journey)}`
-        + `<button type="button" id="pmap">${esc(t(lang, 'plannerShowMap'))}</button>${this._isTicket()
-          ? `<button type="button" id="plegs" aria-expanded="${this._legsShown(journey)}">${esc(t(lang, 'ticketDetails'))}</button>` : ''}</div>`
+        + `${this._isTicket() ? `<div class="itin-acts">${mapBtn}<button type="button" id="plegs" aria-expanded="${
+          this._legsShown(journey)}">${esc(t(lang, 'ticketDetails'))}</button></div>` : mapBtn}</div>`
       : '';
     return `<div class="itin${open ? ' open' : ''}">`
       + `<button type="button" class="itin-head" data-i="${idx}" aria-expanded="${open ? 'true' : 'false'}">`

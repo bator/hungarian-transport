@@ -26,6 +26,7 @@ globalThis.ResizeObserver = class {
 }
 await import('./src/index.js');
 const { BkkLib } = await import('./src/lib/core.js');
+const { TICKET_CSS } = await import('./src/ticket.js');
 
 /* The clock can be moved on. */
 const realNow = Date.now;
@@ -615,4 +616,51 @@ test('new cards start with the new layout, the one a sensor suggests too', () =>
   }, 'sensor.x');
   assert.deepEqual([stub('hungarian-transport-card'), stub('hungarian-transit-stop-card-plan'), offer.config.design],
     ['ticket', 'ticket', 'ticket']);
+});
+
+/* ---- What a narrow card, a keyboard and a screen reader get ---- */
+
+/* jsdom styles the page, not a shadow tree. */
+const styled = (card, sel, read) => {
+  const page = document.createElement('div');
+  page.innerHTML = card.shadowRoot.innerHTML;
+  document.body.appendChild(page);
+  const out = read(getComputedStyle(page.querySelector(sel)));
+  page.remove();
+  return out;
+};
+
+test('a late ride keeps its timetable time in the list, on a narrow card too', () => {
+  const { card } = ticket([busRow('1', 2), busRow('2', 9, { schedTs: sec() + 2 * 60, attime: '08:00', predicted_attime: '08:07' })]);
+  assert.equal(q(card, '.tk-row .sched').textContent, '08:00');
+  /* jsdom knows no container query, so the rule itself is looked for. */
+  assert.doesNotMatch(TICKET_CSS, /\.sched\s*\{[^}]*display:\s*none/);
+});
+
+test('the later rides are a list, the next one is not in it', () => {
+  const { card } = ticket([busRow('1', 2), busRow('2', 5), busRow('3', 9)]);
+  const list = q(card, '[role="list"]');
+  assert.deepEqual([...list.children].map((el) => el.getAttribute('role')), ['listitem', 'listitem']);
+  assert.equal(list.querySelector('.tk-hero'), null);
+});
+
+test('the keyboard\'s map button is as large as its ride and hides nothing of it', () => {
+  const { card } = ticket([busRow('1', 2), busRow('2', 5)]);
+  const look = (s) => [s.position, s.width, s.height, s.transform || 'none'];
+  assert.deepEqual(styled(card, '.tk-row .map-open', look), ['absolute', '100%', '100%', 'none']);
+  assert.equal(styled(card, '.tk-row .map-open ha-icon', (s) => s.display), 'none');
+});
+
+test('Map and Details share one row, in the text\'s own colour', () => {
+  const { card } = planner([trip(leg('G43'))]);
+  assert.deepEqual([...q(card, '.itin-acts').children].map((b) => b.id), ['pmap', 'plegs']);
+  const rule = TICKET_CSS.match(/#pmap, \.tk #plegs \{[^}]*\}/)[0];
+  assert.match(rule, /color: var\(--primary-text-color\)/);
+  assert.doesNotMatch(TICKET_CSS, /#plegs \{[^}]*margin-(top|left): -?\d/);
+});
+
+test('closed itineraries overlap on a screen of a fractional scale only', () => {
+  const rule = /\.tk \.itin:not\(\.open\) \+ \.itin:not\(\.open\) \{ margin-top: -1px; \}/;
+  assert.match(TICKET_CSS, new RegExp(`@media \\(min-resolution: 1\\.01dppx\\)[^{]*\\{\\s*${rule.source}`));
+  assert.equal(TICKET_CSS.match(new RegExp(rule.source, 'g')).length, 1);
 });
