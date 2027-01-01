@@ -555,4 +555,4 @@ def test_the_weekly_option_says_it_installs_only_signed_and_keeps_a_newer_releas
     }[lang]
     manual = (Path(__file__).parents[1] / "docs" / "manual" / page).read_text(encoding="utf-8")
     text = " ".join(manual[manual.index(option) :].split("\n- **")[0].split())
-    assert "bator.github.io" in text and signed in text and release in text
+    assert re.search(r"bator\.github\.io", text) and signed in text and release in text
