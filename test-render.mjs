@@ -11788,8 +11788,11 @@ const R7_IX = Object.freeze({ volan: async () => null, city: async () => null, m
     const aged = banner();
     /* The same failure under the destination field: the origin's own
        destinations are still matched, and the count is read out. */
-    pc._dests = [{ key: 'blaha', name: 'Blaha Lujza tér' }, { key: 'zuglo', name: 'Zugló' }];
-    pc._planEl('pdq').focus();
+    Lib.reachableDests = async () => ({ dests: [{ key: 'blaha', name: 'Blaha Lujza tér' }, { key: 'zuglo', name: 'Zugló' }], destRoutes: {} });
+    /* As a user gets there: the fields opened, the destination's name pressed. */
+    pc.shadowRoot.querySelector('.head [data-act="edit"]').click();
+    await settleTicks();
+    pc._planEl('pdest').click();
     await pc._searchDest('blaha');
     const offered = [...pc._planEl('pdhits').querySelectorAll('.hit')].map((b) => b.textContent);
     const read = pc._planEl('psay').textContent;
