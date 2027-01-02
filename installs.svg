@@ -12,26 +12,26 @@
 <line x1="56" x2="736" y1="40.0" y2="40.0" class="g"/>
 <text x="48" y="44.0" class="a" text-anchor="end">1000</text>
 <text x="56.0" y="228" class="a" text-anchor="middle">12-14</text>
-<text x="207.1" y="228" class="a" text-anchor="middle">12-18</text>
-<text x="320.4" y="228" class="a" text-anchor="middle">12-21</text>
-<text x="433.8" y="228" class="a" text-anchor="middle">12-24</text>
-<text x="547.1" y="228" class="a" text-anchor="middle">12-27</text>
-<text x="660.4" y="228" class="a" text-anchor="middle">12-30</text>
-<text x="736.0" y="228" class="a" text-anchor="middle">01-01</text>
-<path d="M56.0,107.3 L131.6,101.5 L169.3,99.2 L207.1,95.4 L244.9,94.1 L282.7,92.9 L320.4,91.7 L358.2,91.3 L396.0,91.0 L433.8,90.5 L471.6,90.3 L509.3,90.0 L547.1,89.6 L584.9,85.2 L622.7,82.3 L660.4,81.7 L698.2,76.0 L736.0,65.8" fill="none" stroke="#2563eb" stroke-width="2"/>
-<circle cx="736.0" cy="65.8" r="3" fill="#2563eb"/>
-<text x="730.0" y="57.8" class="v" fill="#2563eb" text-anchor="end">848</text>
+<text x="199.2" y="228" class="a" text-anchor="middle">12-18</text>
+<text x="306.5" y="228" class="a" text-anchor="middle">12-21</text>
+<text x="413.9" y="228" class="a" text-anchor="middle">12-24</text>
+<text x="521.3" y="228" class="a" text-anchor="middle">12-27</text>
+<text x="628.6" y="228" class="a" text-anchor="middle">12-30</text>
+<text x="736.0" y="228" class="a" text-anchor="middle">01-02</text>
+<path d="M56.0,107.3 L127.6,101.5 L163.4,99.2 L199.2,95.4 L234.9,94.1 L270.7,92.9 L306.5,91.7 L342.3,91.3 L378.1,91.0 L413.9,90.5 L449.7,90.3 L485.5,90.0 L521.3,89.6 L557.1,85.2 L592.8,82.3 L628.6,81.7 L664.4,76.0 L700.2,65.8 L736.0,56.2" fill="none" stroke="#2563eb" stroke-width="2"/>
+<circle cx="736.0" cy="56.2" r="3" fill="#2563eb"/>
+<text x="730.0" y="48.2" class="v" fill="#2563eb" text-anchor="end">905</text>
 <rect x="56" y="238" width="10" height="10" fill="#2563eb" rx="2"/>
 <text x="70" y="247" class="a">zip downloads (all releases)</text>
-<path d="M56.0,126.2 L131.6,121.3 L169.3,119.6 L207.1,115.8 L244.9,114.5 L282.7,113.3 L320.4,112.1 L358.2,111.7 L396.0,111.4 L433.8,110.9 L471.6,110.7 L509.3,110.4 L547.1,110.0 L584.9,105.6 L622.7,102.7 L660.4,102.0 L698.2,96.4 L736.0,86.2" fill="none" stroke="#16a34a" stroke-width="2"/>
-<circle cx="736.0" cy="86.2" r="3" fill="#16a34a"/>
-<text x="730.0" y="78.2" class="v" fill="#16a34a" text-anchor="end">728</text>
+<path d="M56.0,126.2 L127.6,121.3 L163.4,119.6 L199.2,115.8 L234.9,114.5 L270.7,113.3 L306.5,112.1 L342.3,111.7 L378.1,111.4 L413.9,110.9 L449.7,110.7 L485.5,110.4 L521.3,110.0 L557.1,105.6 L592.8,102.7 L628.6,102.0 L664.4,96.4 L700.2,86.2 L736.0,76.6" fill="none" stroke="#16a34a" stroke-width="2"/>
+<circle cx="736.0" cy="76.6" r="3" fill="#16a34a"/>
+<text x="730.0" y="68.6" class="v" fill="#16a34a" text-anchor="end">785</text>
 <rect x="290" y="238" width="10" height="10" fill="#16a34a" rx="2"/>
 <text x="304" y="247" class="a">stable only</text>
-<path d="M56.0,208.0 L131.6,208.0 L169.3,208.0 L207.1,207.8 L244.9,207.8 L282.7,207.8 L320.4,207.8 L358.2,207.8 L396.0,207.8 L433.8,207.8 L471.6,207.8 L509.3,207.8 L547.1,207.8 L584.9,207.8 L622.7,207.8 L660.4,207.8 L698.2,207.4 L736.0,207.4" fill="none" stroke="#ea580c" stroke-width="2"/>
-<circle cx="736.0" cy="207.4" r="3" fill="#ea580c"/>
-<text x="730.0" y="199.4" class="v" fill="#ea580c" text-anchor="end">15</text>
+<path d="M56.0,208.0 L127.6,208.0 L163.4,208.0 L199.2,207.8 L234.9,207.8 L270.7,207.8 L306.5,207.8 L342.3,207.8 L378.1,207.8 L413.9,207.8 L449.7,207.8 L485.5,207.8 L521.3,207.8 L557.1,207.8 L592.8,207.8 L628.6,207.8 L664.4,207.4 L700.2,207.4 L736.0,207.3" fill="none" stroke="#ea580c" stroke-width="2"/>
+<circle cx="736.0" cy="207.3" r="3" fill="#ea580c"/>
+<text x="730.0" y="199.3" class="v" fill="#ea580c" text-anchor="end">16</text>
 <rect x="405" y="238" width="10" height="10" fill="#ea580c" rx="2"/>
 <text x="419" y="247" class="a">HA analytics installs</text>
-<text x="736" y="512" class="a" text-anchor="end">updated 2027-01-01</text>
+<text x="736" y="512" class="a" text-anchor="end">updated 2027-01-02</text>
 </svg>
