@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/banner/banner-hu-dark.png">
-  <img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/banner/banner-hu-light.png" alt="Hungarian transport: indulások, élő járművek és útvonaltervezés Home Assistantban. Magyarország térképe az összes MÁV-vonallal, Volán-, városi és BKK-megállóval; 5 790 BKK-megálló, 1 150 MÁV-megálló, 18 681 Volán-megálló, 80 városi és helyi hálózat." width="100%">
-</picture>
+<img src="https://raw.githubusercontent.com/bator/hungarian-transport/main/docs/banner/banner-hu.webp" alt="Hungarian transport Home Assistanthez, neonfelirat sötét téglafalon: egy villamos, a név és négy színes vonal a megállóival" width="100%">
 
 # Felhasználói kézikönyv
 
