@@ -82,10 +82,11 @@ my.home-assistant.io megkérdezi a címét):
 
 [![A tároló megnyitása a HACS-ban a saját Home Assistantodban.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
 
-- **Marketplace (2026.11 vagy újabb):** telepítsd. A beállítás magától
-  elindul, újraindítás nélkül. A későbbi frissítésekhez már kell újraindítás.
+- **Marketplace (2026.11 vagy újabb):** telepítsd.
 - **HACS (régebbi Home Assistant):** kattints a **Letöltés** (Download)
-  gombra, indítsd újra a Home Assistantot, majd indítsd el a beállítást:
+  gombra.
+- **Mindkettőnél:** indítsd újra a Home Assistantot, majd indítsd el a
+  beállítást. A későbbi frissítésekhez is kell újraindítás.
 
   [![A Hungarian transport beállításának indítása a saját Home Assistantodban.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
 

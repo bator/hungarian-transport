@@ -77,10 +77,10 @@ my.home-assistant.io asks for its address):
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
 
-- **Marketplace (2026.11 or newer):** install it. The setup starts by
-  itself, without a restart. Later updates do need a restart.
-- **HACS (older Home Assistant):** click **Download**, restart Home
-  Assistant, then start the setup:
+- **Marketplace (2026.11 or newer):** install it.
+- **HACS (older Home Assistant):** click **Download**.
+- **Both:** restart Home Assistant, then start the setup. Later updates need
+  a restart too.
 
   [![Open your Home Assistant instance and start setting up Hungarian transport.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hungarian_transport)
 

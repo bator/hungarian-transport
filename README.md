@@ -88,8 +88,7 @@ or use the buttons.
 
    [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bator&repository=hungarian-transport&category=integration)
 
-2. With HACS, restart Home Assistant. The Marketplace needs no restart for a
-   first install and goes straight on to the setup.
+2. Restart Home Assistant, whichever of the two you used.
 3. Add the integration, and enter your free
    [BKK Open Data key](https://opendata.bkk.hu/data-sources) there (BKK
    cards need it, MÁV cards for the station search in the editor; Volán and
